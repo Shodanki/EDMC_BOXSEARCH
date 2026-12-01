@@ -1483,7 +1483,16 @@ class Handler(BaseHTTPRequestHandler):
         # at the jump target when there is one (11.11.: a carrier left
         # behind in the current system says nothing about the next one)
         out["carriers_where"] = "target" if out.get("target") else "here"
+        out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0)
         return self._json(out)
+
+    def _dead_end(self, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """SG1: ONE-WAY? for the selected target; None on any trouble."""
+        from . import deadendview
+        try:
+            return deadendview.build(self.app.db, live, self.app.archive.events())
+        except Exception:
+            return None
 
     def _get_ship(self, qs: Dict[str, Any]) -> None:
         """The ship's state for the cockpit view."""
@@ -1574,7 +1583,10 @@ class Handler(BaseHTTPRequestHandler):
     def _get_nexthop(self, qs: Dict[str, Any]) -> None:
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
-        return self._json(nexthop.build_nexthop(self.app.db, self.app.live_state()))
+        live = self.app.live_state()
+        out = nexthop.build_nexthop(self.app.db, live)
+        out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY
+        return self._json(out)
 
     def _get_carrier(self, qs: Dict[str, Any]) -> None:
         """CARRIER: the own carrier, its jumps and hold."""

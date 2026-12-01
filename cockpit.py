@@ -26,6 +26,7 @@ from .procgen import parse_name, star_pos
 from .sysdb import CURRENT, Q_ESTIMATE
 from .state import CFG, ST, cfg_bool, cfg_str, logger
 from . import findlog
+from . import oneway
 from . import overlaywin
 from . import panel
 from . import planning
@@ -121,6 +122,8 @@ def _briefing_info(kind: str, name: Optional[str], id64: Optional[int],
     if pn and ST.probe:
         info["boxel_open"] = sum(1 for q in ST.probe if q.boxel_key == pn.boxel_key)
     _briefing_fuel(info, kind)
+    if kind == "target":
+        oneway.brief(info, row, id64)    # SG1 (5.2.0): ONE-WAY? before a boosted jump
     return info
 
 

@@ -110,6 +110,8 @@ export function update(ctx, reason) {
     row(t("STAR"), ...star),
     row("STATUS", statusEl),
   ];
+  const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
+  if (de) rows.splice(2, 0, de);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
@@ -270,6 +272,44 @@ function levelTag(level) {
 }
 
 // F1: where to scoop at the latest along the plotted route - one line
+// SG1 (5.2.0): a jump beyond the normal range - is there a way back? Blinks
+// only when it appears (blinkFor), then stays. The plugin words its reasons in
+// English with numbers; each form has its own translation here.
+const DE_PAT = [
+  [/^(\d+) known systems? in range$/, (m) => t("{n} known systems in range", { n: m[1] })],
+  [/^target (\S+) boosts x([\d.]+)$/, (m) => t("target {s} boosts ×{f}", { s: m[1], f: m[2] })],
+  [/^FSD injection (\w+) covers the way back$/, (m) => t("FSD injection {g} covers the way back", { g: t(m[1]) })],
+  [/^carrier (\d+) ly away can fetch you$/, (m) => t("carrier {d} ly away can fetch you", { d: m[1] })],
+  [/^jumponium (\w+) too weak \(needs \+(\d+) %\)$/, (m) => t("jumponium {g} too weak (needs +{p} %)", { g: t(m[1]), p: m[2] })],
+  [/^no known carrier within (\d+) ly$/, (m) => t("no known carrier within {d} ly", { d: m[1] })],
+];
+const DE_FIXED = [N_("~ little known around the target"), N_("no known system in range"),
+  N_("no jumponium for the way back"), N_("jumponium not known yet")];
+export const INJ_GRADES = [N_("basic"), N_("standard"), N_("premium")];     // t(grade) above
+
+export function deText(s) {
+  for (const [re, f] of DE_PAT) { const m = String(s).match(re); if (m) return f(m); }
+  return DE_FIXED.includes(s) ? t(s) : s;
+}
+
+export function oneWayText(d) {
+  const why = (d.missing || []).map(deText).join(" · ");
+  return d.one_way === null ? t("ONE-WAY? little is known around the target (~)") + (why ? " · " + why : "")
+    : t("ONE-WAY?") + " " + why;
+}
+
+function oneWayRow(d) {
+  if (!d || !d.boosted) return null;
+  const head = t("{d} ly at {r} ly range – the way back needs ×{n}", { d: fmt(d.dist, 1), r: fmt(d.range, 1), n: fmt(d.need, 2) });
+  if (d.one_way === false)
+    return row(t("BOOST"), el("span", { class: "c-green", text: t("way back known") + ": " + (d.ok || []).map(deText).join(" · ") }),
+      el("div", { class: "c-dim", text: head }));
+  const bl = blinkFor("br-oneway:" + (d.target || ""), true, 5);
+  return row(t("BOOST"), el("span", { class: (d.level === "alert" ? "c-red" : "c-amber") + (bl ? " blink" : ""), style: bl || null, text: oneWayText(d) }),
+    (d.ok || []).length ? el("div", { class: "c-green", text: (d.ok || []).map(deText).join(" · ") }) : null,
+    el("div", { class: "c-dim", text: head }));
+}
+
 function fuelLine(fr) {
   if (!fr) return null;
   if (fr.stranded) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard ? "Fuel runs out at jump {n} – plot via scoopable stars"

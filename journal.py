@@ -25,6 +25,7 @@ from . import journalscan
 from . import lifesupport
 from . import rebuywarn
 from . import fuelguard
+from . import oneway
 from . import miningstat
 from . import overlay
 from . import shipstate
@@ -110,6 +111,7 @@ def _before_ingest(ev: str, entry: Dict[str, Any], state: Dict[str, Any]) -> boo
     _VEHICLE.feed(ev, entry)                 # 5.0 (own-3): SRV or Nomad for the left line
     _LIFE.feed(ev, entry, _event_ts(entry))  # 5.0 (R8): life support off - Loadout, AFMU repairs
     _REBUY.feed(ev, entry)                   # 5.1.0 (RB1): the rebuy and the credits at login
+    oneway.RAW.feed(ev, entry)               # 5.2.0 (SG1): jumponium on board
     # EDMC enriches NavRoute with the full Route array
     if ev == "NavRoute" and entry.get("Route"):
         cockpit._note_navroute(entry.get("Route"))
@@ -374,6 +376,7 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
     """FSDTarget: the briefing for the selected system; a probe target
     selected in the galaxy map is confirmed."""
     nm = entry.get("Name")
+    oneway.REMAINING = entry.get("RemainingJumpsInRoute")      # SG1: only a single jump is checked
     cockpit._overlay_briefing("target", nm, entry.get("SystemAddress"),
                               entry.get("StarClass"))
     eddcheck.check_target(entry)         # FX4: EDD by id64 before the jump

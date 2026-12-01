@@ -79,6 +79,7 @@ def plugin():
         p.findodds = _optional("findodds")         # plugin 5.0+: chance of a find, V0 (FX3)
         p.callcount = _optional("callcount")       # plugin 5.1+: the FIS's own online requests (A4)
         p.fuelsafe = _optional("fuelsafe")         # plugin 5.2+: nearest scoop star, fuel stop (SG2)
+        p.deadend = _optional("deadend")           # plugin 5.2+: ONE-WAY? before a boosted jump (SG1)
         _plugin = p
     return _plugin
 

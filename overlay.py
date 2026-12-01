@@ -160,7 +160,8 @@ def briefing_lines(info: Dict[str, Any]) -> List[Line]:
       lost ({scan, map, bio} - data lost there in a crash, not redone yet),
       checked_by (list of sources that covered the position),
       region (codex region name),
-      odds ({p, n, reason} - FX5, the chance of a find, findlog.odds_for)
+      odds ({p, n, reason} - FX5, the chance of a find, findlog.odds_for),
+      one_way ((text, colour) - SG1, deadend.overlay_line, right under the head)
     """
     name = info.get("name") or "?"
     kind = info.get("kind") or "target"
@@ -196,6 +197,9 @@ def briefing_lines(info: Dict[str, Any]) -> List[Line]:
     if info.get("boxel_open"):
         out.append(("BOXEL  %d candidate%s still open" % (
             info["boxel_open"], "" if info["boxel_open"] == 1 else "s"), COL["warn"]))
+    if info.get("one_way"):
+        # SG1 (5.2.0): a boosted jump with no way back known
+        out.insert(1, tuple(info["one_way"]))
     if info.get("fuel_warning"):
         out.append((info["fuel_warning"][:44], COL["alert"]))
     elif info.get("jumps_left") is not None:

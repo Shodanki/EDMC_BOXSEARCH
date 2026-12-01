@@ -17,6 +17,7 @@
 import { getJSON } from "../api.js";
 import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { oneWayText } from "./briefing.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
@@ -550,6 +551,9 @@ function hopFrame() {
           : f.est ? t("no known scoop star - ~{p} % scoopable here (seen {n})", { p: Math.round(100 * f.est.p), n: f.est.n })
             : t("no known scoop star")) }));
   }
+  const de = hop.dead_end;                                  // SG1 (5.2.0)
+  if (de && de.boosted && de.one_way !== false)
+    fuel.push(el("div", { class: de.level === "alert" ? "c-red" : "c-amber", text: (de.target || "") + " · " + oneWayText(de) }));
   const why = { "no position": N_("no position yet"), "no range": N_("jump range not known yet (Loadout)") }[hop.why];
   const tag = hop.range_ly ? t("within {r} ly", { r: fmt(hop.range_ly, 1) }) : "";
   return frame(t("NEXT HOP"), tag, [
