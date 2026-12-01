@@ -103,7 +103,7 @@ const PANES = [
   ["rates", N_("RATES & TIMES"), [[["bioRates"]], [["timePerSystem"]]]],
   ["learning", N_("LEARNING STATUS"), [[["learning"]]]],
   // ST2/ST6/ST8/ST9 (5.1.0, user 24.11.): records and the atlas of your travels, all time
-  ["atlas", N_("RECORDS & ATLAS"), [[["records"], ["regions"], ["starsWorlds"]], [["journey", "ships"], ["bioCatalogue"]]]],
+  ["atlas", N_("RECORDS & ATLAS"), [[["records"], ["regions"], ["starsWorlds"]], [["journey", "ships"], ["bioCatalogue"], ["bioTop"]]]],
   // ST10/ST11 (5.1.0, user 25.11.): what you collected and what the engineers made of it
   ["craft", N_("ENGINEERING"), [[["engineering"], ["materialsFlow"]]]],
   // ST14 (5.1.0, user 25.11.): a span you pick, on one printable page
@@ -165,7 +165,7 @@ const BUILD = { ranks: () => ranks(), overTime: () => overTime(), firstFinds: ()
   bioRates: () => bioRates(), perSession: () => perSession(), timePerSystem: () => timePerSystem(), learning: () => learning(),
   carrierMoney: () => carrierMoney(), records: () => records(), regions: () => regions(),
   starsWorlds: () => starsWorlds(), journey: () => journey(), travel: () => travel(), ships: () => shipsFlown(),
-  bioCatalogue: () => bioCatalogue(), playPatterns: () => playPatterns(), engineering: () => engineering(),
+  bioCatalogue: () => bioCatalogue(), bioTop: () => bioTop(), playPatterns: () => playPatterns(), engineering: () => engineering(),
   materialsFlow: () => materialsFlow(), trip: () => tripReport() };
 for (const c of CARDS) BUILD[c[0]] = () => card(c);
 
@@ -488,6 +488,34 @@ function bioCatalogue() {
     B.length > 8 ? el("button", { class: "linkish small", text: showAllGenera ? t("fewer") : t("show {n} more", { n: B.length - 8 }),
       onclick: () => { showAllGenera = !showAllGenera; render(); } }) : null,
     el("div", { class: "c-dim small", text: t("Species you analysed (all three samples); value = your own sale price, where you sold it. Hover a species for its colour variants and the day you first analysed it.") }),
+  ], { cls: "st-card", appear: false });
+}
+
+// BZ3 (5.2.0): where the most life was - per planet and per system, with the
+// value of what you analysed at your own sale price (★ your first footfall, ×5)
+let bioTopBy = "planets";
+function bioTop() {
+  const T = data.biotop;
+  if (!T || (!T.planets.length && !T.systems.length)) return null;
+  const val = (x) => x.value ? fmt(x.value / 1e6, 1) + " M Cr" + (x.unknown ? " +?" : "") : (x.analysed ? "?" : "–");
+  const tab = (k, label) => el("button", { class: bioTopBy === k ? "on" : "", text: label, onclick: () => { bioTopBy = k; render(); } });
+  const rows = bioTopBy === "planets"
+    ? T.planets.map((p) => el("tr", {},
+      el("td", { class: "num c-green", text: (p.at_least ? "≥" : "") + p.signals }),
+      el("td", {}, el("span", { text: (p.first_footfall ? "★ " : "") + p.body }),
+        p.species.length ? el("div", { class: "c-dim small", text: p.species.join(", ") }) : null),
+      el("td", { class: "num", text: p.analysed + "/" + p.signals }), el("td", { class: "num", text: val(p) })))
+    : T.systems.map((s) => el("tr", {},
+      el("td", { class: "num c-green", text: String(s.signals) }),
+      el("td", { text: (s.first_footfall ? "★ " : "") + s.system }),
+      el("td", { class: "num", text: t("{n} planets", { n: s.planets }) }), el("td", { class: "num", text: val(s) })));
+  return frame(t("MOST BIO SIGNALS"), t("{p} planets · {s} systems with life", { p: T.planets_total, s: T.systems_total }), [
+    el("div", { class: "kc-tabs" }, tab("planets", t("per planet")), tab("systems", t("per system"))),
+    el("table", { class: "mine-table st-records" },
+      el("tr", {}, el("th", { text: t("signals") }), el("th", { text: bioTopBy === "planets" ? t("planet") : t("system") }),
+        el("th", { text: bioTopBy === "planets" ? t("analysed") : t("planets") }), el("th", { text: t("value") })),
+      ...rows),
+    el("div", { class: "c-dim small", text: t("Biological signals from your scans, all time. Value: what you analysed there at your own sale price; ★ = your first footfall (×5); ? = a species you never sold; ≥ = no signal scan in the journal, at least what you analysed.") }),
   ], { cls: "st-card", appear: false });
 }
 

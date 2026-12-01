@@ -1805,6 +1805,11 @@ class Handler(BaseHTTPRequestHandler):
                 out["atlas"] = records.build(evs, rm.find_region if rm else None, rm.region_names() if rm else ())
             except Exception:
                 out["atlas"] = None
+            try:                          # BZ3 (5.2.0): the most bio signals, per planet and system
+                from . import biotop
+                out["biotop"] = biotop.build(evs, app.archive.organic_values())
+            except Exception:
+                out["biotop"] = None
             try:                          # ST3/ST4/ST5/ST7 (5.1.0): travel grid, ships, bio catalogue, play
                 from . import careerstats
                 out["career"] = careerstats.build(evs, app.archive.organic_values())
