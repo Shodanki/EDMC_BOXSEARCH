@@ -232,6 +232,18 @@ def _fuel_on_jump(ev: str, entry: Dict[str, Any]) -> None:
 # the if/elif chain they replace); all take (ev, entry, cmdr, state).
 # ---------------------------------------------------------------------------
 
+def _restart_route_clock() -> None:
+    """
+    A game (re)start in the same system: the next tick starts a fresh leg.
+
+    5.1.1 (re-audit 01.12.): the leg that spans the time the game was
+    closed is no flying - on 28.11. a three-hour break became one leg and
+    the route said "pace 23.1x the estimate, 527 min left". The next tick
+    starts the clock, and the pace is measured afresh from there.
+    """
+    ST.route_started = None
+
+
 def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDJump, Location, CarrierJump: a new current system."""
     ST.awaiting_position = False
@@ -239,6 +251,8 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         ST.route_done.clear()
         ST.route_started = None
         ST.route_feedback = ""
+    elif ev == "Location":
+        _restart_route_clock()
     if entry.get("SystemAddress") != ST.last_body_sys:
         ST.last_body_id = None
         ST.last_body_sys = None
@@ -313,6 +327,7 @@ def _on_startup(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         if pos:
             ST.cur_pos = pos
         ST.awaiting_position = False
+    _restart_route_clock()
     if not ST.awaiting_position:
         uithread._run_async(survey._recheck_route, "game restart", label="route recheck")
     route = state.get("NavRoute") if state else None
