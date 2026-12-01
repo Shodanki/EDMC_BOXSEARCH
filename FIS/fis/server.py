@@ -1578,6 +1578,12 @@ class Handler(BaseHTTPRequestHandler):
             out["synthesis"] = synthesis.build_synthesis(app.archive, ship=True)      # V2
         except Exception:
             out["synthesis"] = None
+        if not out.get("empty"):
+            try:
+                from . import emergency                     # SG3/SG4 (5.2.0): QRH, Fuel Rats
+                out["emergency"] = emergency.collect(app.db, app.archive, live, out)
+            except Exception:
+                out["emergency"] = None
         return self._json(out)
 
     def _get_nexthop(self, qs: Dict[str, Any]) -> None:

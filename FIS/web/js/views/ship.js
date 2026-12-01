@@ -56,7 +56,7 @@ let controls = null;          // FG1: key bindings, asked when the view is shown
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private window */ } return null; };
 // more lost systems than this: a summary line in UNSOLD DATA, the list in its own tab
 const LOST_INLINE = 10;
-let tab = ["lost", "synth", "mats"].includes(store("fis.ship.tab")) ? store("fis.ship.tab") : "ship";
+let tab = ["lost", "synth", "mats", "qrh"].includes(store("fis.ship.tab")) ? store("fis.ship.tab") : "ship";
 const lostMany = () => !!(data && data.unsold && (data.unsold.lost_systems || []).length > LOST_INLINE);
 
 export function mount(r) {
@@ -134,7 +134,8 @@ function shipSynthesis() {
       el("span", { class: "small" },
         el("span", { text: r.materials.map((m) => m.name + " " + m.need + "/" + m.have).join(" · ") }),
         note ? el("span", { class: "c-dim", text: " · " + note }) : null,
-        el("span", { class: "c-dim", text: " · " + t("made {n}× · last {d}", { n: r.made, d: r.last ? new Date(r.last).toLocaleDateString() : "?" }) }))));
+        el("span", { class: "c-dim", text: " · " + (r.confirmed && !r.made ? t("confirmed in the journal, not made in this window")
+          : t("made {n}× · last {d}", { n: r.made, d: r.last ? new Date(r.last).toLocaleDateString() : "?" })) }))));
   }
   rows.push(el("div", { class: "c-dim small", text: rows.length
     ? t("Learnt from your own synthesis in the ship - a recipe appears once you have made it. Per row: material need/on board. Stock as of {d}.",
@@ -157,8 +158,11 @@ function render() {
     onclick: () => { tab = k; store("fis.ship.tab", k); render(); } });
   if (tab === "lost" && !lostMany()) tab = "ship";
   root.append(el("div", { class: "kc-tabs" }, tb("ship", t("SHIP")), tb("synth", t("SYNTHESIS")), tb("mats", t("MATERIALS")),
-    lostMany() ? tb("lost", t("LOST DATA") + " · " + data.unsold.lost_systems.length) : null));
+    qrhTab(tb), lostMany() ? tb("lost", t("LOST DATA") + " · " + data.unsold.lost_systems.length) : null));
   if (tab === "lost") { root.append(lostData()); return; }
+  if (tab === "qrh") { root.append(qrhView()); return; }
+  const rc = ratsCard(false);             // SG3: only when truly stranded
+  if (rc) root.append(rc);
   if (tab === "synth") { root.append(shipSynthesis()); return; }
   if (tab === "mats") { root.append(inventoryView()); return; }       // user 24.11.: everything collected
   // left: the picture, the hold and - when switched on - the key bindings (there is room
@@ -167,6 +171,137 @@ function render() {
   root.append(el("div", { class: "sh-grid" },
     el("div", { class: "sh-col sh-left" }, cutaway(), logistics(), jumponium(), controlsFrame()),
     el("div", { class: "sh-col sh-right" }, target(), unsold(), report(), hazards(), engineer())));
+}
+
+// ------------------------------------------------------------ QRH (SG4, 5.2.0)
+// Emergency checklists like an airliner's quick reference handbook: one per
+// common emergency, tickable, each check with a button that writes our own
+// answer into its line. A list stands out only while its emergency lasts; the
+// tab blinks only when one begins (blinkFor), then stays marked.
+const QRH_TITLE = { fuel: N_("FUEL LOW"), damage: N_("HULL / MODULES DAMAGED"), life: N_("LIFE SUPPORT OFF / CANOPY"),
+  stranded: N_("STRANDED - NO JUMP LEFT"), fsd: N_("FSD DAMAGED") };
+export const QRH_STEP = [N_("Stop jumping at full range - shorter hops burn far less"), N_("Jumps left"),
+  N_("Nearest scoop star in reach - plot to it"), N_("Fuel scoop fitted and on; approach to 50-80 % heat"),
+  N_("Carrier or station nearby"), N_("Leave danger, drop out of combat; shields up"),
+  N_("AFMU on board and working - repair the worst module first"), N_("Repair limpets for the hull"),
+  N_("Synthesis: AFMU refill, limpets"), N_("Carrier or station with repair"), N_("Helmet on - watch the oxygen timer"),
+  N_("Synthesis Life Support (iron 2, nickel 1) - refills the oxygen"), N_("AFMU: repair life support"),
+  N_("Nearest station or carrier within the oxygen time"), N_("No way in time: the Fuel Rats come for oxygen too"),
+  N_("Oxygen timer showing? If yes: quit to the main menu now"), N_("Scoop star in reach"),
+  N_("Synthesis: FSD injection - a longer jump to a scoop star"), N_("Carrier nearby that can come"),
+  N_("Call the Fuel Rats (card below) - free, no strings"), N_("Do not jump with the FSD below 80 % unless you must"),
+  N_("AFMU: repair the frame shift drive"), N_("Synthesis: AFMU refill"), N_("Station or carrier with repair in reach")];
+const QRH_MARK = { ok: ["✓", "c-green"], bad: ["✗", "c-red"], open: ["○", "c-dim"] };
+// the server words its answers in English with numbers and names; each form
+// has its own translation here (names stay as the game writes them)
+const QRH_PAT = [
+  [/^(\d+) full-range jumps, reach (\d+) ly$/, (m) => t("{n} full-range jumps, reach {r} ly", { n: m[1], r: m[2] })],
+  [/^no known scoop star in reach \(~(\d+) % of arrival stars scoopable, seen (\d+)\)$/,
+    (m) => t("no known scoop star in reach (~{p} % of arrival stars scoopable, seen {n})", { p: m[1], n: m[2] })],
+  [/^scoop here: (.+)$/, (m) => t("scoop here: {s}", { s: m[1] })],
+  [/^AFMU (on|OFF), ammo (\d+), health (\d+) %$/, (m) => m[1] === "on" ? t("AFMU on, ammo {a}, health {h} %", { a: m[2], h: m[3] }) : t("AFMU OFF, ammo {a}, health {h} %", { a: m[2], h: m[3] })],
+  [/^repair controller fitted, (\d+) limpets$/, (m) => t("repair controller fitted, {n} limpets", { n: m[1] })],
+  [/^no repair limpet controller \((\d+) limpets\)$/, (m) => t("no repair limpet controller ({n} limpets)", { n: m[1] })],
+  [/^carrier (\d+) ly$/, (m) => t("carrier {d} ly", { d: m[1] })],
+  [/^station in (.+) (\d+) ly \((.+)\)$/, (m) => t("station in {s} {d} ly ({w})", { s: m[1], d: m[2], w: m[3] })],
+];
+const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
+  N_("no recipe for this made yet"), N_("nothing known nearby - ask online")];
+
+function qrhAnswer(text) {
+  return String(text || "").split(" · ").map((part) => {
+    for (const [re, f] of QRH_PAT) { const m = part.match(re); if (m) return f(m); }
+    return QRH_FIXED.includes(part) ? t(part) : part;
+  }).join(" · ");
+}
+
+// carriers near you at Spansh - only on this click, through the FIS's gateway
+// (the daily cap and the offline switch hold, as in CARRIER > carriers near me)
+let onlineHelp = "";
+async function askOnline() {
+  onlineHelp = t("asking Spansh ...");
+  render();
+  try {
+    const r = await postJSON("/api/carriers/nearby", {});
+    const list = (r.carriers || []).concat(r.rescue || []);
+    const c = list[0];
+    onlineHelp = c ? t("online: {n} carriers within {r} ly, nearest {d} ly", { n: list.length, r: r.radius || "?", d: fmt(c.distance, 0) })
+      : t("online: no carrier within {r} ly", { r: r.radius || "?" });
+  } catch (e) { onlineHelp = t("Online lookup failed: {e}", { e: e.message || e }); }
+  render();
+}
+const asked = new Set();              // checks whose answer was asked this session
+
+function qrhTicks(key) {
+  try { return JSON.parse(localStorage.getItem("fis.qrh." + key) || "[]"); } catch (e) { return []; }
+}
+
+function qrhTab(tb) {
+  const E = data.emergency;
+  const on = !!(E && E.active && E.active.length);
+  const b = tb("qrh", t("QRH") + (on ? " · " + E.active.length : ""));
+  const bl = blinkFor("ship-qrh", on, 6);
+  if (on) { b.classList.add("qrh-on"); if (bl) { b.classList.add("blink"); b.setAttribute("style", bl); } }
+  return b;
+}
+
+function qrhStep(L, s, ticks) {
+  const ticked = ticks.includes(s.id);
+  const box = el("input", { type: "checkbox", onchange: (e) => {
+    const cur = new Set(qrhTicks(L.key));
+    if (e.target.checked) cur.add(s.id); else cur.delete(s.id);
+    try { localStorage.setItem("fis.qrh." + L.key, JSON.stringify([...cur])); } catch (x) { /* private window */ }
+  } });
+  box.checked = ticked;
+  const a = s.answer, shown = a && asked.has(s.id);
+  const mark = QRH_MARK[shown ? a.state : "open"] || QRH_MARK.open;
+  const ask = s.check ? el("button", { class: "qrh-ask", text: "?", title: t("ask our data and write the answer into this line"),
+    onclick: async () => { asked.add(s.id); try { data = await getJSON("/api/shipstatus"); } catch (e) { /* keep the last */ } render(); } }) : null;
+  return el("div", { class: "qrh-step" + (ticked ? " done" : "") },
+    el("span", { class: "qrh-mark " + mark[1], text: mark[0] }), box, el("span", { class: "qrh-text", text: t(s.text) }), ask,
+    shown ? el("div", { class: "qrh-answer " + mark[1], text: "→ " + qrhAnswer(a.text) }) : null,
+    shown && s.check === "help" ? el("div", { class: "qrh-answer" },
+      el("button", { class: "qrh-ask", text: t("ask online (Spansh)"), title: t("one request through the FIS's gateway - daily cap and offline switch hold"),
+        onclick: askOnline }), onlineHelp ? el("span", { class: "c-cyan", text: " " + onlineHelp }) : null) : null);
+}
+
+function qrhView() {
+  const E = data.emergency;
+  if (!E) return frame(t("QRH"), "", el("div", { class: "c-dim", text: t("no data yet") }));
+  const out = [];
+  for (const L of E.lists) {
+    if (!L.active) { try { localStorage.removeItem("fis.qrh." + L.key); } catch (e) { /* private window */ } }
+    const ticks = qrhTicks(L.key);
+    out.push(frame(t(QRH_TITLE[L.key] || L.title), L.active ? t("ACTIVE") : t("standby"),
+      [...L.steps.map((s) => qrhStep(L, s, ticks)), L.key === "stranded" && E.rats ? ratsCard(true) : null],
+      { appear: false, kind: L.active ? "warn" : "", cls: "qrh-list" + (L.active ? " qrh-active" : " qrh-idle") }));
+  }
+  out.push(el("div", { class: "c-dim small", text: t("Lists of active emergencies come first and are marked. ? asks our own data (journal, plugin database) and writes the answer into the line. Ticks are kept until the emergency is over.") }));
+  return el("div", { class: "qrh-view" }, ...out);
+}
+
+// ------------------------------------------------------------ Fuel Rats (SG3, 5.2.0)
+// Only when truly stranded. Opens their page in your own browser; the FIS
+// sends nothing and fills in nothing - copy what their form asks.
+function ratsCard(inQrh) {
+  const R = data.emergency && data.emergency.rats;
+  if (!R) return null;
+  const copyRow = (label, val) => {
+    const b = el("button", { class: "hop-copy", text: "⧉", title: t("copy"), onclick: () => copyText(String(val ?? ""), b) });
+    return el("div", { class: "pl-line" }, b, el("span", { class: "c-dim", text: " " + label + ": " }), el("span", { class: "c-cyan", text: String(val ?? "?") }));
+  };
+  const extra = [R.fuel_t != null ? t("fuel {f} t", { f: fmt(R.fuel_t, 2) }) : null,
+    R.nearest_system_ly != null ? t("nearest known system {d} ly", { d: fmt(R.nearest_system_ly, 1) }) : t("no known system nearby"),
+    R.carrier_ly != null ? t("carrier {d} ly", { d: fmt(R.carrier_ly, 0) }) : t("no carrier known nearby")].filter(Boolean).join(" · ");
+  const body = [
+    el("div", { class: "c-red", text: t("No jump left and no scoop star in reach. The Fuel Rats bring fuel for free.") }),
+    el("div", { class: "c-amber", text: t("Is an oxygen timer showing in the top right? If yes: quit to the main menu NOW, then call them.") }),
+    copyRow(t("CMDR name"), R.cmdr), copyRow(t("System name"), R.system), copyRow(t("Platform"), R.platform),
+    copyRow(t("For the chat"), extra),
+    el("button", { class: "rats-open", text: t("Open fuelrats.com - I need fuel"), onclick: () => window.open(R.url, "_blank", "noopener") }),
+    el("div", { class: "c-dim small", text: t("Opens their page in your browser. The FIS sends nothing and fills in nothing - paste the lines above into their form.") }),
+  ];
+  return inQrh ? el("div", { class: "rats-card" }, ...body) : frame(t("FUEL RATS"), t("stranded"), body, { appear: false, kind: "warn", cls: "rats-card" });
 }
 
 // 5.0: where the exploration data can be sold - a station only takes systems

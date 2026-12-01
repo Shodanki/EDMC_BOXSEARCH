@@ -753,6 +753,20 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .sh-sold { margin-top: 4px; color: var(--cyan); }
 .hop-row { padding: 2px 0; overflow-wrap: anywhere; }
 .hop-copy { padding: 0 6px; margin-right: 2px; }
+/* SG4 (5.2.0): QRH emergency checklists - marked only while the emergency lasts */
+.kc-tabs button.qrh-on { color: var(--red); border-color: var(--red); }
+.qrh-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; align-items: start; }
+.qrh-view > .small { grid-column: 1 / -1; }
+.qrh-idle { opacity: .6; }
+.qrh-active { box-shadow: 0 0 0 1px rgba(var(--red-rgb), .5) inset; }
+.qrh-step { display: grid; grid-template-columns: 1.2em auto 1fr auto; gap: 6px; align-items: start; padding: 3px 0; border-bottom: 1px dashed rgba(var(--cyan-rgb), .12); }
+.qrh-step.done .qrh-text { color: var(--dim); text-decoration: line-through; }
+.qrh-step input { margin: 2px 0 0; }
+.qrh-ask { padding: 0 7px; }
+.qrh-answer { grid-column: 3 / -1; font-size: .92em; }
+/* SG3 (5.2.0): Fuel Rats card - only when stranded */
+.rats-card .pl-line { margin: 2px 0; }
+.rats-open { margin: 8px 0 4px; color: var(--red); border-color: var(--red); }
 .sh-unlogged { margin-top: 6px; padding: 4px 6px; border-left: 2px solid var(--amber); }
 .sh-caps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
 .sh-lost-row { display: grid; grid-template-columns: 30px minmax(0, 1.4fr) 80px 90px minmax(0, 2fr); gap: 8px;

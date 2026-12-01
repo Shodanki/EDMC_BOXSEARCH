@@ -1,0 +1,276 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+SG4 (5.2.0, user 29.11.2026): emergency checklists (QRH) for FIS > SHIP, and
+SG3: the Fuel Rats card when the ship is truly stranded.
+
+Like an airliner's quick reference handbook: one short checklist per common
+emergency - fuel low, hull or modules damaged, life support off / canopy
+cracked, stranded (no jump left), FSD damaged. The means on board come
+first, then a jump to a star, carrier, station or settlement. Each check
+carries the answer from our own data, written into its line when asked:
+
+* jumps left and the nearest scoop star (SG2, fuelsafety);
+* carriers and stations nearby - the journal and the plugin database first;
+  online only on a click, through the gateway (carriers near me, Spansh);
+* AFMU on board, switched on, its health and ammunition;
+* repair limpets: the controller and the limpets in the hold;
+* what can be synthesised from the materials on board - the commander's own
+  recipes, plus "Life Support Basic" (iron 2, nickel 1), confirmed in the
+  journal on 29.11.2026. No other grade of it was ever seen, none is guessed.
+
+A list is "active" only while its emergency lasts; the FIS marks it then.
+
+SG3: only when no jump is left and no scoop star is in reach, a card with
+what the Fuel Rats' form asks (CMDR name, system name as in the game,
+platform PC, the oxygen timer) plus fuel, the nearest known system and a
+carrier nearby. The FIS only opens https://fuelrats.com/i-need-fuel in the
+commander's own browser - it sends nothing and fills in nothing.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional, Tuple
+
+from .synthesis import CONFIRMED_SHIP     # Life Support Basic, confirmed 29.11.2026
+
+__all__ = ["CONFIRMED_SHIP", "FUEL_RATS_URL", "build", "collect", "help_nearby", "synth_rows"]
+
+FUEL_RATS_URL = "https://fuelrats.com/i-need-fuel"
+HULL_LOW = 0.5
+FSD_LOW = 0.8
+LISTS = ("fuel", "damage", "life", "stranded", "fsd")
+SYNTH_FOR = {
+    "fuel": ("fsd ",),
+    "damage": ("module repair", "limpet"),
+    "life": ("life support",),
+    "stranded": ("fsd ",),
+    "fsd": ("module repair",),
+}
+
+
+def _items(lo: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [m for m in (lo or {}).get("Modules") or [] if m.get("Item")]
+
+
+def afmu(lo: Dict[str, Any]) -> Dict[str, Any]:
+    """The auto field-maintenance unit: present, on, health, ammunition."""
+    ms = [m for m in _items(lo) if "int_repairer" in m["Item"].lower()]
+    if not ms:
+        return {"state": "bad", "text": "no AFMU fitted", "have": False}
+    m = ms[0]
+    ammo = (m.get("AmmoInClip") or 0) + (m.get("AmmoInHopper") or 0)
+    on = m.get("On", True)
+    ok = on and ammo > 0 and (m.get("Health") or 0) > 0
+    return {"state": "ok" if ok else "bad", "have": True, "on": on, "ammo": ammo,
+            "health": m.get("Health"),
+            "text": "AFMU %s, ammo %d, health %.0f %%" % ("on" if on else "OFF", ammo, 100 * (m.get("Health") or 0))}
+
+
+def limpets(lo: Dict[str, Any], n_limpets: Optional[int]) -> Dict[str, Any]:
+    """Repair limpet controller and the limpets in the hold."""
+    ctl = any("dronecontrol_repair" in m["Item"].lower() for m in _items(lo))
+    n = int(n_limpets or 0)
+    if not ctl:
+        return {"state": "bad", "text": "no repair limpet controller (%d limpets)" % n}
+    return {"state": "ok" if n else "bad", "text": "repair controller fitted, %d limpets" % n}
+
+
+def synth_rows(recipes: List[Dict[str, Any]], have: Dict[str, int]) -> List[Dict[str, Any]]:
+    """The ship's recipes with how often each can be made now; the confirmed
+    Life Support Basic added when the commander's journal window lacks it."""
+    rows = [{"name": r["name"], "can": r.get("can"),
+             "materials": [(m["key"], m["need"]) for m in r.get("materials") or []]} for r in recipes or []]
+    known = {r["name"].lower() for r in rows}
+    for key, (name, mats) in CONFIRMED_SHIP.items():
+        if key not in known:
+            can = min(int(have.get(k, 0) or 0) // n for k, n in mats)
+            rows.append({"name": name, "can": can, "materials": list(mats), "confirmed": True})
+    return rows
+
+
+def _synth_check(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
+    """Which of the useful recipes can be made now."""
+    pick = [r for r in rows if any(r["name"].lower().startswith(p) for p in SYNTH_FOR[key])]
+    if not pick:
+        return {"state": "open", "text": "no recipe for this made yet"}
+    can = [r for r in pick if r.get("can")]
+    txt = " · ".join("%s %s" % (r["name"], ("×%d" % r["can"]) if r.get("can") else "–") for r in pick)
+    return {"state": "ok" if can else "bad", "text": txt}
+
+
+def help_nearby(evs: List[Dict[str, Any]], pos: Optional[List[float]],
+                own_carrier: Optional[Tuple[float, float, float]]) -> Dict[str, Any]:
+    """The nearest carrier and the nearest station with repair, refuel or
+    rearm that the journal knows (docked there before), with distances."""
+    from .carriers import known_carriers
+    syspos: Dict[Any, Tuple[float, ...]] = {}
+    best: Optional[Tuple[float, str, List[str]]] = None
+    for e in evs:
+        if e.get("StarPos") and e.get("SystemAddress") is not None:
+            syspos[e["SystemAddress"]] = tuple(e["StarPos"])
+        if e.get("event") == "Docked" and e.get("StationType") not in ("FleetCarrier", None) and pos:
+            p = syspos.get(e.get("SystemAddress"))
+            srv = [s for s in ("repair", "refuel", "rearm") if s in (e.get("StationServices") or [])]
+            if p and srv:
+                d = math.dist(pos, p)
+                if best is None or d < best[0]:
+                    best = (d, e.get("StarSystem") or "?", srv)
+    cars = [tuple(c["pos"]) for c in known_carriers(evs).values() if c.get("pos")]
+    if own_carrier:
+        cars.append(tuple(own_carrier))
+    c_ly = min((math.dist(pos, c) for c in cars), default=None) if pos else None
+    out: Dict[str, Any] = {"carrier_ly": round(c_ly, 1) if c_ly is not None else None, "station": None}
+    if best:
+        out["station"] = {"system": best[1], "ly": round(best[0], 1), "services": best[2]}
+    bits = []
+    if c_ly is not None:
+        bits.append("carrier %.0f ly" % c_ly)
+    if best:
+        bits.append("station in %s %.0f ly (%s)" % (best[1], best[0], ", ".join(best[2])))
+    out["state"] = "ok" if (c_ly is not None and c_ly <= 500) or (best and best[0] <= 500) else "bad"
+    out["text"] = " · ".join(bits) or "nothing known nearby - ask online"
+    return out
+
+
+def _fuel_checks(fs: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The answers about fuel: jumps left and the nearest scoop star."""
+    jl, near = fs.get("jumps_left"), fs.get("near")
+    jumps = {"state": "open", "text": "no fuel data yet"} if jl is None else {
+        "state": "ok" if jl >= 1 else "bad",
+        "text": "%d full-range jumps, reach %.0f ly" % (jl, fs.get("reach_ly") or 0)}
+    if near:
+        scoop = {"state": "ok", "text": "%s (%s) %.1f ly" % (near["name"], near.get("star_class") or "?", near["dist"])
+                 if near["dist"] >= 0.05 else "scoop here: %s (%s)" % (near["name"], near.get("star_class") or "?")}
+    else:
+        est = fs.get("est")
+        scoop = {"state": "bad", "text": "no known scoop star in reach" + (
+            " (~%.0f %% of arrival stars scoopable, seen %d)" % (100 * est["p"], est["n"]) if est else "")}
+    return {"jumps": jumps, "scoop": scoop}
+
+
+STEPS = {
+    "fuel": [("fuel.1", "Stop jumping at full range - shorter hops burn far less", None),
+             ("fuel.2", "Jumps left", "jumps"),
+             ("fuel.3", "Nearest scoop star in reach - plot to it", "scoop"),
+             ("fuel.4", "Fuel scoop fitted and on; approach to 50-80 % heat", None),
+             ("fuel.5", "Carrier or station nearby", "help")],
+    "damage": [("damage.1", "Leave danger, drop out of combat; shields up", None),
+               ("damage.2", "AFMU on board and working - repair the worst module first", "afmu"),
+               ("damage.3", "Repair limpets for the hull", "limpets"),
+               ("damage.4", "Synthesis: AFMU refill, limpets", "synth"),
+               ("damage.5", "Carrier or station with repair", "help")],
+    "life": [("life.1", "Helmet on - watch the oxygen timer", None),
+             ("life.2", "Synthesis Life Support (iron 2, nickel 1) - refills the oxygen", "synth"),
+             ("life.3", "AFMU: repair life support", "afmu"),
+             ("life.4", "Nearest station or carrier within the oxygen time", "help"),
+             ("life.5", "No way in time: the Fuel Rats come for oxygen too", None)],
+    "stranded": [("stranded.1", "Oxygen timer showing? If yes: quit to the main menu now", None),
+                 ("stranded.2", "Jumps left", "jumps"),
+                 ("stranded.3", "Scoop star in reach", "scoop"),
+                 ("stranded.4", "Synthesis: FSD injection - a longer jump to a scoop star", "synth"),
+                 ("stranded.5", "Carrier nearby that can come", "help"),
+                 ("stranded.6", "Call the Fuel Rats (card below) - free, no strings", None)],
+    "fsd": [("fsd.1", "Do not jump with the FSD below 80 % unless you must", None),
+            ("fsd.2", "AFMU: repair the frame shift drive", "afmu"),
+            ("fsd.3", "Synthesis: AFMU refill", "synth"),
+            ("fsd.4", "Station or carrier with repair in reach", "help")],
+}
+
+TITLES = {"fuel": "FUEL LOW", "damage": "HULL / MODULES DAMAGED", "life": "LIFE SUPPORT OFF / CANOPY",
+          "stranded": "STRANDED - NO JUMP LEFT", "fsd": "FSD DAMAGED"}
+
+
+def _active(ship: Dict[str, Any], fs: Dict[str, Any], lo: Dict[str, Any], stranded: bool) -> Dict[str, bool]:
+    """Which emergencies are on now."""
+    lamps = {p["key"]: p["on"] for p in ship.get("panel") or []}
+    hull = (ship.get("ship") or {}).get("hull")
+    fsd = [m for m in _items(lo) if m.get("Slot") == "FrameShiftDrive"]
+    return {
+        "fuel": bool(fs.get("level")) or bool(lamps.get("low_fuel")),
+        "damage": (hull is not None and hull < HULL_LOW) or bool(lamps.get("hull_crit")),
+        "life": bool(lamps.get("life_support") or lamps.get("canopy") or lamps.get("oxygen")),
+        "stranded": stranded,
+        "fsd": bool(fsd) and (fsd[0].get("Health") if fsd[0].get("Health") is not None else 1.0) < FSD_LOW,
+    }
+
+
+def _rats(live: Dict[str, Any], cmdr: Optional[str], fs: Dict[str, Any],
+          helpn: Dict[str, Any], near_sys: Optional[float]) -> Dict[str, Any]:
+    """SG3: what the Fuel Rats' form and chat want to know."""
+    fuel = (live.get("fuel") or {})
+    return {"url": FUEL_RATS_URL, "cmdr": cmdr, "system": (live.get("system") or {}).get("name"),
+            "platform": "PC", "fuel_t": fuel.get("main"), "reservoir_t": fuel.get("reservoir"),
+            "nearest_system_ly": near_sys, "carrier_ly": helpn.get("carrier_ly")}
+
+
+def build(ship: Dict[str, Any], live: Dict[str, Any], fs: Dict[str, Any], lo: Dict[str, Any],
+          recipes: List[Dict[str, Any]], have: Dict[str, int], helpn: Dict[str, Any],
+          cmdr: Optional[str] = None, near_sys: Optional[float] = None) -> Dict[str, Any]:
+    """{active: [...], stranded, lists: [{key, title, active, steps: [{id,
+    text, check, answer}]}], rats (only when stranded)}."""
+    stranded = fs.get("jumps_left") == 0 and not fs.get("near")
+    act = _active(ship, fs, lo, stranded)
+    rows = synth_rows(recipes, have)
+    answers = dict(_fuel_checks(fs), afmu=afmu(lo), help=helpn,
+                   limpets=limpets(lo, ((ship.get("logistics") or {}).get("limpets"))))
+    lists = []
+    for key in LISTS:
+        steps = []
+        for sid, text, check in STEPS[key]:
+            ans = _synth_check(rows, key) if check == "synth" else answers.get(check) if check else None
+            steps.append({"id": sid, "text": text, "check": check,
+                          "answer": {"state": ans.get("state"), "text": ans.get("text")} if ans else None})
+        lists.append({"key": key, "title": TITLES[key], "active": act[key], "steps": steps})
+    lists.sort(key=lambda x: not x["active"])          # the active ones first, order kept
+    out = {"active": [k for k in LISTS if act[k]], "stranded": stranded, "lists": lists}
+    if stranded:
+        out["rats"] = _rats(live, cmdr, fs, helpn, near_sys)
+    return out
+
+
+def _own_carrier(db: Any) -> Optional[Tuple[float, float, float]]:
+    """The own carrier's position from the plugin database, or None."""
+    try:
+        r = db.one("SELECT v FROM meta WHERE k='carrier_pos'") if db.has_table("meta") else None
+        if r and r[0]:
+            x, y, z = (float(v) for v in str(r[0]).split(","))
+            return (x, y, z)
+    except (ValueError, TypeError):
+        pass
+    return None
+
+
+def _nearest_system(db: Any, pos: Optional[List[float]], here: Optional[str], r: float = 200.0) -> Optional[float]:
+    """Light years to the nearest other system the plugin database knows."""
+    if not pos or db is None or not db.exists:
+        return None
+    x, y, z = pos
+    rows = db.query("SELECT name, x, y, z FROM systems WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ? "
+                    "AND z BETWEEN ? AND ? AND x IS NOT NULL", (x - r, x + r, y - r, y + r, z - r, z + r))
+    ds = [math.dist(pos, (w[1], w[2], w[3])) for w in rows if str(w[0]).lower() != str(here or "").lower()]
+    ds = [d for d in ds if d >= 0.05]
+    return round(min(ds), 1) if ds else None
+
+
+def collect(db: Any, archive: Any, live: Dict[str, Any], ship: Dict[str, Any]) -> Dict[str, Any]:
+    """build() with the FIS's data: fuel safety, the loadout, the ship's own
+    recipes (ship["synthesis"]) and the stock, help nearby, the commander."""
+    from .fuelsafety import fuel_safety
+    from .materials import stock
+    evs = archive.events()
+    fs = fuel_safety(db, live)
+    lo = live.get("loadout") or archive.current_loadout() or {}
+    recipes = (ship.get("synthesis") or {}).get("recipes") or []
+    cur = live.get("system") or {}
+    helpn = help_nearby(evs, cur.get("pos"), _own_carrier(db) if db is not None else None)
+    try:
+        cmdr = archive.commander()[1]
+    except Exception:
+        cmdr = None
+    return build(ship, live, fs, lo, recipes, stock(evs)["have"], helpn, cmdr,
+                 _nearest_system(db, cur.get("pos"), cur.get("name")))
