@@ -78,6 +78,22 @@ def level_before(name: str, pos: Optional[Any]) -> str:
     return shells.info_level(srcs, pos, regions)[0]
 
 
+def star_class_before(entry: Dict[str, Any]) -> Optional[str]:
+    """
+    The arrival star's class for the prediction (call under ST.lock).
+
+    5.1.1 (re-audit 01.12.): FSDJump carries no StarClass - the journal
+    names it in StartJump just before, which the database has stored. All
+    21 predictions kept until 29.11. had no star, so the kept odds came from
+    a broader cell than the briefing's (which reads the same stored class):
+    4 % kept against 21 % for a brown dwarf on 28.11.
+    """
+    if entry.get("StarClass"):
+        return entry["StarClass"]
+    row = ST.db.system(entry.get("StarSystem") or "")
+    return (row["star_class"] or None) if row is not None else None
+
+
 def keep_prediction(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """Work out and keep the prediction of one first arrival; returns it
     (None when nothing was kept). Never raises."""
@@ -89,7 +105,7 @@ def keep_prediction(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             level = level_before(name, pos)
             m = findodds.model(lambda q, a: ST.db.cx.execute(q, a).fetchall(), skip=(fid, sid))
             ST.find_model = m             # FX5: the briefing's odds (a first visit is not settled yet)
-            pred = m.predict(name, entry.get("StarClass"), level, pos[1] if pos else None)
+            pred = m.predict(name, star_class_before(entry), level, pos[1] if pos else None)
             kept = ST.db.keep_find_prediction(fid, sid, entry.get("timestamp") or "", name, pred)
         if kept:
             logger.info("find odds | %s: %.0f %% (%.0f-%.0f %%, %s, from %d visits)", name, 100 * pred["p"],
