@@ -1,0 +1,242 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+SG2 (5.2.0, user 29.11.2026): fuel safety - the nearest scoop star.
+
+Three steps, all read and display only:
+
+1. At 5 full-range jumps left or fewer (deepspace.FuelState, the
+   commander's own fitted burn curve and mass) the overlay warns: "fuel low,
+   ~5 jumps, nearest scoop star X in n ly". The line stands out for a few
+   seconds when it starts (it alternates colour), then stays steady.
+2. At 2 jumps or fewer the flight target becomes a fuel stop: the nearest
+   scoopable star that the fuel still reaches, with its reason.
+3. A button copies that star's name to the clipboard - for the galaxy
+   map's search. Nothing is sent to the game.
+
+Where the star class comes from (local only, nothing online):
+
+* the plugin database - ``systems.star_class`` (FSDJump/StartJump,
+  FSDTarget and NavRoute.json's StarClass, all from the journal) and the
+  arrival star's scan (``bodies.star_type`` at 0 ls);
+* EDDiscovery's ``EDDSystem.sqlite`` has no star class we can rely on: its
+  SystemTable carries an ``info`` column whose meaning is not documented,
+  and its values do not follow the galaxy's star mix (checked 01.12.2026),
+  so it is not used;
+* where nothing is known: the share of scoopable arrival stars the plugin
+  has seen per mass code (id64 & 7), shown with "~" and "seen n".
+
+Standard library only; the FIS imports this module too.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+if __package__:
+    from .deepspace import is_scoopable
+else:                                      # run on its own / from the FIS
+    from deepspace import is_scoopable  # type: ignore
+
+Line = Tuple[str, str]
+
+WARN_JUMPS = 5            # overlay warning from here on
+STOP_JUMPS = 2            # the flight target becomes a fuel stop
+ONSET_S = 10.0            # s the warning stands out after it starts
+NEAR_R = 250.0            # ly searched at most around the ship
+AMBER, RED, DIM = "#FFB000", "#FF4040", "#9A8A70"
+IN_SHIP, DOCKED, LANDED = 1 << 24, 1 << 0, 1 << 1
+
+__all__ = ["WARN_JUMPS", "STOP_JUMPS", "level_of", "one_jump_reach", "safe_range",
+           "scoop_rows", "nearest_scoop", "masscode_share", "estimate_here", "FuelWatch",
+           "fuel_stop", "overlay_lines"]
+
+_SQL_SYS = ("SELECT name, id64, x, y, z, star_class FROM systems WHERE star_class IS NOT NULL "
+            "AND star_class != '' AND x BETWEEN ? AND ? AND y BETWEEN ? AND ? AND z BETWEEN ? AND ?")
+_SQL_STAR = ("SELECT s.name, s.id64, s.x, s.y, s.z, b.star_type star_class FROM bodies b "
+             "JOIN systems s ON s.id64 = b.sys_id64 WHERE b.kind = 'Star' AND b.star_type IS NOT NULL "
+             "AND IFNULL(b.arrival_ls, 0) < 0.01 AND s.x BETWEEN ? AND ? AND s.y BETWEEN ? AND ? "
+             "AND s.z BETWEEN ? AND ?")
+
+
+def level_of(jumps_left: Optional[int]) -> Optional[str]:
+    """None, "low" (<= WARN_JUMPS) or "critical" (<= STOP_JUMPS)."""
+    if jumps_left is None:
+        return None
+    if jumps_left <= STOP_JUMPS:
+        return "critical"
+    if jumps_left <= WARN_JUMPS:
+        return "low"
+    return None
+
+
+def one_jump_reach(fs: Any, steps: int = 24) -> float:
+    """The longest single jump the fuel in the tank still pays for, up to
+    the ship's maximum range (bisection on the fitted burn curve)."""
+    top = float(getattr(fs, "max_jump", 0.0) or 0.0)
+    level = float(getattr(fs, "level", 0.0) or 0.0)
+    if top <= 0 or level <= 0:
+        return 0.0
+    c = fs.cost_of(top)
+    if c is not None and c <= level:
+        return top
+    lo, hi = 0.0, top
+    for _ in range(steps):
+        mid = (lo + hi) / 2.0
+        cm = fs.cost_of(mid)
+        if cm is not None and cm <= level:
+            lo = mid
+        else:
+            hi = mid
+    return lo
+
+
+def safe_range(fs: Any) -> float:
+    """Light years the fuel still carries: the full-range jumps left times
+    the range, or - with less than one full jump - the one shorter jump."""
+    j = fs.jumps_left
+    if j:
+        return j * float(fs.max_jump)
+    return one_jump_reach(fs)
+
+
+def scoop_rows(cx: Any, pos: Sequence[float], radius: float = NEAR_R) -> List[Dict[str, Any]]:
+    """Systems with a known arrival star class in the cube around pos, from
+    the plugin database (cx: a sqlite3 connection or anything with an
+    execute returning rows). One row per name; the journal's own class
+    first, the arrival star's scan where that is missing."""
+    x, y, z = (float(v) for v in pos)
+    args = (x - radius, x + radius, y - radius, y + radius, z - radius, z + radius)
+    out: Dict[str, Dict[str, Any]] = {}
+    for sql, src in ((_SQL_SYS, "journal"), (_SQL_STAR, "scan")):
+        try:
+            rows = cx.execute(sql, args).fetchall()
+        except Exception:                  # an older database without the column
+            continue
+        for r in rows:
+            name = r[0]
+            if not name or r[2] is None or name.lower() in out:
+                continue
+            out[name.lower()] = {"name": name, "id64": r[1], "x": r[2], "y": r[3], "z": r[4],
+                                 "star_class": r[5], "source": src}
+    return list(out.values())
+
+
+def nearest_scoop(rows: Iterable[Dict[str, Any]], pos: Sequence[float],
+                  reach: float) -> Optional[Dict[str, Any]]:
+    """The nearest scoopable system within reach (ly), with its distance,
+    or None. Distance 0 means: you are at one - scoop here."""
+    best: Optional[Dict[str, Any]] = None
+    for r in rows:
+        if not is_scoopable(r.get("star_class")):
+            continue
+        d = math.dist(tuple(pos), (r["x"], r["y"], r["z"]))
+        if d > reach + 1e-6:
+            continue
+        if best is None or d < best["dist"]:
+            best = dict(r, dist=round(d, 2))
+    return best
+
+
+def masscode_share(rows: Iterable[Tuple[Any, Any]]) -> Dict[int, Tuple[int, int]]:
+    """Per mass code: (scoopable, seen) over (id64, star class) pairs the
+    plugin knows - the "~" when nothing near is known."""
+    out: Dict[int, List[int]] = {}
+    for id64, sc in rows:
+        if not id64 or not sc:
+            continue
+        mc = int(id64) & 7
+        cell = out.setdefault(mc, [0, 0])
+        cell[1] += 1
+        cell[0] += 1 if is_scoopable(sc) else 0
+    return {k: (v[0], v[1]) for k, v in out.items()}
+
+
+def estimate_here(share: Dict[int, Tuple[int, int]], mc: Optional[int]) -> Optional[Dict[str, Any]]:
+    """{p, n, mc} - the learnt share of scoopable arrival stars at that mass
+    code (or over all, when that code was never seen), None without data."""
+    if mc is not None and share.get(mc, (0, 0))[1] >= 5:
+        k, n = share[mc]
+    else:
+        k = sum(v[0] for v in share.values())
+        n = sum(v[1] for v in share.values())
+        mc = None
+    if n <= 0:
+        return None
+    return {"p": k / float(n), "n": n, "mc": mc}
+
+
+def fuel_stop(jumps_left: Optional[int], near: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Step 2: at STOP_JUMPS or fewer, the nearest reachable scoop star as
+    the fuel stop {name, dist, star_class, reason}; None otherwise or when
+    you are at one already."""
+    if level_of(jumps_left) != "critical" or not near or near["dist"] < 0.05:
+        return None
+    return {"name": near["name"], "dist": near["dist"], "star_class": near.get("star_class"),
+            "reason": "fuel stop: %d full-range jump%s left, nearest scoop star (%s)" % (
+                jumps_left, "" if jumps_left == 1 else "s", near.get("star_class") or "?")}
+
+
+def _where(near: Optional[Dict[str, Any]], est: Optional[Dict[str, Any]]) -> str:
+    """The second half of the warning: where to scoop."""
+    if near and near["dist"] < 0.05:
+        return "SCOOP HERE"
+    if near:
+        return "SCOOP %s %.0f LY" % (near["name"], near["dist"])
+    if est:
+        return "NO KNOWN SCOOP STAR ~%.0f%% (%d)" % (100 * est["p"], est["n"])
+    return "NO KNOWN SCOOP STAR"
+
+
+def overlay_lines(level: Optional[str], jumps_left: Optional[int], near: Optional[Dict[str, Any]],
+                  est: Optional[Dict[str, Any]], flags: Any, onset_age: float) -> List[Line]:
+    """The overlay's fuel line: amber when low, red when critical; in the
+    ship and away from a pad only. In the first ONSET_S seconds the colour
+    alternates every second (the only blinking), then it stays."""
+    try:
+        flags = int(flags or 0)
+    except (TypeError, ValueError):
+        return []
+    if level is None or not flags & IN_SHIP or flags & (DOCKED | LANDED):
+        return []
+    head = "FUEL CRITICAL %d JUMP%s" % (jumps_left, "" if jumps_left == 1 else "S") \
+        if level == "critical" else "FUEL LOW ~%d JUMPS" % jumps_left
+    col = RED if level == "critical" else AMBER
+    if 0 <= onset_age < ONSET_S and int(onset_age) % 2 == 1:
+        col = DIM
+    return [(("%s - %s" % (head, _where(near, est)))[:44], col)]
+
+
+class FuelWatch:
+    """What the plugin knows between two checks: the level, when it began,
+    and the nearest scoop star the last background check found."""
+
+    def __init__(self) -> None:
+        self.level: Optional[str] = None
+        self.since = 0.0
+        self.near: Optional[Dict[str, Any]] = None
+        self.est: Optional[Dict[str, Any]] = None
+        self.pos: Optional[Tuple[float, float, float]] = None
+
+    def update(self, jumps_left: Optional[int], now: float) -> bool:
+        """Note the level; True when it just got worse (the onset)."""
+        lvl = level_of(jumps_left)
+        rank = {None: 0, "low": 1, "critical": 2}
+        worse = rank[lvl] > rank[self.level]
+        if worse:
+            self.since = now
+        self.level = lvl
+        return worse
+
+    def lines(self, jumps_left: Optional[int], flags: Any, now: float) -> List[Line]:
+        """The overlay line for this moment."""
+        self.update(jumps_left, now)
+        return overlay_lines(self.level, jumps_left, self.near, self.est, flags, now - self.since)
+
+    def stop(self, jumps_left: Optional[int]) -> Optional[Dict[str, Any]]:
+        """The fuel stop now, if any."""
+        return fuel_stop(jumps_left, self.near)

@@ -78,6 +78,7 @@ def plugin():
         p.bodyvalue = _optional("bodyvalue")       # plugin 4.12+: what exploration data is worth (B6)
         p.findodds = _optional("findodds")         # plugin 5.0+: chance of a find, V0 (FX3)
         p.callcount = _optional("callcount")       # plugin 5.1+: the FIS's own online requests (A4)
+        p.fuelsafe = _optional("fuelsafe")         # plugin 5.2+: nearest scoop star, fuel stop (SG2)
         _plugin = p
     return _plugin
 

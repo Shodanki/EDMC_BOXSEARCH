@@ -88,7 +88,21 @@ def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT) -> Dict[str
                      "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"])})
     rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), LEVEL_RANK.get(h["level"], 9), h["ly"]))
     out.update(rows=rows[:limit], total=len(rows), boxels=_boxels(db, pos, rng, near))
+    _fuel_stop(db, live or {}, out)
     return out
+
+
+def _fuel_stop(db: Any, live: Dict[str, Any], out: Dict[str, Any]) -> None:
+    """SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first."""
+    from .fuelsafety import fuel_safety
+    try:
+        fs = fuel_safety(db, live)
+    except Exception:            # never lose the list over the fuel check
+        return
+    if fs.get("stop"):
+        out["fuel_stop"] = fs["stop"]
+    if fs.get("level"):
+        out["fuel"] = {k: fs.get(k) for k in ("level", "jumps_left", "reach_ly", "near", "est")}
 
 
 def _boxels(db: Any, pos: List[float], rng: float, near: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

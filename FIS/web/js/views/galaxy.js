@@ -534,9 +534,26 @@ function hopFrame() {
       el("span", { class: "c-dim", text: " · " + t("centre ~{d} ly (±{h})", { d: fmt(b.ly, 0), h: fmt(b.half, 0) })
         + " · " + (b.known ? t("{n} known", { n: b.known }) : t("none known")) }));
   });
+  // SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first
+  const fuel = [];
+  if (hop.fuel_stop) {
+    const fsb = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
+      onclick: () => copyText(hop.fuel_stop.name, fsb) });
+    fuel.push(el("div", { class: "hop-row c-red" }, fsb, el("span", { class: "c-red", text: " " + t("FUEL STOP") + " " + hop.fuel_stop.name }),
+      el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · " + (hop.fuel_stop.star_class || "?")
+        + " · " + t("full-range jumps left: {n}", { n: hop.fuel.jumps_left }) })));
+  } else if (hop.fuel) {
+    const f = hop.fuel;
+    fuel.push(el("div", { class: f.level === "critical" ? "c-red" : "c-amber",
+      text: (f.level === "critical" ? t("FUEL CRITICAL") : t("FUEL LOW")) + " · " + t("full-range jumps left: {n}", { n: f.jumps_left }) + " · "
+        + (f.near ? t("scoop star {s} in {d} ly", { s: f.near.name, d: fmt(f.near.dist, 1) })
+          : f.est ? t("no known scoop star - ~{p} % scoopable here (seen {n})", { p: Math.round(100 * f.est.p), n: f.est.n })
+            : t("no known scoop star")) }));
+  }
   const why = { "no position": N_("no position yet"), "no range": N_("jump range not known yet (Loadout)") }[hop.why];
   const tag = hop.range_ly ? t("within {r} ly", { r: fmt(hop.range_ly, 1) }) : "";
   return frame(t("NEXT HOP"), tag, [
+    ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
     ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
     el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, best chance of a find first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump; ~ = position estimated from the name.") }),

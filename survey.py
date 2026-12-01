@@ -28,6 +28,7 @@ from . import journalscan
 from . import learnreset
 from . import eddhistory
 from . import findlog
+from . import fuelguard
 from . import miningstat
 from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Target, bundled_probe_prefix, set_origin
 from .deepspace import best_staging, staging_lines
@@ -547,7 +548,11 @@ def _stop_survey() -> None:
 # ============================================================================
 
 def current_flight() -> Optional[Target]:
-    """The head of the flight queue, or None."""
+    """The head of the flight queue, or None. SG2 (5.2.0): at 2 jumps of
+    fuel or fewer the fuel stop comes first, survey or not."""
+    stop = fuelguard.stop_target()
+    if stop is not None:
+        return stop
     return ST.flight[0] if ST.flight else None
 
 

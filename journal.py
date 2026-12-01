@@ -24,6 +24,7 @@ from . import journalgap
 from . import journalscan
 from . import lifesupport
 from . import rebuywarn
+from . import fuelguard
 from . import miningstat
 from . import overlay
 from . import shipstate
@@ -267,6 +268,7 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         survey._resort_queues()
         uithread._ui(survey._copy_flight)
     eddcheck.backfill()                  # FX4: once per session, local
+    fuelguard.request()                  # SG2: the nearest scoop star, in its own thread
     findlog.warm()                       # FX5: the briefing's find odds
     if ev == "FSDJump":
         cockpit._overlay_briefing("arrival", ST.cur_system, ST.cur_id64,
@@ -315,6 +317,7 @@ def _on_loadout(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
     mj = entry.get("MaxJumpRange")
     if mj:
         ST.max_jump = float(mj)
+    fuelguard.request()                  # SG2: another ship, another reach
 
 
 def _on_startup(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
@@ -748,6 +751,8 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
         return
     try:
         lines: List[Any] = _life_lines(entry, time.time()) if ov.enabled else []
+        if not lines and ov.enabled:
+            lines = fuelguard.lines(entry.get("Flags"))      # SG2: fuel low / critical
         if not lines and ov.enabled and cfg_bool(CFG["overlay_suit"], True):
             lines = _SUIT.feed(time.time(), entry.get("Flags2"), entry.get("Health"), entry.get("Temperature"))
         if not lines and ov.enabled and cfg_bool(CFG["overlay_state"], True):

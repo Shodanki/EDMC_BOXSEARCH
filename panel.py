@@ -27,6 +27,7 @@ from .state import CFG, KIND_SHORT, RADIUS_CHOICES, ST, cfg_bool, cfg_int, cfg_s
 from . import cockpit
 from . import cockpitinfo
 from . import fislaunch
+from . import fuelguard
 from . import miningwin
 from . import probewin
 from . import routewin
@@ -159,8 +160,10 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
     _lbl_route = tk.Label(_frame, textvariable=_v_route, anchor=tk.W,
                           justify=tk.LEFT)
     _lbl_route.grid(row=5, column=0, columnspan=2, sticky=tk.EW)
-    _lbl_fuel = tk.Label(_frame, textvariable=_v_fuel, anchor=tk.W)
+    _lbl_fuel = tk.Frame(_frame)                 # SG2: the fuel line and its scoop button
     _lbl_fuel.grid(row=6, column=0, columnspan=2, sticky=tk.EW)
+    tk.Label(_lbl_fuel, textvariable=_v_fuel, anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
+    tk.Button(_lbl_fuel, text="scoop", width=6, command=fuelguard.copy_scoop).pack(side=tk.RIGHT)
     _lbl_queue = tk.Label(_frame, textvariable=_v_queue, anchor=tk.W)
     _lbl_queue.grid(row=7, column=0, columnspan=2, sticky=tk.EW)
     _lbl_stats = tk.Label(_frame, textvariable=_v_stats, anchor=tk.W,
@@ -308,6 +311,11 @@ def _refresh_queue() -> None:
 def _refresh_fuel() -> None:
     """Fuel: the warning always shows, the full line only if switched on."""
     warn = ST.fuel.warning()
+    near = fuelguard.WATCH.near if fuelguard.WATCH.pos == ST.cur_pos else None
+    if warn and near:                    # SG2: where to scoop, right in the line
+        head = warn.split(",")[0]
+        warn = ("%s | scoop: %s %.0f ly" % (head, near["name"], near["dist"]) if near["dist"] >= 0.05
+                else "%s | scoop here" % head)
     if _v_fuel is not None:
         if warn:
             _v_fuel.set(warn)

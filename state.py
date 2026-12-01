@@ -120,7 +120,7 @@ POSITION_EVENTS = frozenset((
 
 KIND_SHORT = {K_SCAN: "FSS", K_DSS: "DSS", K_BIO: "BIO", K_NEW: "NEW",
               K_GAP: "GAP", K_PROBE: "PROBE", K_EMPTY: "EMPTY",
-              K_CHECK: "CHECK"}
+              K_CHECK: "CHECK", "fuel": "FUEL STOP"}
 
 
 def _edmc_user_agent() -> str:

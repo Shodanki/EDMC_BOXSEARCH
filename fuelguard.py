@@ -1,0 +1,117 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
+
+* After every jump, a game start and a new loadout a background thread
+  looks up the nearest scoop star the fuel still reaches, in the plugin
+  database only (no network), and the learnt share per mass code.
+* Status.json: the overlay's fuel line (amber at 5 jumps, red at 2) in the
+  left column, after "life support off".
+* At 2 jumps or fewer the flight target is the fuel stop (survey.current_flight).
+* The panel's "scoop" button copies the nearest scoop star to the clipboard.
+
+Read and display only - nothing goes to the game.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any, List, Optional
+
+from .boxelplan import Target
+from .state import ST, logger
+from . import fuelsafe
+from . import panel
+from . import uithread
+
+K_FUEL = "fuel"
+WATCH = fuelsafe.FuelWatch()
+_SHARE: dict = {}
+_LOCK = threading.Lock()
+
+__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop"]
+
+
+def _share() -> dict:
+    """The learnt share of scoopable arrival stars per mass code, worked out
+    once per session (database lock held only for the one query)."""
+    if not _SHARE and ST.db is not None:
+        with ST.lock:
+            rows = ST.db.cx.execute("SELECT id64, star_class FROM systems WHERE star_class IS NOT NULL "
+                                    "AND star_class != '' AND id64 IS NOT NULL").fetchall()
+        _SHARE.update(fuelsafe.masscode_share((r[0], r[1]) for r in rows))
+    return _SHARE
+
+
+def refresh() -> None:
+    """Background: the nearest reachable scoop star from the plugin database."""
+    if ST.db is None or not ST.cur_pos or ST.fuel is None:
+        return
+    with _LOCK:
+        reach = fuelsafe.safe_range(ST.fuel)
+        radius = min(fuelsafe.NEAR_R, max(reach, float(ST.fuel.max_jump or 0.0)))
+        with ST.lock:
+            rows = fuelsafe.scoop_rows(ST.db.cx, ST.cur_pos, radius)
+        near = fuelsafe.nearest_scoop(rows, ST.cur_pos, reach)
+        mc = (int(ST.cur_id64) & 7) if ST.cur_id64 else None
+        est = fuelsafe.estimate_here(_share(), mc)
+        WATCH.near, WATCH.est, WATCH.pos = near, est, ST.cur_pos
+    lvl = fuelsafe.level_of(ST.fuel.jumps_left)
+    if lvl:
+        logger.info("fuel | %s, %s jumps left, reach %.0f ly: %s", lvl, ST.fuel.jumps_left, reach,
+                    ("%s (%s) %.1f ly" % (near["name"], near["star_class"], near["dist"])) if near
+                    else "no known scoop star in reach")
+    uithread._ui(panel._refresh)
+
+
+def request() -> None:
+    """Main thread: start the lookup in its own thread (never blocks)."""
+    threading.Thread(target=_guarded, daemon=True, name="SHBOX-fuel").start()
+
+
+def _guarded() -> None:
+    """refresh(), with its failure logged."""
+    try:
+        refresh()
+    except Exception:
+        logger.debug("fuel safety lookup failed", exc_info=True)
+
+
+def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
+    """The overlay's fuel line for a Status.json entry; [] when fine."""
+    if ST.fuel is None:
+        return []
+    return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
+
+
+def stop_target() -> Optional[Target]:
+    """At 2 jumps or fewer: the fuel stop as a flight target, else None.
+    Gone once you arrive (distance 0) or have scooped."""
+    if ST.fuel is None or WATCH.pos != ST.cur_pos:
+        return None
+    stop = WATCH.stop(ST.fuel.jumps_left)
+    if not stop:
+        return None
+    n = WATCH.near or {}
+    t = Target(stop["name"], K_FUEL, stop["dist"], pos=(n.get("x"), n.get("y"), n.get("z")),
+               detail=stop["reason"], id64=n.get("id64"))
+    t.dist_origin = stop["dist"]
+    return t
+
+
+def copy_scoop() -> None:
+    """Button: the nearest scoop star the fuel reaches, to the clipboard."""
+    from . import survey
+    n = WATCH.near if WATCH.pos == ST.cur_pos else None
+    if n and n["dist"] >= 0.05:
+        survey._copy(n["name"])
+    elif n:
+        panel._set_status("scoop star here: %s (%s)" % (n["name"], n.get("star_class") or "?"))
+    else:
+        panel._set_status("no known scoop star within %.0f ly" % fuelsafe.safe_range(ST.fuel)
+                          if ST.fuel else "no fuel data yet")
