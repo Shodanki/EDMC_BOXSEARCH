@@ -564,12 +564,52 @@ function hopFrame() {
   ]);
 }
 
+// BZ1 (5.2.0): a targeted search for a species - where it fits (planet class
+// and atmosphere, main star) and the known planets with the best chance
+let bioT = null, bioPick = "", bioRadius = 0;
+try { bioPick = localStorage.getItem("fis.gal.bio") || ""; bioRadius = Number(localStorage.getItem("fis.gal.bior") || 0); } catch (e) { /* private window */ }
+async function loadBio() {
+  try { bioT = await getJSON("/api/biotarget" + (bioPick ? "?target=" + encodeURIComponent(bioPick) + (bioRadius ? "&radius=" + bioRadius : "") : "")); }
+  catch (e) { bioT = null; }
+  renderSide();
+}
+
+function bioTargetFrame() {
+  if (bioT === null) { loadBio(); return frame(t("BIO TARGET"), "", el("div", { class: "c-dim", text: t("no data yet") })); }
+  const pick = el("select", { class: "lay-pick", onchange: (e) => { bioPick = e.target.value; try { localStorage.setItem("fis.gal.bio", bioPick); } catch (x) { /* private window */ } loadBio(); } },
+    el("option", { value: "", text: t("choose a species") }),
+    ...(bioT.targets || []).slice(0, 60).map((s) => el("option", { value: s.name, text: s.name + (s.value ? " · " + fmt(s.value / 1e6, 1) + " M" : "") })));
+  pick.value = bioPick;
+  const rad = el("select", { class: "lay-pick", onchange: (e) => { bioRadius = Number(e.target.value); try { localStorage.setItem("fis.gal.bior", String(bioRadius)); } catch (x) { /* private window */ } loadBio(); } },
+    ...[[0, t("any distance")], [100, "100 ly"], [250, "250 ly"], [500, "500 ly"], [1000, "1000 ly"]].map(([v, l]) => el("option", { value: String(v), text: l })));
+  rad.value = String(bioRadius);
+  const R = bioT.result;
+  const body = [el("div", { class: "gal-row bio-pick" }, pick, rad)];
+  if (R) {
+    body.push(el("div", { class: "c-dim small", text: t("found on {k} of {n} landable planets on this PC", { k: R.found, n: R.planets }) }));
+    const fit = (R.fits.pair || []).slice(0, 3).map((f) => f.key[0] + (f.key[1] && f.key[1] !== "None" ? " · " + f.key[1] : "") + " ~" + fmt(f.p, 0) + " % (" + f.n + ")");
+    const fitS = (R.fits.star || []).slice(0, 4).map((f) => f.key + " ~" + fmt(f.p, 0) + " % (" + f.n + ")");
+    if (fit.length) body.push(el("div", { class: "small" }, el("span", { class: "c-dim", text: t("fits") + ": " }), fit.join(" · ")));
+    if (fitS.length) body.push(el("div", { class: "small" }, el("span", { class: "c-dim", text: t("main star") + ": " }), fitS.join(" · ")));
+    for (const s of R.systems.slice(0, 8)) {
+      const b = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"), onclick: () => copyText(s.system, b) });
+      body.push(el("div", { class: "hop-row" }, b, el("span", { class: s.visited ? "" : "c-green", text: " " + s.system }),
+        el("span", { class: "c-dim", text: " · ~" + fmt(s.p, 0) + " % (" + fmt(s.lo, 0) + "–" + fmt(s.hi, 0) + ") · " + t("learnt from {n}", { n: s.n })
+          + (s.ly != null ? " · " + fmt(s.ly, 0) + " ly" : "") })));
+    }
+    if (!R.systems.length) body.push(el("div", { class: "empty", text: t("no known planet fits - fly to the conditions above") }));
+  }
+  body.push(el("div", { class: "c-dim small", text: t("From every landable planet scanned on this PC: how often the species was found by planet class and atmosphere, and by the main star. ~ = learnt chance with its 95 % range; ⧉ copies the system.") }));
+  return frame(t("BIO TARGET"), R ? t("{n} candidates", { n: R.candidates }) : "", body, { appear: false });
+}
+
 function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats;
   if (focus) side.append(focusFrame());
   if (hop && on.nexthop) side.append(hopFrame());
+  side.append(bioTargetFrame());                             // BZ1 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";
   const daySel = el("select", { class: "lay-pick", onchange: (e) => { days = Number(e.target.value); localStorage.setItem("fis.gal.days", String(days)); view.scale = null; update(null, "data"); } },
     ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));

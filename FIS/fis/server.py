@@ -1484,6 +1484,39 @@ class Handler(BaseHTTPRequestHandler):
         # behind in the current system says nothing about the next one)
         out["carriers_where"] = "target" if out.get("target") else "here"
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0)
+        out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
+        return self._json(out)
+
+    def _bio_briefing(self, b: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """BZ2: suited for valuable bio - for the jump target; None on trouble."""
+        tg = b.get("target")
+        if not tg:
+            return None
+        from . import biotarget
+        try:
+            sid = tg.get("id64")
+            if not sid and tg.get("name"):
+                row = self.app.db.system_by_name(tg["name"])
+                sid = row["id64"] if row is not None else None
+            return biotarget.briefing(self.app.db, sid, tg.get("star_class"), self.app.archive.organic_values())
+        except Exception:
+            return None
+
+    def _get_biotarget(self, qs: Dict[str, Any]) -> None:
+        """BZ1: the species to choose from and, with ?target=, where it fits
+        and the known planets with the best chance (optionally ?radius= ly)."""
+        from . import biotarget
+        app = self.app
+        values = app.archive.organic_values()
+        out: Dict[str, Any] = {"targets": biotarget.targets(app.db, values)}
+        tgt = (qs.get("target") or [""])[0].strip()
+        if tgt:
+            try:
+                radius = float((qs.get("radius") or ["0"])[0]) or None
+            except ValueError:
+                radius = None
+            pos = ((app.live_state() or {}).get("system") or {}).get("pos")
+            out["result"] = biotarget.search(app.db, tgt, pos, radius)
         return self._json(out)
 
     def _dead_end(self, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -2017,6 +2050,7 @@ _GET_ROUTES = {
     "/api/trade": Handler._get_trade,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
+    "/api/biotarget": Handler._get_biotarget,
     "/api/survey/export": Handler._get_survey_export,
     "/api/survey": Handler._get_survey,
 }

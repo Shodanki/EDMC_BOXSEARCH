@@ -764,6 +764,9 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .qrh-step input { margin: 2px 0 0; }
 .qrh-ask { padding: 0 7px; }
 .qrh-answer { grid-column: 3 / -1; font-size: .92em; }
+/* BZ1 (5.2.0): the species and the radius side by side, wrapping in a narrow panel */
+.gal-row.bio-pick { flex-wrap: wrap; gap: 6px; }
+.gal-row.bio-pick select { max-width: 100%; }
 /* SG3 (5.2.0): Fuel Rats card - only when stranded */
 .rats-card .pl-line { margin: 2px 0; }
 .rats-open { margin: 8px 0 4px; color: var(--red); border-color: var(--red); }

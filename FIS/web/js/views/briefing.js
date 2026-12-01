@@ -112,6 +112,8 @@ export function update(ctx, reason) {
   ];
   const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
   if (de) rows.splice(2, 0, de);
+  const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
+  if (bt) rows.push(bt);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
@@ -296,6 +298,24 @@ export function oneWayText(d) {
   const why = (d.missing || []).map(deText).join(" · ");
   return d.one_way === null ? t("ONE-WAY? little is known around the target (~)") + (why ? " · " + why : "")
     : t("ONE-WAY?") + " " + why;
+}
+
+// BZ2 (5.2.0): suited for valuable bio? From what was learnt on this PC.
+const BT_WHY = [N_("already found there"), N_("no landable planet there fits a valuable species"),
+  N_("too little learnt for this star class")];
+function bioTargetRow(v) {
+  if (!v) return null;
+  if (v.p === undefined || v.p === null) {
+    const m = String(v.why || "").match(/^no own sale of a species worth (\d+) M Cr yet$/);
+    return row(t("VALUABLE BIO"), el("span", { class: "c-dim", text: m ? t("no own sale of a species worth {n} M Cr yet", { n: m[1] }) : t(v.why || "") }));
+  }
+  const why = String(v.why || "");
+  const m1 = why.match(/^(.+) on a (.+)$/), m2 = why.match(/^by the main star (.+)$/);
+  const reason = m1 ? t("{s} on {b}", { s: m1[1], b: m1[2] }) : m2 ? t("by the main star {s}", { s: m2[1] }) : t(why);
+  const cls = v.p >= 30 ? "c-green" : v.p >= 10 ? "" : "c-dim";
+  return row(t("VALUABLE BIO"), el("span", { class: cls, text: "~" + fmt(v.p, 0) + " %" }),
+    el("span", { class: "c-dim", text: " · " + reason + (v.lo != null ? " · " + t("range {a}–{b} %", { a: fmt(v.lo, 0), b: fmt(v.hi, 0) }) : "")
+      + (v.n ? " · " + t("learnt from {n}", { n: v.n }) : "") }));
 }
 
 function oneWayRow(d) {
