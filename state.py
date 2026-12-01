@@ -234,6 +234,7 @@ class State:
         self._sc_start: Optional[Tuple[float, float]] = None
         self.finished_announced = False
 
+        self.wal = None          # WK1 (5.1.1): walkeeper.WalKeeper of the database
         self.busy = False
         self.status = "ready"
 

@@ -78,6 +78,7 @@ try:
     from . import statswin  # noqa: E402
     from . import survey  # noqa: E402
     from . import uithread  # noqa: E402
+    from . import walkeeper  # noqa: E402
 
     # EDMC hooks implemented in their own modules
     from .journal import dashboard_entry, journal_entry  # noqa: E402,F401
@@ -110,6 +111,10 @@ def plugin_start3(plugin_dir: str) -> str:
     except Exception:
         logger.exception("could not open database")
         return "SHBOXSEARCH"
+    # WK1 (5.1.1): the WAL checkpoint in its own thread, not in a commit on
+    # EDMC's main thread (rare ~200 ms stalls measured 25.11.)
+    ST.wal = walkeeper.WalKeeper(DB_FILE, ST.db.cx, ST.lock, logger)
+    ST.wal.start()
 
     ST.sources = SourceManager(cfg_str(CFG["edd_path"]) or None, gateway=ST.net)
     ST.net.offline = cfg_bool(CFG["offline"], False)
@@ -177,8 +182,8 @@ def capi_fleetcarrier(data: Any) -> Optional[str]:
 def plugin_stop() -> None:
     """
     EDMC hook: EDMC is closing. Clears the overlay, closes the windows, stops
-    the gateway (no more requests), waits up to 2 s for running work, stores
-    the call log, closes the database.
+    the gateway (no more requests) and the WAL checkpoint thread, waits up to
+    2 s for running work, stores the call log, closes the database.
     """
     ov = getattr(ST, "overlay", None)
     if ov is not None:
@@ -190,6 +195,8 @@ def plugin_stop() -> None:
     probewin._probe_window_close()
     miningwin._mining_window_close()
     ST.net.stop()             # wake a waiting request; nothing more is sent
+    if getattr(ST, "wal", None) is not None:
+        ST.wal.stop()         # WK1: before the database closes
     # N8: let running work finish before the database closes - briefly
     busy = uithread._join_workers(2.0)
     if busy:
