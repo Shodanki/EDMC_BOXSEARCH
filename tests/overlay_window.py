@@ -130,6 +130,33 @@ if own:
     cockpit._overlay_apply_settings()
     check(state.ST.overlay.client is None and c.lines() == {}, "back to ModernOverlay: own window closed")
 
+print("own window by default, EDMCModernOverlay as the backup (user 04.12.)")
+check(overlaywin.default_backend() == ("window" if overlaywin.supported() else "modern"),
+      "the default: own window where it can click through, else ModernOverlay")
+cfg.pop(state.CFG["overlay_backend"], None)
+state.ST.overlay = CockpitOverlay()
+cockpit._overlay_apply_settings()
+check(isinstance(state.ST.overlay.client, overlaywin.WindowClient) == overlaywin.supported(),
+      "nothing chosen yet: the own window")
+if overlaywin.supported():
+    state.ST.overlay.client.close()
+    real = overlaywin.WindowClient
+
+    class Broken(real):
+        def __init__(self, *a, **k):
+            raise RuntimeError("no window")
+    overlaywin.WindowClient = Broken
+    try:
+        state.ST.overlay = CockpitOverlay()
+        cockpit._overlay_apply_settings()
+    finally:
+        overlaywin.WindowClient = real
+    check(state.ST.overlay.client is None, "own window fails: back to ModernOverlay, no error")
+pf = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prefs.py"),
+          encoding="utf-8").read()
+check('backends.insert(0, ("own window (default)", "window"))' in pf and '"EDMCModernOverlay (backup)"' in pf,
+      "settings: own window first, ModernOverlay named the backup")
+
 print("real Tk (when a display is there)")
 try:
     import tkinter as tk

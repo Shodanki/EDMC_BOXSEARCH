@@ -105,7 +105,7 @@ failure that actually hurts.
 | **Elite Dangerous: Odyssey** | required | the plugin reads its journals and status files |
 | **EDDiscovery** | recommended | its system database is the local source: while it is current the plugin does not ask Spansh at all, EDSM once per shell (see [Fair use](#7-external-sources)). Open it now and then so its data stays current, then close it |
 | **Python 3.11 or newer** (python.org) | for SHBOX FIS only | the flight information system runs on it; the plugin itself needs nothing beyond EDMC |
-| **EDMCModernOverlay** | optional | for the cockpit overlay (route targets, surface compass, mining block, situation column) - or the plugin's own overlay window (4.12, beta) |
+| **EDMCModernOverlay** | optional | backup for the cockpit overlay (route targets, surface compass, mining block, situation column) - by default the plugin draws it in a window of its own (5.2.0) |
 
 > **Updating from 4.0?** Replace the `.py` files and start EDMC - that is
 > all. On the first start 4.1 repairs boxel records written under a wrong
@@ -212,7 +212,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
 | `overlay.py` | 434 | Cockpit overlay through EDMCModernOverlay (optional) | — |
-| `overlaywin.py` | 182 | The cockpit overlay in a window of the plugin's own (option, beta) | — |
+| `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
@@ -399,8 +399,10 @@ licence, so none of its code or text is used.
 * **EDMC** (Elite Dangerous Market Connector) - the host the plugin runs in,
   through its plugin interface; it also hands over Frontier's Companion API
   answer for your fleet carrier.
-* **EDMCModernOverlay** (or the older EDMCOverlay) - optional; the cockpit
-  overlay is drawn through its `edmcoverlay` interface when it is installed.
+* **EDMCModernOverlay** (or the older EDMCOverlay) - optional, the backup;
+  the cockpit overlay is drawn in the plugin's own window by default, and
+  through its `edmcoverlay` interface when you choose it or the own window
+  cannot be made.
 * **EDDiscovery** - its system database `EDDSystem.sqlite` is read as the
   local source; nothing is written to it. With *learn from EDDiscovery's
   archive* (settings, Data; off by default) the fuel model and the tonnes
@@ -1824,8 +1826,9 @@ found. Without one nothing happens. The overlay is a separate transparent
 window drawn by the overlay plugin - it only displays, nothing is sent to the
 game.
 
-*Own window (4.12, beta).* *Draw with* in the same section chooses
-EDMCModernOverlay (the default) or *own window*: the plugin draws the same
+*Own window (the default since 5.2.0).* *Draw with* in the same section
+chooses *own window* (the default) or EDMCModernOverlay, the backup - also
+used by itself when the own window cannot be made: the plugin draws the same
 blocks into a transparent window of its own - no extra plugin, no extra
 package. The window has no frame, stays on top, lets every mouse click
 through to the game and never takes the focus; it shows only while the game

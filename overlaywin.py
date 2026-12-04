@@ -56,6 +56,12 @@ def supported() -> bool:
     return sys.platform == "win32"
 
 
+def default_backend() -> str:
+    """The overlay drawn by default (user 04.12.): the plugin's own window
+    where it can click through, EDMCModernOverlay as the backup."""
+    return "window" if supported() else "modern"
+
+
 def game_in_front() -> bool:
     """True when the game window has the focus (Windows), else True."""
     if not supported():

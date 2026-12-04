@@ -159,11 +159,11 @@ def _tab_data(r: _Rows) -> None:
 def _tab_overlay(r: _Rows) -> None:
     """The cockpit overlay: how it is drawn, its blocks, the situation column."""
     r.head("Cockpit overlay")
-    # D3 (4.12): EDMCModernOverlay or a window of the plugin's own
-    backends = [("EDMCModernOverlay", "modern")]
+    # D3 (4.12): a window of the plugin's own (default since 5.2.0) or EDMCModernOverlay as the backup
+    backends = [("EDMCModernOverlay (backup)", "modern")]
     if overlaywin.supported():
-        backends.append(("own window (beta)", "window"))
-    cur = cfg_str(CFG["overlay_backend"], "modern")
+        backends.insert(0, ("own window (default)", "window"))
+    cur = cfg_str(CFG["overlay_backend"], overlaywin.default_backend())
     _p["overlay_backend"] = tk.StringVar(value=next((lb for lb, k in backends if k == cur), backends[0][0]))
     _p["overlay_backends"] = dict(backends)
     r.field("Draw with", ttk.OptionMenu(r.f, _p["overlay_backend"], _p["overlay_backend"].get(),
@@ -309,7 +309,8 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         if "fis_autostart" in _p:
             cfg_set(CFG["fis_autostart"], bool(_p["fis_autostart"].get()))
         cfg_set(CFG["overlay_pos"], _p["overlay_pos"].get())
-        cfg_set(CFG["overlay_backend"], _p["overlay_backends"].get(_p["overlay_backend"].get(), "modern"))
+        cfg_set(CFG["overlay_backend"], _p["overlay_backends"].get(_p["overlay_backend"].get(),
+                                                                   overlaywin.default_backend()))
         cockpit._overlay_apply_settings()
         cockpit._overlay_targets()
         routewin._MAP_W = routewin._MAP_H = routewin._MAP_SIZES.get(_p["map_size"].get(), 480)

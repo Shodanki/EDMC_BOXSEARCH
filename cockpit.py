@@ -52,11 +52,17 @@ def _overlay_apply_settings() -> None:
 
 
 def _overlay_backend(ov: Any) -> None:
-    """D3 (4.12): EDMCModernOverlay (default) or the plugin's own window."""
+    """D3 (4.12): the plugin's own window (default since 5.2.0) or
+    EDMCModernOverlay - also the backup when the own window cannot be made."""
     own = isinstance(ov.client, overlaywin.WindowClient)
-    want = cfg_str(CFG["overlay_backend"], "modern") == "window" and overlaywin.supported()
+    want = cfg_str(CFG["overlay_backend"], overlaywin.default_backend()) == "window" and overlaywin.supported()
     if want and not own:
-        ov.use_client(overlaywin.WindowClient(uithread._ui, root=lambda: panel._frame.winfo_toplevel()))
+        try:
+            client = overlaywin.WindowClient(uithread._ui, root=lambda: panel._frame.winfo_toplevel())
+        except Exception as e:
+            logger.warning("overlay | own window failed (%s) - EDMCModernOverlay as the backup", e)
+            return
+        ov.use_client(client)
         logger.info("overlay | own window (borderless game window needed)")
     elif own and not want:
         ov.client.close()
