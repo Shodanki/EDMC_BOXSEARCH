@@ -57,7 +57,8 @@ def refresh() -> None:
         radius = min(fuelsafe.NEAR_R, max(reach, float(ST.fuel.max_jump or 0.0)))
         with ST.lock:
             rows = fuelsafe.scoop_rows(ST.db.cx, ST.cur_pos, radius)
-        near = fuelsafe.nearest_scoop(rows, ST.cur_pos, reach)
+            here_ls = _here_ls()
+        near = fuelsafe.nearest_scoop(rows, ST.cur_pos, reach, here_ls=here_ls)
         mc = (int(ST.cur_id64) & 7) if ST.cur_id64 else None
         est = fuelsafe.estimate_here(_share(), mc)
         WATCH.near, WATCH.est, WATCH.pos = near, est, ST.cur_pos
@@ -67,6 +68,20 @@ def refresh() -> None:
                     ("%s (%s) %.1f ly" % (near["name"], near["star_class"], near["dist"])) if near
                     else "no known scoop star in reach")
     uithread._ui(panel._refresh)
+
+
+def _here_ls() -> Optional[float]:
+    """How far the body we are at is from the arrival star (ls), from its
+    scan; None when we are at none in this system or it was never scanned.
+    Called with ST.lock held."""
+    if ST.last_body_id is None or ST.last_body_sys != ST.cur_id64 or not ST.cur_id64:
+        return None
+    try:
+        r = ST.db.cx.execute("SELECT arrival_ls FROM bodies WHERE sys_id64 = ? AND body_id = ?",
+                             (ST.cur_id64, ST.last_body_id)).fetchone()
+    except Exception:
+        return None
+    return float(r[0]) if r and r[0] is not None else None
 
 
 def request() -> None:
@@ -110,6 +125,8 @@ def copy_scoop() -> None:
     n = WATCH.near if WATCH.pos == ST.cur_pos else None
     if n and n["dist"] >= 0.05:
         survey._copy(n["name"])
+    elif n and n.get("far_ls"):
+        panel._set_status(fuelsafe.scoop_text(n))
     elif n:
         panel._set_status("scoop star here: %s (%s)" % (n["name"], n.get("star_class") or "?"))
     else:

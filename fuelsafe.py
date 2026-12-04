@@ -48,11 +48,12 @@ WARN_JUMPS = 5            # overlay warning from here on
 STOP_JUMPS = 2            # the flight target becomes a fuel stop
 ONSET_S = 10.0            # s the warning stands out after it starts
 NEAR_R = 250.0            # ly searched at most around the ship
+FAR_LS = 20000.0          # this far from the arrival star, a jump out beats the supercruise back
 AMBER, RED, DIM = "#FFB000", "#FF4040", "#9A8A70"
 IN_SHIP, DOCKED, LANDED = 1 << 24, 1 << 0, 1 << 1
 
 __all__ = ["WARN_JUMPS", "STOP_JUMPS", "level_of", "one_jump_reach", "safe_range",
-           "scoop_rows", "nearest_scoop", "masscode_share", "estimate_here", "FuelWatch",
+           "scoop_rows", "nearest_scoop", "scoop_text", "masscode_share", "estimate_here", "FuelWatch",
            "fuel_stop", "overlay_lines"]
 
 _SQL_SYS = ("SELECT name, id64, x, y, z, star_class FROM systems WHERE star_class IS NOT NULL "
@@ -126,20 +127,37 @@ def scoop_rows(cx: Any, pos: Sequence[float], radius: float = NEAR_R) -> List[Di
     return list(out.values())
 
 
-def nearest_scoop(rows: Iterable[Dict[str, Any]], pos: Sequence[float],
-                  reach: float) -> Optional[Dict[str, Any]]:
+def nearest_scoop(rows: Iterable[Dict[str, Any]], pos: Sequence[float], reach: float,
+                  here_ls: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """The nearest scoopable system within reach (ly), with its distance,
-    or None. Distance 0 means: you are at one - scoop here."""
+    or None. Distance 0 means: you are at one - scoop here.
+
+    here_ls: how far the body you are at is from the arrival star (ls). Past
+    FAR_LS (test 04.12.: a companion 405 428 ls out) the system you are in
+    only counts when no other scoop star is in reach - then with "far_ls"."""
     best: Optional[Dict[str, Any]] = None
+    far: Optional[Dict[str, Any]] = None
     for r in rows:
         if not is_scoopable(r.get("star_class")):
             continue
         d = math.dist(tuple(pos), (r["x"], r["y"], r["z"]))
         if d > reach + 1e-6:
             continue
+        if d < 0.05 and here_ls is not None and here_ls > FAR_LS:
+            far = dict(r, dist=round(d, 2), far_ls=float(here_ls))
+            continue
         if best is None or d < best["dist"]:
             best = dict(r, dist=round(d, 2))
-    return best
+    return best or far
+
+
+def scoop_text(near: Dict[str, Any]) -> str:
+    """The panel's words for where to scoop (near from nearest_scoop)."""
+    if near.get("far_ls"):
+        return "scoop: arrival star %s %.0f ls away, no other in reach" % (near["name"], near["far_ls"])
+    if near["dist"] < 0.05:
+        return "scoop here"
+    return "scoop: %s %.0f ly" % (near["name"], near["dist"])
 
 
 def masscode_share(rows: Iterable[Tuple[Any, Any]]) -> Dict[int, Tuple[int, int]]:
@@ -183,6 +201,8 @@ def fuel_stop(jumps_left: Optional[int], near: Optional[Dict[str, Any]]) -> Opti
 
 def _where(near: Optional[Dict[str, Any]], est: Optional[Dict[str, Any]]) -> str:
     """The second half of the warning: where to scoop."""
+    if near and near.get("far_ls"):
+        return "SCOOP ARRIVAL STAR %.0fK LS" % (near["far_ls"] / 1000.0)
     if near and near["dist"] < 0.05:
         return "SCOOP HERE"
     if near:

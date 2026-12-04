@@ -81,6 +81,15 @@ def nearest():
     assert fsm.nearest_scoop(rows, (0.0, 0.0, 0.0), 25.0) is None  # Kay out of reach
     here = fsm.nearest_scoop(rows, (0.0, 0.0, 30.0), 5.0)
     assert here["name"] == "Kay" and here["dist"] == 0.0
+    # test 04.12.: in Kay, but at a far companion 405 428 ls out - a jump to the
+    # next scoop star beats the supercruise back; with none in reach: Kay, far
+    assert fsm.nearest_scoop(rows, (0.0, 0.0, 30.0), 5.0, here_ls=900.0)["dist"] == 0.0, "near the star: here"
+    far = fsm.nearest_scoop(rows, (0.0, 0.0, 30.0), 5.0, here_ls=405428.0)
+    assert far["name"] == "Kay" and far["dist"] == 0.0 and far["far_ls"] == 405428.0, far
+    rows2 = rows + [{"name": "Next Em", "id64": 99, "x": 0.0, "y": 0.0, "z": 34.0, "star_class": "M"}]
+    jump = fsm.nearest_scoop(rows2, (0.0, 0.0, 30.0), 5.0, here_ls=405428.0)
+    assert jump["name"] == "Next Em" and jump["dist"] == 4.0 and "far_ls" not in jump, jump
+    assert fsm.nearest_scoop(rows2, (0.0, 0.0, 30.0), 5.0)["name"] == "Kay", "position in the system unknown: here"
     # mass code share: id64 & 7 = 0..7
     share = fsm.masscode_share([(8, "L"), (9, "AeBe"), (10, "K"), (11, "G"), (12, None), (17, "M")])
     assert share == {0: (0, 1), 1: (1, 2), 2: (1, 1), 3: (1, 1)}, share   # 9 AeBe and 17 M: mass code 1
@@ -97,6 +106,11 @@ def stop_and_overlay():
     s = fsm.fuel_stop(2, near)
     assert s["name"] == "Kay" and "2 full-range jumps left" in s["reason"] and "(K)" in s["reason"]
     assert fsm.fuel_stop(1, dict(near, dist=0.0)) is None, "at a scoop star already"
+    far = dict(near, dist=0.0, far_ls=405428.0)
+    assert fsm._where(far, None) == "SCOOP ARRIVAL STAR 405K LS", fsm._where(far, None)
+    assert fsm.scoop_text(far) == "scoop: arrival star Kay 405428 ls away, no other in reach"
+    assert fsm.scoop_text(dict(near, dist=0.0)) == "scoop here"
+    assert fsm.scoop_text(near) == "scoop: Kay 30 ly"
     assert fsm.fuel_stop(1, None) is None
     w = fsm.FuelWatch()
     w.near = near
@@ -127,6 +141,11 @@ def wiring():
     assert "fuelguard.stop_target()" in read("survey.py"), "the fuel stop comes first as flight target"
     pn = read("panel.py")
     assert "command=fuelguard.copy_scoop" in pn, "the scoop button copies, nothing else"
+    sv = read("survey.py")
+    assert "(fuelguard._guarded, " in sv, "EDMC started mid-flight: the lookup runs after the bootstrap"
+    assert sv.index("(fuelguard._guarded, ") > sv.index("(_bootstrap_last_body, "), "after the last body is known"
+    assert "fuelguard.request()" in read("routewin.py"), "another body, another distance to the arrival star"
+    assert "here_ls=" in read("fuelguard.py"), "the lookup knows how far the arrival star is"
     # test 04.12.: the scoop button sits in the one row of buttons, right after "atlas"
     atlas = pn.index('tk.Button(bar, text="atlas"')
     scoop = pn.index('tk.Button(bar, text="scoop"')

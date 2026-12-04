@@ -28,6 +28,7 @@ from . import cockpit
 from . import cockpitinfo
 from . import fislaunch
 from . import fuelguard
+from . import fuelsafe
 from . import miningwin
 from . import probewin
 from . import routewin
@@ -314,8 +315,7 @@ def _refresh_fuel() -> None:
     near = fuelguard.WATCH.near if fuelguard.WATCH.pos == ST.cur_pos else None
     if warn and near:                    # SG2: where to scoop, right in the line
         head = warn.split(",")[0]
-        warn = ("%s | scoop: %s %.0f ly" % (head, near["name"], near["dist"]) if near["dist"] >= 0.05
-                else "%s | scoop here" % head)
+        warn = "%s | %s" % (head, fuelsafe.scoop_text(near))
     if _v_fuel is not None:
         if warn:
             _v_fuel.set(warn)

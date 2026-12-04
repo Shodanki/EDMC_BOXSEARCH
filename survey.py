@@ -154,6 +154,7 @@ def _bootstrap_session() -> None:
              (_bootstrap_mining, "mining hold bootstrap"), (_bootstrap_rock_yield, "rock yield bootstrap"),
              (_bootstrap_body_physics, "body physics bootstrap"), (_bootstrap_fields, "mining fields bootstrap"),
              (_expire_absent, "negative cache expiry"),
+             (fuelguard._guarded, "scoop star lookup"),        # EDMC started mid-flight (test 04.12.)
              (updater._check_for_update, "update check"))
     for step, what in steps:
         try:
