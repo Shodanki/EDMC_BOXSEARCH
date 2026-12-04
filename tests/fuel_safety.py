@@ -125,7 +125,13 @@ def wiring():
     assert "fuelguard.lines(entry.get(\"Flags\"))" in j, "the overlay's left line asks the fuel watch"
     assert j.count("fuelguard.request()") == 2, "after a jump/location and a new loadout"
     assert "fuelguard.stop_target()" in read("survey.py"), "the fuel stop comes first as flight target"
-    assert "command=fuelguard.copy_scoop" in read("panel.py"), "the scoop button copies, nothing else"
+    pn = read("panel.py")
+    assert "command=fuelguard.copy_scoop" in pn, "the scoop button copies, nothing else"
+    # test 04.12.: the scoop button sits in the one row of buttons, right after "atlas"
+    atlas = pn.index('tk.Button(bar, text="atlas"')
+    scoop = pn.index('tk.Button(bar, text="scoop"')
+    assert atlas < scoop < pn.index("# 5-7  optional lines"), "scoop comes right after atlas"
+    assert "tk.Button(" not in pn[atlas + 10:scoop], "nothing between atlas and scoop"
     g = read("fuelguard.py")
     assert "_ui(" in g and "after(" not in g and "requests" not in g and "netgate" not in g
 

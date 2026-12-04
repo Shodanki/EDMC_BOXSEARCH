@@ -155,15 +155,15 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
               command=probewin._toggle_probe_window).pack(side=tk.LEFT, padx=(3, 0))
     tk.Button(bar, text="atlas", width=6,
               command=miningwin._toggle_mining_window).pack(side=tk.LEFT, padx=(3, 0))
+    tk.Button(bar, text="scoop", width=6,       # SG2: copies the nearest reachable scoop star
+              command=fuelguard.copy_scoop).pack(side=tk.LEFT, padx=(3, 0))
 
     # 5-7  optional lines, hidden unless switched on
     _lbl_route = tk.Label(_frame, textvariable=_v_route, anchor=tk.W,
                           justify=tk.LEFT)
     _lbl_route.grid(row=5, column=0, columnspan=2, sticky=tk.EW)
-    _lbl_fuel = tk.Frame(_frame)                 # SG2: the fuel line and its scoop button
+    _lbl_fuel = tk.Label(_frame, textvariable=_v_fuel, anchor=tk.W)
     _lbl_fuel.grid(row=6, column=0, columnspan=2, sticky=tk.EW)
-    tk.Label(_lbl_fuel, textvariable=_v_fuel, anchor=tk.W).pack(side=tk.LEFT, fill=tk.X, expand=True)
-    tk.Button(_lbl_fuel, text="scoop", width=6, command=fuelguard.copy_scoop).pack(side=tk.RIGHT)
     _lbl_queue = tk.Label(_frame, textvariable=_v_queue, anchor=tk.W)
     _lbl_queue.grid(row=7, column=0, columnspan=2, sticky=tk.EW)
     _lbl_stats = tk.Label(_frame, textvariable=_v_stats, anchor=tk.W,
