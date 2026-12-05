@@ -45,8 +45,10 @@ EVENTS = frozenset({
     "FSDTarget", "NavRoute", "NavRouteClear", "Docked", "Undocked", "ProspectedAsteroid", "MiningRefined",
     "Cargo", "Loadout", "StartUp", "LoadGame",
     # E1: the emergencies
-    "HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died", "Resurrect"})
+    "StartJump", "HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died",
+    "Resurrect"})
 MINING_RECENT_S = 600.0          # prospected within this: mining mode
+MAX_SYSTEM_MIN = 240.0           # E3: a longer stay (AFK, a break) is no measure of a system
 
 RESULT: Optional[Dict[str, Any]] = None      # the last list built
 _lock = threading.Lock()
@@ -67,6 +69,8 @@ class Notes:
         self.best: Optional[str] = None
         self.session_systems = 0
         self.session_ly = 0.0
+        self.arrived_t: Optional[float] = None
+        self.minutes: List[float] = []           # E3: minutes per system this session
 
     def feed(self, ev: str, e: Dict[str, Any], now: Optional[float] = None) -> None:
         """One journal event."""
@@ -77,6 +81,12 @@ class Notes:
             self.docked = ev == "Docked"
         elif ev in ("FSDJump", "Location", "CarrierJump"):
             self._arrival(ev, e)
+            self.arrived_t = now if ev == "FSDJump" else None
+        elif ev == "StartJump" and e.get("JumpType") == "Hyperspace" and self.arrived_t is not None:
+            m = (now - self.arrived_t) / 60.0
+            if 0 < m < MAX_SYSTEM_MIN:
+                self.minutes = (self.minutes + [m])[-200:]
+            self.arrived_t = None
         elif ev == "FSDTarget":
             self.target = {"name": e.get("Name"), "id64": e.get("SystemAddress"),
                            "star_class": e.get("StarClass"), "remaining": e.get("RemainingJumpsInRoute")}
@@ -280,7 +290,7 @@ def gather() -> Dict[str, Any]:
     from . import panelsweep, wayfindermode
     sys_name, id64 = ST.cur_system, ST.cur_id64
     facts: Dict[str, Any] = {"system": {"name": sys_name, "id64": id64, "populated": NOTES.populated},
-                             "sphere": {"active": bool(ST.active)}, "docked": NOTES.docked,
+                             "sphere": sphere_facts(), "docked": NOTES.docked,
                              "mining_recent": time.time() - NOTES.prospect_t < MINING_RECENT_S,
                              "profile": profile(),
                              "session": {"systems": NOTES.session_systems, "ly": NOTES.session_ly}}
@@ -315,6 +325,25 @@ def _jumps_left() -> Optional[int]:
         return ST.fuel.jumps_left
     except Exception:
         return None
+
+
+_SPHERE: Dict[str, Any] = {"key": None, "done": None, "total": None}
+
+
+def sphere_facts() -> Dict[str, Any]:
+    """E3: the active sphere - systems visited of all known (the survey's own
+    count, sysdb.sphere), read again after each jump; the minutes per system
+    this session."""
+    out: Dict[str, Any] = {"active": bool(ST.active), "minutes": list(NOTES.minutes)}
+    if not ST.active or ST.center is None or ST.db is None:
+        return out
+    key = (tuple(ST.center), ST.radius, ST.cur_id64)
+    if _SPHERE["key"] != key:
+        with ST.lock:
+            rows = ST.db.sphere(ST.center, ST.radius)
+        _SPHERE.update(key=key, total=len(rows), done=sum(1 for r in rows if r["visited"]))
+    out.update(done=_SPHERE["done"], total=_SPHERE["total"])
+    return out
 
 
 def mining_facts(mine: Any, notes: "Notes", carrier: bool) -> Dict[str, Any]:
@@ -424,4 +453,5 @@ def settings_changed() -> None:
 
 
 __all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines",
-           "planet_facts", "stop_facts", "jump_facts", "prejump_facts", "settings_changed", "NOTES", "Notes", "ALERTS"]
+           "planet_facts", "stop_facts", "jump_facts", "prejump_facts", "sphere_facts", "settings_changed", "NOTES",
+           "Notes", "ALERTS"]

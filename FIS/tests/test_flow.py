@@ -157,6 +157,20 @@ class TestPrejump(unittest.TestCase):
         self.assertEqual(flowfacts.prejump({}, fuel, hops, None, scoop), {}, "no next system: no checks")
 
 
+class TestPlan(unittest.TestCase):
+    """E3 in the FIS: build_survey's count, the minutes per system."""
+
+    def test_sphere(self):
+        from fis.model import plugin
+        sv = {"active": True, "systems": {"known": 37, "visited": 23}}
+        f = flowfacts.build_facts({"name": "X"}, {}, survey=sv, minutes=[6, 8, 7, 9, 8])
+        self.assertEqual(f["sphere"], {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 8]})
+        p = plugin().systasks.build(f)["plan"]
+        self.assertEqual((p["open"], p["hours"]), (14, 1.87))
+        self.assertEqual(flowfacts.sphere({"active": False, "systems": {"known": 3}}), {"active": False})
+        self.assertEqual(flowfacts.sphere(None), {"active": False})
+
+
 class TestFuelState(unittest.TestCase):
     def test_thresholds(self):
         # the plugin's own: 2 full-range jumps or fewer critical, 5 or fewer low
@@ -217,7 +231,7 @@ class TestDisplayApi(unittest.TestCase):
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
-        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel"])
+        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan"])
         self.assertEqual(d["pages"][1]["jump"]["star_class"], "M")
         self.assertTrue(d["pages"][1]["jump"]["scoop"], "an M star is scoopable")
         self.assertIn("jumps_left", d["pages"][2]["fuel"])

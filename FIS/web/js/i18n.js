@@ -2273,6 +2273,12 @@ const DE = /*DE*/{
   "AUTO": "AUTO",
   "profile {p}": "Profil {p}",
   "profile full": "Profil voll",
+  "~{m} min": "~{m} Min",
+  "SPHERE {d}/{n}": "KUGEL {d}/{n}",
+  "No active sphere.": "Keine aktive Kugel.",
+  "systems of the sphere visited": "Systeme der Kugel besucht",
+  "time left once {k} systems are learnt (now {n})": "Restzeit, sobald {k} Systeme gelernt sind (jetzt {n})",
+  "time left · {n} open × {m} min · learnt from {k}": "Restzeit · {n} offen × {m} Min · gelernt aus {k}",
   "Fuel for {n} jumps": "Treibstoff für {n} Sprünge",
   "Fuel for the jump": "Treibstoff für den Sprung",
   "Fuel for {have} of {n} jumps": "Treibstoff für {have} von {n} Sprüngen",
@@ -2325,5 +2331,6 @@ const DE = /*DE*/{
   "tasks · next jump · fuel (tablet)": "Aufgaben · nächster Sprung · Treibstoff (Tablet)",
   "tasks only (small screen)": "nur Aufgaben (kleiner Bildschirm)",
   "next jump only": "nur nächster Sprung",
-  "fuel only": "nur Treibstoff"
+  "fuel only": "nur Treibstoff",
+  "flight plan of the sphere only": "nur Flugplan der Kugel"
 }/*END*/;

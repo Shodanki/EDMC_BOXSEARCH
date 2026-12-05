@@ -48,7 +48,7 @@ export const TEMPLATES = [
   N_("Unsold data lost: {cr} cr"), N_("LOSSES in the FIS lists what was lost"),
 ];
 
-const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY") };
+const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN") };
 const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
 const MARK = { done: "✓", active: "▸", open: "○", na: "—" };
 const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_("profile mapping"),
@@ -65,6 +65,8 @@ export function tm(m) {
 }
 
 /** The pages this display shows: pages=a,b,c - or the older card=x. */
+export const PAGE_IDS = Object.keys(PAGE_TITLE);
+
 export function pagesFromUrl(search = location.search) {
   const q = new URLSearchParams(search);
   const raw = q.get("pages") || q.get("card") || "tasks,jump,fuel";
@@ -112,6 +114,7 @@ function body(id, page) {
   if (id === "tasks") return tasksPage(page.tasks || {});
   if (id === "jump") return jumpPage(page.jump || {});
   if (id === "fuel") return fuelPage(page.fuel || {});
+  if (id === "flightplan") return planPage(page.plan);
   return el("div");
 }
 
@@ -130,6 +133,34 @@ function checkList(checks) {
     el("span", { class: "disp-mark", text: c.state === "done" ? "✓" : "○" }), tm(c.text))));
 }
 
+// E3: the sphere above the system's list - systems done, the time left
+function eta(h) {
+  if (h === null || h === undefined) return "–";
+  const m = Math.round(h * 60);
+  return m < 60 ? t("~{m} min", { m }) : "~" + Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0");
+}
+
+function planHead(p) {
+  if (!p) return null;
+  return el("div", { class: "disp-plan" },
+    el("span", { class: "disp-plan-k", text: t("SPHERE {d}/{n}", { d: p.done, n: p.total }) }),
+    el("div", { class: "bar disp-plan-bar" }, el("i", { style: { width: Math.min(100, p.pct || 0).toFixed(1) + "%" } })),
+    el("span", { class: "disp-plan-eta", text: eta(p.hours) }));
+}
+
+function planPage(p) {
+  if (!p) return el("div", { class: "disp-empty c-dim", text: t("No active sphere.") });
+  return el("div", { class: "disp-flight" },
+    el("div", { class: "disp-big", text: p.done + " / " + p.total }),
+    el("div", { class: "c-dim", text: t("systems of the sphere visited") }),
+    el("div", { class: "bar disp-bar" }, el("i", { style: { width: Math.min(100, p.pct || 0).toFixed(1) + "%" } })),
+    el("div", { class: "disp-kv" },
+      el("span", { class: "disp-big", text: eta(p.hours) }),
+      el("span", { class: "c-dim", text: p.hours === null || p.hours === undefined
+        ? t("time left once {k} systems are learnt (now {n})", { k: 5, n: p.n || 0 })
+        : t("time left · {n} open × {m} min · learnt from {k}", { n: p.open, m: fmt(p.min_per_system, 1), k: p.n }) })));
+}
+
 function tasksPage(r) {
   const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state },
     el("span", { class: "disp-mark", text: MARK[s.state] || "○" }),
@@ -142,7 +173,7 @@ function tasksPage(r) {
   const nn = r.nn || [];
   const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip", text: tm(c.text) }));
   return el("div", { class: "disp-tasks" + (nn.length ? " disp-folded" : "") },
-    nn.map(nnBlock),
+    nn.map(nnBlock), planHead(r.plan),
     el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
     rows.length ? el("div", { class: "disp-list" }, rows) : null,
     chips.length ? el("div", { class: "disp-chips" }, chips) : null, nn.length ? null : next);

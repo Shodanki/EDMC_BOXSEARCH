@@ -200,7 +200,8 @@ function flowRows() {
 }
 // the cockpit displays' links: which pages, which size (S 480x320, M 800x480, L 1024x600)
 const DISPLAY_LINKS = [["tasks,jump,fuel", "M", N_("tasks · next jump · fuel (tablet)")],
-  ["tasks", "S", N_("tasks only (small screen)")], ["jump", "S", N_("next jump only")], ["fuel", "S", N_("fuel only")]];
+  ["tasks", "S", N_("tasks only (small screen)")], ["jump", "S", N_("next jump only")], ["fuel", "S", N_("fuel only")],
+  ["flightplan", "S", N_("flight plan of the sphere only")]];
 const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
   mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 

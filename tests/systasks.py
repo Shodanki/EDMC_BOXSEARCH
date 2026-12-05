@@ -267,6 +267,26 @@ r = systasks.build(sphere(prejump=dict(pj, fuel={"jumps_left": 0, "need": 1}),
                           fss={"honk": True, "body_count": 3, "scanned": 1}, jump={"name": "Next Sys"}))
 check(r["next"]["key"] == "fss" and "note" not in r["next"], "jump not the next action: no note in Next")
 
+print("E3: the flight plan of the sphere")
+sp = {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 8]}
+p = systasks.flightplan({"sphere": sp})
+check(p == {"done": 23, "total": 37, "open": 14, "pct": 62.2, "hours": 1.87, "n": 5, "min_per_system": 8},
+      "14 open x median 8 min (%s)" % p)
+check(systasks.eta_text(p["hours"]) == "~1h52" and systasks.eta_text(0.5) == "~30 min"
+      and systasks.eta_text(None) == "–", "time left as ~1h52 / ~30 min / –")
+check(systasks.flightplan({"sphere": dict(sp, minutes=[6, 8, 7, 9])})["hours"] is None,
+      "fewer than 5 learnt systems: no time, '–'")
+check(systasks.flightplan({"sphere": dict(sp, active=False)}) is None
+      and systasks.flightplan({"sphere": {"active": True}}) is None, "no sphere or no count: no plan")
+r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}, sphere=sp))
+check(systasks.strip_text(r).endswith(" · Sphere 23/37 ~1h52"), "panel: appended to Tasks (%s)"
+      % systasks.strip_text(r))
+lines = systasks.overlay_lines(r)
+check(lines[0][0].startswith("SPHERE 23/37 · ~1h52") and "Sphere" not in lines[1][0],
+      "overlay: the head of the block, the strip without it (%s)" % [x[0] for x in lines[:2]])
+check(all(len(t) <= systasks.LINE_MAX for t, _c in lines), "still 44 characters")
+check(systasks.flightplan({"sphere": dict(sp, done=50)})["open"] == 0, "more visited than known: none open")
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
@@ -316,6 +336,9 @@ for i in range(600):
             f[k] = rnd.choice(junk)
     if rnd.random() < 0.5:
         f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk)}]}
+    if rnd.random() < 0.3:
+        f["sphere"] = {"active": rnd.choice(junk + [True]), "done": rnd.choice(junk), "total": rnd.choice(junk),
+                       "minutes": rnd.choice(junk + [[1, 2, "x", None, float("nan"), -3, 4, 5]])}
     if rnd.random() < 0.4:
         f["jump"] = {"name": "J", "ly": rnd.choice(junk)}
         f["prejump"] = {k: rnd.choice(junk + [{"jumps_left": rnd.choice(junk), "need": rnd.choice(junk),

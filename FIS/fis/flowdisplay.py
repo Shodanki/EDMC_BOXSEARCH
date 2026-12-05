@@ -16,12 +16,12 @@ FIS/README.md, and a change raises "v".
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from . import flowfacts
 
 SCHEMA = 1
-PAGES = ("tasks", "jump", "fuel")           # T7; E3/E6/E8 add flightplan, debrief, nn
+PAGES = ("tasks", "jump", "fuel", "flightplan")    # T7, E3; E6 adds debrief
 SCOOP = "KGBFOAM"
 
 
@@ -96,7 +96,26 @@ def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = 
     return flowfacts.build_facts(sysrec, live, survey, settings, sweep, _pos_reader(app.db),
                                  session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey),
                                  alerts=_alerts(app, live, evs, ship or {}),
-                                 pre=lambda jmp: _prejump(app, jmp, live, ship or {}))
+                                 pre=lambda jmp: _prejump(app, jmp, live, ship or {}),
+                                 minutes=_minutes(app, survey))
+
+
+def _minutes(app: Any, survey: Any) -> List[float]:
+    """E3: minutes per worked system (systime, the same as STATISTICS uses) -
+    the sphere's own once PLAN_MIN_N are learnt there, else all of yours."""
+    sv = survey or {}
+    if not sv.get("active") or not sv.get("center"):
+        return []
+    try:
+        mins = app.forecast_inputs()["minutes"]
+        c = sv["center"]
+        ids = {int(r["id64"]) for r in app.db.systems_in_sphere(c[0], c[1], c[2], sv.get("radius") or 0.0)
+               if r["visited"] and r["id64"] is not None}
+    except Exception:
+        return []
+    own = [v for k, v in mins.items() if k in ids]
+    n = getattr(app.model.plugin().systasks, "PLAN_MIN_N", 5)
+    return own if len(own) >= n else list(mins.values())
 
 
 def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str, Any]) -> Dict[str, Any]:
@@ -213,7 +232,8 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     res = st.build(facts, now)
     out["system"] = res.get("system")
     out["tasks"] = res
-    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship)]
+    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
+                    {"id": "flightplan", "level": 0, "plan": res.get("plan")}]
     return out
 
 

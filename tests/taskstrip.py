@@ -195,6 +195,22 @@ check(taskstrip.prejump_facts({}, Fuel(), route, None) == {}, "no target: no che
 r = taskstrip.systasks.build({"jump": jf, "prejump": pj, "fss": {"complete": True}})
 check(taskstrip.systasks.strip_text(r).endswith("Jump ✓2/3"), taskstrip.systasks.strip_text(r))
 
+print("E3: the sphere's progress and the minutes per system")
+n = taskstrip.Notes()
+n.feed("FSDJump", {"StarSystem": "A", "SystemAddress": 1}, now=1000.0)
+n.feed("StartJump", {"JumpType": "Supercruise"}, now=1100.0)
+n.feed("StartJump", {"JumpType": "Hyperspace"}, now=1600.0)
+n.feed("FSDJump", {"StarSystem": "B", "SystemAddress": 2}, now=1650.0)
+n.feed("StartJump", {"JumpType": "Hyperspace"}, now=1650.0 + 60 * 300)
+check(n.minutes == [10.0], "arrival to the next hyperspace start: 10 min; a 5 h stay is no measure (%s)" % n.minutes)
+_sphere, _active, _center = ST.db.sphere, ST.active, ST.center
+ST.db.sphere = lambda c, r: [{"visited": 1}, {"visited": 1}, {"visited": 0}]
+ST.active, ST.center = True, (0.0, 0.0, 0.0)
+sf = taskstrip.sphere_facts()
+check((sf["active"], sf["done"], sf["total"]) == (True, 2, 3), "2 of 3 known systems visited (%s)" % sf)
+ST.db.sphere, ST.active, ST.center = _sphere, _active, _center
+check(taskstrip.sphere_facts() == {"active": False, "minutes": list(taskstrip.NOTES.minutes)}, "no sphere: no count")
+
 print("the profile 'custom'")
 cfg[state.CFG["flow_profile"]] = "custom"
 cfg[state.CFG["flow_honk"]] = True

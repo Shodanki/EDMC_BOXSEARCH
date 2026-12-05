@@ -29,7 +29,7 @@ Facts (every key optional - a missing one degrades to "unknown", never to
 an error):
 
     system   {name, id64, populated}
-    sphere   {active, done, total, boxels_done, boxels_total}
+    sphere   {active, done, total, minutes: [minutes per worked system]} (E3)
     fss      {honk, body_count, scanned, complete}
     dss      {planets: [{short, ls, cls, terraform, bio, valuable, first, mapped}]}
     panel    {wayfinder, candidates, selected, checked}
@@ -152,6 +152,7 @@ MSG = {
     "pj_tritium_short": "Tritium short for the jump plan: {have} of {need} t",
 }
 
+PLAN_MIN_N = 5                      # E3: fewer learnt systems and the time left is "–"
 HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
 HEAT_CLOSE_S = 60.0                 # the heat list closes this long after the last heat message
 NN_KEYS = ("fuel", "heat", "hull", "fsd", "loss")
@@ -407,6 +408,51 @@ def mining_steps(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# E3: the flight plan of the sphere (FMS page PROGRESS)
+# ---------------------------------------------------------------------------
+
+def _median(xs: List[float]) -> Optional[float]:
+    v = sorted(x for x in xs if x == x and x != float("inf"))
+    if not v:
+        return None
+    m = len(v) // 2
+    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2.0
+
+
+def flightplan(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The whole sphere above the system's list: systems done of all known
+    (done = visited, the survey's own count), the time left as open systems x
+    the median minutes per worked system - None below PLAN_MIN_N learnt."""
+    sp = _d(facts, "sphere")
+    total, done = _n(sp.get("total")), _n(sp.get("done"))
+    if not sp.get("active") or not total or total <= 0 or done is None:
+        return None
+    done = max(0, min(done, total))
+    raw_ = sp.get("minutes")
+    mins = [_f(m) for m in (raw_ if isinstance(raw_, (list, tuple)) else [])
+            if isinstance(m, (int, float)) and not isinstance(m, bool) and m > 0]
+    med = _median(mins)
+    hours = (total - done) * med / 60.0 if med is not None and len(mins) >= PLAN_MIN_N else None
+    return {"done": done, "total": total, "open": total - done, "pct": round(100.0 * done / total, 1),
+            "hours": round(hours, 2) if hours is not None else None, "n": len(mins),
+            "min_per_system": round(med, 1) if med is not None else None}
+
+
+def eta_text(hours: Any) -> str:
+    """'~1h50', '~40 min' - or '–' when not learnt."""
+    if hours is None or _f(hours) == float("inf"):
+        return "–"
+    m = int(round(float(hours) * 60))
+    return "~%d min" % m if m < 60 else "~%dh%02d" % (m // 60, m % 60)
+
+
+def plan_text(res: Dict[str, Any]) -> str:
+    """'Sphere 23/37 ~1h50' - the panel's suffix; '' without a sphere."""
+    p = res.get("plan")
+    return "Sphere %d/%d %s" % (p["done"], p["total"], eta_text(p.get("hours"))) if p else ""
+
+
+# ---------------------------------------------------------------------------
 # E1: the emergencies, folded from the journal and Status.json
 # ---------------------------------------------------------------------------
 
@@ -605,6 +651,7 @@ def build(facts: Optional[Dict[str, Any]], now: Optional[float] = None) -> Dict[
     facts = facts if isinstance(facts, dict) else {}
     out = _build_list(facts)
     out["nn"], out["chips"] = nn_lists(facts, now)
+    out["plan"] = flightplan(facts)
     return out
 
 
@@ -657,6 +704,8 @@ def strip_text(res: Dict[str, Any]) -> str:
     quiet chips ('Hull 54 %')."""
     parts = [_chip(s) for s in res.get("steps") or [] if s["state"] != "na"]
     parts += [render(c.get("text")) for c in res.get("chips") or []]
+    if parts and res.get("plan"):
+        parts.append(plan_text(res))                       # E3: '· Sphere 23/37 ~1h50'
     return " · ".join(parts)
 
 
@@ -683,9 +732,11 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
     nn = res.get("nn") or []
     if nn:
         return _nn_overlay(nn, strip_text(res))
-    head = "TASKS  %s" % (res.get("system") or "")
+    p = res.get("plan")
+    head = ("SPHERE %d/%d · %s  %s" % (p["done"], p["total"], eta_text(p.get("hours")), res.get("system") or "")
+            if p else "TASKS  %s" % (res.get("system") or ""))
     out = [(head[:LINE_MAX], "head")]
-    strip = strip_text(res)
+    strip = strip_text(dict(res, plan=None))                # the head carries the sphere
     if strip:
         out.append((strip[:LINE_MAX], "data"))
     nx = res.get("next") or {}
@@ -711,7 +762,8 @@ def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     return out[:OVERLAY_MAX]
 
 
-__all__ = ["build", "pre_checks", "Alerts", "nn_lists", "nn_text", "detect_mode", "profile_of", "strip_text",
+__all__ = ["build", "flightplan", "eta_text", "plan_text", "pre_checks", "Alerts", "nn_lists", "nn_text",
+           "detect_mode", "profile_of", "strip_text",
            "next_text",
            "overlay_lines", "render",
            "msg", "MSG", "MARK", "PROFILES", "STEP_KEYS"]

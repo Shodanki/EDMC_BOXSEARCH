@@ -1790,6 +1790,12 @@ button.btn-primary:disabled {
 .disp-empty { font-size: 1.2em; margin: auto; }
 .disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
 body.solo .disp-view { min-height: 100vh; }
+/* E3: the sphere's flight plan above the list, and its own page */
+.disp-plan { display: grid; grid-template-columns: auto 1fr auto; gap: .8em; align-items: center; font-family: var(--font-mono); }
+.disp-plan-k { color: var(--cyan); letter-spacing: .06em; }
+.disp-plan-bar { height: .6em; }
+.disp-plan-eta { color: var(--text); }
+.disp-flight { flex: 1; display: flex; flex-direction: column; gap: .8em; }
 /* E2: the checks before the jump, under JUMP */
 .disp-checks { grid-column: 2 / -1; display: flex; flex-direction: column; gap: .15em; font-size: .75em; }
 .disp-check { color: var(--text); }

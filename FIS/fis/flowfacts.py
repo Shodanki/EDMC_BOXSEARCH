@@ -203,12 +203,24 @@ def alerts_from(st: Any, events: List[Dict[str, Any]], flags: Any, now: float, p
     return al
 
 
+def sphere(survey: Optional[Dict[str, Any]], minutes: Optional[List[float]] = None) -> Dict[str, Any]:
+    """E3: the active sphere - visited of known systems (build_survey's own
+    count) and the minutes per worked system."""
+    sv = survey or {}
+    out: Dict[str, Any] = {"active": bool(sv.get("active"))}
+    sy = sv.get("systems") or {}
+    if out["active"] and sy.get("known"):
+        out.update(done=sy.get("visited") or 0, total=sy["known"], minutes=list(minutes or []))
+    return out
+
+
 def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]],
                 survey: Optional[Dict[str, Any]] = None, settings: Optional[Dict[str, Any]] = None,
                 sweep: Optional[Dict[str, Any]] = None, pos_of: Any = None,
                 session: Optional[Dict[str, Any]] = None,
                 mine: Optional[Dict[str, Any]] = None,
-                alerts: Optional[Dict[str, Any]] = None, pre: Any = None) -> Dict[str, Any]:
+                alerts: Optional[Dict[str, Any]] = None, pre: Any = None,
+                minutes: Optional[List[float]] = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -216,7 +228,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
     facts: Dict[str, Any] = {
         "system": {"name": sysrec.get("name") or cur.get("name"), "id64": sysrec.get("id64") or cur.get("id64"),
                    "populated": bool(cur.get("populated"))},
-        "sphere": {"active": bool((survey or {}).get("active"))},
+        "sphere": sphere(survey, minutes),
         "docked": bool(flags & FLAG_DOCKED),
         "profile": (settings or {}).get("custom") or (settings or {}).get("profile") or "full",
         "jump": jump(live, cur.get("pos"), pos_of),
