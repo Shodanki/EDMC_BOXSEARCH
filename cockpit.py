@@ -58,7 +58,8 @@ def _overlay_backend(ov: Any) -> None:
     want = cfg_str(CFG["overlay_backend"], overlaywin.default_backend()) == "window" and overlaywin.supported()
     if want and not own:
         try:
-            client = overlaywin.WindowClient(uithread._ui, root=lambda: panel._frame.winfo_toplevel())
+            client = overlaywin.WindowClient(uithread._ui, root=lambda: panel._frame.winfo_toplevel(),
+                                             on_fail=lambda e: _own_window_failed(ov, client, e))
         except Exception as e:
             logger.warning("overlay | own window failed (%s) - EDMCModernOverlay as the backup", e)
             return
@@ -66,6 +67,15 @@ def _overlay_backend(ov: Any) -> None:
         logger.info("overlay | own window (borderless game window needed)")
     elif own and not want:
         ov.client.close()
+        ov.use_client(None)
+
+
+def _own_window_failed(ov: Any, client: Any, err: Exception) -> None:
+    """F-01 (audit 05.12.2026): the own window could not be made when it
+    first drew - EDMCModernOverlay takes over, as when the constructor fails
+    (main thread; the targets are drawn again through the backup)."""
+    logger.warning("overlay | own window failed on its first draw (%s) - EDMCModernOverlay as the backup", err)
+    if ov.client is client:
         ov.use_client(None)
 
 

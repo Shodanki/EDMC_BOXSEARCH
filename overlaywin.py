@@ -83,7 +83,8 @@ class WindowClient:
     def __init__(self, schedule: Callable[[Callable[[], None]], None],
                  root: Callable[[], Any], in_front: Callable[[], bool] = game_in_front,
                  window_factory: Optional[Callable[[Any], Any]] = None,
-                 clock: Callable[[], float] = time.time) -> None:
+                 clock: Callable[[], float] = time.time,
+                 on_fail: Optional[Callable[[Exception], None]] = None) -> None:
         self._schedule = schedule            # runs a function on Tk's main thread
         self._root = root                    # EDMC's top-level window (main thread)
         self._in_front = in_front
@@ -94,6 +95,8 @@ class WindowClient:
         self._pending = False                # a redraw is queued already
         self._win: Any = None                # (toplevel, canvas, width, height)
         self._ticking = False
+        self._on_fail = on_fail              # F-01: the window could not be made (main thread)
+        self.failed = False
 
     # -- any thread -----------------------------------------------------------
     def send_message(self, mid: str, text: str, colour: str, x: int, y: int,
@@ -123,9 +126,8 @@ class WindowClient:
             self._msgs = {k: m for k, m in self._msgs.items() if m[5] > now}
             msgs = list(self._msgs.values())
         if self._win is None:
-            if not msgs:
+            if not msgs or not self._open():
                 return
-            self._win = self._factory(self._root())
         top, canvas, w, h = self._win
         canvas.delete("all")
         show = bool(msgs) and self._in_front()
@@ -147,6 +149,27 @@ class WindowClient:
     def _tick(self) -> None:
         self._ticking = False
         self.redraw()
+
+    def _open(self) -> bool:
+        """
+        Make the window on the first line to draw (main thread).
+
+        F-01 (audit 05.12.2026): this is where a system that cannot make the
+        window fails - not in the constructor. Then nothing more is drawn
+        here and on_fail hands the overlay back to EDMCModernOverlay.
+        """
+        if self.failed:
+            return False
+        try:
+            self._win = self._factory(self._root())
+            return True
+        except Exception as e:
+            self.failed = True
+            with self._lock:
+                self._msgs.clear()
+            if self._on_fail is not None:
+                self._on_fail(e)
+            return False
 
     def close(self) -> None:
         """Remove the window (EDMC closing, or the other overlay chosen)."""
