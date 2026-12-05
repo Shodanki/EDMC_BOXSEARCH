@@ -574,8 +574,10 @@ async function setMark(body, btn, msg) {
   }
 }
 function permitParts(msg) {
-  const f = focus && focus.name && focus.name !== "?" ? focus : meFocus();
+  // never the system you are in: you are there, so it is not locked (user 05.12.)
+  const f = focus && !focusMe && focus.name && focus.name !== "?" && !(data.you && focus.id && focus.id === data.you.id) ? focus : null;
   const out = [el("div", { class: "gal-sub c-dim", text: t("OWN PERMIT MARKS") })];
+  if (!f) out.push(el("div", { class: "c-dim small", text: t("Click another system on the map - or select it in the NAV panel and report it in the BRIEFING. The system you are in is never locked.") }));
   if (f) {
     const mark = permitMark(f.name, f.id), sec = sectorOf(f.name);
     if (mark) {

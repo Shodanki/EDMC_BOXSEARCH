@@ -1655,7 +1655,28 @@ class Handler(BaseHTTPRequestHandler):
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0)
         out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
+        out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
         return self._json(out)
+
+    def _permit_briefing(self, b: Dict[str, Any], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """WF4b (user 05.12.): "Report as permit locked" in the BRIEFING - for
+        the target just selected (FSDTarget): its own permit mark, or that it
+        is a real permit (EDDiscovery). Never the current system: you are in
+        it, so it is not locked (user 05.12.)."""
+        tg = b.get("target") or {}
+        cur = (live or {}).get("system") or {}
+        name, id64 = tg.get("name"), tg.get("id64")
+        if not name or (id64 and id64 == cur.get("id64")) or str(name).lower() == str(cur.get("name") or "").lower():
+            return None
+        marked = self.app.permit_marked()
+        try:
+            edd = self.app.edd_stars()
+            real = bool(id64 and edd and int(id64) in edd.permits())
+        except Exception:
+            real = False
+        pos = tg.get("pos")
+        return {"name": name, "id64": id64, "pos": pos if isinstance(pos, (list, tuple)) else None,
+                "mark": marked(name, id64) if marked else None, "real": real}
 
     def _wayfinder_best(self, wf: Optional[Dict[str, Any]], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """LN3: WAYFINDER gets the best hop for the search (NEXT HOP's head),

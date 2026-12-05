@@ -120,6 +120,8 @@ export function update(ctx, reason) {
   if (ps) rows.splice(wf ? 2 : 1, 0, ps);
   const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
   if (bt) rows.push(bt);
+  const pmr = permitRow(b.permit_mark, ctx);              // WF4b (5.2.0)
+  if (pmr) rows.push(pmr);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
@@ -405,6 +407,36 @@ export function hopReason(h, opts = {}) {
   if (h.beyond_panel) parts.push(t("map shows permit (own mark) - beyond the NAV panel, cannot be plotted"));
   else if (h.permit_mark) parts.push(t("map shows permit (own mark) - select it in the NAV panel"));
   return parts.join(", ");
+}
+// WF4b (user 05.12.): "Report as permit locked" - the galaxy map shows the
+// target just selected in the NAV panel as locked (never the current system:
+// you are in it, so it is not locked). Our
+// own local mark (the same as in GALAXY, same undo); nothing is sent. Real
+// permits (EDDiscovery) are named, never marked.
+function permitRow(p, ctx) {
+  if (!p || !p.name) return null;
+  const msg = el("span", { class: "c-dim small" });
+  const send = async (body, btn) => {
+    btn.disabled = true;
+    try {
+      await postJSON("/api/permitmarks", body);
+      ctx.refresh("briefing");
+    } catch (e) {
+      msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+      btn.disabled = false;
+    }
+  };
+  if (p.real) return row(t("PERMIT"), el("span", { class: "c-red", text: t("a real permit (EDDiscovery)") }));
+  if (p.mark) {
+    const undo = el("button", { text: t("Undo mark") });
+    undo.onclick = () => send({ action: "remove", name: p.name, id64: p.id64 || null }, undo);
+    return row(t("PERMIT"), el("span", { class: "c-amber", text: p.mark === "sector"
+      ? t("marked: map shows permit (whole sector)") : t("marked: map shows permit") }), " ", undo, msg);
+  }
+  const rep = el("button", { text: t("Report as permit locked"),
+    title: t("the galaxy map shows {n} as permit-locked: an own mark, kept here only - nothing is sent", { n: p.name }) });
+  rep.onclick = () => send({ action: "add", scope: "system", name: p.name, id64: p.id64 || null, pos: p.pos || null }, rep);
+  return row(t("PERMIT"), rep, msg);
 }
 // WF2 (5.2.0): the NAV panel as an existence oracle - select every system the
 // panel lists once, then "Panel checked": the plugin rules out the own probe

@@ -7,7 +7,9 @@
 GALAXY marks "the galaxy map shows permit here" for a system or its sector
 (FIS/permit_marks.json, the FIS page only), undo with one click, a real
 permit (EDDiscovery) is refused; NEXT HOP puts a marked hop beyond the NAV
-panel last; the list as text for a bug report."""
+panel last; the list as text for a bug report. WF4b: the same mark from
+the BRIEFING, "Report as permit locked", for the target just selected -
+never the current system (you are in it, so it is not locked)."""
 
 import json
 import os
@@ -64,6 +66,11 @@ class TestPage(unittest.TestCase):
         self.assertIn("Own permit mark here - switch WAYFINDER on?", g, "the hint")
         self.assertIn("copyText(pm.text", g, "the list copied - nothing sent")
         self.assertIn("h.beyond_panel", b, "NEXT HOP says why")
+        self.assertIn('t("Report as permit locked")', b, "WF4b: the BRIEFING's button")
+        self.assertIn("permitRow(b.permit_mark, ctx)", b, "with a target")
+        self.assertNotIn("permitRow(b && b.permit_mark, ctx)", b, "without a target: nothing (never the current system)")
+        self.assertIn("focus.id === data.you.id", g, "GALAXY never offers the system you are in")
+        self.assertNotIn("fetch(", b[b.index("function permitRow"):b.index("// WF2 (5.2.0)")], "only the local store")
 
 
 class TestEndpoint(_Base):
@@ -72,7 +79,10 @@ class TestEndpoint(_Base):
         super().setUpClass()
         cls.cfg.ini_path = os.path.join(cls.tmp, "fis.ini")      # the marks go next to it
         cls.cfg.lan, cls.cfg.token = False, ""
-        cls.app = App(cls.cfg, live=LiveTracker(cls.tmp), db=cls.db)
+        lt = LiveTracker(cls.tmp)
+        lt.feed({"timestamp": "2026-12-05T10:00:00Z", "event": "FSDJump", "StarSystem": COL, "SystemAddress": 1234,
+                 "StarPos": [1458.69, 9.59, -991.25], "JumpDist": 12.0, "FuelUsed": 1.0, "FuelLevel": 30.0})
+        cls.app = App(cls.cfg, live=lt, db=cls.db)
         cls.srv = make_server(cls.app, host="127.0.0.1", port=0)
         cls.base = "http://127.0.0.1:%d" % cls.srv.server_address[1]
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
@@ -114,6 +124,29 @@ class TestEndpoint(_Base):
             self.assertIsNone(self.app.permit_marked())
         with urllib.request.urlopen(self.base + "/api/permitmarks", timeout=5) as r:
             self.assertEqual(json.loads(r.read())["marks"], [])
+
+    def _briefing(self):
+        with urllib.request.urlopen(self.base + "/api/briefing", timeout=10) as r:
+            return json.loads(r.read())["permit_mark"]
+
+    def test_report_from_the_briefing(self):
+        self.assertIsNone(self._briefing(), "the current system is never offered - you are in it")
+        self.app.live.feed({"timestamp": "2026-12-05T10:01:00Z", "event": "FSDTarget", "Name": COL,
+                            "SystemAddress": 1234, "StarClass": "M"})
+        self.assertIsNone(self._briefing(), "not even as the target")
+        self.app.live.feed({"timestamp": "2026-12-05T10:02:00Z", "event": "FSDTarget", "Name": "Col 132 Sector QS-I b10-4",
+                            "SystemAddress": 5678, "StarClass": "M"})
+        p = self._briefing()
+        self.assertEqual((p["name"], p["mark"], p["real"]), ("Col 132 Sector QS-I b10-4", None, False))
+        code, _ = self._post({"action": "add", "scope": "system", "name": p["name"], "id64": p["id64"]})
+        self.assertEqual(code, 200)
+        self.assertEqual(self._briefing()["mark"], "system", "the BRIEFING shows the mark")
+        self._post({"action": "remove", "name": p["name"], "id64": p["id64"]})
+        self.assertIsNone(self._briefing()["mark"], "undo")
+        real = mock.Mock()
+        real.permits.return_value = {5678}
+        with mock.patch.object(self.app, "edd_stars", return_value=real):
+            self.assertTrue(self._briefing()["real"], "a real permit is named, not offered")
 
     def test_the_plugin_database_stays_untouched(self):
         import sqlite3
