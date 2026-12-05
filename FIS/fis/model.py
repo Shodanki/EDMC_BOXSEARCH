@@ -232,12 +232,11 @@ def _pole(sr: Any, b: Any) -> Optional[List[float]]:
     return [round(v, 4) for v in p] if p else None
 
 
-def _jet(sr: Any, b: Any, r: Any) -> Optional[Dict[str, Any]]:
-    """HZ2: jetcone.jet for a star row, None for any other body."""
-    keys = r.keys()
-    if r["kind"] != "Star" or "star_type" not in keys:
+def _jet(r: Any) -> Optional[str]:
+    """HZ2: the jet kind of a star row (jetcone.jet), None for any other body."""
+    if r["kind"] != "Star" or "star_type" not in r.keys():
         return None
-    return jetcone.jet(sr, b, boost_kind(r["star_type"]), r["axial_tilt"] if "axial_tilt" in keys else None)
+    return jetcone.jet(boost_kind(r["star_type"]))
 
 
 def _kepler(b: Any) -> Optional[Dict[str, Any]]:
@@ -626,8 +625,8 @@ def _body_entry(sr: Any, bid: int, b: Any, r: Any, bodies: Any,
         "group": sr.group_label(b), "moon": sr.is_moon(b),
         "flags": _body_flags(sr, b, r),
         "bio_hint": b.bio_hint,
-        # HZ2: the jet cones of a neutron star / white dwarf, direction approximate
-        "jet": _jet(sr, b, r),
+        # HZ2: a neutron star / white dwarf has jet cones - no direction (not in the game data)
+        "jet": _jet(r),
     }
 
 
