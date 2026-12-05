@@ -220,6 +220,37 @@ and copy or open the address. In OBS: *Sources → + → Browser*, paste the
 address, set width and height. With the home network on, the address
 contains the access token - keep it out of the stream picture.
 
+### Cockpit displays (tablet, own screen)
+
+Optional add-on pages for dedicated screens - a tablet beside the
+HOTAS, a small second monitor, an old phone. They are **off** until you
+switch them on in SETTINGS › COCKPIT DISPLAYS on the game PC, never open by
+themselves and are no tab: the FIS tabs stay as they are.
+
+Pages: **TASKS** (the checklist of this system: FSS, DSS, panel sweep,
+bodies, next jump, with what each step is worth), **NEXT JUMP** (with the
+checks before the jump: fuel, scoop star, carrier, tritium), **FUEL &
+SAFETY**, **FLIGHT PLAN** (the sphere and the time left), **DEBRIEF** (one
+line per system, the session's tally, and at most one hint about the
+profile), **EMERGENCY** (the open emergency lists).
+
+Each display has a ring of pages: the buttons along the edge, a swipe, or
+the arrow keys switch them. A page that matters calls itself up, like an
+airliner's system display: a warning (hull, FSD, ship lost) on the main
+display, a caution (heat, fuel, unsold data above your threshold) and an
+advisory (arrival, a new target, sphere done, session over) on a side
+display if there is one. **CLR** (or Esc) acknowledges and goes back; a chip
+at the edge stays until the cause is over, and it comes back only when it
+gets worse. An advisory waits until the display was left alone for 10 s.
+Nothing blinks and nothing makes a sound.
+
+The settings page lists ready links (main display, side display, single
+pages). The **⚙** button on a display sets its own ring, its role (main,
+side or fixed page - a fixed page is never taken over), whether advisories
+switch pages, page turning (off by default) and keeping the screen awake
+(only on this PC or over HTTPS). This is kept in the device's browser,
+nothing is stored on the PC.
+
 ### Files
 
 ```
@@ -434,3 +465,47 @@ FIS under *SHBOX FIS* in every chapter - is in the plugin README,
 journal, live connections and the watchdog (reader alive, last poll, journal
 rewrites, restarts); `/api/config` the language and home-network
 addresses. Tests: `python -m unittest discover -s tests -t .` from this folder.
+
+### /api/display - schema v1
+
+The data of the cockpit displays, for the FIS's own view and for devices
+we do not build (an e-ink panel, a microcontroller screen, a button box with
+a display). Read only, JSON, `GET /api/display`, the same locks as every
+page (127.0.0.1, with the home network the token). Updates: listen to
+`/api/events` (server-sent events) and fetch again on any event but `ping`.
+A change of the schema raises `v`.
+
+Switched off (the default) the answer carries no data:
+`{"v": 1, "generated": <unix time>, "available": true, "enabled": false, "settings": {...}}`.
+
+Switched on, besides those:
+
+| key | what |
+|---|---|
+| `v` | schema version, `"v": 1` |
+| `generated` | unix time of the answer |
+| `available` | the plugin is new enough (5.3 or later) |
+| `enabled` | the displays are switched on |
+| `settings` | the task flow's settings as the plugin keeps them (read only) |
+| `system` | the current system's name |
+| `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn |
+| `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
+
+Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
+`causes` (`[{"key", "level"}]` - what raises it; one key per cause wherever
+it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
+`lines` - the page as plain English text, `[{"state", "mark", "text"}]`
+with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
+device that only shows text needs nothing else. The page's own data follows
+under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`); its texts
+are templates (`{"t", "a"}`) the FIS translates.
+
+What a display does with the levels (rules 1-4: call up, go back, CLR,
+advisories only after 10 s untouched) is up to the device;
+`web/js/displayer.js` is the FIS's own, `systasks.Displayer` its reference.
+
+**Not tested - feedback welcome:** real tablets and phones beyond the
+browser's emulation, e-ink panels, a Raspberry Pi kiosk browser, TV
+browsers, button boxes with displays, the screen wake lock on a device. A
+fault there is fixed as a patch.

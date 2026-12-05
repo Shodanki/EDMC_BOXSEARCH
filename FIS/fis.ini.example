@@ -51,3 +51,10 @@ unsold_moderate_mcr = 50
 unsold_high_mcr = 100
 unsold_sell_mcr = 50
 unsold_sell_systems = 100
+
+; COCKPIT DISPLAYS (5.3, settings page, game PC): the add-on pages for a
+; tablet or an own screen (view `display`). Off by default.
+displays = false
+; planet classes whose profile hint the debrief no longer shows ("don't ask
+; again"), separated by |
+hint_off =

@@ -281,6 +281,42 @@ class TestDisplayApi(unittest.TestCase):
         jump = next(s for s in d["tasks"]["steps"] if s["key"] == "jump")
         self.assertEqual(jump["act"]["a"]["name"], fx.NEXT, "the FSDTarget is the next jump")
 
+    def test_schema_v1(self):
+        """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
+        self.cfg.displays = False
+        off = self.get("/api/display")
+        self.assertEqual(sorted(off), ["available", "enabled", "generated", "settings", "v"], "off: no data")
+        self.cfg.displays = True
+        try:
+            d = self.get("/api/display")
+        finally:
+            self.cfg.displays = False
+        self.assertEqual(sorted(d), ["available", "enabled", "generated", "pages", "recommended", "settings",
+                                     "system", "tasks", "v"])
+        self.assertEqual(d["v"], 1)
+        ids = [p["id"] for p in d["pages"]]
+        self.assertEqual(ids, list(flowdisplay.PAGES))
+        self.assertIn(d["recommended"], ids)
+        for p in d["pages"]:
+            for k in ("id", "level", "causes", "title", "lines"):
+                self.assertIn(k, p, p["id"])
+            self.assertIn(p["level"], (0, 1, 2, 3))
+            self.assertEqual(sorted(p["title"]), ["de", "en"])
+            for c in p["causes"]:
+                self.assertEqual(sorted(c), ["key", "level"])
+            for ln in p["lines"]:
+                self.assertEqual(sorted(ln), ["mark", "state", "text"])
+                self.assertIn(ln["state"], flowdisplay.STATE_MARK)
+                self.assertEqual(ln["mark"], flowdisplay.STATE_MARK[ln["state"]])
+                self.assertIsInstance(ln["text"], str)
+        self.assertTrue(d["pages"][0]["lines"], "TASKS as plain lines")
+        self.assertTrue(d["pages"][1]["lines"][0]["text"].startswith(fx.NEXT), "NEXT JUMP: the target first")
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+                  encoding="utf-8") as fh:
+            doc = fh.read()
+        for word in ["`%s`" % k for k in sorted(d) + ["causes", "lines", "title", "level"]] + ['"v": 1']:
+            self.assertIn(word, doc, "the schema in FIS/README.md names %s" % word)
+
     def test_tabs_unchanged(self):
         self.assertEqual(sorted(self.get("/api/briefing")), BRIEFING_KEYS)
         self.assertEqual(sorted(self.get("/api/system/current")), SYSTEM_KEYS)

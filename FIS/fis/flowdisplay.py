@@ -23,6 +23,11 @@ from . import flowfacts
 SCHEMA = 1
 PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn")    # T7, E3, E6, E1/E8
 SCOOP = "KGBFOAM"
+# E8c: the pages' titles for devices we do not build (the FIS's view has its own)
+TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
+          "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
+          "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL")}
+STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
 
 
 def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[str, Any]] = None
@@ -286,7 +291,102 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []}]
     _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
+    for p in out["pages"]:
+        p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
+        p["lines"] = lines(st, p)
+    top = max(out["pages"], key=lambda p: p["level"])
+    out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
     return out
+
+
+def _ln(state: str, text: Any) -> Dict[str, Any]:
+    return {"state": state, "mark": STATE_MARK.get(state, "○"), "text": str(text)}
+
+
+def lines(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """E8c: a page as plain English lines with a state (done/active/open/part/
+    na/warn) - for a device that shows text only (e-ink, a button box)."""
+    fn = _LINES.get(page.get("id"))
+    try:
+        return fn(st, page) if fn else []
+    except Exception:
+        return []
+
+
+def _lines_tasks(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    r = page.get("tasks") or {}
+    out = [_ln("warn", st.render(x.get("title"))) for x in r.get("nn") or []]
+    for s in r.get("steps") or []:
+        c = s.get("count")
+        part = c and s.get("state") != "done" and 0 < c[0] < c[1]
+        cnt = " %d/%d" % (c[0], c[1]) if c and s.get("state") != "done" else ""
+        out.append(_ln("part" if part and s.get("state") == "open" else s.get("state") or "open",
+                       st.render(s.get("label")) + cnt))
+    nxt = (r.get("next") or {}).get("text")
+    if nxt:
+        out.append(_ln("active", "Next: " + st.render(nxt)))
+    return out
+
+
+def _lines_jump(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    j = page.get("jump") or {}
+    if not j.get("name"):
+        return [_ln("na", "No target selected and no route plotted.")]
+    ly = "%.1f" % j["ly"] if j.get("ly") is not None else "–"
+    scoop = " · scoopable" if j.get("scoop") else ""
+    head = "%s · %s ly · star %s%s" % (j["name"], ly, j.get("star_class") or "?", scoop)
+    out = [_ln("active", head)]
+    for c in j.get("checks") or []:
+        state = "done" if c.get("state") == "done" else "warn" if c.get("warn") else "open"
+        out.append(_ln(state, st.render(c.get("text"))))
+    return out
+
+
+def _lines_fuel(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    f = page.get("fuel") or {}
+    if f.get("main") is None:
+        return [_ln("na", "Fuel unknown.")]
+    jl = f.get("jumps_left")
+    text = "%.1f t of %s t · %s full jumps" % (f["main"], f.get("capacity") or "?", "?" if jl is None else jl)
+    out = [_ln("warn" if f.get("state") else "done", text)]
+    if f.get("state"):
+        out.append(_ln("warn", "Fuel %s" % f["state"]))
+    return out
+
+
+def _lines_plan(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    p = page.get("plan")
+    if not p:
+        return [_ln("na", "No active sphere.")]
+    return [_ln("done" if p.get("done") == p.get("total") else "part",
+                "Sphere %s/%s · %s" % (p.get("done"), p.get("total"), st.eta_text(p.get("hours"))))]
+
+
+def _lines_debrief(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    d = page.get("debrief") or {}
+    s = d.get("session")
+    out = []
+    if s:
+        out.append(_ln("done" if s.get("closed") else "active", "Session: %d systems · %.1f ly · %s min · %d first"
+                       % (s.get("systems") or 0, s.get("ly") or 0, s.get("minutes") if s.get("minutes") is not None
+                          else "–", s.get("first") or 0)))
+    for r in d.get("systems") or []:
+        dss = r.get("dss") or [0, 0]
+        out.append(_ln("active" if r.get("open") else "done", "%s · FSS %s · DSS %d/%d · bio %d"
+                       % (r.get("name") or "?", "✓" if r.get("fss") else "–", dss[0], dss[1], r.get("bio") or 0)))
+    return out
+
+
+def _lines_nn(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    out = []
+    for x in page.get("nn") or []:
+        out.append(_ln("warn", st.render(x.get("title"))))
+        out += [_ln("open", st.render(i)) for i in x.get("items") or []]
+    return out
+
+
+_LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
+          "debrief": _lines_debrief, "nn": _lines_nn}
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],
