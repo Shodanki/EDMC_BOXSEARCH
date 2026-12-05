@@ -10,6 +10,7 @@ import os
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -775,6 +776,19 @@ class TestSettings(_Base):
             req = urllib.request.Request(self.base + "/api/carriers/nearby", data=b"{}", method="POST",
                                          headers=dict({"Content-Type": "application/json"}, **headers))
             return urllib.request.urlopen(req, timeout=5)
+
+        def answer():
+            # Befund 6 (5.2.0): the handler answers 202 at once, a worker asks Spansh
+            with post(hdr) as r:
+                self.assertEqual(r.status, 202)
+                self.assertEqual(json.loads(r.read()), {"job": "nearby", "pending": True})
+            for _ in range(100):
+                with urllib.request.urlopen(self.base + "/api/jobs?key=nearby", timeout=5) as r:
+                    j = json.loads(r.read())
+                if not j["pending"]:
+                    return j
+                time.sleep(0.02)
+            self.fail("the job never finished")
         with mock.patch.object(self.app, "lookup", FakeLookup()):
             with self.assertRaises(urllib.error.HTTPError) as e:
                 post({})
@@ -782,12 +796,11 @@ class TestSettings(_Base):
             e.exception.close()
             self.assertEqual(asked, [])
             with mock.patch.object(self.app, "live_state", lambda: {"system": {"pos": [1, 2, 3]}}):
-                with post(hdr) as r:
-                    d = json.loads(r.read())
-            self.assertEqual((d["carriers"][0]["callsign"], asked), ("JFM-21Z", [[1.0, 2.0, 3.0]]))
+                j = answer()
+            d = j["result"]
+            self.assertEqual((j["code"], d["carriers"][0]["callsign"], asked), (200, "JFM-21Z", [[1.0, 2.0, 3.0]]))
             with mock.patch.object(self.app, "live_state", lambda: {"system": {"pos": [9000.0, 0.0, 9000.0]}}):
-                with post(hdr) as r:
-                    r.read()
+                answer()
             self.assertEqual(deeps, [True, True])           # always up to 5000 ly: the rescue list needs no border
             with mock.patch.object(self.app, "live_state", lambda: {"system": {"pos": "garbage"}}):
                 with self.assertRaises(urllib.error.HTTPError) as e:
@@ -796,10 +809,12 @@ class TestSettings(_Base):
                 e.exception.close()
         with mock.patch.object(self.app.lookup, "nearby", lambda pos, deep=False: {"error": "offline"}), \
                 mock.patch.object(self.app, "live_state", lambda: {"system": {"pos": [1, 2, 3]}}):
-            with self.assertRaises(urllib.error.HTTPError) as e:
-                post(hdr)
-            self.assertEqual(e.exception.code, 409)
-            e.exception.close()
+            j = answer()
+            self.assertEqual((j["code"], j["result"]["error"]), (409, "offline"))
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(self.base + "/api/jobs?key=nothing", timeout=5)
+        self.assertEqual(e.exception.code, 404)
+        e.exception.close()
 
     def test_internal_error_tells_no_details(self):
         """N10: a failure answers 500 without the exception's text (paths,

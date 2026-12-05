@@ -11,7 +11,7 @@
 // journal (CarrierStats, jumps, transfers); the weekly cost is an estimate
 // from the balance over time and says so.
 
-import { getJSON, postJSON } from "../api.js";
+import { getJSON, postJSON, postJob } from "../api.js";
 import { copyText, el, fmt, frame, meter, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { planView } from "./jumpplan.js";
@@ -113,7 +113,7 @@ async function star(c, on, note) {
 async function lookup(c, btn) {
   btn.disabled = true; btn.textContent = "…";
   try {
-    await postJSON("/api/carriers/lookup", { callsign: c.callsign });
+    await postJob("/api/carriers/lookup", { callsign: c.callsign });
     knownMsg = "";
   } catch (e) {
     knownMsg = t("Online lookup failed: {e}", { e: e.message || e });
@@ -125,7 +125,7 @@ async function lookup(c, btn) {
 // H2: the carriers Spansh knows near you - one request on a click, kept a day per region
 async function findNearby(btn) {
   btn.disabled = true; btn.textContent = "…";
-  try { nearby = await postJSON("/api/carriers/nearby", {}); nearbyMsg = "";
+  try { nearby = await postJob("/api/carriers/nearby", {}); nearbyMsg = "";
     known = await getJSON("/api/carriers/known").catch(() => known); }        // what was shown is known now
   catch (e) { nearbyMsg = t("Online lookup failed: {e}", { e: e.message || e }); }
   render();

@@ -12,7 +12,7 @@
 // name slots, not positions), the engineer's column (power, modules, damage
 // and function report) and the loadmaster's column (cargo, fuel, locker).
 
-import { getJSON, postJSON } from "../api.js";
+import { getJSON, postJSON, postJob } from "../api.js";
 import { blinkFor, el, frame, fmt, meter, withPopout, copyText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
@@ -222,7 +222,7 @@ async function askOnline() {
   onlineHelp = t("asking Spansh ...");
   render();
   try {
-    const r = await postJSON("/api/carriers/nearby", {});
+    const r = await postJob("/api/carriers/nearby", {});
     const list = (r.carriers || []).concat(r.rescue || []);
     const c = list[0];
     onlineHelp = c ? t("online: {n} carriers within {r} ly, nearest {d} ly", { n: list.length, r: r.radius || "?", d: fmt(c.distance, 0) })

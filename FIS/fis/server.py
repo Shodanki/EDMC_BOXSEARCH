@@ -84,6 +84,8 @@ class App:
         self.own_calls_path = os.path.join(os.path.dirname(cfg.ini_path), "fis_calls.json")
         self.lookup = CarrierLookup(__version__, calls_today=self._calls_today,
                                     offline=self._plugin_offline, note_calls=self._note_own_calls)
+        from .jobs import Jobs
+        self.jobs = Jobs()           # Befund 6 (5.2.0): the lookups wait in a worker, not in a handler
         # SK3: when a learnt model was reset (FIS-owned file next to fis.ini,
         # read by the plugin at start-up too)
         self.learn_reset_path = os.path.join(os.path.dirname(cfg.ini_path), "learn_reset.json")
@@ -1184,11 +1186,30 @@ class Handler(BaseHTTPRequestHandler):
         hit = app.lookup.cached(fav)
         if hit:
             return self._json(dict(hit, callsign=cs, cached=True))
-        res = app.lookup.lookup(cs)
-        if res.get("error"):
-            return self._json(dict(res, callsign=cs), 503 if res["error"] != "offline" else 409)
-        app.favourites.set_online(fid, cs, res)
-        return self._json(dict(res, callsign=cs, cached=False))
+
+        lookup = app.lookup
+
+        def work() -> Tuple[int, Any]:
+            res = lookup.lookup(cs)
+            if res.get("error"):
+                return (503 if res["error"] != "offline" else 409), dict(res, callsign=cs)
+            app.favourites.set_online(fid, cs, res)
+            return 200, dict(res, callsign=cs, cached=False)
+        return self._job("lookup-" + cs, work)
+
+    def _job(self, key: str, work: Any) -> None:
+        """Befund 6: start the lookup in a worker (unless that job still
+        runs) and answer at once; the page asks GET /api/jobs?key=..."""
+        self.app.jobs.start(key, work)
+        return self._json({"job": key, "pending": True}, 202)
+
+    def _get_jobs(self, qs: Dict[str, Any]) -> None:
+        """Befund 6: {pending, code, result} of a lookup started by a click."""
+        key = (qs.get("key") or [""])[0]
+        j = self.app.jobs.get(key) if key else None
+        if j is None:
+            return self._error(404, "no such job")
+        return self._json(j)
 
     def _body(self, raw: bytes) -> Optional[Dict[str, Any]]:
         try:
@@ -1307,10 +1328,14 @@ class Handler(BaseHTTPRequestHandler):
         tgt = (plan or {}).get("target") or {}
         if not tgt.get("pos") or not jumpplan.in_bubble(tgt["pos"]):
             return self._error(409, "only for targets in the bubble")
-        res = self.app.lookup.nearby(tgt["pos"])
-        if res.get("error"):
-            return self._json(res, 503 if res["error"] != "offline" else 409)
-        return self._json(jumpplan.carriers_in(res, tgt))
+        lookup = self.app.lookup
+
+        def work() -> Tuple[int, Any]:
+            res = lookup.nearby(tgt["pos"])
+            if res.get("error"):
+                return (503 if res["error"] != "offline" else 409), res
+            return 200, jumpplan.carriers_in(res, tgt)
+        return self._job("jumpplan-online", work)
 
     def _post_jumpplan_clear(self, raw: bytes = b"") -> None:
         if not self._page_write_ok():
@@ -1332,15 +1357,19 @@ class Handler(BaseHTTPRequestHandler):
         # one request up to 5000 ly everywhere: within 100 ly as ever, and the
         # rescue list when nothing is that close (a border "1000 ly from Sol"
         # took empty space 670 ly out for the bubble - user 19.11.)
-        res = self.app.lookup.nearby(pos, deep=True)
-        if res.get("error"):
-            return self._json(res, 503 if res["error"] != "offline" else 409)
-        try:            # what was shown joins KNOWN CARRIERS (user 19.11.)
-            self.app.favourites.note_online(self.app.archive.commander()[0],
-                                            (res.get("carriers") or []) + (res.get("rescue") or []))
-        except OSError:
-            pass
-        return self._json(res)
+        app = self.app
+        fid, lookup = app.archive.commander()[0], app.lookup
+
+        def work() -> Tuple[int, Any]:
+            res = lookup.nearby(pos, deep=True)
+            if res.get("error"):
+                return (503 if res["error"] != "offline" else 409), res
+            try:            # what was shown joins KNOWN CARRIERS (user 19.11.)
+                app.favourites.note_online(fid, (res.get("carriers") or []) + (res.get("rescue") or []))
+            except OSError:
+                pass
+            return 200, res
+        return self._job("nearby", work)
 
     def _json(self, obj: Any, code: int = 200) -> None:
         from . import jsonsafe                 # id64 beyond 2^53 as text (5.1.0)
@@ -2044,6 +2073,7 @@ _GET_ROUTES = {
     "/api/shipstatus": Handler._get_shipstatus,
     "/api/carrier": Handler._get_carrier,
     "/api/carriers/known": Handler._get_carriers_known,
+    "/api/jobs": Handler._get_jobs,
     "/api/jumpplan": Handler._get_jumpplan,
     "/api/equipment": Handler._get_equipment,
     "/api/inventory": Handler._get_inventory,

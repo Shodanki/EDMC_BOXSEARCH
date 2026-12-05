@@ -32,6 +32,34 @@ export async function postJSON(path, body) {
 }
 
 /**
+ * Befund 6 (5.2.0): an online lookup runs in the server's worker. The POST
+ * answers "202 {job}" at once; this asks /api/jobs until the answer is there
+ * and then behaves like postJSON (the answer, or an Error "HTTP <code>").
+ */
+export async function postJob(path, body, every = 1000, limit = 120) {
+  const r = await postJSON(path, body);
+  if (!r || !r.job || !r.pending) return r;
+  return waitJob(r.job, every, limit);
+}
+
+/** The answer of a running job as {status, data} - for callers that read error bodies. */
+export async function jobStatus(key, every = 1000, limit = 120) {
+  for (let i = 0; i < limit; i++) {
+    await new Promise((ok) => setTimeout(ok, every));
+    const s = await getJSON("/api/jobs?key=" + encodeURIComponent(key));
+    if (!s) return { status: 404, data: { error: "no such job" } };    // the server restarted
+    if (!s.pending) return { status: s.code, data: s.result || {} };
+  }
+  return { status: 504, data: { error: "no answer yet" } };
+}
+
+async function waitJob(key, every, limit) {
+  const s = await jobStatus(key, every, limit);
+  if (s.status >= 400) throw new Error("HTTP " + s.status + (s.data.error ? " - " + s.data.error : ""));
+  return s.data;
+}
+
+/**
  * Subscribe to /api/events. handlers: { snapshot, jump, target, scan, status,
  * open, error }. EventSource reconnects on its own; we only report the state.
  */
