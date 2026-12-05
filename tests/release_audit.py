@@ -17,6 +17,8 @@ of the pre-release).
      every test a row names exists and runs in CI.
   4. The scans the matrix relies on (E05, E07, E08, R01, R02, R04): which
      modules the plugin imports and where, no print(), no game input.
+  5. The workflow file parses: GitHub refused selftest.yml from 5.1.0 on
+     for one step name that began with a quote, and the CI never ran.
 
     python tests/release_audit.py      (from the plugin folder; needs the git tags)
 """
@@ -193,6 +195,48 @@ def check_scans():
           is not None, "the logger is appname.<folder>, set up at module level")
 
 
+# ------------------------------------------------------------------ workflow
+KEY_LINE = re.compile(r"^(\s*)(?:- )?([\w-]+):(?: +(.*))?$")
+QUOTED = (re.compile(r"^'(?:[^']|'')*'(?:\s+#.*)?$"), re.compile(r'^"(?:[^"\\]|\\.)*"(?:\s+#.*)?$'))
+BLOCK = re.compile(r"^[|>][-+0-9]*(?:\s+#.*)?$")
+
+
+def yaml_problems(text):
+    """(line, why) for every key: value line of the workflow a YAML parser refuses:
+    a value that opens a quote and goes on after it, a reserved first character,
+    ': ' inside a plain value. Block scalars (run: |) are skipped. No new package:
+    the workflow keeps to these simple forms."""
+    bad, block = [], None
+    for no, line in enumerate(text.splitlines(), 1):
+        indent = len(line) - len(line.lstrip())
+        if block is not None and (not line.strip() or indent > block):
+            continue
+        block = None
+        m = KEY_LINE.match(line)
+        if line.lstrip().startswith("#") or not m or not m.group(3):
+            continue
+        v = m.group(3).strip()
+        if BLOCK.match(v):
+            block = len(m.group(1))
+        elif v[0] in "'\"":
+            if not QUOTED[v[0] == '"'].match(v):
+                bad.append((no, "a quoted value that goes on after its quote"))
+        elif v[0] in "%@`":
+            bad.append((no, "a value that starts with a reserved character"))
+        elif ": " in v.split(" #")[0]:
+            bad.append((no, "': ' inside a plain value"))
+    return bad
+
+
+def check_workflow():
+    check(yaml_problems("      - name: 'not in the map' kept (F2)\n") != []
+          and yaml_problems("      - name: \"'not in the map' kept (F2)\"\n") == []
+          and yaml_problems("  x: '3.13'   # note\n  run: |\n    a: 'b' c\n") == []
+          and yaml_problems("  run: a: b\n") != [], "the YAML check knows the forms it guards")
+    bad = yaml_problems(read(WORKFLOW))
+    check(not bad, "the workflow file parses - GitHub runs the CI %s" % (bad or ""))
+
+
 def main():
     text = read(RULES)
     print("audit cycle")
@@ -201,6 +245,8 @@ def main():
     check_matrix(text)
     print("scans")
     check_scans()
+    print("workflow")
+    check_workflow()
     print("release audit: %s" % ("all OK" if not fails else "%d FAILED" % fails))
     return 1 if fails else 0
 
