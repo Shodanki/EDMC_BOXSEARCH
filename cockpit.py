@@ -31,6 +31,7 @@ from . import overlaywin
 from . import panel
 from . import planning
 from . import uithread
+from . import wayfinderlive
 try:                # codex regions (klightspeed's map, MIT) - optional
     from . import regionmap
 except Exception:   # pragma: no cover - folder missing
@@ -140,6 +141,7 @@ def _briefing_info(kind: str, name: Optional[str], id64: Optional[int],
     _briefing_fuel(info, kind)
     if kind == "target":
         oneway.brief(info, row, id64)    # SG1 (5.2.0): ONE-WAY? before a boosted jump
+        info.update(wayfinderlive.lines(name))    # WAYFINDER: rating and next pick
     return info
 
 

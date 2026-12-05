@@ -1,0 +1,137 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""WAYFINDER live (NH2, 5.2.0): panel selections without a route start the
+region, a plotted route ends it; a selection is rated by id64 from EDD (or
+"~" from its boxel); after a jump the next pick is named; the overlay
+briefing shows both; the work runs in worker threads. Fixture: the
+geometry of the 05.12. flight (tests/wayfinder.py)."""
+import importlib.util
+import os
+import sys
+from unittest import mock
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+for m in ("config", "theme", "myNotebook", "monitor", "l10n", "companion", "plug",
+          "EDMCLogging", "ttkHyperlinkLabel"):
+    sys.modules[m] = mock.MagicMock()
+try:                                  # CI images may lack Tk; no window is opened
+    import tkinter  # noqa: F401
+except ImportError:
+    for m in ("tkinter", "tkinter.filedialog", "tkinter.ttk"):
+        sys.modules[m] = mock.MagicMock()
+
+import plugin_pkg  # noqa: E402
+load = plugin_pkg.import_plugin()
+from SHBOXSEARCH import overlay, procgen, wayfinderlive as wl  # noqa: E402
+from SHBOXSEARCH.state import ST  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("wf_fixture", os.path.join(HERE, "tests", "wayfinder.py"))
+fx = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(fx)
+
+FAILS = 0
+
+
+def check(ok, what):
+    global FAILS
+    print("  [%s] %s" % ("OK" if ok else "FAIL", what))
+    if not ok:
+        FAILS += 1
+
+
+class FakeEDD:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def lookup_id64(self, ids):
+        return [dict(r, id64=r["id64"]) for r in self.rows if r.get("id64") in ids]
+
+    def fetch_stars(self, center, radius):
+        return [r for r in self.rows]
+
+
+def fixture():
+    rows = fx.systems()
+    for i, r in enumerate(rows):
+        r["id64"] = 1000 + i
+    goal = rows[-1]
+    return rows, {"name": goal["name"], "x": goal["x"], "y": goal["y"], "z": goal["z"], "star_class": "N"}
+
+
+def region():
+    print("the region: panel selections without a route")
+    wl.WAY.__init__()
+    wl.note_event("FSDTarget", {})
+    check(not wl.WAY.active, "one selection is not yet a region")
+    wl.note_event("FSDTarget", {})
+    check(wl.WAY.active, "two in a row: WAYFINDER is on")
+    wl.note_event("NavRoute", {"Route": [{}]})
+    check(wl.WAY.active, "a route of one entry changes nothing")
+    wl.note_event("NavRoute", {"Route": [{}, {}, {}]})
+    check(not wl.WAY.active and wl.lines("x") == {}, "a plotted route ends it - no lines")
+
+
+def rating(rows, ns):
+    print("a selection rated by id64")
+    wl.WAY.__init__()
+    wl.WAY.unrouted = 2
+    ST.cur_pos = fx.START
+    edd = FakeEDD(rows)
+    with mock.patch.object(wl.eddcheck, "_edd", return_value=edd), \
+            mock.patch.object(wl.eddstars, "nearest_jet", return_value=ns):
+        w1 = rows[0]
+        line = wl.rate_target({"Name": w1["name"], "SystemAddress": w1["id64"], "StarClass": "M"})
+        check(line == "Demo W1 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable -> Demo Goal", line)
+        unknown = procgen.id64_of_slot(3, (160, 69, 100), 4)
+        line = wl.rate_target({"Name": "Demo Unknown", "SystemAddress": unknown, "StarClass": "K"})
+        check(line and line.startswith("Demo Unknown ~"), "unknown to EDD: boxel centre, '~' (%s)" % line)
+        nxt = wl.plan_next(45.0)
+        check(nxt == "select in NAV panel Demo W1 (14.3 ly), 3 hops to Demo Goal", nxt)
+    with mock.patch.object(wl.eddcheck, "_edd", return_value=None), \
+            mock.patch.object(wl.eddstars, "nearest_jet", return_value=None):
+        wl.WAY.goal = None
+        check(wl.plan_next(45.0) is None, "without EDD: no plan")
+
+
+def briefing():
+    print("the overlay briefing")
+    wl.WAY.__init__()
+    wl.WAY.unrouted = 2
+    wl.WAY.rating["Demo W1"] = "Demo W1 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"
+    wl.WAY.next = "select in NAV panel Demo W1 (14.3 ly), 3 hops to Demo Goal"
+    info = {"kind": "target", "name": "Demo W1", "star_class": "M"}
+    info.update(wl.lines("Demo W1"))
+    texts = [t for t, _c in overlay.briefing_lines(info)]
+    check(any(t.startswith("WAYFINDER Demo W1 14.3 ly") for t in texts), "rating line (%s)" % texts)
+    check(any(t.startswith("select in NAV panel Demo W1") for t in texts), "next pick line")
+
+
+def wiring():
+    print("hooks and threads")
+    src = {n: open(os.path.join(HERE, n), encoding="utf-8").read()
+           for n in ("journal.py", "cockpit.py", "wayfinderlive.py")}
+    check("wayfinderlive.note_event(ev, entry)" in src["journal.py"]
+          and "wayfinderlive.on_target(entry, _wayfinder_brief)" in src["journal.py"]
+          and "wayfinderlive.on_jump(" in src["journal.py"], "journal: count, rate on FSDTarget, plan after FSDJump")
+    check("info.update(wayfinderlive.lines(name))" in src["cockpit.py"], "cockpit briefing takes the lines")
+    w = src["wayfinderlive.py"]
+    check(w.count("threading.Thread(") == 2 and w.count("uithread._ui(") == 2,
+          "EDD is read in worker threads, Tk only through uithread._ui")
+
+
+def main():
+    rows, ns = fixture()
+    region()
+    rating(rows, ns)
+    briefing()
+    wiring()
+    print("%d failure(s)" % FAILS)
+    return 1 if FAILS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

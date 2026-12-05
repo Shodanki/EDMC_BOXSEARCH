@@ -25,6 +25,7 @@ from . import journalscan
 from . import lifesupport
 from . import rebuywarn
 from . import fuelguard
+from . import wayfinderlive
 from . import oneway
 from . import miningstat
 from . import overlay
@@ -77,9 +78,12 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         _supercruise_timing(ev, entry)
         _system_time(ev)
         _fuel_on_jump(ev, entry)
+        wayfinderlive.note_event(ev, entry)     # WAYFINDER: panel selections without a route
         handler = _HANDLERS.get(ev)
         if handler is not None:
             handler(ev, entry, cmdr, state)
+        if ev == "FSDJump":
+            wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
@@ -384,6 +388,7 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
     cockpit._overlay_briefing("target", nm, entry.get("SystemAddress"),
                               entry.get("StarClass"))
     eddcheck.check_target(entry)         # FX4: EDD by id64 before the jump
+    wayfinderlive.on_target(entry, _wayfinder_brief)    # WAYFINDER: rate the panel selection
     t = survey.current_probe()
     if t and nm == t.name:
         panel._set_status("confirmed: %s" % nm)
@@ -392,6 +397,12 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
     if ST.active:
         survey._prune_known_probes()
     uithread._ui(panel._refresh)
+
+
+def _wayfinder_brief(entry: Dict[str, Any]) -> None:
+    """Main thread: the target briefing again, now with WAYFINDER's rating."""
+    cockpit._overlay_briefing("target", entry.get("Name"), entry.get("SystemAddress"),
+                              entry.get("StarClass"))
 
 
 _HANDLERS = {

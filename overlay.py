@@ -200,6 +200,11 @@ def briefing_lines(info: Dict[str, Any]) -> List[Line]:
     if info.get("one_way"):
         # SG1 (5.2.0): a boosted jump with no way back known
         out.insert(1, tuple(info["one_way"]))
+    if info.get("wayfinder"):
+        # WAYFINDER (5.2.0): the panel selection rated
+        out.insert(1, ("WAYFINDER " + info["wayfinder"][:60], COL["warn"]))
+    if info.get("wayfinder_next"):
+        out.insert(2 if info.get("wayfinder") else 1, (info["wayfinder_next"][:64], COL["dim"]))
     if info.get("fuel_warning"):
         out.append((info["fuel_warning"][:44], COL["alert"]))
     elif info.get("jumps_left") is not None:
