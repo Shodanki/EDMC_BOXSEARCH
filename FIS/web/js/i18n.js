@@ -1098,6 +1098,8 @@ const DE = /*DE*/{
   "Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.": "Wo die Galaxiekarte nichts auswählt, werden Systeme im NAV-Panel des Cockpits gewählt. An: die WAYFINDER-Zeilen im Overlay, NÄCHSTER HOP und der Tankstopp innerhalb der Panel-Reichweite, der Panel-Durchlauf. Am Ziel schaltet es sich selbst aus.",
   "on": "an",
   "WAYFINDER navigation - switched in GALAXY": "WAYFINDER-Navigation – geschaltet in GALAXIE",
+  "WAYFINDER (experimental)": "WAYFINDER (experimentell)",
+  "experimental - relies on the cockpit NAV panel; galaxy map blocked regions": "experimentell – stützt sich auf das NAV-Panel im Cockpit; für Gebiete, in denen die Galaxiekarte gesperrt ist",
   "OWN PERMIT MARKS": "EIGENE PERMIT-MARKEN",
   "PERMIT": "PERMIT",
   "a real permit (EDDiscovery)": "ein echtes Permit (EDDiscovery)",

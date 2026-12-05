@@ -529,6 +529,7 @@ function label(p) {
 // and goes off by hand or by itself at the goal. Picks without a route only
 // give a hint here. Nothing goes to the game.
 let way = null, gctx = null;
+const WAY_TIP = N_("experimental - relies on the cockpit NAV panel; galaxy map blocked regions");
 async function setWayfinder(body, btn, msg) {
   btn.disabled = true;
   try {
@@ -645,7 +646,9 @@ function wayFrame() {
   }
   parts.push(el("div", { class: "c-dim small", text: t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.") }));
   parts.push(...permitParts(msg));                           // WF4
-  return frame("WAYFINDER", way.active ? t("on") : t("off"), parts);
+  const fr = frame(t("WAYFINDER (experimental)"), way.active ? t("on") : t("off"), parts);
+  fr.title = t(WAY_TIP);                                     // user 05.12.: experimental
+  return fr;
 }
 // NH1 (user 19.11.): where the galaxy map plots no route (systems wrongly
 // shown as permit-locked) - the systems within one jump, best chance of a

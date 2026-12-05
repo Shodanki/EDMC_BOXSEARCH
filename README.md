@@ -80,6 +80,7 @@ failure that actually hurts.
 **SHBOXSEARCH – EDMC plugin for exploration**
 
 - **Finds systems no database knows:** it plans a survey sphere boxel by boxel and computes the game's own system names. Each candidate gets a chance of a find, and galaxy-map probes come in the order that pays. Where the galaxy map cannot plot a route, NEXT HOP lists the systems within one jump.
+- **WAYFINDER (experimental):** where the galaxy map shows systems as permit-locked and selects nothing, it guides you through the cockpit's NAV panel (about 20 ly a pick). You switch it on only in FIS › GALAXY with a goal; it goes off by itself at the goal. You can mark such systems yourself ("Report as permit locked" in the BRIEFING). Experimental: it relies on the NAV panel and on regions where the galaxy map is blocked.
 - **In-system route:** it puts the bodies worth scanning, mapping and sampling in the best order, with a time estimate. Stops are ticked off by themselves as you go.
 - **Cockpit overlay:**
   - next targets, the star ahead, unsold data at risk, fuel and the carrier countdown;
@@ -365,6 +366,10 @@ import, carrier; verbose logging.
   is not reimplemented. One known system per sector is enough. At 150 ly a few
   neighbouring sectors are typically missing at first — an EDSM/Spansh query or
   a single jump there resolves it. The count appears in the plan summary.
+* **WAYFINDER is experimental.** It relies on the cockpit's NAV panel and on
+  regions where the galaxy map is blocked; the panel's range is learnt from
+  your own selections. It is off by default and changes nothing until you
+  switch it on in FIS › GALAXY.
 * **Mass code h** has culling gaps; the gap logic does not apply there.
 * **Spansh** lags by up to 48 hours.
 * **Position uncertainty** for unconfirmed candidates is half the boxel space

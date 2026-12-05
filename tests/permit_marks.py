@@ -113,7 +113,7 @@ def hint(d):
     pm.note_target({"Name": "Sol", "SystemAddress": 10})
     wm.MODE.__init__()
     line = wm.state_lines(True, 20.0, now=100.0, marked=True)
-    check(line and line[0][0] == "permit mark here - WAYFINDER: FIS > GALAXY", line)
+    check(line and line[0][0] == "permit mark here - WAYFINDER (experimental): FIS > GALAXY", line)
     check(wm.state_lines(True, 20.0, now=100.0 + wm.HINT_S + 1, marked=True) == [], "once, then gone")
     j = open(os.path.join(HERE, "journal.py"), encoding="utf-8").read()
     check("permitmarks.note_target(entry)" in j and "permitmarks.here_or_target(ST.cur_system, ST.cur_id64)" in j,

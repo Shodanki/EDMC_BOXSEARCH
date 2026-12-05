@@ -774,7 +774,7 @@ def _wayfinder_mode() -> None:
     if got is True:
         g = wayfindermode.MODE.state.get("goal") or {}
         logger.info("wayfinder | on (FIS), goal %s %s", g.get("kind"), g.get("name") or "")
-        panel._set_status("WAYFINDER on - goal %s" % (g.get("name") or "out of the region"))
+        panel._set_status("%s on - goal %s" % (wayfindermode.LABEL, g.get("name") or "out of the region"))
         fuelguard.request()                  # the NAV panel's range for the fuel stop
     elif got is False:
         _wayfinder_off("off (FIS)")
@@ -801,7 +801,7 @@ def _wayfinder_off(why: str) -> None:
             ov.clear("brief")                # the briefing with WAYFINDER's lines
         except Exception:
             logger.debug("overlay clear failed", exc_info=True)
-    panel._set_status("WAYFINDER off - %s" % why)
+    panel._set_status("%s off - %s" % (wayfindermode.LABEL, why))
     fuelguard.request()                      # the fuel stop with the normal range
 
 

@@ -16,6 +16,10 @@ updates. That one switch drives everything: the overlay's WAYFINDER lines,
 the NAV panel range for NEXT HOP, the fuel stop and the dead-end check, and
 the panel sweep.
 
+It is an EXPERIMENTAL feature (user 05.12.2026), named "WAYFINDER
+(experimental)" wherever it shows (LABEL, TIP): it relies on the cockpit's
+NAV panel and on regions where the galaxy map is blocked.
+
 It goes off by hand ("Deactivate") or by itself when the goal is reached:
 arriving in the goal system, or for "out of the region" a plotted route of
 more than one hop (the galaxy map works again). The plugin remembers that
@@ -42,6 +46,8 @@ NOTE_S = 600.0                           # "goal reached" stays this long
 HINT_S = 60.0                            # the hint once per blocked region, this long
 KINDS = ("system", "carrier", "region")
 ARRIVALS = ("FSDJump", "CarrierJump", "Location")
+LABEL = "WAYFINDER (experimental)"          # user 05.12.: an experimental feature, said wherever it shows
+TIP = "experimental - relies on the cockpit NAV panel; galaxy map blocked regions"
 
 __all__ = ["FILE_NAME", "read", "reached", "MODE", "check_file", "on_event", "state_lines",
            "active", "goal_pos"]
@@ -190,12 +196,12 @@ def state_lines(blocked: bool, panel_ly: float, now: Optional[float] = None, mar
     if MODE.active:
         g = MODE.state.get("goal") or {}
         goal = "out of the region" if g.get("kind") == "region" else (g.get("name") or "?")
-        return [("WAYFINDER on - goal %s - panel %.0f ly" % (goal[:40], panel_ly), COL["warn"])]
+        return [("%s on - goal %s - panel %.0f ly" % (LABEL, goal[:40], panel_ly), COL["warn"])]
     if MODE.note and now - MODE.note_ts <= NOTE_S:
         return [(MODE.note, COL["dim"])]
     if blocked and not MODE.hint_ts:
         MODE.hint_ts = now
     if blocked and now - MODE.hint_ts <= HINT_S:
-        return [("permit mark here - WAYFINDER: FIS > GALAXY" if marked
-                 else "galaxy map blocked here? WAYFINDER: FIS > GALAXY", COL["dim"])]
+        return [("permit mark here - %s: FIS > GALAXY" % LABEL if marked
+                 else "galaxy map blocked here? %s: FIS > GALAXY" % LABEL, COL["dim"])]
     return []

@@ -387,7 +387,9 @@ function wayfinderRow(w) {
       { n: b.name, d: (b.approx ? "~" : "") + fmt(b.ly, 1) }) + " · " + hopReason(b, { alone: true }) }));
   }
   if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
-  return row("WAYFINDER", el("div", { title: t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
+  // user 05.12.: an experimental feature - said in the label and the tooltip
+  return row(t("WAYFINDER (experimental)"), el("div", { title: t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions") + "\n" +
+    t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
 }
 // LN3 (5.2.0): why a hop is worth it - "+3 unswept boxels in panel range,
 // together ~22 % find": the chance of at least one find there (the hop's own

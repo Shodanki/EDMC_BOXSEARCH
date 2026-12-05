@@ -305,9 +305,9 @@ function renderWayfinder(w) {
   if (cell.hidden) return;
   const v = document.getElementById("sb-wayfinder-v");
   v.className = "v " + (on ? "c-amber" : "c-green");
-  v.textContent = on ? "WAYFINDER · " + (w.kind === "region" ? t("out of the region") : (w.goal || "?"))
+  v.textContent = on ? t("WAYFINDER (experimental)") + " · " + (w.kind === "region" ? t("out of the region") : (w.goal || "?"))
     : t("Goal reached – Wayfinder off");
-  cell.title = t("WAYFINDER navigation - switched in GALAXY");
+  cell.title = t("WAYFINDER navigation - switched in GALAXY") + "\n" + t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions");
 }
 
 // SV1b (5.1.0): the game wrote its journal anew - what a lost connection to

@@ -123,17 +123,17 @@ def switching(d):
         wl.note_event("FSDTarget", {})
         journal._wayfinder_mode()
         check(wl.WAY.blocked and not wm.active(), "picks without a route: blocked, still off")
-        check(wm.state_lines(True, 20.0, now=100.0)[0][0] == "galaxy map blocked here? WAYFINDER: FIS > GALAXY",
+        check(wm.state_lines(True, 20.0, now=100.0)[0][0] == "galaxy map blocked here? WAYFINDER (experimental): FIS > GALAXY",
               "the hint points to FIS > GALAXY")
         check(wm.state_lines(True, 20.0, now=100.0 + wm.HINT_S + 1) == [], "the hint only once, then gone")
         put(path, {"Cmdr A": on(GOAL), "Cmdr B": off(GOAL)})
         journal._wayfinder_mode()
         check(wm.active() and wl.WAY.active, "the FIS switched it on")
-        check(status[-1] == "WAYFINDER on - goal Demo Goal" and req.call_count == 1,
+        check(status[-1] == "WAYFINDER (experimental) on - goal Demo Goal" and req.call_count == 1,
               "status line; the fuel stop with the panel range")
         check(wm.goal_pos() == (1.0, 2.0, 3.0), "the goal's position for the rating")
         line = wm.state_lines(True, 20.0, now=200.0)
-        check(line and line[0][0] == "WAYFINDER on - goal Demo Goal - panel 20 ly", line)
+        check(line and line[0][0] == "WAYFINDER (experimental) on - goal Demo Goal - panel 20 ly", line)
         journal._wayfinder_mode()
         check(req.call_count == 1, "the same file: nothing again")
         wl.WAY.rating["Demo W1"] = "Demo W1 14.3 ly | closer"
@@ -145,7 +145,7 @@ def switching(d):
         check(wl.lines("Demo W1") == {} and not wl.WAY.rating and wl.WAY.next is None,
               "every WAYFINDER line gone at once")
         check(ov.cleared == ["brief"], "the overlay briefing cleared")
-        check(status[-1] == "WAYFINDER off - off (FIS)" and req.call_count == 2, "the normal range again")
+        check(status[-1] == "WAYFINDER (experimental) off - off (FIS)" and req.call_count == 2, "the normal range again")
         check(wm.state_lines(False, 20.0, now=300.0) == [], "off, not blocked: no line")
         with mock.patch.object(ST, "cmdr", "Cmdr B", create=True):
             put(path, {"Cmdr A": on(GOAL), "Cmdr B": off(GOAL)})
@@ -176,7 +176,7 @@ def auto_off(d):
         journal._wayfinder_goal("FSDJump", {"SystemAddress": 4242, "StarSystem": "Demo Goal"})
         check(not wm.active() and not wl.WAY.active, "arrived in the goal system: off by itself")
         check(wl.WAY.next is None and ov.cleared == ["brief"], "its lines gone at once")
-        check(status[-1] == "WAYFINDER off - goal reached", status[-1:])
+        check(status[-1] == "WAYFINDER (experimental) off - goal reached", status[-1:])
         line = wm.state_lines(False, 20.0)
         check(line and line[0][0] == "Goal reached - Wayfinder off", "the note (dim, no blinking): %s" % line)
         check(json.loads(ST.db.get_meta(wm.META_REACHED))["Cmdr A"] > 1000.0, "remembered in the database")
@@ -190,7 +190,7 @@ def auto_off(d):
         put(path, {"Cmdr A": on({"kind": "region"}, ts=10 ** 10 + 1)})
         journal._wayfinder_mode()
         check(wm.active() and wm.goal_pos() is None, "out of the region: on, no goal position")
-        check(wm.state_lines(False, 18.0)[0][0] == "WAYFINDER on - goal out of the region - panel 18 ly", "its line")
+        check(wm.state_lines(False, 18.0)[0][0] == "WAYFINDER (experimental) on - goal out of the region - panel 18 ly", "its line")
         journal._wayfinder_goal("NavRoute", {"Route": [{}]})
         check(wm.active(), "a route of one entry: still in the region")
         journal._wayfinder_goal("NavRoute", {"Route": [{}, {}, {}]})
@@ -209,6 +209,8 @@ def wiring():
           and "panelsweep.close" not in src["probewin.py"], "no switch in the plugin's panel or settings")
     check("return wayfindermode.active()" in src["wayfinderlive.py"], "WAY.active is the switch")
     m = open(os.path.join(HERE, "wayfindermode.py"), encoding="utf-8").read()
+    check(wm.LABEL == "WAYFINDER (experimental)" and "NAV panel" in wm.TIP
+          and "wayfindermode.LABEL" in j, "user 05.12.: marked experimental - overlay, panel status")
     check("requests" not in m and "netgate" not in m and "after(" not in m, "no network, no Tk timer")
 
 

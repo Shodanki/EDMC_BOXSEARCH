@@ -134,6 +134,24 @@ class TestPage(unittest.TestCase):
         self.assertIn('gctx.refresh("ship")', sw, "the header shows the switch at once")
         self.assertIn(".sb-cell[hidden] { display: none; }", css, "a hidden header cell takes no room")
 
+    def test_marked_experimental(self):
+        """User 05.12.: WAYFINDER is an experimental feature - said in GALAXY,
+        the BRIEFING, the header, with the tooltip, in EN and DE, and in the
+        READMEs."""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        js = os.path.join(root, "web", "js")
+        read = lambda *p: open(os.path.join(*p), encoding="utf-8").read()  # noqa: E731
+        tip = "experimental - relies on the cockpit NAV panel; galaxy map blocked regions"
+        for f in (("views", "galaxy.js"), ("views", "briefing.js"), ("app.js",)):
+            src = read(js, *f)
+            self.assertIn('t("WAYFINDER (experimental)")', src, f)
+            self.assertTrue(tip in src or "WAY_TIP" in src, f)
+        i18n = read(js, "i18n.js")
+        self.assertIn('"WAYFINDER (experimental)": "WAYFINDER (experimentell)"', i18n)
+        self.assertIn('"%s": "experimentell' % tip, i18n)
+        self.assertIn("WAYFINDER (experimental)", read(root, "README.md"))
+        self.assertIn("WAYFINDER (experimental)", read(os.path.dirname(root), "README.md"))
+
 
 class TestEndpoint(_Base):
     @classmethod
