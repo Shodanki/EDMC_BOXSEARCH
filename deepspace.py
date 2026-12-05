@@ -377,8 +377,15 @@ class FuelState:
 
 
 def is_scoopable(star_type: Optional[str]) -> bool:
-    """True for the star classes a fuel scoop works at (KGBFOAM)."""
-    return bool(star_type) and star_type[0].upper() in SCOOPABLE
+    """True for the star classes a fuel scoop works at (KGBFOAM), giants
+    and supergiants of them included ("M_RedGiant", "B_BlueWhiteSuperGiant").
+    5.2.0 (SG2): the first letter alone is not enough - "AeBe" (Herbig) and
+    "MS" are not main-sequence A or M stars and cannot be scooped."""
+    s = str(star_type or "").strip()
+    if not s:
+        return False
+    head = s.split("_", 1)[0]
+    return len(head) == 1 and head.upper() in SCOOPABLE
 
 
 # ---------------------------------------------------------------------------

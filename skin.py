@@ -16,10 +16,6 @@ import sys
 import tkinter as tk
 from typing import Dict
 
-# EDMC API
-from config import config
-
-from .state import cfg_str
 from . import panel
 
 _MONO_FAMILY = "Consolas" if sys.platform == "win32" else "TkFixedFont"
@@ -44,31 +40,18 @@ def _theme_colours() -> Dict[str, str]:
     dark theme. So the colours are read live from the plugin frame, which does
     follow whatever theme is active.
 
-    EDMC's own config is consulted first, because the frame can report an
-    empty string before it has been mapped; the frame is the fallback, and a
-    dark default the last resort.
+    EDMC's own settings (``theme``, ``dark_text``) are not read (E-01, audit
+    05.12.2026): PLUGINS.md keeps ``config`` for a plugin's own settings, and
+    the frame already shows what the active theme made of them. The frame can
+    report an empty string before it has been mapped; a dark default is the
+    last resort.
     """
     bg = fg = ""
-
-    # 1. EDMC's theme setting, if it exposes one
-    try:
-        idx = config.get_int("theme")
-    except Exception:
-        idx = None
-    if idx is not None:
-        try:
-            bg = cfg_str("dark_background") if idx else ""
-            fg = cfg_str("dark_text") if idx else ""
-        except Exception:
-            bg = fg = ""
-
-    # 2. live values off the plugin frame
-    if not bg and panel._frame is not None:
+    # 1. live values off the plugin frame
+    if panel._frame is not None:
         bg = _frame_background()
-    if not fg and panel._frame is not None:
         fg = _frame_foreground()
-
-    # 3. a readable pair rather than Tk's defaults
+    # 2. a readable pair rather than Tk's defaults
     if not bg:
         bg = "#000000"
     if not fg or fg == bg:

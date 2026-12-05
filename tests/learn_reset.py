@@ -45,13 +45,13 @@ class LearnReset(unittest.TestCase):
 
     def test_missing_and_broken_file(self):
         """No file or a broken one: nothing was reset."""
-        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "fuel": {}, "sold": {}})
+        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}})
         with open(self.path, "w", encoding="utf-8") as fh:
             fh.write("{not json")
         self.assertIsNone(lr.since(lr.load(self.path), "route"))
         with open(self.path, "w", encoding="utf-8") as fh:
             json.dump({"route": "yesterday", "fuel": {"x": "y"}}, fh)
-        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "fuel": {}, "sold": {}})
+        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}})
         self.assertEqual(lr.plugin_path("P"), os.path.join("P", "FIS", "learn_reset.json"))
 
     def test_marks(self):

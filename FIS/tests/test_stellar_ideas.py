@@ -27,7 +27,7 @@ class RegionsTest(unittest.TestCase):
             if z > 50000:
                 return None
             return (1, "Inner") if x < 0 else (2, "Outer")
-        r = regions.build(find, ["Inner", "Outer"])
+        r = regions.build(find, [None, "Inner", "Outer"])     # as regionmap.region_names(): index = id
         self.assertEqual((r["w"], r["h"], r["step"]), (361, 401, 250))
         row0 = r["rows"][0]
         self.assertEqual(row0, [1, 180, 2, 181], "x -45000..-250 inner, 0..45000 outer")

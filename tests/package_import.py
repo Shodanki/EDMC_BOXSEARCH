@@ -129,6 +129,26 @@ fails += 1 if bad else 0
 print("  [%s] no plugin module imported by its plain name" % ("FAIL" if bad else "OK"))
 for b in bad:
     print("        " + b)
+
+
+def start_returns():
+    """W3 (audit 05.12.2026): plugin_start3 returns the folder name
+    (PLUGIN_NAME, as the logger and the settings keys) - never a literal."""
+    import ast
+    bad = []
+    for m in ("load", "integrity"):
+        with open(os.path.join(ROOT, m + ".py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef) and fn.name == "plugin_start3":
+                bad += ["%s.py:%d" % (m, r.lineno) for r in ast.walk(fn)
+                        if isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)]
+    return bad
+
+
+bad = start_returns()
+fails += 1 if bad else 0
+print("  [%s] plugin_start3 names the plugin by its folder %s" % ("FAIL" if bad else "OK", bad or ""))
 run("EDMC's normal import: <folder>.load as a package", NORMAL)
 run("EDMC's fallback: load.py by path registers its own package", FALLBACK)
 
@@ -141,8 +161,9 @@ same = plugin_v == fis_v and re.fullmatch(r"\d+\.\d+\.\d+", plugin_v) is not Non
 fails += 0 if same else 1
 print("  [%s] plugin %s and FIS %s: the same SemVer version" % ("OK" if same else "FAIL", plugin_v, fis_v))
 # the README's title names the version too (it stood at v4.10.1 through 4.11)
+# (V-04: after the licence header, an HTML comment GitHub does not show)
 with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
-    title = fh.readline().strip()
+    title = re.sub(r"\A<!--.*?-->\n", "", fh.read(), flags=re.S).split("\n", 1)[0].strip()
 titled = title == "# SHBOXSEARCH v%s" % plugin_v
 fails += 0 if titled else 1
 print("  [%s] README title '%s' names v%s" % ("OK" if titled else "FAIL", title, plugin_v))

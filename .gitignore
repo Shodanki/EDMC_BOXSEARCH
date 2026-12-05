@@ -1,3 +1,8 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
 # personal data - never in the repository
 shboxsearch.sqlite*
 neareststars.json
@@ -19,6 +24,9 @@ FIS/favourites.json*
 FIS/lost_hidden.json*
 FIS/vehicle_tanks.json*
 FIS/learn_reset.json*
+FIS/panel_sweep.json*
+FIS/wayfinder_mode.json*
+FIS/permit_marks.json*
 FIS/market_means.json*
 FIS/fis_calls.json*
 FIS/tests/data/

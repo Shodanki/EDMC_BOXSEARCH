@@ -22,7 +22,7 @@
   "provenance": "git commit trailer 'Co-Authored-By: Claude' from 4.1.0 on",
   "assessment_date": "2026-11-05",
   "document": "AI_TRANSPARENCY.md",
-  "sha256": "ffeb7b49c0297bfbcda30d382aa23d85a5635419b5ae91929104da62aea08bdb",
+  "sha256": "bfeb35af37b5c462d21c74d0bc49832dc8601d41492fdcccddeebdfaed26bb4a",
   "components": [
     "SHBOXSEARCH plugin",
     "SHBOX FIS (folder FIS, since 4.4.0)"

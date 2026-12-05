@@ -193,5 +193,23 @@ check(len(started) == 1 and started[0]["target"] is findlog.refresh, "warm: coun
 findlog.on_jump(jump(8, A, 101, (500.0, -140.0, -115.0)))
 check(len(started) == 2 and started[1]["target"] is findlog.refresh, "a revisit refreshes the model")
 
+print("5.1.1: the real journal order - StartJump names the star, FSDJump does not")
+C = "Oochoxt KU-Q a114-0"                    # 28.11.: a brown dwarf (L), kept with no star
+ST.db.ingest_journal_event({"event": "StartJump", "timestamp": T % 9, "JumpType": "Hyperspace",
+                            "StarSystem": C, "SystemAddress": 103, "StarClass": "L"})
+real = {"event": "FSDJump", "timestamp": T % 10, "StarSystem": C, "SystemAddress": 103,
+        "StarPos": [600.0, -20.0, -100.0]}       # as the game writes it: no StarClass
+ST.db.ingest_journal_event(real)
+started.clear()
+findlog.on_jump(real)
+pc_ = findlog.keep_prediction(started[0]["args"][0]) if started else None
+rc = ST.db.cx.execute("SELECT star FROM find_log WHERE sys_id64=103").fetchone()
+check(pc_ is not None and pc_["star"] == "LTY" and rc is not None and rc["star"] == "LTY",
+      "kept with the star from StartJump: %r" % (rc["star"] if rc else None))
+check(findlog.star_class_before({"StarSystem": "Nowhere AA-A a0-0"}) is None,
+      "a system the database does not know: no star, no error")
+check(findlog.star_class_before({"StarSystem": C, "StarClass": "K"}) == "K",
+      "a star class in the event itself wins")
+
 print("%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

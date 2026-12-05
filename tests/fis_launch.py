@@ -31,7 +31,12 @@ with mock.patch.object(fislaunch, "FIS_BAT", odd), \
         mock.patch.object(fislaunch, "_fis_setup_done", lambda: True), \
         mock.patch.object(subprocess, "Popen", lambda *a, **k: calls.append((a, k))):
     fislaunch._fis_start(minimized=True)
-ok = (len(calls) == 1 and isinstance(calls[0][0][0], list) and calls[0][0][0][-1] == odd
-      and not calls[0][1].get("shell"))
+ok = (len(calls) == 1 and isinstance(calls[0][0][0], list) and calls[0][0][0][-1] == "start_fis.bat"
+      and calls[0][1].get("cwd") == os.path.dirname(odd) and not calls[0][1].get("shell"))
 print("  [%s] the FIS starts minimised from an argument list, no shell (%s)" % ("OK" if ok else "FAIL", calls))
-sys.exit(0 if ok else 1)
+# S-04 (audit 05.12.): cmd parses its command line itself and subprocess quotes
+# only arguments with spaces - the folder goes in cwd, never on that line
+line = subprocess.list2cmdline(calls[0][0][0]) if calls else ""
+clean = bool(line) and "&" not in line and "^" not in line and "Games" not in line
+print("  [%s] cmd's command line carries no folder, no & or ^ (%s)" % ("OK" if clean else "FAIL", line))
+sys.exit(0 if ok and clean else 1)

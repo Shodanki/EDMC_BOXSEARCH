@@ -1,3 +1,10 @@
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+Copyright (c) 2025-2026 Shodanki
+-->
 # SHBOX FIS – flight information system
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
@@ -66,6 +73,11 @@ Choose "this PC and devices in the home network" in the first-start questions.
 * A random **access token** is created and kept in `fis.ini`. Each other device
   needs it once (the address with `?token=...`); afterwards a cookie remembers
   it for 30 days. This PC itself opens the FIS without the token, as before.
+* What the token does **not** do: the FIS speaks plain HTTP, so in the home
+  network the pages and the token travel unencrypted - use it only in a home
+  network you trust, never on a public or shared Wi-Fi. The address with
+  `?token=...` stays in that device's browser history. When a device is lost
+  or passed on, press **New access token** on the settings page.
 * At every start the console prints the addresses of this PC, e.g.
   `http://192.168.1.20:8770/?token=...`. The footer in the browser shows the
   address (never the token).
@@ -234,7 +246,7 @@ folder is copied from the release ZIP again.
 | 1 | **BRIEFING** | the jump target: distance, star and scoopable, its codex region (and *new region* when the jump leaves yours), whether any database knows it - *in no database* only where a source was asked, *inhabited* or *not checked* otherwise -, what the neighbours in its boxel held, fuel after the jump, open boxel candidates, the plotted route; *carriers here*: your own carrier and your favourites last known in this system, with source and age |
 | 2 | **PLANET** | the surface of a body: your track (ship, SRV, on foot), finds, colony circles for exobiology sampling, where the SRV is parked or the ship waits, Rhino mining rigs (Rig 1, 2 ... per launch, with tonnes) |
 | 3 | **SYSTEM** | the current system in 3D at its Kepler positions, the course line in the plugin's order with leg times, your last position fix, biology per body, points of interest from your own journals (stations, settlements with a ⌂ on their body, fleet carriers seen there - the latest eight, with *dockable* or *friends/squadron only* where their access is known, those that refuse you left out -, nav beacons); stations you docked at also in the map beside the body whose distance from the star matches theirs (the game names no parent body; with no match they stay in the list); your own carrier always where the game says it parks, your favourite carriers as long as their newest known position - your journal or the Spansh lookup - is this system (beside their body, else beside the main star), other carriers for a day after docking; *nav beacon scanned - all bodies known* |
-| 4 | **GALAXY** | your flight path through the galaxy over time, the carrier's path and where it is now (with a pending jump), the plugin's plot suggestion as a corridor (where a route would run through the most boxels never probed - plotting stays yours), survey spheres with the status of every boxel, visited systems, notable finds; flat map or 3D with a replay of the flight path; starts on your system, a click moves the focus, a double click opens the system as a detail window; the focus names the codex region of a known system; *copy name* copies the focused system for the game's galaxy map (on a tablet over the home network the browser may refuse the clipboard - then the name shows selected, to copy by hand) |
+| 4 | **GALAXY** | your flight path through the galaxy over time, the carrier's path and where it is now (with a pending jump), the plugin's plot suggestion as a corridor (where a route would run through the most boxels never probed - plotting stays yours), survey spheres with the status of every boxel, visited systems, notable finds; flat map or 3D with a replay of the flight path; starts on your system, a click moves the focus, a double click opens the system as a detail window; the focus names the codex region of a known system; *copy name* copies the focused system for the game's galaxy map (on a tablet over the home network the browser may refuse the clipboard - then the name shows selected, to copy by hand); **WAYFINDER (experimental)** - where the galaxy map shows systems as permit-locked and selects nothing: choose a goal (a system on the map, your carrier, or out of the region) and switch it on; NEXT HOP, the fuel stop and the overlay then work within the cockpit's NAV panel range, and it goes off by itself at the goal. It relies on the NAV panel and on regions where the galaxy map is blocked. Your own permit marks ("the galaxy map shows permit here", for a system or its sector; also "Report as permit locked" in the BRIEFING) shade the map and can be copied as a list for a bug report - nothing is sent |
 | 5 | **PLANET INFO** | datasheet of a body: gravity, temperature, atmosphere, volcanism, materials, rings and hotspots, signals, species, genus forecast; opens on the body of your last fix; under each ring what your prospected rocks held there and what rocks of rings like it held at such hotspots, your tonnes per hour there and what to expect at its hotspots; GROUND MINING: what your Rhino rigs yielded here and on bodies of the same class, tonnes per rig and rigs per hour |
 | 6 | **ATLAS** | everything found, by kind - ring hotspots, body signals, materials picked up, finds on the ground, bio signals - nearest first, within a chosen distance; SYSTEMS lists the survey sphere by state (not visited, visited, surveyed, known to no online source, checked and not existing) and exports it as CSV or JSON |
 | 7 | **SHIP** | status panel (warning / caution / advisory lamps), schematic cutaway, power by priority, modules with integrity and ammunition, damage and function report, cargo and fuel; unsold data with a risk level (low / moderate from 50 M / high from 100 M Cr - your own limits on the settings page, **UNSOLD DATA**), first discoveries and first-footfall species named apart; data lost with the ship to redo (with more than ten systems a LOST DATA tab: copy a name, hide systems, items or everything beyond 100-1000 ly from the list) |
@@ -258,31 +270,31 @@ English, theme standard.
 
 **MINING > HISTORY** - every mining field rated (purity, prospectors per good rock, by-catch); PLACES shows the chance of a good field before you mine there.
 
-![MINING HISTORY with the fields rated](docs/screenshots/demo51_mining_history.png)
+![MINING HISTORY with the fields rated](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_mining_history.png)
 
 **CARRIER > EQUIPMENT** - every module in storage, where it is, what it fits; module, class, engineering and place as choices.
 
-![CARRIER EQUIPMENT](docs/screenshots/demo51_equipment.png)
+![CARRIER EQUIPMENT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_equipment.png)
 
 **SHIP > MATERIALS** - everything collected, with the count.
 
-![SHIP MATERIALS](docs/screenshots/demo51_materials.png)
+![SHIP MATERIALS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_materials.png)
 
 **STATISTICS > RECORDS & ATLAS** - records, the codex regions, stars and worlds, the way through the galaxy, ships compared, the bio catalogue.
 
-![STATISTICS RECORDS & ATLAS](docs/screenshots/demo51_records_atlas.png)
+![STATISTICS RECORDS & ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_records_atlas.png)
 
 **STATISTICS > HISTORY** - travel per day, week and month, and PLAY PATTERNS: when you play, weekday by hour.
 
-![STATISTICS HISTORY with play patterns](docs/screenshots/demo51_play_patterns.png)
+![STATISTICS HISTORY with play patterns](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_play_patterns.png)
 
 **STATISTICS > ENGINEERING** - the engineers' crafts and grades, and the materials flow.
 
-![STATISTICS ENGINEERING](docs/screenshots/demo51_engineering.png)
+![STATISTICS ENGINEERING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_engineering.png)
 
 **STATISTICS > TRIP REPORT** - pick a span: the way, the finds, the money, the route as a map; printable.
 
-![STATISTICS TRIP REPORT](docs/screenshots/demo51_trip_report.png)
+![STATISTICS TRIP REPORT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_trip_report.png)
 
 LEDGER (in reading order, balanced columns), PLANET INFO (a report in reading
 order), GALAXY (codex region outlines, legend entries that switch their layer)
@@ -292,59 +304,59 @@ and MINING > PLACES are shown below with the other pages.
 
 **BRIEFING** - the next target and the sphere ahead: what is left, the chance of a find, the time and value still to come.
 
-![BRIEFING view](docs/screenshots/demo_briefing.png)
+![BRIEFING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_briefing.png)
 
 **PLANET** - the surface around you: bio finds, samples and their spacing.
 
-![PLANET view](docs/screenshots/demo_planet.png)
+![PLANET view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planet.png)
 
 **SYSTEM** - the system in 3D with Kepler orbits, flight plan legs, bio and first-footfall marks, and a rule-based system report.
 
-![SYSTEM view](docs/screenshots/demo_system.png)
+![SYSTEM view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 
 **GALAXY** - the survey sphere and its boxels in 3D, flight path, known systems, the next hop; the focus panel and flight log on the right.
 
-![GALAXY view](docs/screenshots/demo_galaxy.png)
+![GALAXY view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_galaxy.png)
 
 **PLANET INFO** - datasheet, science report, atmosphere and surface, biology of the selected body.
 
-![PLANET INFO view](docs/screenshots/demo_planetinfo.png)
+![PLANET INFO view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planetinfo.png)
 
 **ATLAS** - signals, rings, materials and finds of every known body, nearest first, with a top view around you.
 
-![ATLAS view](docs/screenshots/demo_atlas.png)
+![ATLAS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_atlas.png)
 
 **SHIP** - the annunciator from `Status.json`, schematic cutaway, damage and function report, engineer view of power and module health.
 
-![SHIP view](docs/screenshots/demo_ship.png)
+![SHIP view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ship.png)
 
 **VEHICLE** - SRV, Nomad and Scarab: tanks, cargo, synthesis.
 
-![VEHICLE view](docs/screenshots/demo_vehicle.png)
+![VEHICLE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_vehicle.png)
 
 **CARRIER** - your fleet carrier: position, tritium and range with the time per jump, jump plan, carrier trade, known carriers.
 
-![CARRIER view](docs/screenshots/demo_carrier.png)
+![CARRIER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_carrier.png)
 
 **MINING** - rocks, tonnes and limpets, learnt from your own runs.
 
-![MINING view](docs/screenshots/demo_mining.png)
+![MINING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_mining.png)
 
 **STATISTICS** - overview, history, rates and times, and the learning status with the reality check of every model.
 
-![STATISTICS view](docs/screenshots/demo_statistics.png)
+![STATISTICS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_statistics.png)
 
 **LEDGER** - gain and loss like a business statement: segments, balance, outlook.
 
-![LEDGER view](docs/screenshots/demo_ledger.png)
+![LEDGER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ledger.png)
 
 **TRADE** - commodity trades against the galactic mean.
 
-![TRADE view](docs/screenshots/demo_trade.png)
+![TRADE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
 
 **SETTINGS** - language, display links, unsold-data limits, the app.
 
-![SETTINGS view](docs/screenshots/demo_settings.png)
+![SETTINGS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
 
 ## Third-party parts
 

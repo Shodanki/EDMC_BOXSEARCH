@@ -7,6 +7,7 @@
 
 import { blinkFor, el, frame, fmt, chip, countUp, hbar } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { postJSON } from "../api.js";
 
 let root = null;
 
@@ -94,7 +95,8 @@ export function update(ctx, reason) {
     ? [el("span", { class: "c-cyan", text: tg.star_class }), " · ",
        tg.scoopable ? el("span", { class: "c-green", text: t("scoopable") }) : el("span", { class: "c-amber", text: t("NOT scoopable") }),
        tg.boost ? el("span", { class: "c-violet", text: " · ⚡ " + (tg.boost === "neutron" ? t("neutron star: FSD boost ×4 in the jet cone")
-         : t("white dwarf: FSD boost ×1.5 in the jet cone")) }) : null]
+         : t("white dwarf: FSD boost ×1.5 in the jet cone")) }) : null,
+       tg.hazard ? " " : null, hazardChip(tg.hazard, blinkFor("br-haz:" + (tg.name || ""), !!tg.hazard, 5))]
     : [el("span", { class: "c-dim", text: t("unknown (only at StartJump)") })];
   // a new target never seen anywhere pulses a few times, not for as long as it is targeted
   const discBlink = blinkFor("br-disc:" + (tg.name || ""), unknown, 5);
@@ -110,6 +112,16 @@ export function update(ctx, reason) {
     row(t("STAR"), ...star),
     row("STATUS", statusEl),
   ];
+  const wf = wayfinderRow(b.wayfinder);                   // WAYFINDER (5.2.0)
+  if (wf) rows.splice(1, 0, wf);
+  const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
+  if (de) rows.splice(2, 0, de);
+  const ps = panelSweepRow(b.panel_sweep);                // WF2 (5.2.0): after WAYFINDER
+  if (ps) rows.splice(wf ? 2 : 1, 0, ps);
+  const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
+  if (bt) rows.push(bt);
+  const pmr = permitRow(b.permit_mark, ctx);              // WF4b (5.2.0)
+  if (pmr) rows.push(pmr);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
@@ -270,6 +282,62 @@ function levelTag(level) {
 }
 
 // F1: where to scoop at the latest along the plotted route - one line
+// SG1 (5.2.0): a jump beyond the normal range - is there a way back? Blinks
+// only when it appears (blinkFor), then stays. The plugin words its reasons in
+// English with numbers; each form has its own translation here.
+const DE_PAT = [
+  [/^(\d+) known systems? in range$/, (m) => t("{n} known systems in range", { n: m[1] })],
+  [/^target (\S+) boosts x([\d.]+)$/, (m) => t("target {s} boosts ×{f}", { s: m[1], f: m[2] })],
+  [/^FSD injection (\w+) covers the way back$/, (m) => t("FSD injection {g} covers the way back", { g: t(m[1]) })],
+  [/^carrier (\d+) ly away can fetch you$/, (m) => t("carrier {d} ly away can fetch you", { d: m[1] })],
+  [/^jumponium (\w+) too weak \(needs \+(\d+) %\)$/, (m) => t("jumponium {g} too weak (needs +{p} %)", { g: t(m[1]), p: m[2] })],
+  [/^no known carrier within (\d+) ly$/, (m) => t("no known carrier within {d} ly", { d: m[1] })],
+];
+const DE_FIXED = [N_("~ little known around the target"), N_("no known system in range"),
+  N_("no jumponium for the way back"), N_("jumponium not known yet")];
+export const INJ_GRADES = [N_("basic"), N_("standard"), N_("premium")];     // t(grade) above
+
+export function deText(s) {
+  for (const [re, f] of DE_PAT) { const m = String(s).match(re); if (m) return f(m); }
+  return DE_FIXED.includes(s) ? t(s) : s;
+}
+
+export function oneWayText(d) {
+  const why = (d.missing || []).map(deText).join(" · ");
+  return d.one_way === null ? t("ONE-WAY? little is known around the target (~)") + (why ? " · " + why : "")
+    : t("ONE-WAY?") + " " + why;
+}
+
+// BZ2 (5.2.0): suited for valuable bio? From what was learnt on this PC.
+const BT_WHY = [N_("already found there"), N_("no landable planet there fits a valuable species"),
+  N_("too little learnt for this star class")];
+function bioTargetRow(v) {
+  if (!v) return null;
+  if (v.p === undefined || v.p === null) {
+    const m = String(v.why || "").match(/^no own sale of a species worth (\d+) M Cr yet$/);
+    return row(t("VALUABLE BIO"), el("span", { class: "c-dim", text: m ? t("no own sale of a species worth {n} M Cr yet", { n: m[1] }) : t(v.why || "") }));
+  }
+  const why = String(v.why || "");
+  const m1 = why.match(/^(.+) on a (.+)$/), m2 = why.match(/^by the main star (.+)$/);
+  const reason = m1 ? t("{s} on {b}", { s: m1[1], b: m1[2] }) : m2 ? t("by the main star {s}", { s: m2[1] }) : t(why);
+  const cls = v.p >= 30 ? "c-green" : v.p >= 10 ? "" : "c-dim";
+  return row(t("VALUABLE BIO"), el("span", { class: cls, text: "~" + fmt(v.p, 0) + " %" }),
+    el("span", { class: "c-dim", text: " · " + reason + (v.lo != null ? " · " + t("range {a}–{b} %", { a: fmt(v.lo, 0), b: fmt(v.hi, 0) }) : "")
+      + (v.n ? " · " + t("learnt from {n}", { n: v.n }) : "") }));
+}
+
+function oneWayRow(d) {
+  if (!d || !d.boosted) return null;
+  const head = t("{d} ly at {r} ly range – the way back needs ×{n}", { d: fmt(d.dist, 1), r: fmt(d.range, 1), n: fmt(d.need, 2) });
+  if (d.one_way === false)
+    return row(t("BOOST"), el("span", { class: "c-green", text: t("way back known") + ": " + (d.ok || []).map(deText).join(" · ") }),
+      el("div", { class: "c-dim", text: head }));
+  const bl = blinkFor("br-oneway:" + (d.target || ""), true, 5);
+  return row(t("BOOST"), el("span", { class: (d.level === "alert" ? "c-red" : "c-amber") + (bl ? " blink" : ""), style: bl || null, text: oneWayText(d) }),
+    (d.ok || []).length ? el("div", { class: "c-green", text: (d.ok || []).map(deText).join(" · ") }) : null,
+    el("div", { class: "c-dim", text: head }));
+}
+
 function fuelLine(fr) {
   if (!fr) return null;
   if (fr.stranded) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard ? "Fuel runs out at jump {n} – plot via scoopable stars"
@@ -287,6 +355,139 @@ function fuelLine(fr) {
   return el("div", { class: "c-dim small", text: "⛽ " + t("Fuel lasts all {n} jumps (~{f} t left)", { n: fr.jumps, f: fmt(fr.arrive, 0) }) });
 }
 
+// HZ1 (user 05.12.): the stars that hurt, as the overlay warns of them
+const HAZARD = {
+  neutron: N_("NEUTRON STAR – jet cones hurt, heat"),
+  white_dwarf: N_("WHITE DWARF – jet cones hurt, heat"),
+  black_hole: N_("BLACK HOLE – no fuel scoop there"),
+};
+function hazardChip(kind, blink) {
+  if (!HAZARD[kind]) return null;
+  const c = chip("⚠ " + t(HAZARD[kind]), kind === "neutron" ? "alert" : "warn");
+  if (blink) { c.classList.add("blinking"); c.setAttribute("style", blink); }
+  c.title = t(HAZARD[kind]);
+  return c;
+}
+
+// WAYFINDER (5.2.0): where the galaxy map selects nothing, the pick in the
+// NAV panel rated, and the next pick by name
+function wayfinderRow(w) {
+  if (!w || !w.active) return null;
+  const parts = [];
+  if (w.rating) parts.push(el("div", { class: "c-amber", text: wayRating(w.rating) }));
+  if (w.next) {
+    const v = { n: w.next.name, d: fmt(w.next.dist, 1), h: w.next.hops, g: w.goal || "?" };
+    parts.push(el("div", { class: "c-cyan", text: w.next.hops === 1
+      ? t("select in NAV panel: {n} ({d} ly) - the goal", v)
+      : t("select in NAV panel: {n} ({d} ly), {h} hops to {g}", v) }));
+  }
+  if (w.best) {                                         // LN3 (5.2.0): the best hop for the search
+    const b = w.best;
+    parts.push(el("div", { class: "c-green", text: t("best for the search: {n} ({d} ly)",
+      { n: b.name, d: (b.approx ? "~" : "") + fmt(b.ly, 1) }) + " · " + hopReason(b, { alone: true }) }));
+  }
+  if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
+  // user 05.12.: an experimental feature - said in the label and the tooltip
+  return row(t("WAYFINDER (experimental)"), el("div", { title: t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions") + "\n" +
+    t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
+}
+// LN3 (5.2.0): why a hop is worth it - "+3 unswept boxels in panel range,
+// together ~22 % find": the chance of at least one find there (the hop's own
+// body odds and the boxels newly inside the NAV panel's range together);
+// opts.alone: also the chance when no boxel comes in (WAYFINDER's line)
+export function hopReason(h, opts = {}) {
+  const parts = [];
+  const g = h.gain || {};
+  const p = h.value != null ? Math.round(100 * h.value) : null;
+  if (g.boxels) {
+    parts.push(t(g.boxels === 1 ? "+1 unswept boxel in panel range" : "+{b} unswept boxels in panel range",
+      { b: g.boxels }) + (g.n ? "" : " " + t("(assumed)")));
+    if (p != null) parts.push(t("together ~{p} % find", { p }));
+  } else if (p != null && opts.alone) parts.push(t("~{p} % find", { p }));
+  if (h.dead_end) parts.push(t("no onward system known - only back"));
+  // WF4: an own permit mark - the galaxy map shows it locked
+  if (h.beyond_panel) parts.push(t("map shows permit (own mark) - beyond the NAV panel, cannot be plotted"));
+  else if (h.permit_mark) parts.push(t("map shows permit (own mark) - select it in the NAV panel"));
+  return parts.join(", ");
+}
+// WF4b (user 05.12.): "Report as permit locked" - the galaxy map shows the
+// target just selected in the NAV panel as locked (never the current system:
+// you are in it, so it is not locked). Our
+// own local mark (the same as in GALAXY, same undo); nothing is sent. Real
+// permits (EDDiscovery) are named, never marked.
+function permitRow(p, ctx) {
+  if (!p || !p.name) return null;
+  const msg = el("span", { class: "c-dim small" });
+  const send = async (body, btn) => {
+    btn.disabled = true;
+    try {
+      await postJSON("/api/permitmarks", body);
+      ctx.refresh("briefing");
+    } catch (e) {
+      msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+      btn.disabled = false;
+    }
+  };
+  if (p.real) return row(t("PERMIT"), el("span", { class: "c-red", text: t("a real permit (EDDiscovery)") }));
+  if (p.mark) {
+    const undo = el("button", { text: t("Undo mark") });
+    undo.onclick = () => send({ action: "remove", name: p.name, id64: p.id64 || null }, undo);
+    return row(t("PERMIT"), el("span", { class: "c-amber", text: p.mark === "sector"
+      ? t("marked: map shows permit (whole sector)") : t("marked: map shows permit") }), " ", undo, msg);
+  }
+  const rep = el("button", { text: t("Report as permit locked"),
+    title: t("the galaxy map shows {n} as permit-locked: an own mark, kept here only - nothing is sent", { n: p.name }) });
+  rep.onclick = () => send({ action: "add", scope: "system", name: p.name, id64: p.id64 || null, pos: p.pos || null }, rep);
+  return row(t("PERMIT"), rep, msg);
+}
+// WF2 (5.2.0): the NAV panel as an existence oracle - select every system the
+// panel lists once, then "Panel checked": the plugin rules out the own probe
+// candidates not selected whose whole boxel lies inside the panel range
+function panelSweepRow(p) {
+  if (!p || !p.active) return null;
+  return row(t("PANEL SWEEP"), el("div", { title: t("Every selected system exists. A candidate not selected counts as absent only when its whole boxel lies 2 ly inside the panel range.") }, ...panelSweepParts(p)));
+}
+// the sweep's controls - also in GALAXY's WAYFINDER frame (WF3)
+export function panelSweepParts(p) {
+  const msg = el("span", { class: "c-dim small" });
+  const btn = el("button", { class: "btn-primary", text: t("Panel checked"), onclick: async () => {
+    btn.disabled = true;
+    try {
+      await postJSON("/api/panelsweep/close", {});
+      msg.textContent = " " + t("sent - the plugin rules out the candidates not selected");
+    } catch (e) {
+      msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+      btn.disabled = false;
+    }
+  } });
+  const parts = [
+    el("div", { class: "c-cyan", text: t("Select every system the NAV panel lists, then:") }),
+    // UI (5.2.0): the primary action, lit in the theme's accent, the progress beside it
+    el("div", {}, btn, el("span", { class: "btn-progress c-cyan", text: t("{n} selected here", { n: p.selected }) }), msg)];
+  if (p.range_seen) parts.push(el("div", { class: "c-dim small", text: t("panel range seen: {r} ly", { r: fmt(p.range_seen, 1) }) }));
+  if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
+    { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
+  return parts;
+}
+
+// one rated pick: "Name 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"
+function wayRating(r) {
+  const a = r.approx ? "~" : "";
+  const p = [r.name + " " + a + fmt(r.dist, 1) + " ly"];
+  if (r.closer != null) {
+    p.push(r.closer > 0.05 ? t("{a}{c} ly closer ({l} to go)", { a, c: fmt(r.closer, 1), l: fmt(r.left, 1) })
+      : t("leads away {a}{c} ly", { a, c: fmt(-r.closer, 1) }));
+  }
+  if (r.star_class) {
+    p.push(r.scoop ? t("class {c}, scoopable", { c: r.star_class }) : t("class {c}", { c: r.star_class }));
+  }
+  if (!r.in_panel) p.push(t("beyond the panel's {p} ly", { p: fmt(r.panel, 1) }));
+  return p.join(" | ");
+}
+function hazardTitle(kind, boost) {
+  return [HAZARD[kind] ? t(HAZARD[kind]) : "", boost ? t("jet cone: FSD boost") : ""].filter(Boolean).join(" · ");
+}
+
 function navList(hops, target, appear, fr) {
   const list = el("ol", { class: "navlist" });
   for (const h of hops) {
@@ -296,8 +497,11 @@ function navList(hops, target, appear, fr) {
     list.append(el("li", { class: (h.name === target ? "cur" : "") + (h.scoop_latest ? " scoop-latest" : "") },
       el("span", { class: "nl-n", text: String(h.n).padStart(2, "0") }),
       el("span", { class: "nl-name", text: h.name }),
-      el("span", { class: "nl-star " + (h.boost ? "c-violet" : h.scoopable === false ? "c-amber" : "c-cyan"),
-        text: (h.star_class || "?") + (h.boost ? " ⚡" : ""), title: h.boost ? t("jet cone: FSD boost") : "" }),
+      // HZ1: a star that hurts is marked in its own column - the row keeps its layout
+      el("span", { class: "nl-star " + (h.hazard === "neutron" ? "c-red" : h.hazard ? "c-amber"
+        : h.boost ? "c-violet" : h.scoopable === false ? "c-amber" : "c-cyan"),
+        text: (h.star_class || "?") + (h.boost ? " ⚡" : "") + (h.hazard ? " ⚠" : ""),
+        title: hazardTitle(h.hazard, h.boost) }),
       el("span", { class: "nl-ly", text: h.jump_ly ? fmt(h.jump_ly, 1) + " ly" : "" }),
       unknown ? levelTag(h.level) : (h.visited ? chip(t("visited"), "mapped") : el("span", { class: "c-dim", text: h.known_sources.join(" ") })),
       h.lost ? chip(t("lost"), "alert") : null,

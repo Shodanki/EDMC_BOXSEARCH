@@ -11,7 +11,7 @@
 // journal (CarrierStats, jumps, transfers); the weekly cost is an estimate
 // from the balance over time and says so.
 
-import { getJSON, postJSON } from "../api.js";
+import { getJSON, postJSON, postJob } from "../api.js";
 import { copyText, el, fmt, frame, meter, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { planView } from "./jumpplan.js";
@@ -19,7 +19,7 @@ import { equipmentView } from "./equipment.js";
 
 const ROLES = [["combat", N_("Combat")], ["mining", N_("Mining")], ["transport", N_("Transport")],
   ["exploration", N_("Exploration")], ["passengers", N_("Passengers")], ["sar", N_("SAR")]];
-const ROLE_HELP = { combat: N_("Combat: weapons by mount size, shield size and class, shield boosters, hull reinforcement, armour"), mining: N_("Mining: mining lasers and tools, refinery, prospector and collector limpet controllers, pulse wave scanner; ground mining: at least 2 when the SRV Rhino was launched from this ship"), transport: N_("Transport: cargo capacity - 5 dots from 500 t"), exploration: N_("Exploration: jump range - 5 dots from 60 ly; without a fuel scoop at most 1, without a surface scanner at most 2, without a vehicle hangar (exobiology) at most 4, a Nomad hangar adds one"), passengers: N_("Passengers: passenger cabins"), sar: N_("Search and rescue: repair and fuel transfer limpets, fuel to give, fuel scoop, decontamination and collector limpets") };
+const ROLE_HELP = { combat: N_("Combat: weapons by mount size, shield size and class, shield boosters, hull reinforcement, armour"), mining: N_("Mining: mining lasers and tools, refinery, prospector and collector limpet controllers, pulse wave scanner; ground mining: at least 2 when the SRV Rhino was launched from this ship"), transport: N_("Transport: cargo capacity - 5 dots from 500 t"), exploration: N_("Exploration: jump range - 5 dots from 60 ly; without a fuel scoop at most 1, without a surface scanner at most 2, without a vehicle hangar (exobiology) at most 4, a Nomad hangar adds one"), passengers: N_("Passengers: passenger cabins"), sar: N_("Search and rescue: repair and fuel transfer limpets, fuel to give, fuel scoop, decontamination or hatch breaker and collector limpets") };
 const SPACE = [["crew", N_("crew"), "c1"], ["cargo", N_("cargo"), "c2"], ["reserved", N_("reserved"), "c3"],
   ["ships", N_("ship packs"), "c4"], ["modules", N_("module packs"), "c5"]];
 const SERVICE = { BlackMarket: N_("Secure warehouse"), Captain: N_("Captain"), Refuel: N_("Refuel"),
@@ -113,7 +113,7 @@ async function star(c, on, note) {
 async function lookup(c, btn) {
   btn.disabled = true; btn.textContent = "…";
   try {
-    await postJSON("/api/carriers/lookup", { callsign: c.callsign });
+    await postJob("/api/carriers/lookup", { callsign: c.callsign });
     knownMsg = "";
   } catch (e) {
     knownMsg = t("Online lookup failed: {e}", { e: e.message || e });
@@ -125,7 +125,7 @@ async function lookup(c, btn) {
 // H2: the carriers Spansh knows near you - one request on a click, kept a day per region
 async function findNearby(btn) {
   btn.disabled = true; btn.textContent = "…";
-  try { nearby = await postJSON("/api/carriers/nearby", {}); nearbyMsg = "";
+  try { nearby = await postJob("/api/carriers/nearby", {}); nearbyMsg = "";
     known = await getJSON("/api/carriers/known").catch(() => known); }        // what was shown is known now
   catch (e) { nearbyMsg = t("Online lookup failed: {e}", { e: e.message || e }); }
   render();

@@ -14,9 +14,10 @@
 // CDN is not reachable the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
-import { getJSON } from "../api.js";
+import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
@@ -248,13 +249,16 @@ function head() {
 
 export async function update(ctx, reason) {
   if (!root) return;
+  gctx = ctx;
   if (reason !== "show" && reason !== "data" && data) return;
   const qs = new URLSearchParams();
   if (days) qs.set("days", String(days));
   if (mc !== "") qs.set("mc", mc);
   const before = data && data.you ? data.you.id : null;
   try { data = await getJSON("/api/galaxy?" + qs.toString()); } catch (e) { data = null; }
-  try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }      // NH1: from the new position
+  try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+  try { way = await getJSON("/api/wayfinder"); } catch (e) { way = null; }      // WF3
+  try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
   if (data && g3) g3.setData(data, on);
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
@@ -365,6 +369,12 @@ function draw() {
       g.fillStyle = s.u ? C.violet : s.v ? (s.f ? C.green : alpha("green", .6)) : alpha("dim", .45);
       const r = s.v ? 2.2 : 1.3;
       g.fillRect(sx - r, sy - r, r * 2, r * 2);
+      if (permitMark(s.n, s.id)) {                // WF4: own permit mark - an amber box with a slash
+        const q = r + 3;
+        g.strokeStyle = alpha("amber", .85); g.lineWidth = 1;
+        g.strokeRect(sx - q + .5, sy - q + .5, 2 * q - 1, 2 * q - 1);
+        g.beginPath(); g.moveTo(sx - q, sy + q); g.lineTo(sx + q, sy - q); g.stroke();
+      }
       picks.push({ sx, sy, kind: "system", s, id: s.id });
     }
   }
@@ -513,6 +523,133 @@ function label(p) {
 }
 
 // ------------------------------------------------------------ side panel
+// WF3 (5.2.0, user 05.12.): WAYFINDER only by choice - choose a goal (the
+// focus on the map, the own carrier, or out of the region), switch it on;
+// it drives the overlay lines, NEXT HOP, the fuel stop and the panel sweep,
+// and goes off by hand or by itself at the goal. Picks without a route only
+// give a hint here. Nothing goes to the game.
+let way = null, gctx = null;
+const WAY_TIP = N_("experimental - relies on the cockpit NAV panel; galaxy map blocked regions");
+async function setWayfinder(body, btn, msg) {
+  btn.disabled = true;
+  try {
+    way = await postJSON("/api/wayfinder", body);
+    try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+    try { way = await getJSON("/api/wayfinder"); } catch (e) { /* keep the answer */ }
+    renderSide();
+    if (gctx) gctx.refresh("ship");               // the header shows WAYFINDER at once
+  } catch (e) {
+    msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+    btn.disabled = false;
+  }
+}
+// WF4 (user 05.12.): the commander's own permit marks - "the galaxy map shows
+// permit here" for a system or its whole sector, kept apart from real permits
+// (EDDiscovery); shading on the map, NEXT HOP and the probes respect them
+let pm = { marks: [], text: "" }, pmIdx = { ids: new Set(), names: new Set(), sectors: new Set() };
+const SECTOR_RE = /^(.*\S) [A-Za-z]{2}-[A-Za-z] [a-hA-H](?:\d+-)?\d+$/;
+function sectorOf(n) { const m = SECTOR_RE.exec(String(n || "")); return m ? m[1] : null; }
+function setMarks(got) {
+  pm = got && Array.isArray(got.marks) ? got : { marks: [], text: "" };
+  pmIdx = { ids: new Set(), names: new Set(), sectors: new Set() };
+  for (const m of pm.marks) {
+    if (m.scope === "sector" && m.sector) pmIdx.sectors.add(m.sector.toLowerCase());
+    else { pmIdx.names.add(String(m.name).toLowerCase()); if (m.id64) pmIdx.ids.add(String(m.id64)); }
+  }
+}
+function permitMark(name, id) {
+  if (!pm.marks.length) return null;
+  if ((id && pmIdx.ids.has(String(id))) || pmIdx.names.has(String(name || "").toLowerCase())) return "system";
+  const s = sectorOf(name);
+  return s && pmIdx.sectors.has(s.toLowerCase()) ? "sector" : null;
+}
+async function setMark(body, btn, msg) {
+  btn.disabled = true;
+  try {
+    setMarks(await postJSON("/api/permitmarks", body));
+    try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+    draw(); renderSide();
+  } catch (e) {
+    msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+    btn.disabled = false;
+  }
+}
+function permitParts(msg) {
+  // never the system you are in: you are there, so it is not locked (user 05.12.)
+  const f = focus && !focusMe && focus.name && focus.name !== "?" && !(data.you && focus.id && focus.id === data.you.id) ? focus : null;
+  const out = [el("div", { class: "gal-sub c-dim", text: t("OWN PERMIT MARKS") })];
+  if (!f) out.push(el("div", { class: "c-dim small", text: t("Click another system on the map - or select it in the NAV panel and report it in the BRIEFING. The system you are in is never locked.") }));
+  if (f) {
+    const mark = permitMark(f.name, f.id), sec = sectorOf(f.name);
+    if (mark) {
+      out.push(el("div", { class: "c-amber", text: mark === "sector"
+        ? t("Own mark: the galaxy map shows permit in sector {s} - reachable through the NAV panel", { s: sec })
+        : t("Own mark: the galaxy map shows permit at {n} - reachable through the NAV panel", { n: f.name }) }));
+      const undo = el("button", { text: t("Undo mark") });
+      undo.onclick = () => setMark({ action: "remove", name: f.name, id64: f.id || null }, undo, msg);
+      out.push(el("div", { class: "row-btns" }, undo));
+    } else {
+      const one = el("button", { text: t("Galaxy map shows permit here"), title: t("{n}: an own mark, not a real permit", { n: f.name }) });
+      one.onclick = () => setMark({ action: "add", scope: "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] }, one, msg);
+      const btns = [one];
+      if (sec) {
+        const all = el("button", { text: t("… the whole sector {s}", { s: sec }) });
+        all.onclick = () => setMark({ action: "add", scope: "sector", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] }, all, msg);
+        btns.push(all);
+      }
+      out.push(el("div", { class: "row-btns" }, ...btns));
+    }
+  }
+  if (pm.marks.length) {
+    const cp = el("button", { text: t("Copy list ({n}) for a bug report", { n: pm.marks.length }),
+      title: t("names, system addresses and dates as text - you file the report, nothing is sent") });
+    cp.onclick = (e) => copyText(pm.text, e.currentTarget);
+    out.push(el("div", { class: "row-btns" }, cp));
+  }
+  out.push(el("div", { class: "c-dim small", text: t("Real permits come from EDDiscovery and are never marked here.") }));
+  return out;
+}
+function focusGoal(f) {
+  return { kind: f.kind === "carrier" ? "carrier" : "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] };
+}
+function wayFrame() {
+  const msg = el("span", { class: "c-dim small" });
+  const parts = [];
+  if (way.active) {
+    const g = way.goal || {};
+    const goal = g.kind === "region" ? t("out of the region") : (g.name || "?");
+    const r = hop && hop.range_ly ? fmt(hop.range_ly, 1) : "20";
+    parts.push(el("div", { class: "c-amber", text: t("ON · goal {g} · NAV panel up to {r} ly", { g: goal, r }) }));
+    const off = el("button", { text: t("Deactivate Wayfinder navigation") });
+    off.onclick = () => setWayfinder({ action: "off" }, off, msg);
+    parts.push(el("div", { class: "row-btns" }, off, msg));
+    if (way.panel_sweep && way.panel_sweep.active) parts.push(...panelSweepParts(way.panel_sweep));
+  } else {
+    if (way.note === "reached") parts.push(el("div", { class: "c-green", text: t("Goal reached – Wayfinder off") }));
+    if (way.blocked) parts.push(el("div", { class: "c-amber", text: t("The galaxy map seems to select nothing here (picks without a route). Choose a goal and switch WAYFINDER on.") }));
+    else if (data.you && permitMark(data.you.name, data.you.id)) parts.push(el("div", { class: "c-amber", text: t("Own permit mark here - switch WAYFINDER on?") }));
+    const f = focus && !focusMe && focus.name && focus.name !== "?" ? focus : null;
+    const on = el("button", { class: "btn-primary", text: f ? t("Activate Wayfinder navigation → {n}", { n: f.name }) : t("Activate Wayfinder navigation"),
+      disabled: f ? null : true, title: f ? "" : t("choose the goal first: click a system on the map") });
+    on.onclick = () => setWayfinder({ action: "on", goal: focusGoal(f) }, on, msg);
+    const btns = [on];
+    if (data.carrier_now && (!f || f.kind !== "carrier")) {
+      const cb = el("button", { text: t("→ own carrier") });
+      cb.onclick = () => setWayfinder({ action: "on", goal: focusGoal(carrierFocus()) }, cb, msg);
+      btns.push(cb);
+    }
+    const rb = el("button", { text: t("→ out of the region") });
+    rb.onclick = () => setWayfinder({ action: "on", goal: { kind: "region" } }, rb, msg);
+    btns.push(rb);
+    parts.push(el("div", { class: "row-btns" }, ...btns, msg));
+    if (!f) parts.push(el("div", { class: "c-dim small", text: t("Goal: click a system on the map, or choose the carrier or the way out of the region.") }));
+  }
+  parts.push(el("div", { class: "c-dim small", text: t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.") }));
+  parts.push(...permitParts(msg));                           // WF4
+  const fr = frame(t("WAYFINDER (experimental)"), way.active ? t("on") : t("off"), parts);
+  fr.title = t(WAY_TIP);                                     // user 05.12.: experimental
+  return fr;
+}
 // NH1 (user 19.11.): where the galaxy map plots no route (systems wrongly
 // shown as permit-locked) - the systems within one jump, best chance of a
 // find first; the name copied for the map's search (nothing goes to the game)
@@ -523,9 +660,13 @@ function hopFrame() {
   const rows = (hop.rows || []).map((h) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(h.name, btn) });
-    return el("div", { class: "hop-row" }, btn, el("span", { class: h.level === "known" ? "" : "c-green", text: " " + h.name }),
+    const why = hopReason(h);                               // LN3 (5.2.0): the value and its reason
+    return el("div", { class: "hop-row" + (h.dead_end ? " c-dim" : "") }, btn,
+      el("span", { class: h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green", text: " " + h.name }),
       el("span", { class: "c-dim", text: " · " + (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly · " + t(HOP_LEVEL[h.level] || h.level)
-        + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "") }));
+        + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "")
+        + (hop.fuel && h.scoop ? " · " + t("scoopable") : "") }),
+      ...(why ? [el("div", { class: "hop-why c-dim small", text: why })] : []));
   });
   const box = (hop.boxels || []).map((b) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the search prefix - the map lists every system of this boxel"),
@@ -534,13 +675,73 @@ function hopFrame() {
       el("span", { class: "c-dim", text: " · " + t("centre ~{d} ly (±{h})", { d: fmt(b.ly, 0), h: fmt(b.half, 0) })
         + " · " + (b.known ? t("{n} known", { n: b.known }) : t("none known")) }));
   });
+  // SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first
+  const fuel = [];
+  if (hop.fuel_stop) {
+    const fsb = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
+      onclick: () => copyText(hop.fuel_stop.name, fsb) });
+    fuel.push(el("div", { class: "hop-row c-red" }, fsb, el("span", { class: "c-red", text: " " + t("FUEL STOP") + " " + hop.fuel_stop.name }),
+      el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · " + (hop.fuel_stop.star_class || "?")
+        + " · " + t("full-range jumps left: {n}", { n: hop.fuel.jumps_left }) })));
+  } else if (hop.fuel) {
+    const f = hop.fuel;
+    fuel.push(el("div", { class: f.level === "critical" ? "c-red" : "c-amber",
+      text: (f.level === "critical" ? t("FUEL CRITICAL") : t("FUEL LOW")) + " · " + t("full-range jumps left: {n}", { n: f.jumps_left }) + " · "
+        + (f.near ? t("scoop star {s} in {d} ly", { s: f.near.name, d: fmt(f.near.dist, 1) })
+          : f.est ? t("no known scoop star - ~{p} % scoopable here (seen {n})", { p: Math.round(100 * f.est.p), n: f.est.n })
+            : t("no known scoop star")) }));
+  }
+  const de = hop.dead_end;                                  // SG1 (5.2.0)
+  if (de && de.boosted && de.one_way !== false)
+    fuel.push(el("div", { class: de.level === "alert" ? "c-red" : "c-amber", text: (de.target || "") + " · " + oneWayText(de) }));
   const why = { "no position": N_("no position yet"), "no range": N_("jump range not known yet (Loadout)") }[hop.why];
-  const tag = hop.range_ly ? t("within {r} ly", { r: fmt(hop.range_ly, 1) }) : "";
+  const tag = !hop.range_ly ? "" : hop.panel ? t("within {r} ly (NAV panel)", { r: fmt(hop.range_ly, 1) })
+    : t("within {r} ly", { r: fmt(hop.range_ly, 1) });                 // WAYFINDER region (5.2.0)
   return frame(t("NEXT HOP"), tag, [
+    ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
     ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
-    el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, best chance of a find first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump; ~ = position estimated from the name.") }),
+    el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.") }),
   ]);
+}
+
+// BZ1 (5.2.0): a targeted search for a species - where it fits (planet class
+// and atmosphere, main star) and the known planets with the best chance
+let bioT = null, bioPick = "", bioRadius = 0;
+try { bioPick = localStorage.getItem("fis.gal.bio") || ""; bioRadius = Number(localStorage.getItem("fis.gal.bior") || 0); } catch (e) { /* private window */ }
+async function loadBio() {
+  try { bioT = await getJSON("/api/biotarget" + (bioPick ? "?target=" + encodeURIComponent(bioPick) + (bioRadius ? "&radius=" + bioRadius : "") : "")); }
+  catch (e) { bioT = null; }
+  renderSide();
+}
+
+function bioTargetFrame() {
+  if (bioT === null) { loadBio(); return frame(t("BIO TARGET"), "", el("div", { class: "c-dim", text: t("no data yet") })); }
+  const pick = el("select", { class: "lay-pick", onchange: (e) => { bioPick = e.target.value; try { localStorage.setItem("fis.gal.bio", bioPick); } catch (x) { /* private window */ } loadBio(); } },
+    el("option", { value: "", text: t("choose a species") }),
+    ...(bioT.targets || []).slice(0, 60).map((s) => el("option", { value: s.name, text: s.name + (s.value ? " · " + fmt(s.value / 1e6, 1) + " M" : "") })));
+  pick.value = bioPick;
+  const rad = el("select", { class: "lay-pick", onchange: (e) => { bioRadius = Number(e.target.value); try { localStorage.setItem("fis.gal.bior", String(bioRadius)); } catch (x) { /* private window */ } loadBio(); } },
+    ...[[0, t("any distance")], [100, "100 ly"], [250, "250 ly"], [500, "500 ly"], [1000, "1000 ly"]].map(([v, l]) => el("option", { value: String(v), text: l })));
+  rad.value = String(bioRadius);
+  const R = bioT.result;
+  const body = [el("div", { class: "gal-row bio-pick" }, pick, rad)];
+  if (R) {
+    body.push(el("div", { class: "c-dim small", text: t("found on {k} of {n} landable planets on this PC", { k: R.found, n: R.planets }) }));
+    const fit = (R.fits.pair || []).slice(0, 3).map((f) => f.key[0] + (f.key[1] && f.key[1] !== "None" ? " · " + f.key[1] : "") + " ~" + fmt(f.p, 0) + " % (" + f.n + ")");
+    const fitS = (R.fits.star || []).slice(0, 4).map((f) => f.key + " ~" + fmt(f.p, 0) + " % (" + f.n + ")");
+    if (fit.length) body.push(el("div", { class: "small" }, el("span", { class: "c-dim", text: t("fits") + ": " }), fit.join(" · ")));
+    if (fitS.length) body.push(el("div", { class: "small" }, el("span", { class: "c-dim", text: t("main star") + ": " }), fitS.join(" · ")));
+    for (const s of R.systems.slice(0, 8)) {
+      const b = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"), onclick: () => copyText(s.system, b) });
+      body.push(el("div", { class: "hop-row" }, b, el("span", { class: s.visited ? "" : "c-green", text: " " + s.system }),
+        el("span", { class: "c-dim", text: " · ~" + fmt(s.p, 0) + " % (" + fmt(s.lo, 0) + "–" + fmt(s.hi, 0) + ") · " + t("learnt from {n}", { n: s.n })
+          + (s.ly != null ? " · " + fmt(s.ly, 0) + " ly" : "") })));
+    }
+    if (!R.systems.length) body.push(el("div", { class: "empty", text: t("no known planet fits - fly to the conditions above") }));
+  }
+  body.push(el("div", { class: "c-dim small", text: t("From every landable planet scanned on this PC: how often the species was found by planet class and atmosphere, and by the main star. ~ = learnt chance with its 95 % range; ⧉ copies the system.") }));
+  return frame(t("BIO TARGET"), R ? t("{n} candidates", { n: R.candidates }) : "", body, { appear: false });
 }
 
 function renderSide() {
@@ -548,7 +749,9 @@ function renderSide() {
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats;
   if (focus) side.append(focusFrame());
+  if (way) side.append(wayFrame());                           // WF3 (5.2.0)
   if (hop && on.nexthop) side.append(hopFrame());
+  side.append(bioTargetFrame());                             // BZ1 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";
   const daySel = el("select", { class: "lay-pick", onchange: (e) => { days = Number(e.target.value); localStorage.setItem("fis.gal.days", String(days)); view.scale = null; update(null, "data"); } },
     ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
@@ -589,6 +792,7 @@ function renderSide() {
   side.append(el("div", { class: "legend" },
     legendChip("systems", "c-violet", "■ " + t("only known to us")), legendChip("systems", "c-green", "■ " + t("visited")),
     legendChip("carrier", "c-amber", "┄ " + t("carrier")),
+    pm.marks.length ? legendChip("systems", "c-amber", "▨ " + t("map shows permit (own mark)")) : null,
     ...Object.entries(FIND_COL).map(([k, c]) => legendChip("finds", "", "◆ " + t(FIND_NAME[k]), { color: c })),
     legendChip("path", "c-cyan", "━ " + t("flight path")),
     el("span", { class: "c-dim", text: view3d()

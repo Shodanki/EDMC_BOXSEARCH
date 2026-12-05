@@ -24,6 +24,12 @@ from . import journalgap
 from . import journalscan
 from . import lifesupport
 from . import rebuywarn
+from . import fuelguard
+from . import wayfinderlive
+from . import wayfindermode
+from . import panelsweep
+from . import permitmarks
+from . import oneway
 from . import miningstat
 from . import overlay
 from . import shipstate
@@ -57,6 +63,10 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         return
     if not journalgap.journal_event(entry):
         return                  # 4.12.1: stored by the plugin while EDMC passed nothing on
+    if entry.get("event") == "ShutDown":
+        # PLUGINS.md: EDMC's synthetic "ShutDown" (game gone) and the game's
+        # own "Shutdown" are distinct names - both mean the same here
+        entry = dict(entry, event="Shutdown")
     ev = entry.get("event")
     _track_commander(cmdr, state)
     try:
@@ -71,9 +81,13 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         _supercruise_timing(ev, entry)
         _system_time(ev)
         _fuel_on_jump(ev, entry)
+        wayfinderlive.note_event(ev, entry)     # WAYFINDER: panel selections without a route
+        _wayfinder_goal(ev, entry)              # WF3: the goal reached switches WAYFINDER off
         handler = _HANDLERS.get(ev)
         if handler is not None:
             handler(ev, entry, cmdr, state)
+        if ev == "FSDJump":
+            wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
@@ -109,6 +123,7 @@ def _before_ingest(ev: str, entry: Dict[str, Any], state: Dict[str, Any]) -> boo
     _VEHICLE.feed(ev, entry)                 # 5.0 (own-3): SRV or Nomad for the left line
     _LIFE.feed(ev, entry, _event_ts(entry))  # 5.0 (R8): life support off - Loadout, AFMU repairs
     _REBUY.feed(ev, entry)                   # 5.1.0 (RB1): the rebuy and the credits at login
+    oneway.RAW.feed(ev, entry)               # 5.2.0 (SG1): jumponium on board
     # EDMC enriches NavRoute with the full Route array
     if ev == "NavRoute" and entry.get("Route"):
         cockpit._note_navroute(entry.get("Route"))
@@ -232,13 +247,28 @@ def _fuel_on_jump(ev: str, entry: Dict[str, Any]) -> None:
 # the if/elif chain they replace); all take (ev, entry, cmdr, state).
 # ---------------------------------------------------------------------------
 
+def _restart_route_clock() -> None:
+    """
+    A game (re)start in the same system: the next tick starts a fresh leg.
+
+    5.1.1 (re-audit 01.12.): the leg that spans the time the game was
+    closed is no flying - on 28.11. a three-hour break became one leg and
+    the route said "pace 23.1x the estimate, 527 min left". The next tick
+    starts the clock, and the pace is measured afresh from there.
+    """
+    ST.route_started = None
+
+
 def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDJump, Location, CarrierJump: a new current system."""
     ST.awaiting_position = False
+    panelsweep.on_arrival(entry)          # WF2: a new place, a new panel sweep
     if entry.get("SystemAddress") != ST.cur_id64:
         ST.route_done.clear()
         ST.route_started = None
         ST.route_feedback = ""
+    elif ev == "Location":
+        _restart_route_clock()
     if entry.get("SystemAddress") != ST.last_body_sys:
         ST.last_body_id = None
         ST.last_body_sys = None
@@ -253,6 +283,7 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         survey._resort_queues()
         uithread._ui(survey._copy_flight)
     eddcheck.backfill()                  # FX4: once per session, local
+    fuelguard.request()                  # SG2: the nearest scoop star, in its own thread
     findlog.warm()                       # FX5: the briefing's find odds
     if ev == "FSDJump":
         cockpit._overlay_briefing("arrival", ST.cur_system, ST.cur_id64,
@@ -301,6 +332,7 @@ def _on_loadout(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
     mj = entry.get("MaxJumpRange")
     if mj:
         ST.max_jump = float(mj)
+    fuelguard.request()                  # SG2: another ship, another reach
 
 
 def _on_startup(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
@@ -313,6 +345,7 @@ def _on_startup(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         if pos:
             ST.cur_pos = pos
         ST.awaiting_position = False
+    _restart_route_clock()
     if not ST.awaiting_position:
         uithread._run_async(survey._recheck_route, "game restart", label="route recheck")
     route = state.get("NavRoute") if state else None
@@ -356,9 +389,13 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
     """FSDTarget: the briefing for the selected system; a probe target
     selected in the galaxy map is confirmed."""
     nm = entry.get("Name")
+    oneway.REMAINING = entry.get("RemainingJumpsInRoute")      # SG1: only a single jump is checked
     cockpit._overlay_briefing("target", nm, entry.get("SystemAddress"),
                               entry.get("StarClass"))
     eddcheck.check_target(entry)         # FX4: EDD by id64 before the jump
+    wayfinderlive.on_target(entry, _wayfinder_brief)    # WAYFINDER: rate the panel selection
+    panelsweep.note_target(entry)        # WF2: a selected system exists - stored when unknown
+    permitmarks.note_target(entry)       # WF4: the hint where the target carries an own permit mark
     t = survey.current_probe()
     if t and nm == t.name:
         panel._set_status("confirmed: %s" % nm)
@@ -367,6 +404,12 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
     if ST.active:
         survey._prune_known_probes()
     uithread._ui(panel._refresh)
+
+
+def _wayfinder_brief(entry: Dict[str, Any]) -> None:
+    """Main thread: the target briefing again, now with WAYFINDER's rating."""
+    cockpit._overlay_briefing("target", entry.get("Name"), entry.get("SystemAddress"),
+                              entry.get("StarClass"))
 
 
 _HANDLERS = {
@@ -683,6 +726,8 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         ST.ground.status(entry)              # 4.12: the Rhino's load between events
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
         journalgap.status_tick()             # 4.12.1: EDMC quiet, the journal not?
+        panelsweep.check_fis_file()          # WF2: "panel checked" from the FIS
+        _wayfinder_mode()                    # WF3: the FIS's WAYFINDER switch
         _mining_overlay()                    # rate and ages move on; at most every 5 s
     except Exception:
         logger.debug("mining overlay failed", exc_info=True)
@@ -719,6 +764,47 @@ def _life_lines(entry: Dict[str, Any], now: float) -> List[Any]:
     return lifesupport.overlay_lines(verdict)
 
 
+def _wayfinder_mode() -> None:
+    """WF3, main thread at Status.json updates: the FIS's WAYFINDER switch
+    (one stat; the file is read only when it changed)."""
+    if ST.db is None:
+        return
+    with ST.lock:
+        got = wayfindermode.check_file(ST.db, ST.cmdr)
+    if got is True:
+        g = wayfindermode.MODE.state.get("goal") or {}
+        logger.info("wayfinder | on (FIS), goal %s %s", g.get("kind"), g.get("name") or "")
+        panel._set_status("%s on - goal %s" % (wayfindermode.LABEL, g.get("name") or "out of the region"))
+        fuelguard.request()                  # the NAV panel's range for the fuel stop
+    elif got is False:
+        _wayfinder_off("off (FIS)")
+
+
+def _wayfinder_goal(ev: str, entry: Dict[str, Any]) -> None:
+    """WF3, every journal event: arriving at the goal switches WAYFINDER off."""
+    if not wayfindermode.active() or ST.db is None:
+        return
+    with ST.lock:
+        done = wayfindermode.on_event(ev, entry, ST.db)
+    if done:
+        _wayfinder_off("goal reached")
+
+
+def _wayfinder_off(why: str) -> None:
+    """WF3: WAYFINDER went off - its overlay lines go at once, the ranges are
+    the normal ones again."""
+    wayfinderlive.WAY.clear()
+    logger.info("wayfinder | %s", why)
+    ov = getattr(ST, "overlay", None)
+    if ov is not None:
+        try:
+            ov.clear("brief")                # the briefing with WAYFINDER's lines
+        except Exception:
+            logger.debug("overlay clear failed", exc_info=True)
+    panel._set_status("%s off - %s" % (wayfindermode.LABEL, why))
+    fuelguard.request()                      # the fuel stop with the normal range
+
+
 def _state_overlay(entry: Dict[str, Any]) -> None:
     """The left line: out of supercruise gear, lights, hardpoints still out
     in the ship, SRV or Nomad (shipstate, setting "overlay_state"); on foot
@@ -733,10 +819,15 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
         return
     try:
         lines: List[Any] = _life_lines(entry, time.time()) if ov.enabled else []
+        if not lines and ov.enabled:
+            lines = fuelguard.lines(entry.get("Flags"))      # SG2: fuel low / critical
         if not lines and ov.enabled and cfg_bool(CFG["overlay_suit"], True):
             lines = _SUIT.feed(time.time(), entry.get("Flags2"), entry.get("Health"), entry.get("Temperature"))
         if not lines and ov.enabled and cfg_bool(CFG["overlay_state"], True):
             lines = shipstate.reminder_lines(entry.get("Flags"), _VEHICLE.kind)
+        if not lines and ov.enabled:                 # WF3: WAYFINDER on / goal reached / hint
+            mark = permitmarks.here_or_target(ST.cur_system, ST.cur_id64)     # WF4
+            lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked or mark, panelsweep.panel_ly(), marked=mark)
         rebuy = _REBUY.lines(entry)                  # always fed: Balance is live
         if not lines and ov.enabled and cfg_bool(CFG["overlay_rebuy"], False):
             lines = rebuy

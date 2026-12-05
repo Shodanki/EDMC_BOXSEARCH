@@ -96,9 +96,13 @@ def _fis_start(minimized: bool = False, open_if_running: bool = True) -> None:
     try:
         if minimized and _fis_setup_done():
             import subprocess
-            # M11 (5.0.1): an argument list, no shell=True - a folder name
-            # with & or ^ in it can no longer break or extend the command
-            subprocess.Popen(["cmd.exe", "/c", "start", "SHBOX FIS", "/min", FIS_BAT], cwd=FIS_DIR)
+            # M11 (5.0.1): an argument list, no shell=True. S-04 (audit
+            # 05.12.2026): cmd still reads its command line itself, and
+            # subprocess quotes only arguments with spaces - a folder like
+            # C:\Games&Co would split it at "&". So the folder is the working
+            # directory and cmd gets only the file name.
+            subprocess.Popen(["cmd.exe", "/c", "start", "SHBOX FIS", "/min", os.path.basename(FIS_BAT)],
+                             cwd=os.path.dirname(FIS_BAT))
         else:
             os.startfile(FIS_BAT)
         logger.info("FIS | started %s%s", FIS_BAT, " (minimised)" if minimized else "")

@@ -272,6 +272,7 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 #tabs button[aria-selected="true"] { background: rgba(var(--cyan-rgb), .18); border-color: var(--cyan); text-shadow: var(--glow); }
 .shipbar { display: flex; gap: 18px; justify-content: flex-end; align-items: center; min-width: 0; }
 .sb-cell { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.sb-cell[hidden] { display: none; }       /* WF3: hidden header cells take no room */
 .sb-cell .k { font: 600 10px var(--font-display); letter-spacing: .14em; color: var(--dim); }
 .sb-cell .v { overflow: hidden; text-overflow: ellipsis; }
 .sb-target .v { max-width: 32ch; color: var(--amber); }
@@ -752,7 +753,27 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .sh-unhide { margin-top: 4px; color: var(--cyan); }
 .sh-sold { margin-top: 4px; color: var(--cyan); }
 .hop-row { padding: 2px 0; overflow-wrap: anywhere; }
+.hop-why { padding-left: 22px; }          /* LN3 (5.2.0): the reason under a hop */
+.gal-sub { font: 600 10px var(--font-display); letter-spacing: .14em; margin-top: 10px; padding-top: 6px;
+           border-top: 1px solid var(--line-dim); }   /* WF4: a part inside a frame */
 .hop-copy { padding: 0 6px; margin-right: 2px; }
+/* SG4 (5.2.0): QRH emergency checklists - marked only while the emergency lasts */
+.kc-tabs button.qrh-on { color: var(--red); border-color: var(--red); }
+.qrh-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; align-items: start; }
+.qrh-view > .small { grid-column: 1 / -1; }
+.qrh-idle { opacity: .6; }
+.qrh-active { box-shadow: 0 0 0 1px rgba(var(--red-rgb), .5) inset; }
+.qrh-step { display: grid; grid-template-columns: 1.2em auto 1fr auto; gap: 6px; align-items: start; padding: 3px 0; border-bottom: 1px dashed rgba(var(--cyan-rgb), .12); }
+.qrh-step.done .qrh-text { color: var(--dim); text-decoration: line-through; }
+.qrh-step input { margin: 2px 0 0; }
+.qrh-ask { padding: 0 7px; }
+.qrh-answer { grid-column: 3 / -1; font-size: .92em; }
+/* BZ1 (5.2.0): the species and the radius side by side, wrapping in a narrow panel */
+.gal-row.bio-pick { flex-wrap: wrap; gap: 6px; }
+.gal-row.bio-pick select { max-width: 100%; }
+/* SG3 (5.2.0): Fuel Rats card - only when stranded */
+.rats-card .pl-line { margin: 2px 0; }
+.rats-open { margin: 8px 0 4px; color: var(--red); border-color: var(--red); }
 .sh-unlogged { margin-top: 6px; padding: 4px 6px; border-left: 2px solid var(--amber); }
 .sh-caps { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 6px; }
 .sh-lost-row { display: grid; grid-template-columns: 30px minmax(0, 1.4fr) 80px 90px minmax(0, 2fr); gap: 8px;
@@ -1717,6 +1738,27 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 /* -- SV1b (5.1.0): the game rewrote its journal - in the ship bar -- */
 .sb-server .v { color: var(--amber); }
 
+/* UI (5.2.0, user 05.12.): the one primary action of a row - "Panel checked" -
+   lit in the theme's accent with dark ink, so it reads as the button to press
+   in every theme. Steady: no blinking, no animation. Disabled = sent. */
+button.btn-primary {
+  background: var(--cyan); color: var(--ink); border-color: var(--cyan);
+  font-weight: 700; text-shadow: none; box-shadow: 0 0 8px rgba(var(--cyan-rgb), .45);
+}
+button.btn-primary:hover { background: var(--text); border-color: var(--text); color: var(--ink); }
+button.btn-primary:disabled {
+  background: transparent; color: var(--dim); border-color: var(--faint); box-shadow: none; cursor: default;
+}
+.btn-progress { margin-left: 8px; font-variant-numeric: tabular-nums; }
+:root[data-theme="console"] button.btn-primary { border-left-color: var(--white); }
+:root[data-theme="industrial"] button.btn-primary {
+  background: var(--amber); border-color: var(--amber); box-shadow: none; }
+:root[data-theme="industrial"] button.btn-primary:hover { background: var(--gold); border-color: var(--gold); }
+:root[data-theme="station"] button.btn-primary { box-shadow: 0 0 10px rgba(var(--cyan-rgb), .55); }
+:root[data-theme="bridge"] button.btn-primary { background: var(--amber); color: var(--ink); box-shadow: none; }
+:root[data-theme="bridge"] button.btn-primary:hover { background: var(--gold); }
+:root[data-theme="bridge"] button.btn-primary:disabled { background: rgba(var(--dim-rgb), .18); color: var(--dim); }
+:root[data-theme="next"] button.btn-primary { box-shadow: none; border-radius: 6px; }
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay

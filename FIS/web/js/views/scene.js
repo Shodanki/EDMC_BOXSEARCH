@@ -191,6 +191,8 @@ export function buildScene(sys, mode = "log") {
       orbit: orbitPts(b),
       // the equator's pole in scene space: rings lie in that plane, like the moons (5.0, K2)
       pole: b.pole ? toScene(b.pole) : null,
+      // HZ2: a star with jet cones (neutron star, white dwarf) - no direction
+      jet: b.jet === "neutron" || b.jet === "white_dwarf" ? b.jet : null,
       rings: ring.map((r) => ({ inner: size * ringRatio(r.inner_km / b.radius_km),
                                 outer: size * ringRatio(r.outer_km / b.radius_km) })),
       flags: b.flags || {},
@@ -246,6 +248,29 @@ function overlaps(a, b) {
  * Draw all labels on the 2D overlay canvas.
  * project(p) -> {x, y, ok, depth}; state: { selected, hover, fixAge }.
  */
+// HZ2 (user 05.12.): a star with jet cones gets a hazard ring - red for a
+// neutron star, violet for a white dwarf. Which way the cones point is not in
+// the game data (the journal has the axial tilt, not its direction), so no
+// direction is drawn.
+export function jetRing(s) {
+  return { r1: s.rad + 6, r2: s.rad + 10 };
+}
+function drawJets(ctx2d, scene, screen) {
+  for (const b of scene.bodies) {
+    const s = screen.get(b.id);
+    if (!s || (b.jet !== "neutron" && b.jet !== "white_dwarf")) continue;
+    const col = b.jet === "neutron" ? "red" : "violet", ring = jetRing(s);
+    ctx2d.save();
+    ctx2d.strokeStyle = alpha(col, .85); ctx2d.lineWidth = 1.5;
+    ctx2d.setLineDash([4, 3]);
+    ctx2d.beginPath(); ctx2d.arc(s.x, s.y, ring.r1, 0, Math.PI * 2); ctx2d.stroke();
+    ctx2d.setLineDash([]);
+    ctx2d.strokeStyle = alpha(col, .35);
+    ctx2d.beginPath(); ctx2d.arc(s.x, s.y, ring.r2, 0, Math.PI * 2); ctx2d.stroke();
+    ctx2d.restore();
+  }
+}
+
 export function drawOverlay(ctx2d, w, h, scene, project, state) {
   ctx2d.clearRect(0, 0, w, h);
   const dpr = window.devicePixelRatio || 1;
@@ -289,6 +314,8 @@ export function drawOverlay(ctx2d, w, h, scene, project, state) {
     }
   }
 
+  drawJets(ctx2d, scene, screen);
+
   // moon groups: collapse when the group fits in a few pixels
   const collapsed = new Map();   // group -> head id
   const groups = new Map();
@@ -331,6 +358,7 @@ export function drawOverlay(ctx2d, w, h, scene, project, state) {
     if (b.flags.footfall) tags.push(["FF", UI.violet]);
     if (b.flags.settlement) tags.push(["⌂" + (b.flags.settlement > 1 ? b.flags.settlement : ""), UI.text]);
     let text = b.short || "?";
+    if (b.jet) tags.push(["⚠", b.jet === "neutron" ? UI.red : UI.violet]);
     if (b.far) text += "  ≈" + (b.far >= 1000 ? Math.round(b.far / 1000) + "k" : Math.round(b.far)) + " LS";
     if (col && col.head === b.id && b.id !== state.selected) text += "  +" + col.n;
     items.push({ s, text, tags, pri, b, colour: b.id === state.selected ? UI.amber : (pri >= 90 ? UI.cyan : UI.text) });

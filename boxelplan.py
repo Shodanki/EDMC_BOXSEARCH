@@ -34,7 +34,7 @@ The commander checks a candidate in the galaxy map search:
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 if __package__:     # inside the plugin package (EDMC)
     from .procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
@@ -42,12 +42,14 @@ if __package__:     # inside the plugin package (EDMC)
                           boxel_size, boxel_prefix, boxels_in_sphere,
                           ha_regions_near, id64_of_slot, make_name, parse_name)
     from .sysdb import SystemDB
+    from . import permitmarks
 else:               # on its own: the FIS, plain imports
     from procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
                          boxel_key_of, boxel_labels,
                          boxel_size, boxel_prefix, boxels_in_sphere,
                          ha_regions_near, id64_of_slot, make_name, parse_name)
     from sysdb import SystemDB
+    import permitmarks  # type: ignore
 
 K_NEW = "new"
 K_GAP = "gap"
@@ -89,7 +91,7 @@ class Target:
     or survey, with its kind, distance, boxel and position (exact or
     estimated)."""
     __slots__ = ("name", "kind", "dist", "dist_origin", "mc", "boxel_key", "n2",
-                 "x", "y", "z", "uncertainty", "detail", "id64", "score")
+                 "x", "y", "z", "uncertainty", "detail", "id64", "score", "p", "region")
 
     def __init__(self, name, kind, dist, mc=None, boxel_key=None, n2=None,
                  pos=(None, None, None), detail="", id64=None):
@@ -104,6 +106,8 @@ class Target:
         self.detail = detail
         self.id64 = id64
         self.score = 0.0
+        self.p: Optional[float] = None       # LN1: the learnt chance of a find (probe kinds)
+        self.region: Optional[int] = None    # LN1: the codex region of its boxel
         self.uncertainty = (boxel_size(mc) * math.sqrt(3) / 2) if mc is not None else 0.0
 
     @property
@@ -320,6 +324,10 @@ class _Plan:
         self.sectors_missing: Set[Tuple[int, int, int]] = set()
         self.raw_score: Dict[str, Tuple[int, float]] = {}
         self.calib = ProspectCalibration()
+        self.exist: Any = None          # LN1: existmodel.ExistModel, or None
+        self.region_of: Any = None      # LN1: (x, y, z) -> (region id, name) or None
+        self.sweeps: List[Dict[str, Any]] = []     # LN2: finished NAV panel sweeps
+        self.boxel_swept = 0            # LN2: boxels a sweep showed whole - no slot asked
 
 
 class _Boxel:
@@ -398,6 +406,36 @@ def _calib_hit(cx: "_Context", keys: Sequence[str]) -> bool:
     return any(k in cx.client_boxels for k in keys) and not any(k in cx.db_boxels for k in keys)
 
 
+EXIST_KIND = {K_EMPTY: "empty", K_PROBE: "next", K_GAP: "gap"}     # LN1: existmodel.KINDS
+
+
+def log_test(db: Any, t: Target, outcome: bool, source: str) -> bool:
+    """LN1: keep the outcome of a probe target's slot test with the chance
+    the plan gave it (SystemDB.log_exist). True when stored."""
+    if t.mc is None or t.kind not in EXIST_KIND or not hasattr(db, "log_exist"):
+        return False
+    return db.log_exist(t.name, t.mc, EXIST_KIND[t.kind], t.p, outcome, source)
+
+
+def _region(acc: _Plan, pos: Sequence[float]) -> Optional[int]:
+    """LN1: the codex region of a boxel centre (None without the map)."""
+    if acc.region_of is None:
+        return None
+    try:
+        got = acc.region_of(*pos)
+    except Exception:
+        return None
+    return got[0] if isinstance(got, tuple) else got
+
+
+def _chance(acc: _Plan, t: Target, kind: str, depth: int = 1) -> Target:
+    """LN1: the learnt chance of a find for a probe target (None without a model)."""
+    if acc.exist is not None:
+        t.region = _region(acc, (t.x, t.y, t.z))
+        t.p = acc.exist.p_slot(kind, t.mc, t.region, depth)
+    return t
+
+
 def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, float, float],
                      list_end: Optional[int], closed: bool, probe_depth: int) -> None:
     """The gap targets below the highest known number (or the list end) and,
@@ -411,8 +449,11 @@ def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, 
         nm, k, _ = b.variant(n2)
         if nm is None:
             continue
-        acc.targets.append(Target(nm, K_GAP, bdist, mc, k, n2, bcenter, detail=b.also,
-                                  id64=id64_of_slot(mc, gidx, n2)))
+        t = _chance(acc, Target(nm, K_GAP, bdist, mc, k, n2, bcenter, detail=b.also,
+                                id64=id64_of_slot(mc, gidx, n2)), "gap")
+        if list_end is not None and n2 < list_end and t.p is not None:
+            t.p = 1.0                    # below the map's list end: it exists, nobody knows it
+        acc.targets.append(t)
         acc.counts[K_GAP] += 1
 
     if not closed:
@@ -420,10 +461,27 @@ def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, 
             nm, k, _ = b.variant(top + d)
             if nm is None:
                 continue
-            acc.targets.append(Target(nm, K_PROBE, bdist, mc, k, top + d, bcenter,
-                                      detail=b.also,
-                                      id64=id64_of_slot(mc, gidx, top + d)))
+            acc.targets.append(_chance(acc, Target(nm, K_PROBE, bdist, mc, k, top + d, bcenter,
+                                                   detail=b.also,
+                                                   id64=id64_of_slot(mc, gidx, top + d)), "next", d))
             acc.counts[K_PROBE] += 1
+
+
+def list_end_hint(left: int, also: str, prefix: str) -> str:
+    """The status tail after "list ends at": the gaps nobody knows - and
+    where a hand-authored sector cuts the boxel (also: a target's "also
+    named: ..." detail), that they may be listed under that other name,
+    as its systems share the boxel's numbers (user 05.12.: Oochoxt IK-C
+    d14 and Col 121 Sector GG-W d2)."""
+    if not left:
+        return ""
+    out = ", %d in the list nobody knows: pick them in the map" % left
+    tag = "also named: "
+    other = [p.strip() for p in also[len(tag):].split(",")] if also.startswith(tag) else []
+    other = [p for p in other if p and p != prefix]
+    if other:
+        out += " - or under %s (the same boxel)" % " / ".join(other)
+    return out
 
 
 PROBE_WEIGHT = 10.0      # FX4: pseudo-probes a mass code needs to outweigh the average
@@ -470,26 +528,74 @@ def _queues(targets: List[Target], boxel_score: Dict[str, float],
     # boxel at once, so working boxel by boxel is far cheaper than hopping
     # between them in pure distance order.
     probe = [t for t in targets if t.kind in PROBE_KINDS]
-    boxel_rank: Dict[str, float] = {}
-    for t in probe:
-        k = t.boxel_key or t.name
-        if k not in boxel_rank or t.dist_origin < boxel_rank[k]:
-            boxel_rank[k] = t.dist_origin
-    # Effective cost per expected find: distance discounted by how
-    # promising the neighbourhood is. A boxel twice as far but three times
-    # as likely wins.
-
-    mcf = mc_factor or {}
-
-    def cost(key: str, mc: Optional[int]) -> float:
-        return boxel_rank.get(key, 0.0) / (1.0 + boxel_score.get(key, 0.0)) / mcf.get(mc, 1.0)
-
-    probe.sort(key=lambda t: (cost(t.boxel_key or t.name, t.mc),
-                              t.boxel_key or "", t.n2 if t.n2 is not None else 0))
     for t in probe:
         t.score = boxel_score.get(t.boxel_key or "", 0.0)
+    order_probes(probe, mc_factor, permitmarks.index().match)     # WF4: own permit marks last (one stat)
     check = [t for t in targets if t.kind == K_CHECK]
     return flight, probe, check
+
+
+def boxel_finds(probe: Sequence[Target]) -> Dict[str, float]:
+    """LN2: per boxel the chance that one galaxy map look there shows a
+    system no database knew - 1 - prod(1 - p) over its candidates (the
+    look lists the whole boxel). Only targets with a learnt chance."""
+    miss: Dict[str, float] = {}
+    for t in probe:
+        if t.p is not None:
+            k = t.boxel_key or t.name
+            miss[k] = miss.get(k, 1.0) * (1.0 - min(max(t.p, 0.0), 1.0))
+    return {k: 1.0 - v for k, v in miss.items()}
+
+
+def order_probes(probe: List[Target], mc_factor: Optional[Dict[int, float]] = None,
+                 marked: Optional[Callable[..., Any]] = None) -> List[Target]:
+    """
+    Sort the probe queue in place by distance per expected find, boxel by
+    boxel (one galaxy map search shows the whole boxel, so working boxel by
+    boxel is far cheaper than hopping between them in distance order):
+
+        LN2, with the learnt chances:  distance / (P(find in the boxel) * (1 + score))
+        before (and without them):     distance / (1 + score) / mass code factor (FX4)
+
+    score is the boxel's neighbourhood score (ProspectMap, calibrated), the
+    distance the nearest candidate's from the commander (dist_origin) - so
+    after every jump the same call orders the queue from the new place.
+
+    WF4: marked(name, id64) - the commander's own permit marks - puts the
+    probes the galaxy map shows as permit-locked last: a probe is a galaxy
+    map search, and there it finds nothing (the NAV panel sweep does).
+    """
+    rank: Dict[str, float] = {}
+    for t in probe:
+        k = t.boxel_key or t.name
+        if k not in rank or t.dist_origin < rank[k]:
+            rank[k] = t.dist_origin
+    finds = boxel_finds(probe)
+    mcf = mc_factor or {}
+
+    def cost(t: Target) -> float:
+        k = t.boxel_key or t.name
+        if k in finds:
+            return rank[k] / max(finds[k] * (1.0 + t.score), 1e-9)
+        return rank[k] / (1.0 + t.score) / mcf.get(t.mc, 1.0)
+
+    # a boxel twice as far but three times as likely wins; at the same cost
+    # (both where you are) the likelier first
+    blocked = {t.name for t in probe if marked(t.name, t.id64)} if marked else set()
+    probe.sort(key=lambda t: (t.name in blocked, cost(t), -finds.get(t.boxel_key or t.name, 0.0), t.boxel_key or "",
+                              t.n2 if t.n2 is not None else 0))
+    return probe
+
+
+def swept(center: Sequence[float], mc: int, sweeps: Sequence[Dict[str, Any]]) -> bool:
+    """LN2: True when a finished NAV panel sweep showed this whole boxel:
+    its centre plus half its diagonal inside the sweep's range minus the
+    margin (panelsweep.fully_inside, for a boxel centre)."""
+    half = boxel_size(mc) * math.sqrt(3) / 2
+    for s in sweeps:
+        if math.dist(tuple(center), (s["x"], s["y"], s["z"])) + half <= s["radius"] - s["margin"]:
+            return True
+    return False
 
 
 class Planner:
@@ -503,16 +609,21 @@ class Planner:
               masscodes: Sequence[int] = (0, 1, 2, 3),
               probe_depth: int = 2, include_empty: bool = True,
               include_tasks: bool = True, limit: int = 20000,
-              origin: Optional[Sequence[float]] = None) -> Dict[str, object]:
+              origin: Optional[Sequence[float]] = None, exist: Any = None,
+              region_of: Any = None) -> Dict[str, object]:
         """
         origin is the commander's current position. Targets are ordered by
         distance from there, so when you are outside the sphere the queue
-        leads you back in by the shortest hop.
+        leads you back in by the shortest hop. exist (LN1): the learnt
+        existence model - every probe target gets its chance p; region_of
+        gives a boxel centre's codex region for it.
         """
 
         center = tuple(center)
         cx = self._context(center, radius, masscodes)
         acc = _Plan()
+        acc.exist, acc.region_of = exist, region_of
+        acc.sweeps = self.db.panel_sweeps() if hasattr(self.db, "panel_sweeps") else []
         self._known_targets(cx, acc, center)
 
         # --- 2./3./4. boxel analysis ----------------------------------------
@@ -550,6 +661,7 @@ class Planner:
             "boxel_closed": acc.boxel_closed,
             "boxel_open": acc.boxel_open,
             "boxel_untested": acc.boxel_untested,
+            "boxel_swept": acc.boxel_swept,
             "probed_sample": acc.probed,
             "boxel_score": boxel_score,
             "prospect_learning": acc.calib.summary(),
@@ -646,12 +758,15 @@ class Planner:
         else:
             acc.boxel_untested += 1
 
+        if acc.sweeps and swept(bcenter, mc, acc.sweeps):
+            acc.boxel_swept += 1          # LN2: the panel listed every system here
+            return
         if not b.known and not list_end:          # None, or empty (end 0)
             acc.boxel_unknown += 1
             if include_empty and probe0 is not None:
-                acc.targets.append(Target(probe0, K_EMPTY, bdist, mc, key0, 0, bcenter,
-                                          detail=b.also,
-                                          id64=id64_of_slot(mc, gidx, 0)))
+                acc.targets.append(_chance(acc, Target(probe0, K_EMPTY, bdist, mc, key0, 0, bcenter,
+                                                       detail=b.also,
+                                                       id64=id64_of_slot(mc, gidx, 0)), "empty"))
                 acc.counts[K_EMPTY] += 1
             return
         _gaps_and_probes(acc, b, bdist, bcenter, list_end, closed, probe_depth)
@@ -939,6 +1054,8 @@ class Planner:
         for k in sorted(c, key=lambda x: PRIORITY[x]):
             if c[k]:
                 L.append("  %-8s %6d   %s" % (k, c[k], LABEL[k]))
+        if plan.get("boxel_swept"):
+            L.append("  swept by NAV panel  : %d boxels (no slot asked there)" % plan["boxel_swept"])
         L.append("  flight targets      : %d" % len(plan["flight"]))
         L.append("  galaxy map probes   : %d" % len(plan["probe"]))
         L.append("  total               : %d" % len(plan["targets"]))

@@ -201,15 +201,29 @@ function ringClass(c) {
   return RING_CLS[k] ? t(RING_CLS[k]) : (k || "?");
 }
 
+// HZ2 (user 05.12.): the stars with jet cones, under the star's hazard line.
+// Which way the cones point is not in the game data (only the axial tilt is),
+// so no direction is drawn - the map marks the star with a hazard ring.
+function jetLines(sys, kind, rows, done) {
+  for (const b of sys.bodies || []) {
+    const j = b.jet;
+    if (j !== kind || done.has(b.body_id)) continue;
+    done.add(b.body_id);
+    rows.push(el("div", { class: "sr-line c-amber", title: t("jet cones – direction not in the game data") },
+      t("◌ Jet cones of {name}: marked on the map, direction not in the game data", { name: b.short || b.name || "?" })));
+  }
+}
+
 function systemReport(sys) {
   if (!sys.report || !sys.report.length) return null;
-  const rows = [];
+  const rows = [], jetSeen = new Set();
   let last = null;
   for (const f of sys.report) {
     if (f.section !== last) { rows.push(el("div", { class: "sr-h", text: t(SYS_SECTION[f.section] || f.section) })); last = f.section; }
     const v = {};
     for (const [k, x] of Object.entries(f.v || {})) v[k] = typeof x === "number" ? fmt(x, 0) : (x ?? "–");
     rows.push(el("div", { class: "sr-line " + (SYS_LEVEL[f.level] || "") }, t(SYS_REPORT[f.id] || f.id, v)));
+    if (f.id === "sys_neutron" || f.id === "sys_white_dwarf") jetLines(sys, f.id.slice(4), rows, jetSeen);
   }
   rows.push(el("div", { class: "c-dim small", text: t("Rule-based from the journal and the plugin database – no AI.") }));
   return frame(t("SYSTEM REPORT"), "", rows, { cls: "sr-frame", appear: false });

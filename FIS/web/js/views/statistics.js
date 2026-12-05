@@ -10,7 +10,7 @@
 
 import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, hbar, meter, withPopout } from "../ui.js";
-import { t, N_, lang } from "../i18n.js";
+import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
@@ -103,7 +103,7 @@ const PANES = [
   ["rates", N_("RATES & TIMES"), [[["bioRates"]], [["timePerSystem"]]]],
   ["learning", N_("LEARNING STATUS"), [[["learning"]]]],
   // ST2/ST6/ST8/ST9 (5.1.0, user 24.11.): records and the atlas of your travels, all time
-  ["atlas", N_("RECORDS & ATLAS"), [[["records"], ["regions"], ["starsWorlds"]], [["journey", "ships"], ["bioCatalogue"]]]],
+  ["atlas", N_("RECORDS & ATLAS"), [[["records"], ["regions"], ["starsWorlds"]], [["journey", "ships"], ["bioCatalogue"], ["bioTop"]]]],
   // ST10/ST11 (5.1.0, user 25.11.): what you collected and what the engineers made of it
   ["craft", N_("ENGINEERING"), [[["engineering"], ["materialsFlow"]]]],
   // ST14 (5.1.0, user 25.11.): a span you pick, on one printable page
@@ -165,7 +165,7 @@ const BUILD = { ranks: () => ranks(), overTime: () => overTime(), firstFinds: ()
   bioRates: () => bioRates(), perSession: () => perSession(), timePerSystem: () => timePerSystem(), learning: () => learning(),
   carrierMoney: () => carrierMoney(), records: () => records(), regions: () => regions(),
   starsWorlds: () => starsWorlds(), journey: () => journey(), travel: () => travel(), ships: () => shipsFlown(),
-  bioCatalogue: () => bioCatalogue(), playPatterns: () => playPatterns(), engineering: () => engineering(),
+  bioCatalogue: () => bioCatalogue(), bioTop: () => bioTop(), playPatterns: () => playPatterns(), engineering: () => engineering(),
   materialsFlow: () => materialsFlow(), trip: () => tripReport() };
 for (const c of CARDS) BUILD[c[0]] = () => card(c);
 
@@ -188,6 +188,21 @@ function carrierMoney() {
     { cls: "st-card", appear: false });
 }
 
+// EN1 (5.2.0): the probe candidates the plugin asked EDSM for by name; a
+// name EDSM knows without coordinates exists - it becomes a flight target
+function edsmNameRows(E, head) {
+  const row = (label, value, cls) => el("div", { class: "st-row" },
+    el("span", { text: label }), el("span", { class: "num " + (cls || ""), text: value }));
+  const when = E.last_hit ? new Date(E.last_hit * 1000).toLocaleDateString(locale()) : t("none yet");
+  const out = [head(t("EDSM by name: probe candidates looked up")),
+    row(t("Requests · names asked"), E.requests + " · " + E.names),
+    row(t("Known with coordinates"), String(E.pos)),
+    row(t("Name only → flight targets"), String(E.name_only), E.name_only ? "c-green" : ""),
+    row(t("Last name-only hit"), when)];
+  if (E.unknown) out.push(el("div", { class: "c-dim small", text: t("{n} names asked before 5.2.0 - their answer was not kept", { n: E.unknown }) }));
+  return out;
+}
+
 // L4: what the FIS has learnt from your own data - and where it is still thin
 function learning() {
   const L = data.learning;
@@ -198,6 +213,8 @@ function learning() {
   const head = (s) => el("div", { class: "c-cyan small st-learn-h", text: s });
   if (L.models) rows.push(...modelRows(L.models, line, head));
   if (L.finds) rows.push(...findRows(L.finds, line, head));
+  if (L.edsm_names && L.edsm_names.requests) rows.push(...edsmNameRows(L.edsm_names, head));
+  if (L.exist) rows.push(...existRows(L.exist, line, head));
   if (L.forecast) rows.push(...forecastRows(L.forecast, line, head));
   if (L.reality) rows.push(...realityRows(L.reality, head));
   if (L.scoop && L.scoop.rates.length) {          // B-15: what your scoop got per star class
@@ -229,7 +246,7 @@ function learning() {
 
 // SK3: the route, work and fuel models - what each learnt from, since when, and a reset
 const MODEL_PARTS = { route: N_("route minutes"), work: N_("scan and sample times"), fuel: N_("fuel model of this ship"),
-  value: N_("exploration values") };
+  value: N_("exploration values"), exist: N_("existence model") };
 
 async function resetModel(part) {
   if (!window.confirm(t("Reset the {m}? What it learnt is forgotten; only journals from now on count - here and in the plugin at its next start.",
@@ -237,6 +254,36 @@ async function resetModel(part) {
   try { await postJSON("/api/learning/reset", { part }); } catch (e) { window.alert(t("Reset failed: {e}", { e: e.message })); return; }
   update(null, "data");
   setTimeout(() => update(null, "data"), 2500);      // the route and work models are measured again in the background
+}
+
+// LN1 (5.2.0): where a system exists - every slot test, "not there" and panel
+// sweep counted per mass code; each value with "~", range and learned from n
+function existRows(X, line, head) {
+  // a value without tests of its own is the assumption it leans on - no 0–100 range
+  const pc = (c) => c.n ? t("~{p} % ({lo}–{hi})", { p: fmt(c.p, c.p < 1 ? 2 : 1), lo: fmt(c.low, c.low < 1 ? 2 : 0), hi: fmt(c.high, 0) })
+    : t("~{p} % (assumed)", { p: fmt(c.p, c.p < 1 ? 2 : 0) });
+  const rows = [head(t("Where systems exist (learnt from {n} slot tests and \"not there\")", { n: X.outcomes }))];
+  for (const r of X.rows) {
+    if (!r.next.n && !r.empty.n && !r.gap.n && !r.boxels) continue;
+    rows.push(line(t("Mass code {m} ({s} ly boxels)", { m: r.mc, s: fmt(r.size_ly, 0) }),
+      t("probe {a} · learned from {n}", { a: pc(r.next), n: r.next.n }), !r.next.learnt));
+    const sub = [t("empty boxel {b} · gap {c}", { b: pc(r.empty), c: pc(r.gap) })];
+    if (r.boxels) sub.push(t("≥ {k} systems per boxel known (90 %: {q}) · {b} boxels", { k: r.median, q: r.q90, b: r.boxels }));
+    rows.push(el("div", { class: "c-dim small", text: sub.join(" · ") }));
+  }
+  const M = X.met;
+  if (M && M.n) rows.push(line(t("Systems you met that no database knew"),
+    t("~{p} % ({lo}–{hi}) · learned from {n}", { p: fmt(M.p, 1), lo: fmt(M.low, 1), hi: fmt(M.high, 1), n: M.n }), M.n < 30));
+  const E = X.edsm;
+  if (E && E.n) rows.push(line(t("Candidates EDSM knew by name"),
+    t("~{p} % ({lo}–{hi}) · learned from {n}", { p: fmt(E.p, 1), lo: fmt(E.low, 1), hi: fmt(E.high, 1), n: E.n }), E.n < 30));
+  const P = X.panel;
+  rows.push(line(t("NAV panel range"), P && P.range ? t("~{r} ly (farthest exact pick) · learned from {n}", { r: fmt(P.range, 1), n: P.n })
+    : t("not seen yet - pick systems in the NAV panel"), !(P && P.n >= 10)));
+  rows.push(el("div", { class: "c-dim small st-row st-reset" },
+    el("span", { text: X.since ? t("reset {d}", { d: new Date(X.since * 1000).toLocaleString() }) : t("never reset") }), el("span"),
+    el("button", { class: "small", text: t("reset"), title: t("Forget what this model learnt"), onclick: () => resetModel("exist") })));
+  return rows;
 }
 
 // FX3: the chance of a find predicted at each first arrival, against what the scans showed (V0)
@@ -259,7 +306,8 @@ function findRows(F, line, head) {
 const REALITY = { kepler: N_("Kepler positions"), kepler_moons: N_("Kepler: double moons"), fuel: N_("Fuel per jump"), route: N_("Time per system vs. route estimate"),
   work: N_("Surface scan / bio sample"), value: N_("Exploration value vs. sales"), finds: N_("Chance of a find vs. scans"),
   bio: N_("Bio prediction (genera in top 3)"), rocks: N_("Tonnes per rock (mining)"), collectors: N_("Collector lifetime"),
-  scoop: N_("Fuel scoop rate per star class"), fields: N_("Field odds before mining (good / poor)") };
+  scoop: N_("Fuel scoop rate per star class"), fields: N_("Field odds before mining (good / poor)"),
+  exist: N_("Chance of a system in a probed slot") };
 
 let realityWait = null;     // R1: one reload while the Kepler check is computed in the background
 
@@ -488,6 +536,34 @@ function bioCatalogue() {
     B.length > 8 ? el("button", { class: "linkish small", text: showAllGenera ? t("fewer") : t("show {n} more", { n: B.length - 8 }),
       onclick: () => { showAllGenera = !showAllGenera; render(); } }) : null,
     el("div", { class: "c-dim small", text: t("Species you analysed (all three samples); value = your own sale price, where you sold it. Hover a species for its colour variants and the day you first analysed it.") }),
+  ], { cls: "st-card", appear: false });
+}
+
+// BZ3 (5.2.0): where the most life was - per planet and per system, with the
+// value of what you analysed at your own sale price (★ your first footfall, ×5)
+let bioTopBy = "planets";
+function bioTop() {
+  const T = data.biotop;
+  if (!T || (!T.planets.length && !T.systems.length)) return null;
+  const val = (x) => x.value ? fmt(x.value / 1e6, 1) + " M Cr" + (x.unknown ? " +?" : "") : (x.analysed ? "?" : "–");
+  const tab = (k, label) => el("button", { class: bioTopBy === k ? "on" : "", text: label, onclick: () => { bioTopBy = k; render(); } });
+  const rows = bioTopBy === "planets"
+    ? T.planets.map((p) => el("tr", {},
+      el("td", { class: "num c-green", text: (p.at_least ? "≥" : "") + p.signals }),
+      el("td", {}, el("span", { text: (p.first_footfall ? "★ " : "") + p.body }),
+        p.species.length ? el("div", { class: "c-dim small", text: p.species.join(", ") }) : null),
+      el("td", { class: "num", text: p.analysed + "/" + p.signals }), el("td", { class: "num", text: val(p) })))
+    : T.systems.map((s) => el("tr", {},
+      el("td", { class: "num c-green", text: String(s.signals) }),
+      el("td", { text: (s.first_footfall ? "★ " : "") + s.system }),
+      el("td", { class: "num", text: t("{n} planets", { n: s.planets }) }), el("td", { class: "num", text: val(s) })));
+  return frame(t("MOST BIO SIGNALS"), t("{p} planets · {s} systems with life", { p: T.planets_total, s: T.systems_total }), [
+    el("div", { class: "kc-tabs" }, tab("planets", t("per planet")), tab("systems", t("per system"))),
+    el("table", { class: "mine-table st-records" },
+      el("tr", {}, el("th", { text: t("signals") }), el("th", { text: bioTopBy === "planets" ? t("planet") : t("system") }),
+        el("th", { text: bioTopBy === "planets" ? t("analysed") : t("planets") }), el("th", { text: t("value") })),
+      ...rows),
+    el("div", { class: "c-dim small", text: t("Biological signals from your scans, all time. Value: what you analysed there at your own sale price; ★ = your first footfall (×5); ? = a species you never sold; ≥ = no signal scan in the journal, at least what you analysed.") }),
   ], { cls: "st-card", appear: false });
 }
 

@@ -26,10 +26,12 @@ from .procgen import parse_name, star_pos
 from .sysdb import CURRENT, Q_ESTIMATE
 from .state import CFG, ST, cfg_bool, cfg_str, logger
 from . import findlog
+from . import oneway
 from . import overlaywin
 from . import panel
 from . import planning
 from . import uithread
+from . import wayfinderlive
 try:                # codex regions (klightspeed's map, MIT) - optional
     from . import regionmap
 except Exception:   # pragma: no cover - folder missing
@@ -51,14 +53,30 @@ def _overlay_apply_settings() -> None:
 
 
 def _overlay_backend(ov: Any) -> None:
-    """D3 (4.12): EDMCModernOverlay (default) or the plugin's own window."""
+    """D3 (4.12): the plugin's own window (default since 5.2.0) or
+    EDMCModernOverlay - also the backup when the own window cannot be made."""
     own = isinstance(ov.client, overlaywin.WindowClient)
-    want = cfg_str(CFG["overlay_backend"], "modern") == "window" and overlaywin.supported()
+    want = cfg_str(CFG["overlay_backend"], overlaywin.default_backend()) == "window" and overlaywin.supported()
     if want and not own:
-        ov.use_client(overlaywin.WindowClient(uithread._ui, root=lambda: panel._frame.winfo_toplevel()))
+        try:
+            client = overlaywin.WindowClient(uithread._ui, root=lambda: panel._frame.winfo_toplevel(),
+                                             on_fail=lambda e: _own_window_failed(ov, client, e))
+        except Exception as e:
+            logger.warning("overlay | own window failed (%s) - EDMCModernOverlay as the backup", e)
+            return
+        ov.use_client(client)
         logger.info("overlay | own window (borderless game window needed)")
     elif own and not want:
         ov.client.close()
+        ov.use_client(None)
+
+
+def _own_window_failed(ov: Any, client: Any, err: Exception) -> None:
+    """F-01 (audit 05.12.2026): the own window could not be made when it
+    first drew - EDMCModernOverlay takes over, as when the constructor fails
+    (main thread; the targets are drawn again through the backup)."""
+    logger.warning("overlay | own window failed on its first draw (%s) - EDMCModernOverlay as the backup", err)
+    if ov.client is client:
         ov.use_client(None)
 
 
@@ -121,6 +139,9 @@ def _briefing_info(kind: str, name: Optional[str], id64: Optional[int],
     if pn and ST.probe:
         info["boxel_open"] = sum(1 for q in ST.probe if q.boxel_key == pn.boxel_key)
     _briefing_fuel(info, kind)
+    if kind == "target":
+        oneway.brief(info, row, id64)    # SG1 (5.2.0): ONE-WAY? before a boosted jump
+        info.update(wayfinderlive.lines(name))    # WAYFINDER: rating and next pick
     return info
 
 

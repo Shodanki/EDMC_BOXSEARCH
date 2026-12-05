@@ -14,12 +14,9 @@ import time
 from tkinter import filedialog
 from typing import Optional
 
-# EDMC API
-from config import config
-
 from .boxelplan import Planner
 from .sysdb import CMDR_READY, LOSS_REPLAY
-from .state import CFG, ST, _PLUGIN_DIR, cfg_bool, cfg_int, get_masscodes, logger
+from .state import CFG, ST, _PLUGIN_DIR, cfg_bool, cfg_int, cfg_str, get_masscodes, logger
 from . import panel
 from . import planning
 from . import integrity
@@ -29,28 +26,28 @@ from . import uithread
 
 
 def _journal_dir() -> Optional[str]:
-    """Journal folder: EDMC's own setting first, then the default paths."""
-    try:
-        v = config.get_str("journaldir")
-        if v and os.path.isdir(v):
-            return v
-    except Exception:
-        pass
-    for attr in ("default_journal_dir", "default_journal_dir_path"):
-        try:
-            v = getattr(config, attr, None)
-            if callable(v):
-                v = v()
-            if v and os.path.isdir(str(v)):
-                return str(v)
-        except Exception:
-            pass
-    for p in (r"%USERPROFILE%\Saved Games\Frontier Developments\Elite Dangerous",
-              r"%HOMEPATH%\Saved Games\Frontier Developments\Elite Dangerous"):
-        q = os.path.expandvars(p)
+    """
+    Journal folder: the plugin's own setting first, then the game's default
+    folder.
+
+    E-01 (audit 05.12.2026): EDMC's own keys (``journaldir``) and its
+    undocumented ``default_journal_dir`` are not read any more - PLUGINS.md
+    keeps ``config`` for a plugin's own settings. A journal folder somewhere
+    else is set once on the Data tab of the settings.
+    """
+    own = cfg_str(CFG["journal_dir"])
+    if own and os.path.isdir(own):
+        return own
+    for p in DEFAULT_JOURNAL_DIRS:
+        q = os.path.expanduser(os.path.expandvars(p))
         if os.path.isdir(q):
             return q
     return None
+
+
+# Where the game writes its journals unless the commander moved it
+DEFAULT_JOURNAL_DIRS = (r"%USERPROFILE%\Saved Games\Frontier Developments\Elite Dangerous",
+                        r"%HOMEPATH%\Saved Games\Frontier Developments\Elite Dangerous")
 
 
 def lost_back_text(n: int) -> str:

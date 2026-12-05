@@ -28,6 +28,9 @@ from .deepspace import tritium_systems
 from .sysdb import CURRENT, Q_CONFIRMED, Q_EXTERNAL, Q_JOURNAL, Q_UNKNOWN
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, get_masscodes, logger
 from . import cockpit
+from . import existmodel
+from . import learnreset
+from . import regionmap
 from . import maintenance
 from . import panel
 from . import probewin
@@ -420,6 +423,20 @@ EDSM_NAMES_PER_DAY = 10    # of EDSM's 50 a day - the shells of the sphere come 
 EDSM_NAMES_LABEL = "systems/names"
 
 
+def _exist_model() -> Any:
+    """LN1: the learnt existence model, counted from the database again
+    (ST.lock held). None when it cannot be counted - the plan then keeps
+    the order it had before LN1."""
+    try:
+        since = learnreset.since(survey._learn_marks(), "exist")
+        ST.exist = existmodel.build(lambda q, a: ST.db.cx.execute(q, a).fetchall(), since,
+                                    regionmap.find_region)
+    except Exception:
+        logger.debug("existence model: not counted", exc_info=True)
+        ST.exist = None
+    return ST.exist
+
+
 def _plan_build() -> Dict[str, Any]:
     with ST.lock:
         return ST.planner.build(
@@ -428,7 +445,7 @@ def _plan_build() -> Dict[str, Any]:
             probe_depth=max(0, cfg_int(CFG["probe_depth"], 2)),
             include_empty=cfg_bool(CFG["include_empty"], True),
             include_tasks=cfg_bool(CFG["include_tasks"], True),
-            origin=ST.cur_pos)
+            origin=ST.cur_pos, exist=_exist_model(), region_of=regionmap.find_region)
 
 
 def _edd_fill(probe: Sequence[Target]) -> int:
@@ -554,7 +571,7 @@ def _edsm_names(probe: Sequence[Target]) -> int:
                 if t.name.lower() in res and res[t.name.lower()].get("x") is not None]
     name_only = [t for t in todo if t.name.lower() in res and res[t.name.lower()].get("x") is None]
     with ST.lock:
-        ST.db.edsm_names_mark([t.name for t in todo], EDSM_NAMES_TTL_S)
+        ST.db.edsm_names_mark([t.name for t in todo], EDSM_NAMES_TTL_S, results=_name_results(todo, res))
         for t in name_only:
             ST.db.upsert(t.name, id64=t.id64, quality=Q_CONFIRMED, source=edsm.name, commit=False)
         ST.db.cx.commit()
@@ -564,6 +581,15 @@ def _edsm_names(probe: Sequence[Target]) -> int:
                 "(flight targets now, at the boxel centre), %d with", len(with_pos) + len(name_only),
                 len(todo), len(name_only), len(with_pos))
     return len(with_pos) + len(name_only)
+
+
+def _name_results(todo: Sequence[Target], res: Dict[str, Any]) -> Dict[str, str]:
+    """EN1: what EDSM said per name asked - pos, name (only) or no."""
+    out = {}
+    for t in todo:
+        r = res.get(t.name.lower())
+        out[t.name] = "no" if r is None else "name" if r.get("x") is None else "pos"
+    return out
 
 
 def _rebuild_plan() -> None:

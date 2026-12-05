@@ -84,9 +84,17 @@ class App:
         self.own_calls_path = os.path.join(os.path.dirname(cfg.ini_path), "fis_calls.json")
         self.lookup = CarrierLookup(__version__, calls_today=self._calls_today,
                                     offline=self._plugin_offline, note_calls=self._note_own_calls)
+        from .jobs import Jobs
+        self.jobs = Jobs()           # Befund 6 (5.2.0): the lookups wait in a worker, not in a handler
         # SK3: when a learnt model was reset (FIS-owned file next to fis.ini,
         # read by the plugin at start-up too)
         self.learn_reset_path = os.path.join(os.path.dirname(cfg.ini_path), "learn_reset.json")
+        # WF2: "panel checked" for the plugin (FIS-owned file next to fis.ini)
+        self.panel_sweep_path = os.path.join(os.path.dirname(cfg.ini_path), "panel_sweep.json")
+        # WF3: the WAYFINDER switch for the plugin (FIS-owned file next to fis.ini, per commander)
+        self.wayfinder_path = os.path.join(os.path.dirname(cfg.ini_path), "wayfinder_mode.json")
+        self._wayfinder_lock = threading.Lock()
+        self.permit_path = os.path.join(os.path.dirname(cfg.ini_path), "permit_marks.json")   # WF4
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -153,8 +161,32 @@ class App:
         self._stop.set()
 
     def live_state(self) -> Dict[str, Any]:
-        """A copy of the live state."""
-        return self.live.snapshot()
+        """A copy of the live state, with WAYFINDER's switch (WF3)."""
+        s = self.live.snapshot()
+        s["wayfinder"] = self.wayfinder(s)
+        return s
+
+    def permit_marked(self) -> Any:
+        """WF4: marked(name, id64) for the own permit marks, or None (no
+        plugin module, or no marks)."""
+        from .model import plugin
+        pm = getattr(plugin(), "permitmarks", None)
+        if pm is None:
+            return None
+        try:
+            idx = pm.index(self.permit_path)
+        except Exception:
+            return None
+        return idx.match if idx.n else None
+
+    def wayfinder(self, live: Dict[str, Any]) -> Dict[str, Any]:
+        """WF3: the effective WAYFINDER state of the logged-in commander."""
+        from . import wayfindmode
+        try:
+            with self._wayfinder_lock:
+                return wayfindmode.state(self.wayfinder_path, self.archive.commander()[0], live, self.db)
+        except Exception:                 # never cost the live state
+            return {"active": False, "goal": None, "ts": 0.0, "note": None, "blocked": wayfindmode.blocked(live)}
 
     def forecast_inputs(self) -> Dict[str, Any]:
         """B-24: your minutes per worked system (own-4) and value per hour of
@@ -272,6 +304,7 @@ class App:
         parts: Dict[str, Any] = {"route": stats_out.get("systime"), "work": models.get("work"),
                                  "value": models.get("value"),
                                  "finds": realitycheck.finds(L.get("finds")),
+                                 "exist": (L.get("exist") or {}).get("reality"),
                                  "bio": (stats_out.get("bio_rates") or {}).get("v0")}
         try:
             live = self.live_state()
@@ -663,6 +696,13 @@ class App:
 DAY_SPANS = (1, 7, 30, 90)        # the period buttons of STATISTICS, GAIN / LOSS, GALAXY
 
 
+def same_token(given: str, stored: str) -> bool:
+    """Constant-time token comparison as bytes. compare_digest raises
+    TypeError on a str with non-ASCII characters (A1, 5.0.1); every token
+    check goes through here (S-02, audit 05.12.2026)."""
+    return hmac.compare_digest(given.encode("utf-8", "replace"), stored.encode("utf-8", "replace"))
+
+
 def _days(qs: Dict[str, Any]) -> Optional[int]:
     """M2: ?days= as one of DAY_SPANS, else None (all time) - any other value
     would only fill the answer cache with copies."""
@@ -773,8 +813,7 @@ class Handler(BaseHTTPRequestHandler):
         # A1 (5.0.1): compared as bytes - compare_digest raises TypeError on a
         # str with non-ASCII characters (?token=%C3%BC), which tore the
         # connection down without an answer and without counting the try
-        return bool(cfg.token) and hmac.compare_digest(tok.encode("utf-8", "replace"),
-                                                       cfg.token.encode("utf-8", "replace"))
+        return bool(cfg.token) and same_token(tok, cfg.token)
 
     GZIP_MIN = 2048                   # smaller answers are sent as they are
 
@@ -1019,6 +1058,109 @@ class Handler(BaseHTTPRequestHandler):
             app.favourites.set_online(fid, cs, seen)     # H2: starred from the nearby list
         return self._json({"callsign": cs, "favourite": fav is not None, "note": (fav or {}).get("note", "")})
 
+    def _post_panel_sweep(self, raw: bytes = b"") -> None:
+        """WF2, POST /api/panelsweep/close: 'Panel checked' - the plugin closes
+        the NAV panel sweep at the current system (it reads the file at its
+        next Status.json update). The FIS page only; with LAN the token."""
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        from . import panelsweep
+        try:
+            res = panelsweep.write_close(self.app.panel_sweep_path, self.app.live_state())
+        except OSError:
+            return self._error(500, "could not write the request")
+        return self._json(res, 409 if res.get("error") else 200)
+
+    def _get_wayfinder(self, qs: Dict[str, Any]) -> None:
+        """WF3: WAYFINDER's state for GALAXY, with the panel sweep while on."""
+        from . import panelsweep
+        live = self.app.live_state()
+        out = dict(live.get("wayfinder") or {})
+        out["panel_sweep"] = panelsweep.build(live, self.app.db)
+        return self._json(out)
+
+    def _get_permit_marks(self, qs: Dict[str, Any]) -> None:
+        """WF4: the own permit marks and their text for a bug report."""
+        from .model import plugin
+        pm = getattr(plugin(), "permitmarks", None)
+        marks = pm.read(self.app.permit_path) if pm else []
+        return self._json({"marks": marks, "text": pm.export_text(marks) if pm and marks else ""})
+
+    def _post_permit_marks(self, raw: bytes = b"") -> None:
+        """
+        WF4, POST /api/permitmarks {"action": "add", "scope": "system" |
+        "sector", "name", "id64", "pos"} or {"action": "remove", "name",
+        "id64"}: the commander's own mark "the galaxy map shows permit here"
+        (FIS/permit_marks.json). A real permit (EDDiscovery) is not marked.
+        The FIS page only; with LAN the token.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        from .model import plugin
+        pm = getattr(plugin(), "permitmarks", None)
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "bad request")
+        if pm is None or not isinstance(body, dict):
+            return self._error(400, "bad request")
+        name, id64 = str(body.get("name") or "")[:80], body.get("id64")
+        try:
+            id64 = int(id64) if id64 is not None else None
+        except (TypeError, ValueError):
+            id64 = None
+        try:
+            with self.app._wayfinder_lock:
+                if body.get("action") == "remove":
+                    pm.remove(self.app.permit_path, name, id64)
+                elif body.get("action") == "add":
+                    edd = self.app.edd_stars()
+                    if id64 is not None and edd and id64 in edd.permits():
+                        return self._error(409, "a real permit (EDDiscovery) - not an own mark")
+                    pm.add(self.app.permit_path, str(body.get("scope") or ""), name, id64, body.get("pos"))
+                else:
+                    return self._error(400, "action: add or remove")
+        except ValueError as e:
+            return self._error(400, "mark: %s" % e)
+        except OSError:
+            return self._error(500, "could not write the marks")
+        return self._get_permit_marks({})
+
+    def _post_wayfinder(self, raw: bytes = b"") -> None:
+        """
+        WF3, POST /api/wayfinder {"action": "on", "goal": {kind, name, id64,
+        pos}} or {"action": "off"}: the WAYFINDER switch, written for the
+        plugin (FIS/wayfinder_mode.json, this commander's entry). The FIS
+        page only; with LAN the token.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        from . import wayfindmode
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "bad request")
+        action = body.get("action") if isinstance(body, dict) else None
+        app = self.app
+        cmdr = app.archive.commander()[0]
+        try:
+            with app._wayfinder_lock:
+                if action == "off":
+                    wayfindmode.write(app.wayfinder_path, cmdr, False, reason="manual")
+                elif action == "on":
+                    goal = wayfindmode.goal_from(body.get("goal"), app.db)
+                    if goal.get("error"):
+                        return self._error(400, "goal: " + goal["error"])
+                    wayfindmode.write(app.wayfinder_path, cmdr, True, goal)
+                else:
+                    return self._error(400, "action: on or off")
+        except OSError:
+            return self._error(500, "could not write the switch")
+        return self._json(app.live_state()["wayfinder"])
+
     def _post_learning_reset(self, raw: bytes) -> None:
         """
         SK3, POST /api/learning/reset {"part": "route" | "work" | "fuel" | "value"}:
@@ -1178,11 +1320,30 @@ class Handler(BaseHTTPRequestHandler):
         hit = app.lookup.cached(fav)
         if hit:
             return self._json(dict(hit, callsign=cs, cached=True))
-        res = app.lookup.lookup(cs)
-        if res.get("error"):
-            return self._json(dict(res, callsign=cs), 503 if res["error"] != "offline" else 409)
-        app.favourites.set_online(fid, cs, res)
-        return self._json(dict(res, callsign=cs, cached=False))
+
+        lookup = app.lookup
+
+        def work() -> Tuple[int, Any]:
+            res = lookup.lookup(cs)
+            if res.get("error"):
+                return (503 if res["error"] != "offline" else 409), dict(res, callsign=cs)
+            app.favourites.set_online(fid, cs, res)
+            return 200, dict(res, callsign=cs, cached=False)
+        return self._job("lookup-" + cs, work)
+
+    def _job(self, key: str, work: Any) -> None:
+        """Befund 6: start the lookup in a worker (unless that job still
+        runs) and answer at once; the page asks GET /api/jobs?key=..."""
+        self.app.jobs.start(key, work)
+        return self._json({"job": key, "pending": True}, 202)
+
+    def _get_jobs(self, qs: Dict[str, Any]) -> None:
+        """Befund 6: {pending, code, result} of a lookup started by a click."""
+        key = (qs.get("key") or [""])[0]
+        j = self.app.jobs.get(key) if key else None
+        if j is None:
+            return self._error(404, "no such job")
+        return self._json(j)
 
     def _body(self, raw: bytes) -> Optional[Dict[str, Any]]:
         try:
@@ -1301,10 +1462,14 @@ class Handler(BaseHTTPRequestHandler):
         tgt = (plan or {}).get("target") or {}
         if not tgt.get("pos") or not jumpplan.in_bubble(tgt["pos"]):
             return self._error(409, "only for targets in the bubble")
-        res = self.app.lookup.nearby(tgt["pos"])
-        if res.get("error"):
-            return self._json(res, 503 if res["error"] != "offline" else 409)
-        return self._json(jumpplan.carriers_in(res, tgt))
+        lookup = self.app.lookup
+
+        def work() -> Tuple[int, Any]:
+            res = lookup.nearby(tgt["pos"])
+            if res.get("error"):
+                return (503 if res["error"] != "offline" else 409), res
+            return 200, jumpplan.carriers_in(res, tgt)
+        return self._job("jumpplan-online", work)
 
     def _post_jumpplan_clear(self, raw: bytes = b"") -> None:
         if not self._page_write_ok():
@@ -1326,15 +1491,19 @@ class Handler(BaseHTTPRequestHandler):
         # one request up to 5000 ly everywhere: within 100 ly as ever, and the
         # rescue list when nothing is that close (a border "1000 ly from Sol"
         # took empty space 670 ly out for the bubble - user 19.11.)
-        res = self.app.lookup.nearby(pos, deep=True)
-        if res.get("error"):
-            return self._json(res, 503 if res["error"] != "offline" else 409)
-        try:            # what was shown joins KNOWN CARRIERS (user 19.11.)
-            self.app.favourites.note_online(self.app.archive.commander()[0],
-                                            (res.get("carriers") or []) + (res.get("rescue") or []))
-        except OSError:
-            pass
-        return self._json(res)
+        app = self.app
+        fid, lookup = app.archive.commander()[0], app.lookup
+
+        def work() -> Tuple[int, Any]:
+            res = lookup.nearby(pos, deep=True)
+            if res.get("error"):
+                return (503 if res["error"] != "offline" else 409), res
+            try:            # what was shown joins KNOWN CARRIERS (user 19.11.)
+                app.favourites.note_online(fid, (res.get("carriers") or []) + (res.get("rescue") or []))
+            except OSError:
+                pass
+            return 200, res
+        return self._job("nearby", work)
 
     def _json(self, obj: Any, code: int = 200) -> None:
         from . import jsonsafe                 # id64 beyond 2^53 as text (5.1.0)
@@ -1478,19 +1647,101 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         m = app.model
         live = app.live_state()
-        out = m.build_briefing(app.db, live, fid=app.fid())
+        out = m.build_briefing(app.db, live, fid=app.fid(), edd=app.edd_stars())
         out["carriers_here"] = app.carriers_here(live)
         # at the jump target when there is one (11.11.: a carrier left
         # behind in the current system says nothing about the next one)
         out["carriers_where"] = "target" if out.get("target") else "here"
+        out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0)
+        out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
+        out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
+        out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
         return self._json(out)
+
+    def _permit_briefing(self, b: Dict[str, Any], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """WF4b (user 05.12.): "Report as permit locked" in the BRIEFING - for
+        the target just selected (FSDTarget): its own permit mark, or that it
+        is a real permit (EDDiscovery). Never the current system: you are in
+        it, so it is not locked (user 05.12.)."""
+        tg = b.get("target") or {}
+        cur = (live or {}).get("system") or {}
+        name, id64 = tg.get("name"), tg.get("id64")
+        if not name or (id64 and id64 == cur.get("id64")) or str(name).lower() == str(cur.get("name") or "").lower():
+            return None
+        marked = self.app.permit_marked()
+        try:
+            edd = self.app.edd_stars()
+            real = bool(id64 and edd and int(id64) in edd.permits())
+        except Exception:
+            real = False
+        pos = tg.get("pos")
+        return {"name": name, "id64": id64, "pos": pos if isinstance(pos, (list, tuple)) else None,
+                "mark": marked(name, id64) if marked else None, "real": real}
+
+    def _wayfinder_best(self, wf: Optional[Dict[str, Any]], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """LN3: WAYFINDER gets the best hop for the search (NEXT HOP's head),
+        as a copy - wayfind keeps its own cache."""
+        if not wf or not wf.get("active"):
+            return wf
+        from . import nexthop
+        try:
+            best = nexthop.best_for_wayfinder(self.app.db, live, self.app._learn_marks().get("exist"),
+                                              marked=self.app.permit_marked())
+        except Exception:
+            best = None
+        return dict(wf, best=best)
+
+    def _bio_briefing(self, b: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """BZ2: suited for valuable bio - for the jump target; None on trouble."""
+        tg = b.get("target")
+        if not tg:
+            return None
+        from . import biotarget
+        try:
+            sid = tg.get("id64")
+            if not sid and tg.get("name"):
+                row = self.app.db.system_by_name(tg["name"])
+                sid = row["id64"] if row is not None else None
+            return biotarget.briefing(self.app.db, sid, tg.get("star_class"), self.app.archive.organic_values())
+        except Exception:
+            return None
+
+    def _get_biotarget(self, qs: Dict[str, Any]) -> None:
+        """BZ1: the species to choose from and, with ?target=, where it fits
+        and the known planets with the best chance (optionally ?radius= ly)."""
+        from . import biotarget
+        app = self.app
+        values = app.archive.organic_values()
+        out: Dict[str, Any] = {"targets": biotarget.targets(app.db, values)}
+        tgt = (qs.get("target") or [""])[0].strip()
+        if tgt:
+            try:
+                radius = float((qs.get("radius") or ["0"])[0]) or None
+            except ValueError:
+                radius = None
+            pos = ((app.live_state() or {}).get("system") or {}).get("pos")
+            out["result"] = biotarget.search(app.db, tgt, pos, radius)
+        return self._json(out)
+
+    def _dead_end(self, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """SG1: ONE-WAY? for the selected target; None on any trouble."""
+        from . import deadendview
+        try:
+            return deadendview.build(self.app.db, live, self.app.archive.events())
+        except Exception:
+            return None
 
     def _get_ship(self, qs: Dict[str, Any]) -> None:
         """The ship's state for the cockpit view."""
         app = self.app
         m = app.model
-        out = m.build_ship(app.live_state())
+        live = app.live_state()
+        out = m.build_ship(live)
         out["server"] = app.server_notice()                 # SV1b: the game rewrote its journal
+        wf = live.get("wayfinder") or {}                    # WF3: the header shows WAYFINDER on
+        out["wayfinder"] = {"active": bool(wf.get("active")), "note": wf.get("note"),
+                            "goal": (wf.get("goal") or {}).get("name") if wf.get("goal") else None,
+                            "kind": (wf.get("goal") or {}).get("kind")}
         return self._json(out)
 
     def _get_vehicle(self, qs: Dict[str, Any]) -> None:
@@ -1569,12 +1820,22 @@ class Handler(BaseHTTPRequestHandler):
             out["synthesis"] = synthesis.build_synthesis(app.archive, ship=True)      # V2
         except Exception:
             out["synthesis"] = None
+        if not out.get("empty"):
+            try:
+                from . import emergency                     # SG3/SG4 (5.2.0): QRH, Fuel Rats
+                out["emergency"] = emergency.collect(app.db, app.archive, live, out)
+            except Exception:
+                out["emergency"] = None
         return self._json(out)
 
     def _get_nexthop(self, qs: Dict[str, Any]) -> None:
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
-        return self._json(nexthop.build_nexthop(self.app.db, self.app.live_state()))
+        live = self.app.live_state()
+        out = nexthop.build_nexthop(self.app.db, live, since=self.app._learn_marks().get("exist"),   # LN3
+                                    marked=self.app.permit_marked())                             # WF4
+        out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY
+        return self._json(out)
 
     def _get_carrier(self, qs: Dict[str, Any]) -> None:
         """CARRIER: the own carrier, its jumps and hold."""
@@ -1751,6 +2012,8 @@ class Handler(BaseHTTPRequestHandler):
             un = app._unsold_now()
             out["learning"]["models"]["value"] = un["exploration"].get("calibration") if un else None
             out["learning"]["finds"] = learn.find_odds(app.db)       # FX3: predicted finds vs scans
+            out["learning"]["edsm_names"] = learn.edsm_names(app.db)  # EN1: EDSM by name, name-only hits
+            out["learning"]["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))  # LN1
             out["learning"]["forecast"] = app.forecasts()               # B-24
             out["learning"]["scoop"] = app.scoop()                      # B-15
             out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),    # BQ1, EA2
@@ -1787,6 +2050,11 @@ class Handler(BaseHTTPRequestHandler):
                 out["atlas"] = records.build(evs, rm.find_region if rm else None, rm.region_names() if rm else ())
             except Exception:
                 out["atlas"] = None
+            try:                          # BZ3 (5.2.0): the most bio signals, per planet and system
+                from . import biotop
+                out["biotop"] = biotop.build(evs, app.archive.organic_values())
+            except Exception:
+                out["biotop"] = None
             try:                          # ST3/ST4/ST5/ST7 (5.1.0): travel grid, ships, bio catalogue, play
                 from . import careerstats
                 out["career"] = careerstats.build(evs, app.archive.organic_values())
@@ -1933,7 +2201,7 @@ class Handler(BaseHTTPRequestHandler):
         across browser restarts (5.0.1)."""
         cfg = self.app.cfg
         tok = (qs.get("token") or [""])[0]
-        if not (cfg.lan and cfg.token and tok and hmac.compare_digest(tok, cfg.token)):
+        if not (cfg.lan and cfg.token and tok and same_token(tok, cfg.token)):
             return ""     # this PC passes without a token - a wrong one sets nothing
         return "fis_token=%s; Path=/; Max-Age=%d; SameSite=Strict; HttpOnly" % (
             cfg.token, self.COOKIE_DAYS * 86400)
@@ -1957,6 +2225,9 @@ _POST_ROUTES = {
     "/api/ship/lost_hidden": Handler._post_lost_hidden,
     "/api/unsold/sold": Handler._post_unsold_sold,
     "/api/learning/reset": Handler._post_learning_reset,
+    "/api/panelsweep/close": Handler._post_panel_sweep,
+    "/api/wayfinder": Handler._post_wayfinder,
+    "/api/permitmarks": Handler._post_permit_marks,
     "/api/settings": Handler._post_settings,
 }
 # bodies larger than 4 KiB: only a Spansh route to import
@@ -1981,6 +2252,7 @@ _GET_ROUTES = {
     "/api/shipstatus": Handler._get_shipstatus,
     "/api/carrier": Handler._get_carrier,
     "/api/carriers/known": Handler._get_carriers_known,
+    "/api/jobs": Handler._get_jobs,
     "/api/jumpplan": Handler._get_jumpplan,
     "/api/equipment": Handler._get_equipment,
     "/api/inventory": Handler._get_inventory,
@@ -1994,6 +2266,9 @@ _GET_ROUTES = {
     "/api/trade": Handler._get_trade,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
+    "/api/wayfinder": Handler._get_wayfinder,
+    "/api/permitmarks": Handler._get_permit_marks,
+    "/api/biotarget": Handler._get_biotarget,
     "/api/survey/export": Handler._get_survey_export,
     "/api/survey": Handler._get_survey,
 }

@@ -34,6 +34,13 @@ ENDS = ("DockSRV", "DockVessel", "SRVDestroyed", "VesselDestroyed", "Died", "Loa
 
 _cache: Dict[Tuple[int, int, Optional[str], bool], Dict[str, Any]] = {}
 
+# SG4 (5.2.0): ship recipes confirmed in the commander's own journal, shown
+# even when the journal window no longer holds them. "Life Support Basic"
+# refills the oxygen when life support fails or the canopy is cracked:
+# Synthesis 29.11.2026 18:12:52 UTC, iron 2 + nickel 1. No other grade of it
+# was ever seen in the journals - none is guessed.
+CONFIRMED_SHIP = {"life support basic": ("Life Support Basic", (("iron", 2), ("nickel", 1)))}
+
 
 def _k(name: Optional[str]) -> str:
     return (name or "").strip().lower()
@@ -110,6 +117,17 @@ def learn_ship(events: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     return out
 
 
+def with_confirmed(recipes: Dict[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The ship's learnt recipes plus the confirmed ones not among them
+    (made 0, marked "confirmed")."""
+    out = dict(recipes)
+    for key, (name, mats) in CONFIRMED_SHIP.items():
+        if key not in out:
+            out[key] = {"name": name, "kind": None, "tier": None, "materials": list(mats),
+                        "made": 0, "last": None, "vehicles": [], "confirmed": True}
+    return out
+
+
 def names(events: Iterable[Dict[str, Any]]) -> Dict[str, str]:
     """The game's own material names (Name_Localised), where it wrote one."""
     out: Dict[str, str] = {}
@@ -144,7 +162,8 @@ def plan(recipes: Dict[str, Dict[str, Any]], have: Dict[str, int],
         rows.append({"name": r["name"], "kind": r["kind"], "tier": r["tier"], "materials": mats,
                      "can": can, "limit": limit if can is not None and mats else None,
                      "missing": [m["key"] for m in mats if m["have"] < m["need"]],
-                     "made": r["made"], "last": r["last"], "vehicles": r["vehicles"]})
+                     "made": r["made"], "last": r["last"], "vehicles": r["vehicles"],
+                     "confirmed": bool(r.get("confirmed"))})
 
     def order(x):
         k = KINDS.index(x["kind"]) if x["kind"] in KINDS else len(KINDS)
@@ -175,7 +194,7 @@ def build_synthesis(archive: Any, ship: bool = False) -> Dict[str, Any]:
         return _cache[key]
     evs = archive.events()
     st = materials.stock(evs)
-    out = plan(learn_ship(evs) if ship else learn(evs), st["have"], names(evs))
+    out = plan(with_confirmed(learn_ship(evs)) if ship else learn(evs), st["have"], names(evs))
     out["base_ts"] = st["base_ts"]
     if ship:
         out.pop("kinds", None)           # the vehicle's three kinds do not apply

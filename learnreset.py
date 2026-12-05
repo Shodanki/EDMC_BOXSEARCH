@@ -14,6 +14,8 @@ The plugin and the FIS learn three models from the commander's journals:
     fuel    fuel per jump, per ship (deepspace.FuelState)
     value   the calibration of exploration values on your own sales (B6,
             FIS UNSOLD DATA)
+    exist   LN1 (5.2.0): what the slot tests, "not there" names and NAV
+            panel sweeps say about where a system exists (existmodel)
 
 Both read the journals again at every start, so forgetting a model means
 remembering WHEN it was reset: measurements before that moment are left
@@ -47,7 +49,7 @@ __all__ = ["FILE_NAME", "PARTS", "SOLD_PARTS", "load", "load_cached", "mark", "m
            "sold_since", "fuel_since", "ship_key", "plugin_path"]
 
 FILE_NAME = "learn_reset.json"
-PARTS = ("route", "work", "fuel", "value")
+PARTS = ("route", "work", "fuel", "value", "exist")
 SOLD_PARTS = ("explo", "bio")            # SM1: what a sold mark covers
 _LOCK = threading.Lock()
 _CACHE: Dict[str, Any] = {"key": None, "data": None}
@@ -59,7 +61,7 @@ def plugin_path(plugin_dir: str) -> str:
 
 
 def _empty() -> Dict[str, Any]:
-    return {"version": 1, "route": None, "work": None, "value": None, "fuel": {}, "sold": {}}
+    return {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}}
 
 
 def load(path: Optional[str]) -> Dict[str, Any]:
@@ -74,7 +76,7 @@ def load(path: Optional[str]) -> Dict[str, Any]:
         return out
     if not isinstance(got, dict):
         return out
-    for part in ("route", "work", "value"):
+    for part in ("route", "work", "value", "exist"):
         if isinstance(got.get(part), (int, float)):
             out[part] = float(got[part])
     if isinstance(got.get("fuel"), dict):
@@ -160,7 +162,7 @@ def sold_since(data: Dict[str, Any], fid: Optional[str]) -> Dict[str, float]:
 
 
 def since(data: Dict[str, Any], part: str) -> Optional[float]:
-    """When the route, work or value model was reset, None when never."""
+    """When the route, work, value or exist model was reset, None when never."""
     v = (data or {}).get(part)
     return float(v) if isinstance(v, (int, float)) else None
 

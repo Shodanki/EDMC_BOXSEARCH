@@ -137,6 +137,8 @@ def empty_state() -> Dict[str, Any]:
         "ship": {},
         "system": {},           # name, id64, pos, ts
         "target": None,         # FSDTarget: name, id64, star_class, remaining_jumps
+        "unrouted": 0,          # WAYFINDER: FSDTargets since the last plotted route
+        "panel_marked": [],     # WF2: systems selected since the arrival (the NAV panel sweep)
         "ship_target": None,    # ShipTargeted: the locked ship, as far as scanned (E5)
         "vehicle": None,        # surface vehicle out now: "SRV Rhino", "Nomad" ... (M2)
         "srv": None,            # V1: the vehicle out now - type, edition, fuel, cargo, position
@@ -356,6 +358,8 @@ class LiveTracker:
         changed = new_id != s["system"].get("id64")
         s["system"] = {"name": e.get("StarSystem"), "id64": new_id,
                        "pos": star_pos(e.get("StarPos")), "ts": ts}
+        if changed or ev == "FSDJump":
+            s["panel_marked"] = []        # WF2: a new place, a new panel sweep
         if ev == "FSDJump":
             if e.get("FuelLevel") is not None:
                 s["fuel"]["main"] = e.get("FuelLevel")
@@ -481,6 +485,10 @@ class LiveTracker:
                        "star_class": e.get("StarClass"),
                        "remaining_jumps": e.get("RemainingJumpsInRoute"),
                        "source": "FSDTarget", "ts": ts}
+        s["unrouted"] = (s.get("unrouted") or 0) + 1
+        marked = s.setdefault("panel_marked", [])
+        if e.get("Name") and e.get("Name") not in marked and len(marked) < 500:
+            marked.append(e.get("Name"))
         out = "target"
         return out
 
@@ -489,6 +497,9 @@ class LiveTracker:
         out: Optional[str] = None
         if e.get("Route"):
             s["navroute"] = self._hops(e["Route"])
+            if len(e["Route"]) > 1:
+                s["unrouted"] = 0         # a route plotted: the galaxy map works
+                s["route_ts"] = ts        # WF3: WAYFINDER "out of the region" reached
         elif not self._replaying:
             self._read_navroute(force=True)
         out = "target"

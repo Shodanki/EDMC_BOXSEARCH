@@ -5,6 +5,7 @@
 # Copyright (c) 2025-2026 Shodanki
 """Science report: the rules that turn a datasheet into report facts."""
 
+import os
 import unittest
 
 from fis import science
@@ -97,6 +98,23 @@ class SystemReportTest(unittest.TestCase):
 
 
 class BoostTest(unittest.TestCase):
+    def test_hazard_kind(self):
+        # HZ1 (user 05.12.): the BRIEFING warns like the overlay does
+        from fis import model
+        self.assertEqual(model.hazard_kind("N"), "neutron")
+        for wd in ("D", "DA", "DAB", "DC"):
+            self.assertEqual(model.hazard_kind(wd), "white_dwarf")
+        for bh in ("H", "SupermassiveBlackHole"):
+            self.assertEqual(model.hazard_kind(bh), "black_hole")
+        for other in ("K", "M", "TTS", "", None, "DoubleStar"):
+            self.assertIsNone(model.hazard_kind(other))
+        src = open(model.__file__, encoding="utf-8").read()
+        self.assertEqual(src.count('"hazard": hazard_kind('), 2, "the target and every navpoint carry it")
+        js = open(os.path.join(os.path.dirname(model.__file__), "..", "web", "js", "views", "briefing.js"),
+                  encoding="utf-8").read()
+        self.assertIn("hazardChip(tg.hazard", js)
+        self.assertIn("hazardTitle(h.hazard", js)
+
     def test_boost_kind(self):
         from fis import model
         self.assertEqual(model.boost_kind("N"), "neutron")

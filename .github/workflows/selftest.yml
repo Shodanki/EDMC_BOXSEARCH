@@ -1,3 +1,8 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
 # Runs on every push and pull request: every module must compile, the
 # procgen maths self test must report 0 failures, and the overlay and bio
 # modules must import without EDMC. load.py needs EDMC and is only compiled.
@@ -15,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0             # the v* tags: tests/release_audit.py counts releases since the last audit
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"     # the interpreter EDMC 6.x ships
@@ -92,6 +99,30 @@ jobs:
         run: python tests/eddcheck.py
       - name: in-system route order at the exact optimum (RT2, five real systems)
         run: python tests/route_order.py
+      - name: route pace across a game restart (5.1.1)
+        run: python tests/route_pace.py
+      - name: WAL checkpoint in its own thread, not on EDMC's main thread (WK1, 5.1.1)
+        run: python tests/wal_worker.py
+      - name: fuel safety - warning at 5 jumps, fuel stop at 2, nearest scoop star (SG2, 5.2.0)
+        run: python tests/fuel_safety.py
+      - name: main star types from EDDiscovery's file - scoop stars, nearest neutron star (NS1, 5.2.0)
+        run: python tests/edd_stars.py
+      - name: WAYFINDER - hops through the NAVIGATION panel <= 20 ly, rating a selection (NH2, 5.2.0)
+        run: python tests/wayfinder.py
+      - name: WAYFINDER live - picks without a route (hint), rating by id64, next pick, overlay (NH2, 5.2.0)
+        run: python tests/wayfinder_live.py
+      - name: WAYFINDER switch - only in the FIS, off by default, per commander; manual off and auto-off at the goal (WF3, 5.2.0)
+        run: python tests/wayfinder_mode.py
+      - name: own permit marks - a system or its sector, undo, probes last, the WAYFINDER hint, the report text (WF4, 5.2.0)
+        run: python tests/permit_marks.py
+      - name: NAV panel sweep - a selection proves a system, unselected whole boxels inside the range are absent (WF2, 5.2.0)
+        run: python tests/panel_sweep.py
+      - name: learnt existence model - slot tests, not-there, sweeps, EDSM per mass code and region; replay of a sweep (LN1, 5.2.0)
+        run: python tests/exist_model.py
+      - name: probe order by the learnt chances; boxels a panel sweep showed are skipped; replay of a sweep (LN2, 5.2.0)
+        run: python tests/probe_order.py
+      - name: ONE-WAY? before a boosted jump - target boost, systems in range, jumponium, carrier (SG1, 5.2.0)
+        run: python tests/dead_end.py
       - name: ai-disclosure.json names AI_TRANSPARENCY.md by its current hash (M14)
         run: python tests/ai_disclosure.py
       - name: a replayed old death takes no data gathered after it (LD1, 22.11.)
@@ -112,12 +143,14 @@ jobs:
         run: python tests/spot_overlay.py
       - name: unredeemed bounties, bonds and codex vouchers at stake (ST13, 5.1.0)
         run: python tests/vouchers.py
-      - name: 'not in the galaxy map' kept with version and date, asked again, phantoms (F2, 5.1.0)
+      - name: "'not in the galaxy map' kept with version and date, asked again, phantoms (F2, 5.1.0)"
         run: python tests/negative_cache.py
       - name: a plotted route's hops in no database shown in passing (F5, 5.1.0)
         run: python tests/route_finds.py
       - name: the FIS starts from an argument list, no shell (M11)
         run: python tests/fis_launch.py
+      - name: only the plugin's own settings in EDMC's config, journal folder its own setting (E-01, 5.2.0)
+        run: python tests/config_keys.py
       - name: package import (relative imports, both of EDMC's ways to load a plugin)
         run: python tests/package_import.py
       - name: code style (flake8 with EDMC's line length, see .flake8)
@@ -126,6 +159,14 @@ jobs:
           python -m flake8
       - name: release manifest (every shipped file with its hash, see integrity.py)
         run: python tests/manifest.py
+      - name: no dead links in the download - screenshots and the rule book by their GitHub address (V-01, 5.2.0)
+        run: python tests/doc_links.py
+      - name: every own file carries the MPL-2.0 header, .md and YAML included (V-04, 5.2.0)
+        run: python tests/licence_headers.py
+      - name: third-party files are what their SOURCE.md says - SHA-256, licence text (V-05, 5.2.0)
+        run: python tests/third_party.py
+      - name: an audit every second release, the rule matrix complete, the import scans (CONTRIBUTING section 8)
+        run: python tests/release_audit.py
       - name: file check at start (missing or damaged files named, the plugin still loads)
         run: python tests/integrity.py
       - name: docstrings (every module and public function says what it does)
@@ -133,7 +174,7 @@ jobs:
       - name: complexity (EDMC's limit 15, every function of the plugin and the FIS)
         run: python tests/complexity.py
       - name: plain-python modules import without EDMC
-        run: python -c "import procgen, sysdb, sysroute, boxelplan, sources, deepspace, overlay, biopredict, surfacenav, miningstat, netgate, shells, journalscan, biosig, bodyvalue, situation, groundmine, learnreset, findodds, shipstate, suittemp, lifesupport, edts_pgnames, regionmap; assert procgen._edts is not None; assert regionmap.find_region(0, 0, 0)[1] == 'Inner Orion Spur'; print('imports ok')"
+        run: python -c "import procgen, sysdb, sysroute, boxelplan, sources, deepspace, overlay, biopredict, surfacenav, miningstat, netgate, shells, journalscan, biosig, bodyvalue, situation, groundmine, learnreset, findodds, shipstate, suittemp, lifesupport, walkeeper, fuelsafe, deadend, edts_pgnames, regionmap; assert procgen._edts is not None; assert regionmap.find_region(0, 0, 0)[1] == 'Inner Orion Spur'; print('imports ok')"
       - name: FIS tests (flight information system)
         working-directory: FIS
         run: python -m unittest discover -s tests -t .

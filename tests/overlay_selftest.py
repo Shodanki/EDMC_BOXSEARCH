@@ -123,6 +123,29 @@ def _selftest() -> int:
     check(ov._origin("state") == STATE_ANCHOR, "own-3: left middle wherever the blocks are")
     ov.hidden = True
     check(not ov.show_state(rl(ship | ss.GEAR)), "own-3: not over a map screen")
+    # 5.2.0: log noise while mining - an hour of hardpoints / cargo scoop flipping
+    ov.hidden = False
+    logged = []
+
+    class Rec:
+        def info(self, fmt, *a):
+            logged.append(fmt % a)
+
+        def __getattr__(self, k):
+            return lambda *a, **kw: None
+    old_log, ov.log = ov.log, Rec()
+    a, b = [("SHIP  HARDPOINTS OUT", "w")], [("SHIP  HARDPOINTS OUT · CARGO SCOOP OPEN", "w")]
+    t0, changes = 10000.0, 0
+    for i in range(171):                       # 171 changes in one hour, as on 25.11.
+        ov.show_state(a if i % 2 == 0 else b, now=t0 + i * 21.0)
+        changes += 1
+    check(len(logged) == 2 * 6, "mining: 171 changes in an hour -> %d log lines (each state every 10 min)"
+          % len(logged))
+    check(set(logged) == {"overlay | still out: SHIP  HARDPOINTS OUT",
+                          "overlay | still out: SHIP  HARDPOINTS OUT · CARGO SCOOP OPEN"}, "both states still logged")
+    ov.show_state([("NOMAD GEAR DOWN", "w")], now=t0 + 3600.0)
+    check(logged[-1].endswith("NOMAD GEAR DOWN"), "a new state is logged at once")
+    ov.log = old_log
     # 5.0 (own-2): on foot in heat or cold - suit health and time left
     w = st.SuitWatch()
     foot = st.ON_FOOT

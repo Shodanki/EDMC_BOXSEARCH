@@ -9,7 +9,7 @@
 // Jumps tick off by themselves when the carrier gets there. Nothing is sent
 // to the game: every jump is entered in the carrier's galaxy map by you.
 
-import { getJSON } from "../api.js";
+import { getJSON, jobStatus } from "../api.js";
 import { copyText, el, fmt, frame } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { dur, hm, timingNote } from "./carrier.js";
@@ -225,7 +225,8 @@ async function full(report) {
 
 async function askOnline() {
   altMsg = ""; busy = true; draw();
-  const r = await post("/api/jumpplan/online", {});
+  let r = await post("/api/jumpplan/online", {});
+  if (r.status === 202 && r.data.job) r = await jobStatus(r.data.job);     // Befund 6: answered by a worker
   busy = false;
   if (r.status !== 200) altMsg = t("Online lookup failed: {e}", { e: r.data.error || r.status });
   else online = r.data;

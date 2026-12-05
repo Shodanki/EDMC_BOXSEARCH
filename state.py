@@ -39,7 +39,7 @@ from .sysroute import ALL_FILTERS, DEFAULT_MODEL, F_OUTSTANDING
 
 _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
-VERSION = "5.1.0"
+VERSION = "5.2.0"
 PLUGIN_NAME = os.path.basename(_PLUGIN_DIR)
 logger = logging.getLogger("%s.%s" % (appname, PLUGIN_NAME))
 for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod):
@@ -52,6 +52,7 @@ CFG = {
     "radius": "%s_radius" % PLUGIN_NAME,
     "masscodes": "%s_masscodes" % PLUGIN_NAME,
     "probe_depth": "%s_probe_depth" % PLUGIN_NAME,
+    "panel_ly": "%s_panel_ly" % PLUGIN_NAME,          # WF2 (5.2.0): the NAV panel's range
     "include_empty": "%s_include_empty" % PLUGIN_NAME,
     "include_tasks": "%s_include_tasks" % PLUGIN_NAME,
     "autocopy": "%s_autocopy" % PLUGIN_NAME,
@@ -60,6 +61,8 @@ CFG = {
     "src_edsm": "%s_src_edsm" % PLUGIN_NAME,
     "offline": "%s_offline" % PLUGIN_NAME,
     "edd_path": "%s_edd_path" % PLUGIN_NAME,
+    # E-01 (5.2.0): the journal folder is the plugin's own setting - EDMC's keys are not read
+    "journal_dir": "%s_journal_dir" % PLUGIN_NAME,
     # 5.0: the fuel model and the tonnes per rock also learn from EDDUser.sqlite
     "edd_archive": "%s_edd_archive" % PLUGIN_NAME,
     "jump_range": "%s_jump_range" % PLUGIN_NAME,
@@ -120,7 +123,7 @@ POSITION_EVENTS = frozenset((
 
 KIND_SHORT = {K_SCAN: "FSS", K_DSS: "DSS", K_BIO: "BIO", K_NEW: "NEW",
               K_GAP: "GAP", K_PROBE: "PROBE", K_EMPTY: "EMPTY",
-              K_CHECK: "CHECK"}
+              K_CHECK: "CHECK", "fuel": "FUEL STOP"}
 
 
 def _edmc_user_agent() -> str:
@@ -170,6 +173,7 @@ class State:
 
         self.flight: List[Target] = []
         self.probe: List[Target] = []
+        self.exist: Any = None                   # LN1: existmodel.ExistModel of the last plan
         self.plan_counts: Dict[str, int] = {}
         self.plan_info: str = ""
 
@@ -234,6 +238,7 @@ class State:
         self._sc_start: Optional[Tuple[float, float]] = None
         self.finished_announced = False
 
+        self.wal = None          # WK1 (5.1.1): walkeeper.WalKeeper of the database
         self.busy = False
         self.status = "ready"
 

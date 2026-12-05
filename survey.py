@@ -19,7 +19,7 @@ import json
 import math
 import sqlite3
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import os
 
@@ -28,7 +28,9 @@ from . import journalscan
 from . import learnreset
 from . import eddhistory
 from . import findlog
+from . import fuelguard
 from . import miningstat
+from . import boxelplan
 from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Target, bundled_probe_prefix, set_origin
 from .deepspace import best_staging, staging_lines
 from .procgen import boxel_prefix
@@ -38,6 +40,7 @@ from .sysroute import (bodies_from_rows, calibrate_from_journal, calibrate_work_
 from .state import CFG, ST, cfg_bool, cfg_str, get_masscodes, logger
 from . import maintenance
 from . import panel
+from . import permitmarks
 from . import planning
 from . import probewin
 from . import routewin
@@ -153,6 +156,7 @@ def _bootstrap_session() -> None:
              (_bootstrap_mining, "mining hold bootstrap"), (_bootstrap_rock_yield, "rock yield bootstrap"),
              (_bootstrap_body_physics, "body physics bootstrap"), (_bootstrap_fields, "mining fields bootstrap"),
              (_expire_absent, "negative cache expiry"),
+             (fuelguard._guarded, "scoop star lookup"),        # EDMC started mid-flight (test 04.12.)
              (updater._check_for_update, "update check"))
     for step, what in steps:
         try:
@@ -547,7 +551,11 @@ def _stop_survey() -> None:
 # ============================================================================
 
 def current_flight() -> Optional[Target]:
-    """The head of the flight queue, or None."""
+    """The head of the flight queue, or None. SG2 (5.2.0): at 2 jumps of
+    fuel or fewer the fuel stop comes first, survey or not."""
+    stop = fuelguard.stop_target()
+    if stop is not None:
+        return stop
     return ST.flight[0] if ST.flight else None
 
 
@@ -571,6 +579,7 @@ def _probe_absent() -> None:
         known = ST.db.known_elsewhere(t.name)
         if known:
             ST.db.mark_phantom(t.name, known)
+            boxelplan.log_test(ST.db, t, False, "known")     # LN1: it exists - but is no find
     if known:
         # F2 (5.1.0): a database knows the name - the map is wrong there (as in
         # the permit-bugged regions), the system is not missing
@@ -584,6 +593,7 @@ def _probe_absent() -> None:
         return
     with ST.lock:
         closes = ST.db.mark_absent(t.name)
+        boxelplan.log_test(ST.db, t, False, "map")            # LN1: a slot test, ruled out
     if not closes:
         # 4.10: below the highest known number the slot exists - under
         # another name (a catalogue star: "Synuefe RH-U c19-0" is HIP 33254)
@@ -628,6 +638,7 @@ def _list_end() -> None:
     if not t or not t.boxel_key:
         return
     key = t.boxel_key
+    also = t.detail or ""
     _prune_known_probes()          # names known meanwhile are no gaps any more
     raw = (probewin._list_end_var.get() if probewin._list_end_var is not None else "").strip()
     raw = raw.rsplit("-", 1)[-1].strip()       # "Synuefe RH-U c19-21" works too
@@ -652,14 +663,35 @@ def _list_end() -> None:
     logger.info("boxel %s: galaxy map list ends at %d (known to %s) - closed, %d "
                 "candidates above dropped, %d gaps left", key, last,
                 "-" if top is None else top, dropped, left)
-    panel._set_status("%s ends at %d - %d dropped%s" % (
-        boxel_prefix(key), last, dropped,
-        (", %d in the list nobody knows: pick them in the map" % left) if left else ""))
+    hint = boxelplan.list_end_hint(left, also, boxel_prefix(key))
+    if "or under" in hint:
+        logger.info("boxel %s: %s", key, hint.lstrip(", "))
+    panel._set_status("%s ends at %d - %d dropped%s" % (boxel_prefix(key), last, dropped, hint))
     if top is None or last > top:
         # numbers above what was known exist: the plan gets them as gaps
         uithread._run_async(planning._rebuild_plan, label="replanning")
     panel._refresh()
     _copy_probe()
+
+
+def _log_confirmed(gone: Sequence[Any]) -> None:
+    """LN1: probe candidates that are known now - a slot test each. A find
+    (1) when the client confirmed it and no database reports it; a database
+    that has it makes it no find (0, "db"). Called with ST.lock held."""
+    for q in gone:
+        row = ST.db.system(q.name) or (ST.db.system_by_id64(q.id64) if q.id64 is not None else None)
+        if row is None:
+            continue
+        ext = {s for s in (row["sources"] or "").split(",") if s} & (set(ST.db.EXTERNAL_SOURCES) | {"external"})
+        boxelplan.log_test(ST.db, q, not ext, "db" if ext else "pick")
+
+
+def _probe_unknown(q: Any) -> bool:
+    """True while a probe candidate is known neither by its name nor by its
+    slot: every name of a boxel shares its numbers, so a system known under
+    another name (Col 121 Sector ... for Oochoxt ..., user 05.12.) fills it.
+    Called with ST.lock held."""
+    return ST.db.system(q.name) is None and (q.id64 is None or ST.db.system_by_id64(q.id64) is None)
 
 
 def _prune_known_probes() -> None:
@@ -668,7 +700,8 @@ def _prune_known_probes() -> None:
     if not ST.db or not ST.probe:
         return
     with ST.lock:
-        keep = [q for q in ST.probe if ST.db.system(q.name) is None]
+        keep = [q for q in ST.probe if _probe_unknown(q)]
+        _log_confirmed([q for q in ST.probe if q not in keep])
     if len(keep) != len(ST.probe):
         ST.probe = keep
         uithread._ui(panel._refresh)
@@ -748,12 +781,18 @@ def _copy_probe() -> None:
 
 
 def _resort_queues() -> None:
-    """Re-rank both queues by distance from the commander's current position."""
+    """Re-rank both queues from the commander's current position: flight
+    targets by distance, probes by distance per expected find (LN2: the
+    learnt chances stay in force after every jump - before, the probes were
+    sorted by distance alone here)."""
     if not ST.cur_pos:
         return
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
-        q.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+    ST.flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+    # WF4: own permit marks last - the marks read once (one stat), not per probe:
+    # this runs on the main thread after every jump (audit addendum 05.12.)
+    boxelplan.order_probes(ST.probe, marked=permitmarks.index().match)
 
 
 def _prune_queues() -> None:
@@ -784,7 +823,8 @@ def _prune_queues() -> None:
         # every known name, not only the head: a plotted route or a pick
         # in the galaxy map's list can confirm any of them (4.10 fix - a
         # stale entry kept "1 gaps left" after "list end")
-        keep = [q for q in ST.probe if ST.db.system(q.name) is None]
+        keep = [q for q in ST.probe if _probe_unknown(q)]
+        _log_confirmed([q for q in ST.probe if q not in keep])
         if len(keep) != len(ST.probe):
             ST.probe = keep
             changed = True

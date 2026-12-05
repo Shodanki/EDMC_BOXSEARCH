@@ -185,6 +185,90 @@ for m in MODULES:
 TK_PREFIX = ("_v_", "_btn_", "_lbl_", "_route_win", "_stats_win", "_probe_win", "_mine_win")
 TK_NAMES = {"_frame", "_radius_var", "_carrier_var"}
 UI_CALLS = {("uithread", "_ui"), ("uithread", "_ui_drain")}
+TK_MODULES = {"tkinter", "tkinter.ttk", "myNotebook", "ttkHyperlinkLabel"}
+
+
+def tk_aliases(tree):
+    """V-06b (5.2.0): the names a module gives Tk - module aliases (tk, ttk,
+    nb) and imported widget classes (HyperlinkLabel)."""
+    mods, classes = set(), set()
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Import):
+            mods.update(a.asname or a.name for a in n.names if a.name in TK_MODULES)
+        elif isinstance(n, ast.ImportFrom) and n.module in TK_MODULES | {"tkinter"}:
+            for a in n.names:
+                full = "%s.%s" % (n.module, a.name)
+                (mods if full in TK_MODULES else classes).add(a.asname or a.name)
+    return mods, classes - {"filedialog", "messagebox"}
+
+
+def own(body):
+    """Every node of one scope - not inside a nested function or class."""
+    stack = list(body)
+    while stack:
+        n = stack.pop()
+        yield n
+        if not isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+            stack.extend(ast.iter_child_nodes(n))
+
+
+def tk_typed(sources):
+    """V-06b: module globals that hold a Tk object, found by type, not by
+    name - assigned a Tk constructor (tk.Label(...), ttk.Frame(...),
+    tk.StringVar(), nb.Checkbutton(...), HyperlinkLabel(...)) at module
+    level, through "global", or as "module.name = ..."; or annotated with a
+    Tk type. sources: {module: source text}."""
+    found = {}
+    for mod, src in sources.items():
+        tree = ast.parse(src)
+        mods, classes = tk_aliases(tree)
+
+        def ctor(v):
+            f = v.func if isinstance(v, ast.Call) else None
+            return (isinstance(f, ast.Attribute) and isinstance(f.value, ast.Name) and f.value.id in mods
+                    and f.attr[:1].isupper()) or (isinstance(f, ast.Name) and f.id in classes)
+
+        def is_tk_type(ann):
+            return any(isinstance(x, ast.Name) and x.id in mods | classes for x in ast.walk(ann)) or \
+                (isinstance(ann, ast.Constant) and isinstance(ann.value, str)
+                 and any(ann.value.startswith(m + ".") or ("[" + m + ".") in ann.value for m in mods))
+        scopes = [(tree.body, None)]
+        for f in ast.walk(tree):
+            if isinstance(f, ast.FunctionDef):
+                scopes.append((f.body, {g for x in own(f.body) if isinstance(x, ast.Global) for g in x.names}))
+        for body, glob in scopes:
+            for st in own(body):
+                if isinstance(st, ast.AnnAssign) and glob is None and isinstance(st.target, ast.Name) \
+                        and is_tk_type(st.annotation):
+                    found[st.target.id] = mod
+                if not isinstance(st, ast.Assign) or not ctor(st.value):
+                    continue
+                for tg in st.targets:
+                    if isinstance(tg, ast.Name) and (glob is None or tg.id in glob):
+                        found[tg.id] = mod
+                    elif isinstance(tg, ast.Attribute) and isinstance(tg.value, ast.Name) \
+                            and tg.value.id in sources:
+                        found[tg.attr] = tg.value.id
+    return found
+
+
+SOURCES = {}
+for m in MODULES:
+    with open(os.path.join(ROOT, m + ".py"), encoding="utf-8") as fh:
+        SOURCES[m] = fh.read()
+TK_TYPED = tk_typed(SOURCES)
+untyped = sorted(n for n in TK_TYPED if not (n in TK_NAMES or n.startswith(TK_PREFIX)))
+print("  [info] Tk globals found by type: %d (%d without a known name prefix%s)"
+      % (len(TK_TYPED), len(untyped), (": " + ", ".join(untyped)) if untyped else ""))
+demo = tk_typed({"demo": "import tkinter as tk\nfrom tkinter import ttk\nimport myNotebook as nb\n"
+                         "from ttkHyperlinkLabel import HyperlinkLabel\n"
+                         "status_line = None\nhelp_link: 'tk.Label' = None\n"
+                         "def build(p):\n    global status_line, link\n    status_line = ttk.Label(p)\n"
+                         "    link = HyperlinkLabel(p)\n    mine = tk.Label(p)\n    box = nb.Checkbutton(p)\n",
+                 "other": "import demo\nimport tkinter as tk\ndef f(p):\n    demo.counter = tk.IntVar()\n"})
+check(set(demo) == {"status_line", "link", "help_link", "counter"},
+      "V-06b: a widget with any name is found by its type (%s)" % sorted(demo))
+TK_NAMES = TK_NAMES | set(TK_TYPED)
 
 
 def target(mod, node):

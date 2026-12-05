@@ -17,6 +17,8 @@ import math
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import jetcone
+from . import wayfind
 from .data import MAIN, Database, _json
 
 G0 = 9.80665
@@ -78,6 +80,10 @@ def plugin():
         p.bodyvalue = _optional("bodyvalue")       # plugin 4.12+: what exploration data is worth (B6)
         p.findodds = _optional("findodds")         # plugin 5.0+: chance of a find, V0 (FX3)
         p.callcount = _optional("callcount")       # plugin 5.1+: the FIS's own online requests (A4)
+        p.fuelsafe = _optional("fuelsafe")         # plugin 5.2+: nearest scoop star, fuel stop (SG2)
+        p.deadend = _optional("deadend")           # plugin 5.2+: ONE-WAY? before a boosted jump (SG1)
+        p.existmodel = _optional("existmodel")     # plugin 5.2+: where a system exists, learnt (LN1)
+        p.permitmarks = _optional("permitmarks")   # plugin 5.2+: own permit marks (WF4)
         _plugin = p
     return _plugin
 
@@ -199,6 +205,15 @@ def boost_kind(star_type: Optional[str]) -> Optional[str]:
     return None
 
 
+def hazard_kind(star_type: Optional[str]) -> Optional[str]:
+    """HZ1 (user 05.12.): a star that can hurt, as the overlay warns of it -
+    neutron star or white dwarf (jet cones, heat), black hole."""
+    s = (star_type or "").strip()
+    if s in ("H", "SupermassiveBlackHole"):
+        return "black_hole"
+    return boost_kind(s)
+
+
 # ---------------------------------------------------------------------------
 # system (TAKTIK)
 # ---------------------------------------------------------------------------
@@ -218,6 +233,13 @@ def _pole(sr: Any, b: Any) -> Optional[List[float]]:
     FIS turns the rings of the body into that plane."""
     p = sr.equator_pole(b)
     return [round(v, 4) for v in p] if p else None
+
+
+def _jet(r: Any) -> Optional[str]:
+    """HZ2: the jet kind of a star row (jetcone.jet), None for any other body."""
+    if r["kind"] != "Star" or "star_type" not in r.keys():
+        return None
+    return jetcone.jet(boost_kind(r["star_type"]))
 
 
 def _kepler(b: Any) -> Optional[Dict[str, Any]]:
@@ -606,6 +628,8 @@ def _body_entry(sr: Any, bid: int, b: Any, r: Any, bodies: Any,
         "group": sr.group_label(b), "moon": sr.is_moon(b),
         "flags": _body_flags(sr, b, r),
         "bio_hint": b.bio_hint,
+        # HZ2: a neutron star / white dwarf has jet cones - no direction (not in the game data)
+        "jet": _jet(r),
     }
 
 
@@ -1922,6 +1946,7 @@ def _navpoints(db: Database, live: Dict[str, Any], limit: int = 14) -> List[Dict
                     "star_class": h.get("star_class"),
                     "scoopable": is_scoopable(h.get("star_class")) if h.get("star_class") else None,
                     "boost": boost_kind(h.get("star_class")),
+                    "hazard": hazard_kind(h.get("star_class")),
                     "jump_ly": _r(_dist3(prev, pos), 2) if prev and pos else None,
                     "known_sources": Database.known_sources(row),
                     "level": info_level(row, regions)[0],
@@ -2053,7 +2078,7 @@ def approach_info(db: Database, live: Dict[str, Any]) -> Optional[Dict[str, Any]
 
 
 def build_briefing(db: Database, live: Optional[Dict[str, Any]],
-                   fid: Optional[str] = None) -> Dict[str, Any]:
+                   fid: Optional[str] = None, edd: Any = None) -> Dict[str, Any]:
     """The BRIEFING of the jump target: system, star, what is known about it,
     the plotted route."""
     live = live or {}
@@ -2064,6 +2089,15 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
         out["approach"] = approach_info(db, live)
     except Exception:                     # never cost the briefing
         out["approach"] = None
+    try:
+        out["wayfinder"] = wayfind.build(live, edd)    # WAYFINDER (5.2.0)
+    except Exception:
+        out["wayfinder"] = None
+    try:
+        from . import panelsweep
+        out["panel_sweep"] = panelsweep.build(live, db)   # WF2 (5.2.0)
+    except Exception:
+        out["panel_sweep"] = None
     try:
         fr = fuel_route(live)
     except Exception:
@@ -2089,6 +2123,7 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
         "name": name, "id64": id64, "source": tgt.get("source"),
         "star_class": star, "scoopable": is_scoopable(star) if star else None,
         "boost": boost_kind(star),
+        "hazard": hazard_kind(star),
         "distance_ly": dist, "in_db": row is not None,
         "visited": bool(row["visited"]) if row is not None else False,
         "known_sources": known, "in_no_database": level == "checked",

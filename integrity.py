@@ -151,7 +151,7 @@ class BrokenPlugin:
         self.log.error("%s", summary(self.res) or "file check: all files as released - " + REMEDY)
         for line in details(self.res):
             self.log.error("  %s", line)
-        return "SHBOXSEARCH"
+        return os.path.basename(self.root) or "SHBOXSEARCH"     # W3: the folder's name
 
     def plugin_app(self, parent: object) -> object:
         """EDMC hook: one line in the main window."""

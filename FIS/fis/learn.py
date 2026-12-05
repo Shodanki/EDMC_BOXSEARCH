@@ -296,6 +296,33 @@ def learning_status(archive: Any, db: Any) -> Dict[str, Any]:
     return out
 
 
+def edsm_names(db: Any) -> Optional[Dict[str, Any]]:
+    """
+    EN1 (5.2.0) for STATISTICS > LEARNING STATUS: what the plugin's "EDSM by
+    name" (H3 #5) brought - requests, names asked, known with coordinates,
+    known by name only (each a flight target now) and when the last of those
+    came. From the plugin's table edsm_names, read only; None without it.
+    Before 5.2.0 the answer per name was not kept (counted as unknown).
+    """
+    try:
+        if db is None or not db.has_table("edsm_names"):
+            return None
+        cols = {r["name"] for r in db.query("PRAGMA table_info(edsm_names)")}
+        if "result" not in cols:
+            r = db.query("SELECT COUNT(*) AS n, COUNT(DISTINCT expires_at) AS req FROM edsm_names")[0]
+            return {"requests": r["req"], "names": r["n"], "pos": 0, "name_only": 0, "no": 0,
+                    "unknown": r["n"], "last_hit": None}
+        r = db.query("SELECT COUNT(*) AS n, COUNT(DISTINCT expires_at) AS req, "
+                     "SUM(result='pos') AS pos, SUM(result='name') AS name_only, SUM(result='no') AS no, "
+                     "SUM(result IS NULL) AS unknown, MAX(CASE WHEN result='name' THEN asked_at END) AS last_hit "
+                     "FROM edsm_names")[0]
+        return {"requests": r["req"] or 0, "names": r["n"] or 0, "pos": r["pos"] or 0,
+                "name_only": r["name_only"] or 0, "no": r["no"] or 0, "unknown": r["unknown"] or 0,
+                "last_hit": r["last_hit"]}
+    except Exception:
+        return None
+
+
 def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: Any) -> Dict[str, Any]:
     """
     SK3 for STATISTICS > LEARNING STATUS: the three models the route and
@@ -370,6 +397,44 @@ def target_odds(db: Any, name: Optional[str], star: Optional[str], level: Option
         return None
     return {"p": round(100 * pr["p"], 1), "low": round(100 * pr["low"], 1), "high": round(100 * pr["high"], 1),
             "n": pr["n"], "learnt": pr["learnt"], "why": pr["why"]}
+
+
+EXIST_TTL_S = 60.0       # LN1: the counted existence model is reused this long
+_exist_cache: Dict[str, Any] = {"t": 0.0, "db": None, "since": None, "m": None}
+
+
+def exist_model(db: Any, since: Optional[float] = None, now: Optional[float] = None) -> Any:
+    """LN1: the plugin's learnt existence model (existmodel.build) on the
+    database, counted at most once a minute; None when the plugin is older
+    or nothing can be counted."""
+    import time as _time
+    from .model import plugin
+    em = getattr(plugin(), "existmodel", None)
+    if em is None or db is None or not db.has_table("systems"):
+        return None
+    now = _time.time() if now is None else now
+    c = _exist_cache
+    if c["m"] is None or c["db"] is not db or c["since"] != since or now - c["t"] > EXIST_TTL_S:
+        rm = getattr(plugin(), "regionmap", None)
+        try:
+            m = em.build(lambda q, a: db.query(q, tuple(a)), since, rm.find_region if rm else None)
+        except Exception:
+            return None
+        c.update(m=m, db=db, since=since, t=now)
+    return c["m"]
+
+
+def exist_status(db: Any, since: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """LN1 for STATISTICS > LEARNING STATUS: per mass code the chances of an
+    empty boxel's first slot, the next slot (the probe) and a gap, the
+    systems per boxel known, "met", EDSM by name, the panel range - and the
+    predicted against the measured share (exist_log)."""
+    m = exist_model(db, since)
+    if m is None:
+        return None
+    out = m.summary()
+    out["reality"] = m.reality()
+    return out
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> Tuple[Optional[float], Optional[float]]:

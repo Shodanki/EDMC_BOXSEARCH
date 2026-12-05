@@ -130,6 +130,56 @@ if own:
     cockpit._overlay_apply_settings()
     check(state.ST.overlay.client is None and c.lines() == {}, "back to ModernOverlay: own window closed")
 
+print("own window by default, EDMCModernOverlay as the backup (user 04.12.)")
+check(overlaywin.default_backend() == ("window" if overlaywin.supported() else "modern"),
+      "the default: own window where it can click through, else ModernOverlay")
+cfg.pop(state.CFG["overlay_backend"], None)
+state.ST.overlay = CockpitOverlay()
+cockpit._overlay_apply_settings()
+check(isinstance(state.ST.overlay.client, overlaywin.WindowClient) == overlaywin.supported(),
+      "nothing chosen yet: the own window")
+if overlaywin.supported():
+    state.ST.overlay.client.close()
+    real = overlaywin.WindowClient
+
+    class Broken(real):
+        def __init__(self, *a, **k):
+            raise RuntimeError("no window")
+    overlaywin.WindowClient = Broken
+    try:
+        state.ST.overlay = CockpitOverlay()
+        cockpit._overlay_apply_settings()
+    finally:
+        overlaywin.WindowClient = real
+    check(state.ST.overlay.client is None, "own window fails: back to ModernOverlay, no error")
+
+    # F-01 (audit 05.12.): the window is made on the first draw - when that fails,
+    # ModernOverlay takes over too, and the failed client draws nothing more
+    def no_window(root):
+        raise RuntimeError("no window on first draw")
+    queued = []
+    real_init = overlaywin.WindowClient.__init__
+
+    def init(self, schedule, root, **k):
+        real_init(self, queued.append, root, window_factory=no_window, **k)
+    overlaywin.WindowClient.__init__ = init
+    try:
+        state.ST.overlay = CockpitOverlay()
+        cockpit._overlay_apply_settings()
+        failing = state.ST.overlay.client
+        state.ST.overlay.show_briefing({"name": "First draw"}, seconds=5)
+        while queued:
+            queued.pop()()
+    finally:
+        overlaywin.WindowClient.__init__ = real_init
+    check(isinstance(failing, overlaywin.WindowClient) and failing.failed and failing.lines() == {}
+          and state.ST.overlay.client is None,
+          "the window fails on its first draw: back to ModernOverlay, no error")
+pf = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prefs.py"),
+          encoding="utf-8").read()
+check('backends.insert(0, ("own window (default)", "window"))' in pf and '"EDMCModernOverlay (backup)"' in pf,
+      "settings: own window first, ModernOverlay named the backup")
+
 print("real Tk (when a display is there)")
 try:
     import tkinter as tk

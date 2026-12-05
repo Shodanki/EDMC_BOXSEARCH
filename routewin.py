@@ -26,6 +26,7 @@ from .sysroute import (F_ALL, bodies_from_rows, map_projection, pace_ratio, plan
                        spread_points, start_at_body)
 from .state import CFG, ST, cfg_bool, cfg_set, cfg_str, get_filters, logger
 from . import cockpit
+from . import fuelguard
 from . import maintenance
 from . import panel
 from . import planning
@@ -589,6 +590,7 @@ def _note_position(entry: Dict[str, Any]) -> None:
     ST.last_body_name = name
     logger.debug("position | %s (body %s in %s)", name, bid, sysa)
     uithread._ui(_route_window_refresh)
+    fuelguard.request()                  # another body: another way to the arrival star (test 04.12.)
 
 
 def _is_stop_body(stop: Any, body: Any) -> bool:

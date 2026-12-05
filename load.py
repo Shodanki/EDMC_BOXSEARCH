@@ -66,18 +66,20 @@ try:
     from .overlay import CockpitOverlay  # noqa: E402
     from .sources import SourceManager  # noqa: E402
     from .sysdb import SystemDB  # noqa: E402
-    from .state import CFG, DB_FILE, ST, VERSION, _PLUGIN_DIR, cfg_bool, cfg_str, logger  # noqa: E402
+    from .state import CFG, DB_FILE, PLUGIN_NAME, ST, VERSION, _PLUGIN_DIR, cfg_bool, cfg_str, logger  # noqa: E402
     from . import callcount  # noqa: E402
     from . import cockpit  # noqa: E402
     from . import cockpitinfo  # noqa: E402
     from . import maintenance  # noqa: E402
     from . import miningwin  # noqa: E402
+    from . import netgate  # noqa: E402
     from . import planning  # noqa: E402
     from . import probewin  # noqa: E402
     from . import routewin  # noqa: E402
     from . import statswin  # noqa: E402
     from . import survey  # noqa: E402
     from . import uithread  # noqa: E402
+    from . import walkeeper  # noqa: E402
 
     # EDMC hooks implemented in their own modules
     from .journal import dashboard_entry, journal_entry  # noqa: E402,F401
@@ -97,7 +99,8 @@ except Exception as exc:  # noqa: BLE001 - a file of the plugin is missing or br
 def plugin_start3(plugin_dir: str) -> str:
     """
     EDMC hook: load the plugin. Opens the database and starts the journal
-    reading in worker threads; returns the name shown in EDMC.
+    reading in worker threads; returns the plugin's name - its folder's name,
+    the same the logger and the settings keys carry.
     """
     logger.info("SHBOXSEARCH v%s starting", VERSION)
     routewin._MAP_W = routewin._MAP_H = routewin._MAP_SIZES.get(cfg_str(CFG["map_size"], "medium"), 480)
@@ -109,17 +112,15 @@ def plugin_start3(plugin_dir: str) -> str:
             ST.status = maintenance.lost_back_text(ST.db.lost_taken_back)
     except Exception:
         logger.exception("could not open database")
-        return "SHBOXSEARCH"
+        return PLUGIN_NAME
+    # WK1 (5.1.1): the WAL checkpoint in its own thread, not in a commit on
+    # EDMC's main thread (rare ~200 ms stalls measured 25.11.)
+    ST.wal = walkeeper.WalKeeper(DB_FILE, ST.db.cx, ST.lock, logger)
+    ST.wal.start()
 
     ST.sources = SourceManager(cfg_str(CFG["edd_path"]) or None, gateway=ST.net)
     ST.net.offline = cfg_bool(CFG["offline"], False)
-    try:
-        day0 = time.time() // 86400 * 86400
-        fis_calls = callcount.today(callcount.plugin_path(_PLUGIN_DIR))   # A4: one cap with the FIS
-        ST.net.seed_today({k: ST.db.external_calls_since(day0, k) + fis_calls.get(k, 0)
-                           for k in ("edsm", "spansh")})
-    except Exception:
-        logger.exception("could not read today's external calls")
+    _seed_daily_caps()
     ST.overlay = CockpitOverlay(logger)
     cockpit._overlay_apply_settings()
 
@@ -149,7 +150,24 @@ def plugin_start3(plugin_dir: str) -> str:
     uithread._run_async(maintenance._check_files, label="file check")   # 4.12
     uithread._run_async(cockpitinfo.bootstrap, label="situation")       # 4.12: prices, session
     planning._request_route(delay=2.5)
-    return "SHBOXSEARCH"
+    # W3 (audit 05.12.2026): the folder name, as the logger and the settings
+    # keys use it - "SHBOXSEARCH" in a normal install
+    return PLUGIN_NAME
+
+
+def _seed_daily_caps() -> None:
+    """One daily cap with the FIS (A4): today's requests from the call log
+    plus the FIS's fis_calls.json - and what the FIS sends while EDMC runs
+    is read before each request (audit 05.12.2026)."""
+    try:
+        day0 = time.time() // 86400 * 86400
+        fis_file = callcount.plugin_path(_PLUGIN_DIR)
+        fis_calls = callcount.today(fis_file)
+        ST.net.seed_today({k: ST.db.external_calls_since(day0, k) + fis_calls.get(k, 0)
+                           for k in netgate.DAILY_CAP})
+        ST.net.watch_others(lambda: callcount.today(fis_file))
+    except Exception:
+        logger.exception("could not read today's external calls")
 
 
 # Frontier's /fleetcarrier answer, kept for SHBOX FIS (cargo per good - the
@@ -177,8 +195,8 @@ def capi_fleetcarrier(data: Any) -> Optional[str]:
 def plugin_stop() -> None:
     """
     EDMC hook: EDMC is closing. Clears the overlay, closes the windows, stops
-    the gateway (no more requests), waits up to 2 s for running work, stores
-    the call log, closes the database.
+    the gateway (no more requests) and the WAL checkpoint thread, waits up to
+    2 s for running work, stores the call log, closes the database.
     """
     ov = getattr(ST, "overlay", None)
     if ov is not None:
@@ -190,6 +208,8 @@ def plugin_stop() -> None:
     probewin._probe_window_close()
     miningwin._mining_window_close()
     ST.net.stop()             # wake a waiting request; nothing more is sent
+    if getattr(ST, "wal", None) is not None:
+        ST.wal.stop()         # WK1: before the database closes
     # N8: let running work finish before the database closes - briefly
     busy = uithread._join_workers(2.0)
     if busy:

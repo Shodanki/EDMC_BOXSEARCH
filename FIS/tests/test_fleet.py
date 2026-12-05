@@ -112,6 +112,31 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(ships[7]["type_name"], "Cobra Mk III")
         self.assertNotIn("rating", ships[7])              # old eagle fitting not used for the cobra
 
+    def test_file_without_loadgame_belongs_to_the_commander_before(self):
+        # test list 05.12. (r2-jumps): the game wrote a journal without Commander /
+        # LoadGame (16.05.2026, 1224 events, a session it rewrote). Untagged, its
+        # trades went to every commander - the other one's LEDGER showed -153.8 M
+        # "unexplained". They belong to the commander logged in before it.
+        d = self.tmp.name
+        with open(os.path.join(d, "Journal.2026-05-16T093146.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(_ev("2026-05-16T07:31:28Z", "Commander", FID="F2", Name="Alt") + "\n")
+            fh.write(_ev("2026-05-16T07:31:30Z", "LoadGame", FID="F2", Commander="Alt", Credits=600) + "\n")
+        with open(os.path.join(d, "Journal.2026-05-16T113900.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(_ev("2026-05-16T09:38:36Z", "Commander", FID="F1", Name="Pilot") + "\n")
+            fh.write(_ev("2026-05-16T09:38:40Z", "LoadGame", FID="F1", Commander="Pilot", Credits=500) + "\n")
+        with open(os.path.join(d, "Journal.2026-05-16T162504.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(_ev("2026-05-16T17:20:54Z", "Fileheader", part=1) + "\n")
+            fh.write(_ev("2026-05-16T17:58:00Z", "MarketSell", Type="gold", Count=10, SellPrice=9, TotalSale=90,
+                         AvgPricePaid=0) + "\n")
+        ar = fl.Archive(d)
+        ar.refresh(force=True)
+
+        def sales(fid):
+            return [e for e in ar.events(fid) if e["event"] == "MarketSell" and e["timestamp"].startswith("2026-05-16")]
+        self.assertEqual(len(sales("F1")), 1, "the commander logged in before")
+        self.assertEqual(sales("F2"), [], "not the other one")
+        self.assertEqual(len(sales(fl.ALL_COMMANDERS)), 1)
+
     def test_ratings(self):
         r = fl.rate_loadout({"Modules": EXPLORER, "CargoCapacity": 8, "MaxJumpRange": 52.0})
         self.assertEqual(r["roles"]["exploration"], 4)
@@ -284,6 +309,24 @@ class FleetTest(unittest.TestCase):
         miner = {"Ship": "type8", "CargoCapacity": 256, "FuelCapacity": {"Main": 32.0},
                  "Modules": [{"Slot": "Slot01_Size5", "Item": "int_dronecontrol_collection_size5_class5"}]}
         self.assertEqual(fl.rate_loadout(miner)["roles"]["sar"], 0)
+
+    def test_limpet_functions_per_controller(self):
+        # Elite Dangerous Wiki, read 05.12.2026 (the user asked for the combinations)
+        f = fl.limpet_functions
+        self.assertEqual(f(["int_multidronecontrol_mining_size3_class3"]), {"collector", "prospector"})
+        self.assertEqual(f(["int_multidronecontrol_miningv2_size5_class5"]), {"collector", "prospector"})
+        self.assertEqual(f(["int_multidronecontrol_operations_size3_class4"]), {"collector", "hatch breaker", "recon"})
+        self.assertEqual(f(["int_multidronecontrol_rescue_size3_class3"]), {"fuel transfer", "hatch breaker", "repair"})
+        self.assertEqual(f(["Int_MultiDroneControl_Xeno_Size3_Class4"]), {"decontamination", "repair", "research"})
+        self.assertEqual(len(f(["int_multidronecontrol_universal_size7_class5"])), 8)
+        self.assertEqual(f(["int_dronecontrol_resourcesiphon_size1_class1", "int_fuelscoop_size5_class5"]),
+                         {"hatch breaker"})
+        xeno = {"Ship": "krait_mkii", "CargoCapacity": 16, "FuelCapacity": {"Main": 32.0},
+                "Modules": [{"Slot": "Slot01_Size3", "Item": "int_multidronecontrol_xeno_size3_class4"}]}
+        r = fl.rate_loadout(xeno)
+        self.assertGreater(r["roles"]["sar"], 0)
+        self.assertIn("repair limpets", r["why"]["sar"])
+        self.assertNotIn("fuel transfer", r["why"]["sar"], "xeno has no fuel transfer")
 
     def test_ship_panel(self):
         flags = (1 << 24) | (1 << 8) | (1 << 28) | (1 << 4)   # in ship, lights, night vision, SC; shields off

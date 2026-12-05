@@ -410,6 +410,7 @@ class StatsLayoutTest(unittest.TestCase):
                     "carrierMoney"] + cards          # CT2: the carrier's money in OVERVIEW
         expected += ["records", "regions", "starsWorlds", "journey", "travel", "ships", "bioCatalogue"]   # 5.1.0 ST2-ST9
         expected += ["playPatterns", "engineering", "materialsFlow", "trip"]                             # ST7-ST14
+        expected += ["bioTop"]                                                                            # BZ3 (5.2.0)
         self.assertEqual(sorted(frames), sorted(expected))          # each once, none missing
         for k in expected[:9]:
             self.assertIn(k + ": () => " + k + "()", js)

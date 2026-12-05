@@ -1,0 +1,317 @@
+{
+ "about": "LN1/LN2 fixture: a NAV panel sweep in the WAYFINDER region (Col 132 Sector, 05.12.2026) - the FSDJump to the sweep's position and every system then picked in the cockpit's NAVIGATION panel, one after the other. Game data only (names, addresses, star classes, positions).",
+ "events": [
+  {
+   "timestamp": "2026-12-05T16:19:59Z",
+   "event": "FSDJump",
+   "StarSystem": "Col 132 Sector VT-X c2-1",
+   "SystemAddress": 361280573962,
+   "StarPos": [
+    1499.53125,
+    -23.3125,
+    -1000.25
+   ]
+  },
+  {
+   "timestamp": "2026-12-05T16:37:30Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector PN-V b5-1",
+   "SystemAddress": 2890110346265,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:38:53Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector JL-S a10-1",
+   "SystemAddress": 23126788032552,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:49:59Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector PN-V b5-1",
+   "SystemAddress": 2890110346265,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:05Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector PN-V b5-0",
+   "SystemAddress": 691087090713,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:23Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector PN-V b5-2",
+   "SystemAddress": 5089133601817,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:28Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector EW-Q a11-0",
+   "SystemAddress": 5527085926448,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:32Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector PN-V b5-3",
+   "SystemAddress": 7288156857369,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:37Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector LH-X b4-3",
+   "SystemAddress": 7288156857361,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:41Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector LH-X b4-2",
+   "SystemAddress": 5089133601809,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:46Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector GW-Q a11-1",
+   "SystemAddress": 23121419454512,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:52Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector UT-X c2-0",
+   "SystemAddress": 86335558154,
+   "StarClass": "G"
+  },
+  {
+   "timestamp": "2026-12-05T16:50:58Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector FW-Q a11-0",
+   "SystemAddress": 5528159668272,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:02Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector GW-Q a11-0",
+   "SystemAddress": 5529233410096,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:06Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector JC-P a12-1",
+   "SystemAddress": 23120345712696,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:11Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector JC-P a12-0",
+   "SystemAddress": 5528159668280,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:16Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector BQ-S a10-1",
+   "SystemAddress": 23120345712680,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:19Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector KC-P a12-0",
+   "SystemAddress": 5529233410104,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:23Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector BQ-S a10-0",
+   "SystemAddress": 5528159668264,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:26Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector IC-P a12-0",
+   "SystemAddress": 5527085926456,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:29Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector HR-Q a11-1",
+   "SystemAddress": 23120345581616,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:31Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector GW-Q a11-3",
+   "SystemAddress": 58305791543344,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:34Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector ZZ-V c3-1",
+   "SystemAddress": 361280573970,
+   "StarClass": "G"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:36Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector KH-X b4-2",
+   "SystemAddress": 5088865166353,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:40Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector CQ-S a10-0",
+   "SystemAddress": 5529233410088,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:43Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector WJ-U a9-2",
+   "SystemAddress": 40711458015264,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:46Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector UT-X c2-1",
+   "SystemAddress": 361213465098,
+   "StarClass": "K"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:48Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector LX-O a12-0",
+   "SystemAddress": 5528159537208,
+   "StarClass": "L"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:53Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector NI-N a13-2",
+   "SystemAddress": 40712531757120,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:51:57Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector NI-N a13-1",
+   "SystemAddress": 23120345712704,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:03Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector XO-Z d22",
+   "SystemAddress": 766710368515,
+   "StarClass": "F"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:10Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector DL-S a10-2",
+   "SystemAddress": 40712531626024,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:13Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector LH-X b4-1",
+   "SystemAddress": 2890110346257,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:16Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector YJ-U a9-0",
+   "SystemAddress": 5529233410080,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:22Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector GW-Q a11-2",
+   "SystemAddress": 40713605498928,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:25Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector DL-S a10-1",
+   "SystemAddress": 23120345581608,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:28Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector AQ-S a10-1",
+   "SystemAddress": 23119271970856,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:30Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector XO-X c2-6",
+   "SystemAddress": 1735670075914,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:34Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector AQ-S a10-2",
+   "SystemAddress": 40711458015272,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:37Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector UT-X c2-3",
+   "SystemAddress": 910969278986,
+   "StarClass": "K"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:40Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector GR-Q a11-2",
+   "SystemAddress": 40711457884208,
+   "StarClass": "Y"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:43Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector HW-Q a11-0",
+   "SystemAddress": 5530307151920,
+   "StarClass": "T"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:46Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector ON-V b5-0",
+   "SystemAddress": 690818655257,
+   "StarClass": "M"
+  },
+  {
+   "timestamp": "2026-12-05T16:52:48Z",
+   "event": "FSDTarget",
+   "Name": "Col 132 Sector JL-S a10-1",
+   "SystemAddress": 23126788032552,
+   "StarClass": "T"
+  }
+ ]
+}

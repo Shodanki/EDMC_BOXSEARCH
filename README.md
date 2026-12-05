@@ -1,4 +1,11 @@
-# SHBOXSEARCH v5.1.0
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+Copyright (c) 2025-2026 Shodanki
+-->
+# SHBOXSEARCH v5.2.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -9,7 +16,7 @@
 
 Systematic, exhaustive sphere survey for Elite Dangerous. EDMC plugin.
 
-![SHBOX FIS - the SYSTEM view: every orbit, the in-system route and the system report (demo data)](FIS/docs/screenshots/demo_system.png)
+![SHBOX FIS - the SYSTEM view: every orbit, the in-system route and the system report (demo data)](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 *SHBOX FIS, SYSTEM view: the bodies on their real orbits, the in-system route leg by leg, and the system report (demo data).*
 
 **SHBOX FIS** (since 4.4), a flight information system for a second screen,
@@ -33,6 +40,10 @@ back on the overlay - see [What changed in 4.12](#what-changed-in-412).
 where the game has it, checks every learnt value against what really
 happened, and plans your carrier's jumps - with it the plugin and the FIS
 are feature-complete. See [What changed in 5.0](#what-changed-in-50).
+
+**5.2** warns before a jump with no way back and before the fuel runs out, learns where unknown
+systems are from every probe and NAV panel selection, and guides you where the galaxy map is
+blocked (WAYFINDER, experimental). See [What changed in 5.2](#what-changed-in-52).
 
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
@@ -73,6 +84,7 @@ failure that actually hurts.
 **SHBOXSEARCH – EDMC plugin for exploration**
 
 - **Finds systems no database knows:** it plans a survey sphere boxel by boxel and computes the game's own system names. Each candidate gets a chance of a find, and galaxy-map probes come in the order that pays. Where the galaxy map cannot plot a route, NEXT HOP lists the systems within one jump.
+- **WAYFINDER (experimental):** where the galaxy map shows systems as permit-locked and selects nothing, it guides you through the cockpit's NAV panel (about 20 ly a pick). You switch it on only in FIS › GALAXY with a goal; it goes off by itself at the goal. You can mark such systems yourself ("Report as permit locked" in the BRIEFING). Experimental: it relies on the NAV panel and on regions where the galaxy map is blocked.
 - **In-system route:** it puts the bodies worth scanning, mapping and sampling in the best order, with a time estimate. Stops are ticked off by themselves as you go.
 - **Cockpit overlay:**
   - next targets, the star ahead, unsold data at risk, fuel and the carrier countdown;
@@ -105,7 +117,7 @@ failure that actually hurts.
 | **Elite Dangerous: Odyssey** | required | the plugin reads its journals and status files |
 | **EDDiscovery** | recommended | its system database is the local source: while it is current the plugin does not ask Spansh at all, EDSM once per shell (see [Fair use](#7-external-sources)). Open it now and then so its data stays current, then close it |
 | **Python 3.11 or newer** (python.org) | for SHBOX FIS only | the flight information system runs on it; the plugin itself needs nothing beyond EDMC |
-| **EDMCModernOverlay** | optional | for the cockpit overlay (route targets, surface compass, mining block, situation column) - or the plugin's own overlay window (4.12, beta) |
+| **EDMCModernOverlay** | optional | backup for the cockpit overlay (route targets, surface compass, mining block, situation column) - by default the plugin draws it in a window of its own (5.2.0) |
 
 > **Updating from 4.0?** Replace the `.py` files and start EDMC - that is
 > all. On the first start 4.1 repairs boxel records written under a wrong
@@ -177,11 +189,14 @@ check and are never touched by it.
 SHBOX FIS keeps running when EDMC is closed: after an update close its
 window (or end `python -m fis`) so it starts with the new files. Keep
 `FIS/fis.ini`, `FIS/favourites.json`, `FIS/lost_hidden.json`,
-`FIS/vehicle_tanks.json`, `FIS/learn_reset.json`, `FIS/market_means.json` and
-`FIS/jump_plan.json` - your settings, favourites, hidden losses, the tank
+`FIS/vehicle_tanks.json`, `FIS/learn_reset.json`, `FIS/market_means.json`,
+`FIS/jump_plan.json`, `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json` and
+`FIS/permit_marks.json` - your settings, favourites, hidden losses, the tank
 sizes the FIS learnt, when you reset a learnt model (STATISTICS > LEARNING
-STATUS), the galactic mean prices of the markets you opened (TRADE) and your
-carrier's jump plan with your "target full" reports (CARRIER > JUMP PLAN).
+STATUS), the galactic mean prices of the markets you opened (TRADE), your
+carrier's jump plan with your "target full" reports (CARRIER > JUMP PLAN),
+your last NAV panel sweep, the WAYFINDER switch and your own permit marks
+(GALAXY).
 
 ## Files
 
@@ -211,8 +226,11 @@ on first run and is **your data** - never overwrite it on an update.
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
+| `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
+| `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
+| `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
 | `overlay.py` | 434 | Cockpit overlay through EDMCModernOverlay (optional) | — |
-| `overlaywin.py` | 182 | The cockpit overlay in a window of the plugin's own (option, beta) | — |
+| `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
@@ -290,7 +308,8 @@ Progress appears in the plugin status line (`first-run import: journals`,
 this can take a few minutes; EDMC stays usable throughout.
 
 3. Open Preferences → SHBOXSEARCH → Maintenance and check:
-   * *Journal folder* — must show a path, not `NOT FOUND`
+   * *Journal folder* — must show a path, not `NOT FOUND`; if the game writes
+     its journals somewhere else, set the folder on the *Data* tab
    * *First import* — shows the timestamp of the run
    * *EDDSystem.sqlite* — set the path via `...` if needed
    * per-source status — `ok`, or the reason it is not
@@ -323,7 +342,8 @@ boxel maximum, empty probes on/off, queue outstanding scans on/off, carrier
 start on/off, what counts as needing a visit.
 
 **Data** — EDDiscovery / Spansh / EDSM individually switchable, offline,
-path to `EDDSystem.sqlite` with a file picker, per-source status line; read
+path to `EDDSystem.sqlite` with a file picker, the journal folder (empty = the
+game's default folder; EDMC's own setting is not read), per-source status line; read
 NavRoute, read target selection, auto-copy; the update check; the main
 commander when several fly on this PC.
 
@@ -350,6 +370,10 @@ import, carrier; verbose logging.
   is not reimplemented. One known system per sector is enough. At 150 ly a few
   neighbouring sectors are typically missing at first — an EDSM/Spansh query or
   a single jump there resolves it. The count appears in the plan summary.
+* **WAYFINDER is experimental.** It relies on the cockpit's NAV panel and on
+  regions where the galaxy map is blocked; the panel's range is learnt from
+  your own selections. It is off by default and changes nothing until you
+  switch it on in FIS › GALAXY.
 * **Mass code h** has culling gaps; the gap logic does not apply there.
 * **Spansh** lags by up to 48 hours.
 * **Position uncertainty** for unconfirmed candidates is half the boxel space
@@ -399,8 +423,10 @@ licence, so none of its code or text is used.
 * **EDMC** (Elite Dangerous Market Connector) - the host the plugin runs in,
   through its plugin interface; it also hands over Frontier's Companion API
   answer for your fleet carrier.
-* **EDMCModernOverlay** (or the older EDMCOverlay) - optional; the cockpit
-  overlay is drawn through its `edmcoverlay` interface when it is installed.
+* **EDMCModernOverlay** (or the older EDMCOverlay) - optional, the backup;
+  the cockpit overlay is drawn in the plugin's own window by default, and
+  through its `edmcoverlay` interface when you choose it or the own window
+  cannot be made.
 * **EDDiscovery** - its system database `EDDSystem.sqlite` is read as the
   local source; nothing is written to it. With *learn from EDDiscovery's
   archive* (settings, Data; off by default) the fuel model and the tonnes
@@ -1516,6 +1542,7 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
+| 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
 
 ## Fixed since v3.0.8
 
@@ -1824,8 +1851,9 @@ found. Without one nothing happens. The overlay is a separate transparent
 window drawn by the overlay plugin - it only displays, nothing is sent to the
 game.
 
-*Own window (4.12, beta).* *Draw with* in the same section chooses
-EDMCModernOverlay (the default) or *own window*: the plugin draws the same
+*Own window (the default since 5.2.0).* *Draw with* in the same section
+chooses *own window* (the default) or EDMCModernOverlay, the backup - also
+used by itself when the own window cannot be made: the plugin draws the same
 blocks into a transparent window of its own - no extra plugin, no extra
 package. The window has no frame, stays on top, lets every mouse click
 through to the game and never takes the focus; it shows only while the game
@@ -2806,7 +2834,7 @@ journals* once in the settings (Maintenance).
 
 The rules every change follows - EDMC's plugin rules, fair use of the
 community services, least privilege, licence, code style, versions - are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/CONTRIBUTING.md).
 
 ## What changed in 5.0
 
@@ -3078,6 +3106,79 @@ index and columns are added on the first start, and the mining fields and
 vouchers are read from your journals in the background after every start
 (a few seconds). "Not in the galaxy map" entries older than 90 days are
 asked again once - the probe list grows by those.
+
+## What changed in 5.2
+
+**The focus of 5.2:** getting there safely, and finding more with fewer probes. The plugin warns before a jump with no way back and before you run out of fuel. It helps where the galaxy map cannot plot a route. Every probe, panel selection and miss now feeds one learnt model of where unknown systems are.
+
+### Safety
+* **Fuel safety.** The overlay warns in amber at 5 jumps of fuel left and in red at 2. It names the nearest scoopable star you can still reach, from the plugin database and EDDiscovery's systems file (read only). At 2 jumps or fewer that star becomes the flight target, and FIS NEXT HOP puts it first. Far from the arrival star (over 20 000 ls) a scoop star one jump away comes before a long supercruise back. A **scoop** button in the plugin panel copies the star's name.
+* **ONE-WAY?** A single jump beyond the ship's normal range is checked before you make it:
+  * does the target boost the next jump?
+  * how many systems are known within normal range of it?
+  * does the jumponium on board pay for the way back?
+  * is a known carrier within 500 ly?
+
+  Without a way out, the overlay and the FIS BRIEFING say "ONE-WAY?" with the first reason. A plotted route of several jumps is the game's own plot and gets no verdict.
+* **Stars that hurt.** The BRIEFING warns of a neutron star, white dwarf or black hole ahead. The SYSTEM map draws a hazard ring around jet-cone stars; the game data gives no direction for the cone.
+* **QRH in FIS › SHIP.** This is a quick reference handbook, like an airliner's. It has one tickable list per emergency: fuel low, hull or modules damaged, life support off, stranded, FSD damaged. "?" writes the answer into the line: jumps left, the nearest scoop star, a carrier or station nearby, AFMU and repair limpets, and what can be synthesised from the materials on board. The game's journal does not report an AFMU's ammunition, so it shows as unknown; the check is ok when an AFM refill can be synthesised. Repair limpets count from a repair controller or from a Rescue, Xeno or Universal multi-limpet controller. The **Fuel Rats** card is beside it.
+
+### Finding more with fewer probes
+* **One learnt existence model.** Every piece of evidence counts, per mass code and codex region:
+  * a galaxy map pick;
+  * a target;
+  * a NAV panel selection;
+  * "not there";
+  * a panel sweep;
+  * a name only EDSM knew.
+
+  Route systems and free picks are not counted as finds; as hits they made a probe look 50 % likely, against 4 of 332 probes that paid. LEARNING STATUS shows the model and checks it.
+* **Probes ordered by expected finds.** The queue goes boxel by boxel by distance per expected find, and it is ordered again after every jump. On a copy of the developer's database that gives about twice the expected finds per look; gaps are left out of the measurement.
+* **The NAV panel as proof.** Every system you select in the cockpit's NAV panel exists. A system the plugin did not know is stored, and a probe candidate of that name is confirmed. Press "Panel checked" after looking through the panel (probe window or FIS BRIEFING) and the candidates whose whole boxel lies inside the panel's range are ruled out. Like "not there", that expires after 90 days or a game patch. The panel is never read from the screen.
+* **NEXT HOP by expected value.** Each hop within reach gets the chance of at least one find in the boxels it brings into the panel's range. Safety comes first: a dead end goes last, and at low fuel a scoopable star goes first.
+* **Boxels cut by a hand-authored sector.** Such a boxel carries the same slots under two names; both are offered and its gaps are listed.
+* **Main star types from EDDiscovery's file** (read only, short reads): scoop stars and neutron stars the plugin has never seen.
+* **EDSM name-only hits:** a system EDSM knows by name only exists, so it becomes a flight target. LEARNING STATUS counts them.
+
+### WAYFINDER (experimental)
+In some regions the galaxy map shows systems as permit-locked and selects nothing, though they are not locked (seen in Col 132 Sector). There you can only pick systems in the cockpit's NAV panel, about 20 ly at a time.
+* **Switched on in FIS › GALAXY only,** with a goal: a system, a carrier, or "out of the region". It is off by default and goes off by itself at the goal.
+* **It rates every NAV panel pick** against the goal and names the next pick, in the overlay and in the FIS BRIEFING. NEXT HOP and the fuel stop keep to the panel's 20 ly. For a far goal the next pick heads toward it in steps of 100 ly.
+* **Your own permit marks.** "Report as permit locked" in the BRIEFING marks the target you selected, never the system you are in. GALAXY can mark a system or its whole sector, shades marked ones and copies the list as text for a bug report to Frontier; nothing is sent. Real permits (from EDDiscovery) are never marked. Marked probes and hops beyond the panel go last.
+* **Experimental:** it relies on the NAV panel and on regions where the galaxy map is blocked. Tell us how it goes.
+
+### Biology
+* **BIO TARGET in GALAXY.** Choose a species or genus and a radius. The known planets nobody sampled it on are ranked by a chance learnt from your own finds (planet class, atmosphere, main star), with a range, n and the distance.
+* **VALUABLE BIO in the BRIEFING:** the chance of a species worth at least 10 M Cr at your own sale price, on the jump target.
+* **MOST BIO SIGNALS** in RECORDS & ATLAS, per planet and per system. First footfalls are marked.
+
+### Overlay and FIS
+* **The overlay's own window is the default** on Windows; EDMCModernOverlay is the backup. A saved choice is kept.
+* The GALAXY region names were one id off: Sol's Inner Orion Spur showed as "Temple".
+* "Still out" lines are logged at most every 10 minutes, so mining no longer floods the log.
+* The FIS asks Spansh about nearby carriers in a worker, not in the request handler. Fair use is unchanged.
+
+### Also fixed
+* Route pace: a game restart starts a fresh leg clock. A three-hour break no longer reads "pace 23x".
+* Find odds: the kept prediction uses the arrival star, which the journal names before FSDJump.
+* The plugin database's WAL checkpoint runs in its own thread, so EDMC's main thread no longer has the rare 200 ms stall.
+* A journal the game wrote without a login (it happens when it rewrites a session) now counts for the commander logged in before it. With two commanders, the other one's LEDGER showed those trades as "unexplained" credits.
+
+### Compliance and security audit (05.12.)
+Every second release now gets an audit before its release commit (CONTRIBUTING §8). The one for 5.2 fixed:
+* only the plugin's own settings in EDMC's config;
+* no dead links in the download;
+* a daily cap for the GitHub update check too;
+* the MPL header in every own file;
+* SHA-256 for the shipped three.js files;
+* the FIS token compared as bytes;
+* the FIS started from its folder;
+* EDMC's synthetic `ShutDown` handled like the game's;
+* the FIS's requests counted in the plugin's daily cap while EDMC runs.
+
+**New user files** (never in the download, keep them when updating): `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`, `FIS/permit_marks.json`.
+
+**Updating to 5.2.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay: the new tables are added on the first start, and the learnt model is built from what the database already holds. If you used EDMCModernOverlay without choosing it in the settings, the plugin's own window now draws instead; choose ModernOverlay in the settings to keep it.
 
 ## Releasing (for whoever maintains this)
 

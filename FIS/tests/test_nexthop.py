@@ -54,6 +54,18 @@ class NextHopTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in nexthop.build_nexthop(self.db, _live(jump=6.0))["rows"]],
                          ["Testia AB-C d1-6"])
 
+    def test_wayfinder_region_only_the_nav_panel_range(self):
+        # WAYFINDER (5.2.0): where only the NAV panel selects (picks without a route),
+        # NEXT HOP offers nothing beyond its 20 ly
+        live = dict(_live(jump=30.0), wayfinder={"active": True})        # WF3: switched on in GALAXY
+        out = nexthop.build_nexthop(self.db, live)
+        self.assertEqual((out["range_ly"], out["panel"]), (20.0, True))
+        self.assertFalse(nexthop.build_nexthop(self.db, _live(jump=30.0))["panel"])
+        self.assertEqual(nexthop.build_nexthop(self.db, dict(_live(jump=12.0), wayfinder={"active": True}))["range_ly"],
+                         12.0)
+        off = nexthop.build_nexthop(self.db, dict(_live(jump=30.0), unrouted=5))     # picks alone: not on
+        self.assertEqual((off["range_ly"], off["panel"]), (30.0, False))
+
     def test_boxels_within_reach_with_search_prefix(self):
         out = nexthop.build_nexthop(self.db, _live(jump=30.0))
         bx = out["boxels"]
@@ -63,6 +75,17 @@ class NextHopTest(unittest.TestCase):
             self.assertIn(b["mc"], "bcde")
             self.assertTrue(b["prefix"].endswith("-") or b["prefix"][-1].isalpha())
         self.assertLessEqual(len([b for b in bx if b["mc"] == "b"]), nexthop.BOXELS_PER_MC)
+
+    def test_split_boxel_offers_every_name(self):
+        # user 05.12.: Oochoxt IK-C d14 is cut by the Col 121 sphere - its systems
+        # inside are "Col 121 Sector GG-W d2-N", found only with that prefix
+        from fis.model import plugin
+        pg = plugin().procgen
+        centre = list(pg.boxel_center((644, 511, 287), 3))
+        prefixes = [b["prefix"] for b in nexthop.build_nexthop(self.db, _live(pos=centre, jump=40.0))["boxels"]
+                    if b["mc"] == "d"]
+        self.assertIn("Oochoxt IK-C d14-", prefixes)
+        self.assertIn("Col 121 Sector GG-W d2-", prefixes)
 
     def test_nothing_without_position_or_range(self):
         self.assertEqual(nexthop.build_nexthop(self.db, _live(pos=None))["why"], "no position")

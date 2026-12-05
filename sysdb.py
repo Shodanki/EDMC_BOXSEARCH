@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS absent (
     n2    INTEGER,
     ts    TEXT,
     game_version TEXT,       -- F2 (5.1.0): the game's version when the map said so
-    reason TEXT              -- F2: NULL / 'map' not there; 'phantom' - a database knows it
+    reason TEXT              -- F2: NULL / 'map' not there; 'phantom' - a database knows it;
+                             -- WF2 (5.2.0): 'panel' - a full NAV panel sweep did not list it
 );
 CREATE INDEX IF NOT EXISTS ix_absent_boxel ON absent(boxel);
 
@@ -286,7 +287,9 @@ CREATE INDEX IF NOT EXISTS fetched_shells_svc ON fetched_shells(service, expires
 -- A name EDSM did not know is NOT absent - it is only not asked again soon.
 CREATE TABLE IF NOT EXISTS edsm_names (
     name       TEXT PRIMARY KEY,
-    expires_at REAL NOT NULL
+    expires_at REAL NOT NULL,
+    asked_at   REAL,                   -- 5.2.0 (EN1): when; NULL before
+    result     TEXT                    -- 5.2.0 (EN1): pos | name | no; NULL before
 );
 
 -- 4.8 (C1): more than one commander on one PC. What is KNOWN about a system
@@ -362,6 +365,33 @@ CREATE TABLE IF NOT EXISTS absence_proofs (
     service  TEXT,                     -- edd / edsm / spansh: who was asked
     ts       REAL NOT NULL             -- when (Unix time)
 );
+-- 5.2.0 LN1: a slot test - a probe candidate the plan gave a chance, and
+-- the outcome it got (1 confirmed: a galaxy map pick, a target, a NAV panel
+-- selection; 0 ruled out: "not there", a panel sweep). The learnt existence
+-- model (existmodel) counts these; its reality check sets p against outcome.
+CREATE TABLE IF NOT EXISTS exist_log (
+    name     TEXT PRIMARY KEY,
+    mc       INTEGER NOT NULL,
+    kind     TEXT NOT NULL,            -- empty / next / gap (existmodel.KINDS)
+    p        REAL,                     -- the chance the plan gave it, NULL = none
+    outcome  INTEGER NOT NULL,
+    source   TEXT,                     -- map / panel / pick
+    ts       REAL NOT NULL
+);
+
+-- 5.2.0 LN2: a finished NAV panel sweep (WF2) - where the panel listed
+-- every system up to its range. The planner asks no slot of a boxel that
+-- lies wholly inside one (range minus margin); a sweep expires like a
+-- "not there" (F2: after a game patch or ABSENT_DAYS).
+CREATE TABLE IF NOT EXISTS panel_sweeps (
+    ts       REAL NOT NULL,
+    x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+    radius   REAL NOT NULL,
+    margin   REAL NOT NULL,
+    system   TEXT,
+    game_version TEXT
+);
+
 CREATE TABLE IF NOT EXISTS cmdr_bodies (
     fid            TEXT NOT NULL,
     sys_id64       INTEGER NOT NULL,
@@ -754,6 +784,10 @@ class SystemDB:
                          ("open_ts", "TEXT")):
             if col not in bchave:
                 self.cx.execute("ALTER TABLE cmdr_bodies ADD COLUMN %s %s" % (col, typ))
+        nhave = {r[1] for r in self.cx.execute("PRAGMA table_info(edsm_names)")}
+        for col, typ in (("asked_at", "REAL"), ("result", "TEXT")):       # EN1 (5.2.0)
+            if col not in nhave:
+                self.cx.execute("ALTER TABLE edsm_names ADD COLUMN %s %s" % (col, typ))
         self.cx.commit()
 
     def _migrate_repairs(self) -> None:
@@ -845,7 +879,7 @@ class SystemDB:
         absent_by_key: Dict[str, List[Tuple[str, int]]] = {}
         bad_absent = []
         for nm, key in self.cx.execute("SELECT name, boxel FROM absent "
-                                       "WHERE reason IS NULL OR reason='map'").fetchall():   # F2: not the phantoms
+                                       "WHERE reason IS NULL OR reason IN ('map','panel')").fetchall():  # no phantom
             p = parse_name(nm)
             if p is None:
                 bad_absent.append(nm)       # e.g. old "XV-C d-3" form
@@ -970,11 +1004,14 @@ class SystemDB:
             "SELECT name FROM edsm_names WHERE expires_at > ?", (now,))}
 
     def edsm_names_mark(self, names: Sequence[str], ttl_s: float,
-                        now: Optional[float] = None) -> None:
-        """H3 #5: these names were asked at EDSM - not again for ttl_s."""
+                        now: Optional[float] = None, results: Optional[Dict[str, str]] = None) -> None:
+        """H3 #5: these names were asked at EDSM - not again for ttl_s. EN1:
+        with what EDSM said per name (pos = known with a position, name =
+        known by name only, a flight target now, no = not known)."""
         now = time.time() if now is None else now
-        self.cx.executemany("INSERT OR REPLACE INTO edsm_names(name, expires_at) VALUES (?,?)",
-                            [(n, now + float(ttl_s)) for n in names if n])
+        res = results or {}
+        self.cx.executemany("INSERT OR REPLACE INTO edsm_names(name, expires_at, asked_at, result) VALUES (?,?,?,?)",
+                            [(n, now + float(ttl_s), now, res.get(n)) for n in names if n])
         self.cx.commit()
 
     def valid_shells(self, service: str, now: Optional[float] = None
@@ -1197,7 +1234,7 @@ class SystemDB:
         version = self.get_meta("game_version")
         gone = 0
         for r in self.cx.execute("SELECT name, boxel, n2, ts, game_version FROM absent "
-                                 "WHERE reason IS NULL OR reason='map'").fetchall():
+                                 "WHERE reason IS NULL OR reason IN ('map','panel')").fetchall():
             try:
                 age = now - calendar.timegm(time.strptime(r["ts"], "%Y-%m-%dT%H:%M:%SZ"))
             except (TypeError, ValueError):
@@ -1214,8 +1251,9 @@ class SystemDB:
             self.cx.commit()
         return gone
 
-    def mark_absent(self, name: str) -> bool:
-        """The galaxy map does not know this name. True when that closes
+    def mark_absent(self, name: str, reason: str = "map") -> bool:
+        """The galaxy map does not know this name (reason 'map'), or a full
+        NAV panel sweep did not list it (WF2: 'panel'). True when that closes
         the boxel there (n2 runs on from 0, so nothing above it exists).
 
         Below the highest system known in the boxel it closes nothing: that
@@ -1225,7 +1263,7 @@ class SystemDB:
         p = parse_name(name)
         self.cx.execute(
             "INSERT OR REPLACE INTO absent(name,boxel,n2,ts,game_version,reason) VALUES (?,?,?,?,?,?)",
-            (name, p.boxel_key if p else None, p.n2 if p else None, _now(), self.get_meta("game_version"), "map"))
+            (name, p.boxel_key if p else None, p.n2 if p else None, _now(), self.get_meta("game_version"), reason))
         closes = False
         if p:
             top = self.boxel_known_max(p.boxel_key)
@@ -1243,7 +1281,8 @@ class SystemDB:
     def absent_set(self) -> Set[str]:
         """Every name the galaxy map said does not exist (F2: phantoms - names
         a database knows - are not ruled out)."""
-        return {r[0] for r in self.cx.execute("SELECT name FROM absent WHERE reason IS NULL OR reason='map'")}
+        return {r[0] for r in self.cx.execute(
+            "SELECT name FROM absent WHERE reason IS NULL OR reason IN ('map','panel')")}
 
     def probe_outcomes(self) -> Dict[int, List[int]]:
         """FX4: the galaxy map's own verdicts per mass code, [hits, n]:
@@ -2125,6 +2164,43 @@ class SystemDB:
             return {r[0] for r in self.cx.execute("SELECT name FROM absence_proofs")}
         except sqlite3.OperationalError:
             return set()
+
+    def log_exist(self, name: str, mc: int, kind: str, p: Optional[float], outcome: bool,
+                  source: str, now: Optional[float] = None) -> bool:
+        """LN1: the outcome of a slot test - kept once per name (the first
+        outcome counts; a name asked again after "not there" expired keeps
+        its first). True when stored."""
+        try:
+            cur = self.cx.execute(
+                "INSERT OR IGNORE INTO exist_log(name, mc, kind, p, outcome, source, ts) VALUES (?,?,?,?,?,?,?)",
+                (name, int(mc), kind, None if p is None else float(p), 1 if outcome else 0, source,
+                 time.time() if now is None else now))
+            self.cx.commit()
+            return cur.rowcount > 0
+        except sqlite3.OperationalError:
+            return False
+
+    def add_panel_sweep(self, pos: Sequence[float], radius: float, margin: float, system: Optional[str],
+                        now: Optional[float] = None) -> None:
+        """LN2: a finished NAV panel sweep at pos."""
+        self.cx.execute("INSERT INTO panel_sweeps(ts, x, y, z, radius, margin, system, game_version) "
+                        "VALUES (?,?,?,?,?,?,?,?)",
+                        (time.time() if now is None else now, float(pos[0]), float(pos[1]), float(pos[2]),
+                         float(radius), float(margin), system, self.get_meta("game_version")))
+        self.cx.commit()
+
+    def panel_sweeps(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """LN2: the sweeps still valid - not older than ABSENT_DAYS and from
+        this game version (F2, like "not there"); [] without the table."""
+        now = time.time() if now is None else now
+        version = self.get_meta("game_version")
+        try:
+            rows = self.cx.execute("SELECT ts, x, y, z, radius, margin, system, game_version FROM panel_sweeps")
+            return [dict(r) for r in rows
+                    if now - r["ts"] <= ABSENT_DAYS * 86400
+                    and not (version and r["game_version"] and r["game_version"] != version)]
+        except sqlite3.OperationalError:
+            return []
 
     def keep_find_prediction(self, fid: Optional[str], sys_id64: int, ts: str, name: str,
                              pred: Dict[str, Any]) -> bool:

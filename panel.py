@@ -27,6 +27,8 @@ from .state import CFG, KIND_SHORT, RADIUS_CHOICES, ST, cfg_bool, cfg_int, cfg_s
 from . import cockpit
 from . import cockpitinfo
 from . import fislaunch
+from . import fuelguard
+from . import fuelsafe
 from . import miningwin
 from . import probewin
 from . import routewin
@@ -154,6 +156,8 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
               command=probewin._toggle_probe_window).pack(side=tk.LEFT, padx=(3, 0))
     tk.Button(bar, text="atlas", width=6,
               command=miningwin._toggle_mining_window).pack(side=tk.LEFT, padx=(3, 0))
+    tk.Button(bar, text="scoop", width=6,       # SG2: copies the nearest reachable scoop star
+              command=fuelguard.copy_scoop).pack(side=tk.LEFT, padx=(3, 0))
 
     # 5-7  optional lines, hidden unless switched on
     _lbl_route = tk.Label(_frame, textvariable=_v_route, anchor=tk.W,
@@ -308,6 +312,10 @@ def _refresh_queue() -> None:
 def _refresh_fuel() -> None:
     """Fuel: the warning always shows, the full line only if switched on."""
     warn = ST.fuel.warning()
+    near = fuelguard.WATCH.near if fuelguard.WATCH.pos == ST.cur_pos else None
+    if warn and near:                    # SG2: where to scoop, right in the line
+        head = warn.split(",")[0]
+        warn = "%s | %s" % (head, fuelsafe.scoop_text(near))
     if _v_fuel is not None:
         if warn:
             _v_fuel.set(warn)

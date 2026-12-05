@@ -24,7 +24,8 @@ plugin makes goes through one Gateway, which keeps them polite:
   plugins) followed by the plugin version and the repository address, so
   the operators can see who asks and reach us;
 * at most DAILY_CAP requests per service and UTC day (EDSM, Spansh: 50 -
-  a 50 ly survey needs about 5); then the service rests until midnight UTC;
+  a 50 ly survey needs about 5; GitHub's update check: 50 too, though it
+  asks once a day); then the service rests until midnight UTC;
 * an offline switch: nothing is sent at all;
 * every attempt is recorded (time, service, endpoint, HTTP status, ok,
   duration) for the call log in the database.
@@ -60,7 +61,8 @@ MAX_WAIT = 120.0          # longer waits are not slept through
 MAX_REST = 3600.0         # a rate-limit reset further away than this is capped
 RETRY_STATUS = (429, 503)
 SESSION_REST = float("inf")
-DAILY_CAP = {"edsm": 50, "spansh": 50}   # requests per UTC day (user, 10.11.)
+# requests per UTC day (user, 10.11.); every service with a pause has a cap (V-03, audit 05.12.)
+DAILY_CAP = {"edsm": 50, "spansh": 50, "github": 50}
 
 
 def user_agent(version: str, base: str = "") -> str:
@@ -128,6 +130,8 @@ class Gateway:
         self.records: List[Tuple[float, str, str, int, bool, int]] = []
         self.calls: Dict[str, int] = {}       # this session, per service
         self._day: Dict[str, Tuple[int, int]] = {}  # service -> (UTC day, count)
+        self._others: Optional[Callable[[], Dict[str, int]]] = None
+        self._others_seen: Dict[str, Tuple[int, int]] = {}  # service -> (UTC day, count taken)
         self.offline = False
 
     # ----------------------------------------------------------- status
@@ -164,6 +168,40 @@ class Gateway:
         day = int(self._clock() // 86400)
         for svc, n in counts.items():
             self._day[svc] = (day, max(int(n), self.today(svc)))
+
+    def watch_others(self, counts: Callable[[], Dict[str, int]]) -> None:
+        """
+        Another program's requests today (the FIS's fis_calls.json) that
+        share the daily cap.
+
+        A4 gap (audit 05.12.2026): the start-up seed holds what the other
+        program had sent by then; what it sends later is added before each
+        request here, so plugin and FIS keep one cap while both run.
+        """
+        self._others = counts
+        day = int(self._clock() // 86400)
+        self._others_seen = {k: (day, int(n)) for k, n in self._others_now().items()}
+
+    def _others_now(self) -> Dict[str, int]:
+        if self._others is None:
+            return {}
+        try:
+            return dict(self._others() or {})
+        except Exception:
+            return {}
+
+    def _take_others(self, service: str) -> None:
+        """Add what the other program sent since the last look."""
+        if self._others is None:
+            return
+        day = int(self._clock() // 86400)
+        n = int(self._others_now().get(service, 0))
+        seen_day, seen = self._others_seen.get(service, (day, 0))
+        if seen_day != day:
+            seen = 0
+        if n > seen:
+            self._day[service] = (day, self.today(service) + n - seen)
+            self._others_seen[service] = (day, n)
 
     def status(self, service: str) -> Tuple[bool, str]:
         """(ready, why) for one service - for the settings page: requests
@@ -292,6 +330,8 @@ class Gateway:
     def _capped(self, service: str) -> bool:
         """The daily cap is reached: the service rests until midnight UTC."""
         cap = DAILY_CAP.get(service)
+        if cap:
+            self._take_others(service)
         if cap and self.today(service) >= cap:
             midnight = (int(self._clock() // 86400) + 1) * 86400.0
             self._rest(service, midnight, "daily cap of %d requests reached" % cap)

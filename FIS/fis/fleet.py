@@ -335,6 +335,60 @@ def _clamp(v: float) -> int:
     return int(max(0, min(5, round(v))))
 
 
+# What each limpet controller can program (Elite Dangerous Wiki, Limpet
+# Controller and the five multi-limpet pages, read 05.12.2026; the user asked
+# for the combinations to be checked). "int_multidronecontrol_mining" also
+# covers the Mk II (..._miningv2_...).
+LIMPET_FUNCS: Dict[str, Tuple[str, ...]] = {
+    "int_dronecontrol_collection": ("collector",),
+    "int_dronecontrol_prospector": ("prospector",),
+    "int_dronecontrol_fueltransfer": ("fuel transfer",),
+    "int_dronecontrol_repair": ("repair",),
+    "int_dronecontrol_resourcesiphon": ("hatch breaker",),
+    "int_dronecontrol_decontamination": ("decontamination",),
+    "int_dronecontrol_recon": ("recon",),
+    "int_dronecontrol_unkvesselresearch": ("research",),
+    "int_multidronecontrol_mining": ("collector", "prospector"),
+    "int_multidronecontrol_operations": ("collector", "hatch breaker", "recon"),
+    "int_multidronecontrol_rescue": ("fuel transfer", "hatch breaker", "repair"),
+    "int_multidronecontrol_xeno": ("decontamination", "repair", "research"),
+    "int_multidronecontrol_universal": ("collector", "decontamination", "fuel transfer", "hatch breaker",
+                                        "prospector", "recon", "repair", "research"),
+}
+
+
+def limpet_functions(items: Iterable[str]) -> set:
+    """Every limpet function the fitted controllers can program (Loadout
+    items, any case)."""
+    out: set = set()
+    for it in items:
+        low = (it or "").lower()
+        for pre, funcs in LIMPET_FUNCS.items():
+            if low.startswith(pre):
+                out.update(funcs)
+    return out
+
+
+def _sar(items: List[str], tank: float) -> Tuple[float, str]:
+    """Search and rescue: repair and fuel limpets for others, fuel to give, a
+    scoop to refill; (score, why). A dedicated fuel transfer controller
+    carries more than a multi-limpet one; decontamination or hatch breaker
+    (the rescue multi-limpet's third function) adds a little."""
+    f = limpet_functions(items)
+    repair, fuel = "repair" in f, "fuel transfer" in f
+    scoop = any(i.startswith("int_fuelscoop") for i in items)
+    if not (repair or fuel):
+        return 0.0, "no repair or fuel limpets"
+    own_fuel = any(i.startswith("int_dronecontrol_fueltransfer") for i in items)
+    sar = ((1.5 if repair else 0) + (1.5 if own_fuel else 1.0 if fuel else 0)
+           + (1.5 if tank >= 150 else 1.0 if tank >= 100 else 0.5 if tank >= 64 else 0)
+           + (0.5 if scoop else 0) + (0.3 if f & {"decontamination", "hatch breaker"} else 0)
+           + (0.2 if "collector" in f else 0))
+    why = ", ".join(x for x in ("repair limpets" if repair else "", "fuel transfer limpets" if fuel else "",
+                                "%d t fuel" % tank if tank else "", "scoop" if scoop else "no scoop") if x)
+    return sar, why
+
+
 def rate_loadout(lo: Dict[str, Any], vehicles: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     """
     Role ratings 0-5 from a fitting, each with the facts it rests on. A rule of
@@ -376,7 +430,7 @@ def rate_loadout(lo: Dict[str, Any], vehicles: Optional[Iterable[str]] = None) -
     combat = (wsize / 6.0 + sh / 4.0 + boosters * 0.25 + hrp * 0.3 + armour_pts * 0.4) if weapons else 0
     mine = (len(mining) * 1.2 + (1.5 if has("int_refinery") else 0)
             + (0.6 if has("int_dronecontrol_prospector") else 0)
-            + (0.6 if has("int_dronecontrol_collection") or has("int_multidronecontrol_mining") else 0)
+            + (0.6 if "collector" in limpet_functions(i for _s, i in items) else 0)
             + (0.5 if has("hpt_mrascanner") else 0)) if mining else 0
     trans = 0 if cargo < 8 else (1 if cargo < 32 else 2 if cargo < 100 else 3 if cargo < 250 else
                                  4 if cargo < 500 else 5)
@@ -396,21 +450,7 @@ def rate_loadout(lo: Dict[str, Any], vehicles: Optional[Iterable[str]] = None) -
     if not has("int_detailedsurfacescanner"):
         expl = min(expl, 2)
     pax = 0 if not cabins else min(5, 1 + cabins)
-    # search and rescue: repair and fuel limpets for others, fuel to give,
-    # a scoop to refill. The rescue / universal multi-limpet controller
-    # counts for repair, fuel transfer and decontamination; a dedicated fuel
-    # transfer controller carries more.
-    mlc = has("int_multidronecontrol_rescue") or has("int_multidronecontrol_universal")
-    repair = has("int_dronecontrol_repair") or mlc
-    fuel_lt = has("int_dronecontrol_fueltransfer")
-    tank = float((lo.get("FuelCapacity") or {}).get("Main") or 0.0)
-    sar = 0.0
-    if repair or fuel_lt or mlc:
-        sar = ((1.5 if repair else 0) + (1.5 if fuel_lt else 1.0 if mlc else 0)
-               + (1.5 if tank >= 150 else 1.0 if tank >= 100 else 0.5 if tank >= 64 else 0)
-               + (0.5 if has("int_fuelscoop") else 0)
-               + (0.3 if has("int_dronecontrol_decontamination") or mlc else 0)
-               + (0.2 if has("int_dronecontrol_collection") or has("int_multidronecontrol_operations") else 0))
+    sar, sar_why = _sar([i for _s, i in items], float((lo.get("FuelCapacity") or {}).get("Main") or 0.0))
     roles = {"combat": _clamp(combat), "mining": _clamp(mine), "transport": trans,
              "exploration": expl, "passengers": pax, "sar": _clamp(sar)}
     why = {
@@ -425,12 +465,7 @@ def rate_loadout(lo: Dict[str, Any], vehicles: Optional[Iterable[str]] = None) -
                                           ", Nomad hangar" if nomad_bay else ", SRV hangar" if srv_bay
                                           else ", no vehicle hangar"),
         "passengers": "%d cabins" % cabins if cabins else "no cabins",
-        "sar": ", ".join(x for x in (
-            "rescue limpets" if mlc else ("repair limpets" if repair else ""),
-            "fuel transfer limpets" if fuel_lt else "",
-            "%d t fuel" % tank if tank else "",
-            "scoop" if has("int_fuelscoop") else "no scoop") if x)
-        if (repair or fuel_lt or mlc) else "no repair or fuel limpets",
+        "sar": sar_why,
     }
     # ties go to the specialised role - every hull carries some guns
     pref = ("mining", "exploration", "sar", "passengers", "transport", "combat")
@@ -790,6 +825,26 @@ class _CarrierLog:
         self.loc = e
 
 
+def _owned(lists: List[List[Dict[str, Any]]], fid: Optional[str], every: bool) -> List[Dict[str, Any]]:
+    """The events of one commander (``every``: all), in time order. An event
+    no Commander / LoadGame tagged - a journal the game wrote without them
+    (16.05.2026: 1224 events of a session it rewrote) - belongs to the
+    commander logged in before it; before every login, to everyone (test
+    list 05.12., r2-jumps: such trades went to both commanders' LEDGER)."""
+    allv = sorted((e for lst in lists for e in lst),
+                  key=lambda e: (e.get("timestamp") or "", e["event"] != "Commander"))
+    out: List[Dict[str, Any]] = []
+    cur: Optional[str] = None
+    for e in allv:
+        if e["event"] == "Commander":
+            cur = e.get("_fid") or cur
+            continue
+        owner = e.get("_fid") or cur
+        if every or fid is None or owner in (fid, None):
+            out.append(e)
+    return out
+
+
 class Archive:
     """Relevant journal events from every journal, rescanned when files change.
 
@@ -1077,10 +1132,7 @@ class Archive:
             hit = self._evcache.get(key)
             if hit is not None:
                 return list(hit)
-            evs = [e for lst in self._lists() for e in lst
-                   if e["event"] != "Commander"
-                   and (every or fid is None or e.get("_fid") in (fid, None))]
-            evs.sort(key=lambda e: e.get("timestamp") or "")
+            evs = _owned(self._lists(), fid, every)
             self._evcache = {k: v for k, v in self._evcache.items() if k[0] == self.rev}
             self._evcache[key] = evs
         return list(evs)

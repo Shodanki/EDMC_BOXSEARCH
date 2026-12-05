@@ -108,6 +108,8 @@ def _tab_survey(r: _Rows) -> None:
     r.field("Mass codes", mcf)
     _p["probe"] = tk.StringVar(value=str(cfg_int(CFG["probe_depth"], 2)))
     r.field("Probes above max", nb.EntryMenu(r.f, textvariable=_p["probe"], width=5))
+    _p["panel_ly"] = tk.StringVar(value=str(cfg_int(CFG["panel_ly"], 20)))   # WF2 (5.2.0)
+    r.field("NAV panel range (ly)", nb.EntryMenu(r.f, textvariable=_p["panel_ly"], width=5))
     r.check("empty", "include_empty", True, "probe unexplored boxels")
     r.check("tasks", "include_tasks", True, "queue outstanding scans")
     r.check("carrier_start", "carrier_start", False, "carrier start (centre on the carrier)")
@@ -133,6 +135,13 @@ def _tab_data(r: _Rows) -> None:
     nb.EntryMenu(row, textvariable=_p["eddpath"], width=30).grid(row=0, column=0, sticky=tk.W)
     tk.Button(row, text="...", width=3, command=_pick_edd).grid(row=0, column=1, sticky=tk.W, padx=4)
     r.field("EDDSystem.sqlite", row)
+    # E-01 (5.2.0): the journal folder is the plugin's own setting, empty = the game's default folder
+    _p["journaldir"] = tk.StringVar(value=cfg_str(CFG["journal_dir"]))
+    row = nb.Frame(r.f)
+    nb.EntryMenu(row, textvariable=_p["journaldir"], width=30).grid(row=0, column=0, sticky=tk.W)
+    tk.Button(row, text="...", width=3, command=_pick_journal_dir).grid(row=0, column=1, sticky=tk.W, padx=4)
+    r.field("Journal folder", row)
+    r.note("empty = the game's default folder (Saved Games\\Frontier Developments\\Elite Dangerous)")
     r.check("edd_archive", "edd_archive", False,
             "learn from EDDiscovery's archive (older journals in EDDUser.sqlite, read only)")
     for name, ok, why in ST.sources.status():
@@ -159,11 +168,11 @@ def _tab_data(r: _Rows) -> None:
 def _tab_overlay(r: _Rows) -> None:
     """The cockpit overlay: how it is drawn, its blocks, the situation column."""
     r.head("Cockpit overlay")
-    # D3 (4.12): EDMCModernOverlay or a window of the plugin's own
-    backends = [("EDMCModernOverlay", "modern")]
+    # D3 (4.12): a window of the plugin's own (default since 5.2.0) or EDMCModernOverlay as the backup
+    backends = [("EDMCModernOverlay (backup)", "modern")]
     if overlaywin.supported():
-        backends.append(("own window (beta)", "window"))
-    cur = cfg_str(CFG["overlay_backend"], "modern")
+        backends.insert(0, ("own window (default)", "window"))
+    cur = cfg_str(CFG["overlay_backend"], overlaywin.default_backend())
     _p["overlay_backend"] = tk.StringVar(value=next((lb for lb, k in backends if k == cur), backends[0][0]))
     _p["overlay_backends"] = dict(backends)
     r.field("Draw with", ttk.OptionMenu(r.f, _p["overlay_backend"], _p["overlay_backend"].get(),
@@ -263,12 +272,22 @@ def _pick_edd() -> None:
         _p["eddpath"].set(p)
 
 
+def _pick_journal_dir() -> None:
+    p = filedialog.askdirectory(title="Select the Elite Dangerous journal folder")
+    if p:
+        _p["journaldir"].set(p)
+
+
 def prefs_changed(cmdr: str, is_beta: bool) -> None:
     """EDMC hook: the settings dialog was closed - store our settings."""
     try:
         cfg_set(CFG["radius"], int(_p["radius"].get()))
         cfg_set(CFG["masscodes"], ",".join(str(i) for i, v in _p["mc"].items() if v.get()))
         cfg_set(CFG["probe_depth"], int(_p["probe"].get() or 2))
+        try:
+            cfg_set(CFG["panel_ly"], min(50, max(5, int(float(_p["panel_ly"].get() or 20)))))
+        except ValueError:
+            pass
         cfg_set(CFG["include_empty"], bool(_p["empty"].get()))
         cfg_set(CFG["include_tasks"], bool(_p["tasks"].get()))
         cfg_set(CFG["jump_range"], int(float(_p["jump"].get() or 0)))
@@ -278,6 +297,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["offline"], bool(_p["offline"].get()))
         ST.net.offline = bool(_p["offline"].get())
         cfg_set(CFG["edd_path"], _p["eddpath"].get())
+        cfg_set(CFG["journal_dir"], _p["journaldir"].get().strip())
         cfg_set(CFG["edd_archive"], bool(_p["edd_archive"].get()))
         cfg_set(CFG["harvest_navroute"], bool(_p["navroute"].get()))
         cfg_set(CFG["harvest_destination"], bool(_p["dest"].get()))
@@ -309,7 +329,8 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         if "fis_autostart" in _p:
             cfg_set(CFG["fis_autostart"], bool(_p["fis_autostart"].get()))
         cfg_set(CFG["overlay_pos"], _p["overlay_pos"].get())
-        cfg_set(CFG["overlay_backend"], _p["overlay_backends"].get(_p["overlay_backend"].get(), "modern"))
+        cfg_set(CFG["overlay_backend"], _p["overlay_backends"].get(_p["overlay_backend"].get(),
+                                                                   overlaywin.default_backend()))
         cockpit._overlay_apply_settings()
         cockpit._overlay_targets()
         routewin._MAP_W = routewin._MAP_H = routewin._MAP_SIZES.get(_p["map_size"].get(), 480)

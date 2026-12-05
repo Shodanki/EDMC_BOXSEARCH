@@ -27,7 +27,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import procgen  # noqa: E402
-from boxelplan import Planner, K_GAP  # noqa: E402
+from boxelplan import Planner, K_GAP, list_end_hint  # noqa: E402
 from sysdb import SystemDB  # noqa: E402
 
 FAILS = 0
@@ -111,6 +111,27 @@ def main():
     db.learn_sector("NGC 2232 Sector KO-P b6-1", id64=2877225116705)
     check(db.sectors.index_of("NGC 2232 Sector") is None,
           "a hand-authored name never becomes a sector of the registry")
+    # --- user 05.12.: Oochoxt IK-C d14 is cut by Col 121 Sector - the gaps of its
+    # list may be listed under "Col 121 Sector GG-W d2-" (the same slots)
+    g = (644, 511, 287)
+    c = procgen.boxel_center(g, 3)
+    db.upsert("Oochoxt IK-C d14-2", c[0], c[1], c[2], id64=procgen.id64_of_slot(3, g, 2), source="journal")
+    plan = pl.build(c, 10.0, masscodes=(3,), include_tasks=False)
+    gap = next((t for t in plan["probe"] if t.kind == K_GAP and t.n2 == 0 and t.boxel_key
+                and t.boxel_key.startswith("Oochoxt IK-C d14")), None)
+    check(gap is not None and "Col 121 Sector GG-W d2-" in gap.detail,
+          "gap 0 of Oochoxt IK-C d14 says it is also named Col 121 Sector GG-W d2-: %s"
+          % (gap and gap.detail))
+    hint = list_end_hint(1, "also named: Col 121 Sector GG-W d2-", "Oochoxt IK-C d14-")
+    check("or under Col 121 Sector GG-W d2-" in hint, "list end: the gaps may be under the other name: %s" % hint)
+    check(list_end_hint(0, "also named: X AB-C d1-", "Y") == "", "no gaps: nothing to say")
+    check("or under" not in list_end_hint(2, "", "Oochoxt IK-C d14-"), "one name only: no other list")
+    check(list_end_hint(1, "also named: Oochoxt IK-C d14-", "Oochoxt IK-C d14-").endswith("pick them in the map"),
+          "the list just ended is not offered again")
+    sv = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "survey.py"),
+              encoding="utf-8").read()
+    check("system_by_id64(q.id64)" in sv and sv.count("_probe_unknown(q)") >= 2, "a probe whose slot is known under another name leaves the queue")
+
     db.cx.close()
     print("failures: %d" % FAILS)
     return FAILS

@@ -46,7 +46,8 @@ def build(find_region: Callable[[float, float, float], Any], names: Sequence[str
         rows.append(row)
     labels = [[rid, round(s[0] / s[2]), round(s[1] / s[2])] for rid, s in sorted(sums.items())]
     return {"step": STEP, "x0": X0, "z0": Z0, "w": w, "h": h, "rows": rows,
-            "names": {str(i + 1): n for i, n in enumerate(names)}, "labels": labels}
+            # names[i] is region id i (names[0] is None: outside every region)
+            "names": {str(i): n for i, n in enumerate(names) if n}, "labels": labels}
 
 
 def cached(regionmap: Any) -> Optional[Dict[str, Any]]:
