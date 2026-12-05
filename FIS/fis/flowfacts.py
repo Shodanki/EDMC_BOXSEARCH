@@ -55,16 +55,33 @@ def _dist(a: Any, b: Any) -> Optional[float]:
         return None
 
 
-def planets(sysrec: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """The planets of the SYSTEM record, as systasks wants them."""
+def planets(sysrec: Dict[str, Any], values: Optional[Dict[Any, Any]] = None) -> List[Dict[str, Any]]:
+    """The planets of the SYSTEM record, as systasks wants them; values
+    {body_id: (scan_cr, map_cr)} from body_values() (E4)."""
     out = []
     for b in sysrec.get("bodies") or []:
         if b.get("kind") != "Planet":
             continue
         f = b.get("flags") or {}
-        out.append({"short": b.get("short"), "ls": b.get("arrival_ls"), "terraform": b.get("terraform") or "",
-                    "bio": f.get("bio") or 0, "valuable": bool(f.get("valuable")), "first": bool(f.get("first")),
-                    "mapped": bool(f.get("mapped"))})
+        p = {"short": b.get("short"), "ls": b.get("arrival_ls"), "terraform": b.get("terraform") or "",
+             "bio": f.get("bio") or 0, "valuable": bool(f.get("valuable")), "first": bool(f.get("first")),
+             "mapped": bool(f.get("mapped"))}
+        v = (values or {}).get(b.get("body_id"))
+        if v:
+            p["scan_cr"], p["map_cr"] = v
+        out.append(p)
+    return out
+
+
+def body_values(rows: Any, bv: Any) -> Dict[Any, Any]:
+    """E4: {body_id: (what the scan pays, what the body pays mapped)} from the
+    plugin's bodyvalue (the same as the plugin's own list)."""
+    out = {}
+    for r in rows or []:
+        try:
+            out[r["body_id"]] = (bv.scan_value(r), bv.body_values(r)["mapped"])
+        except Exception:
+            continue
     return out
 
 
@@ -77,11 +94,15 @@ def stops(sysrec: Dict[str, Any]) -> List[Dict[str, Any]]:
              "done": bool(g.get("done"))} for g in legs if (g.get("work") or "").strip()]
 
 
-def fss(sysrec: Dict[str, Any]) -> Dict[str, Any]:
-    """Honk (the body count is known), bodies scanned, complete."""
+def fss(sysrec: Dict[str, Any], values: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
+    """Honk (the body count is known), bodies scanned, complete - and what the
+    scans pay (E4)."""
     n = sysrec.get("body_count")
     scanned = sum(1 for b in sysrec.get("bodies") or [] if b.get("kind") in ("Star", "Planet"))
-    return {"honk": n is not None, "body_count": n, "scanned": scanned, "complete": bool(sysrec.get("fss_complete"))}
+    out = {"honk": n is not None, "body_count": n, "scanned": scanned, "complete": bool(sysrec.get("fss_complete"))}
+    if values:
+        out["value"] = sum(v[0] for v in values.values())
+    return out
 
 
 def jump(live: Dict[str, Any], here: Any, pos_of: Any = None) -> Dict[str, Any]:
@@ -220,7 +241,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
                 session: Optional[Dict[str, Any]] = None,
                 mine: Optional[Dict[str, Any]] = None,
                 alerts: Optional[Dict[str, Any]] = None, pre: Any = None,
-                minutes: Optional[List[float]] = None) -> Dict[str, Any]:
+                minutes: Optional[List[float]] = None, values: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -242,8 +263,8 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         facts["mining"] = mine
         facts["mining_recent"] = bool(mine.get("prospected"))
     if sysrec:
-        facts["fss"] = fss(sysrec)
-        facts["dss"] = {"planets": planets(sysrec)}
+        facts["fss"] = fss(sysrec, values)
+        facts["dss"] = {"planets": planets(sysrec, values)}
         facts["bodies"] = {"stops": stops(sysrec)}
     return facts
 

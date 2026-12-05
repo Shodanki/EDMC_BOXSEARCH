@@ -30,8 +30,8 @@ an error):
 
     system   {name, id64, populated}
     sphere   {active, done, total, minutes: [minutes per worked system]} (E3)
-    fss      {honk, body_count, scanned, complete}
-    dss      {planets: [{short, ls, cls, terraform, bio, valuable, first, mapped}]}
+    fss      {honk, body_count, scanned, complete, value}
+    dss      {planets: [{short, ls, cls, terraform, bio, valuable, first, mapped, scan_cr, map_cr}]}
     panel    {wayfinder, candidates, selected, checked}
     bodies   {stops: [{short, ls, work, done}]}
     jump     {name, ly, star_class, scoop, why, source}
@@ -152,6 +152,7 @@ MSG = {
     "pj_tritium_short": "Tritium short for the jump plan: {have} of {need} t",
 }
 
+VALUE_LOW = 50_000                  # E4: below this a step "hardly pays" and is shown dim
 PLAN_MIN_N = 5                      # E3: fewer learnt systems and the time left is "–"
 HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
 HEAT_CLOSE_S = 60.0                 # the heat list closes this long after the last heat message
@@ -240,17 +241,43 @@ def _step(key: str, state: str, kind: str = "auto", detail: Optional[Dict[str, A
             "count": list(count) if count else None, "act": act}
 
 
+def _valued(step: Dict[str, Any], value: Optional[float]) -> Dict[str, Any]:
+    """E4: the step's estimated worth (bodyvalue, "~"); under VALUE_LOW it is
+    shown dim - never skipped, never moved."""
+    if value is not None and value == value and value >= 0:
+        step["value"] = int(round(value))
+        step["low"] = value < VALUE_LOW
+    return step
+
+
+def _sum_cr(xs: Any) -> Optional[float]:
+    vals = [float(x) for x in xs if isinstance(x, (int, float)) and not isinstance(x, bool) and x == x]
+    return sum(vals) if vals else None
+
+
+def cr_text(v: Any) -> str:
+    """'~4.2M', '~650k', '~800' - an estimate in credits."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return ""
+    if f >= 1e6:
+        return "~%.1fM" % (f / 1e6)
+    return "~%dk" % round(f / 1e3) if f >= 1e3 else "~%d" % round(f)
+
+
 def step_fss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
     """FSS: done after all bodies are found - or the honk, with "honk is enough"."""
     f = _d(facts, "fss")
     total, scanned = _n(f.get("body_count")), _n(f.get("scanned")) or 0
     count = (min(scanned, total), total) if total else None
+    v = _sum_cr([f.get("value")])
     if f.get("complete") or (total and scanned >= total) or (prof.get("fss") == "honk" and f.get("honk")):
-        return _step("fss", "done", count=count)
+        return _valued(_step("fss", "done", count=count), v)
     if not f.get("honk") and not total:
         return _step("fss", "open", detail=msg("do_honk"), act=msg("do_honk"))
     act = msg("do_fss", n=total - scanned) if total else msg("do_fss_unknown")
-    return _step("fss", "open", count=count, act=act)
+    return _valued(_step("fss", "open", count=count, act=act), v)
 
 
 def counts_for_dss(p: Dict[str, Any], want: Tuple[str, ...]) -> Optional[str]:
@@ -280,12 +307,15 @@ def step_dss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
     left = sorted((pw for pw in counted if not pw[0].get("mapped")),
                   key=lambda pw: _f(pw[0].get("ls")))
     count = (len(counted) - len(left), len(counted))
+    # E4: what mapping adds (mapped value - scan value) - still ahead, or earned once done
+    gain = _sum_cr([_f(p.get("map_cr")) - _f(p.get("scan_cr")) for p, _w in (left or counted)
+                    if _f(p.get("map_cr")) != float("inf") and _f(p.get("scan_cr")) != float("inf")])
     if not left:
-        return _step("dss", "done", count=count)
+        return _valued(_step("dss", "done", count=count), gain)
     p, w = left[0]
     words = render(_why(p, w))
     act = msg("do_dss", body=p.get("short") or "?", why=words, ls=_ls(p.get("ls")))
-    return _step("dss", "open", count=count, detail=act, act=act)
+    return _valued(_step("dss", "open", count=count, detail=act, act=act), gain)
 
 
 def step_panel(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
@@ -691,11 +721,12 @@ def _chip(s: Dict[str, Any]) -> str:
     c = s.get("count")
     if s.get("checks") and c and c[0] < c[1]:
         return "%s %s%d/%d" % (label, MARK["done"], c[0], c[1])      # E2: 'Jump ✓4/5'
-
     if s["key"] == "panel" and s["state"] != "done" and s.get("detail"):
         label += " " + render(s["detail"])
     elif c and s["state"] != "done" and not s.get("ready") and c[1]:
         label += " %d/%d" % (c[0], c[1])
+    if s.get("value") is not None and s["state"] != "done" and not s.get("low"):
+        label += " " + cr_text(s["value"])                          # E4: 'DSS 0/3 ~4.2M'
     return (MARK["done"] if s["state"] == "done" or s.get("ready") else "") + label
 
 
@@ -762,7 +793,7 @@ def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     return out[:OVERLAY_MAX]
 
 
-__all__ = ["build", "flightplan", "eta_text", "plan_text", "pre_checks", "Alerts", "nn_lists", "nn_text",
+__all__ = ["build", "cr_text", "flightplan", "eta_text", "plan_text", "pre_checks", "Alerts", "nn_lists", "nn_text",
            "detect_mode", "profile_of", "strip_text",
            "next_text",
            "overlay_lines", "render",

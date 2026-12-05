@@ -137,6 +137,8 @@ ev({"event": "Scan", "ScanType": "Detailed", "StarSystem": "Test Sys", "SystemAd
 ev({"event": "FSSAllBodiesFound", "SystemName": "Test Sys", "SystemAddress": 99, "Count": 3}, 4)
 t, n = lines()
 check(t.startswith("Tasks  ✓FSS · DSS 0/1"), "FSS done, one planet to map (%s)" % t)
+check("DSS 0/1 ~" in t and t.split("DSS 0/1 ~")[1].split()[0].endswith("M"),
+      "E4: what mapping the earth-like adds, in Mcr (%s)" % t)
 check(n.startswith("Next   DSS: map 1 · valuable · 400 LS"), "the earth-like next (%s)" % n)
 ev({"event": "SAAScanComplete", "BodyName": "Test Sys 1", "SystemAddress": 99, "BodyID": 1,
     "ProbesUsed": 5, "EfficiencyTarget": 6}, 5)

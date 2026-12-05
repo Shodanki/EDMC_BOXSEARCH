@@ -157,6 +157,24 @@ class TestPrejump(unittest.TestCase):
         self.assertEqual(flowfacts.prejump({}, fuel, hops, None, scoop), {}, "no next system: no checks")
 
 
+class TestValues(unittest.TestCase):
+    """E4 in the FIS: the plugin's bodyvalue per body."""
+
+    def test_values(self):
+        from fis.model import plugin
+        rows = [{"body_id": 1, "kind": "Planet", "planet_class": "Earthlike body", "mass_em": 1.0, "terraform": "",
+                 "was_discovered": 0, "was_mapped": 0, "mapped": 0},
+                {"body_id": 0, "kind": "Star", "star_type": "K", "stellar_mass": 0.7, "was_discovered": 1}]
+        vals = flowfacts.body_values(rows, plugin().bodyvalue)
+        self.assertGreater(vals[1][0], 0, "the scan pays")
+        self.assertGreater(vals[1][1], vals[1][0], "mapped pays more than the scan")
+        rec = {"bodies": [{"kind": "Planet", "body_id": 1, "short": "1", "flags": {"valuable": True}}], "body_count": 2}
+        f = flowfacts.build_facts(rec, {}, values=vals)
+        self.assertEqual(f["fss"]["value"], vals[0][0] + vals[1][0])
+        dss = [s for s in plugin().systasks.build(f)["steps"] if s["key"] == "dss"][0]
+        self.assertEqual(dss["value"], vals[1][1] - vals[1][0])
+
+
 class TestPlan(unittest.TestCase):
     """E3 in the FIS: build_survey's count, the minutes per system."""
 

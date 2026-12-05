@@ -133,6 +133,14 @@ function checkList(checks) {
     el("span", { class: "disp-mark", text: c.state === "done" ? "✓" : "○" }), tm(c.text))));
 }
 
+// E4: an estimate in credits, "~"
+export function crText(v) {
+  if (v === null || v === undefined) return "";
+  if (v >= 1e6) return t("~{v} Mcr", { v: fmt(v / 1e6, 1) });
+  if (v >= 1e3) return t("~{v} kcr", { v: fmt(v / 1e3, 0) });
+  return t("~{v} cr", { v: fmt(v, 0) });
+}
+
 // E3: the sphere above the system's list - systems done, the time left
 function eta(h) {
   if (h === null || h === undefined) return "–";
@@ -162,10 +170,12 @@ function planPage(p) {
 }
 
 function tasksPage(r) {
-  const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state },
+  const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state + (s.low ? " disp-low" : ""),
+    title: s.low ? t("hardly pays - still on the list") : "" },
     el("span", { class: "disp-mark", text: MARK[s.state] || "○" }),
     el("span", { class: "disp-lbl", text: tm(s.label) }),
     el("span", { class: "disp-cnt", text: s.count && s.state !== "done" ? s.count[0] + "/" + s.count[1] : "" }),
+    el("span", { class: "disp-val", text: crText(s.value) }),
     el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
     s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
     s.key === "jump" ? checkList(s.checks) : null));

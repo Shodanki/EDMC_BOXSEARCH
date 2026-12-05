@@ -118,6 +118,20 @@ def body_values(r: Any) -> Dict[str, Any]:
             "mappable": True, "done": done}
 
 
+def scan_value(r: Any) -> int:
+    """5.3.0 (E4): what the scan alone pays for one body row, mapped or not -
+    the task flow's FSS worth and the base of what a map adds."""
+    first = _col(r, "was_discovered") == 0
+    if _col(r, "kind") == "Star":
+        return star_value(_col(r, "star_type"), _col(r, "stellar_mass"), first)
+    if _col(r, "kind") != "Planet":
+        return 0
+    pc, m = _col(r, "planet_class"), _col(r, "mass_em")
+    if m is None:
+        m = TYPICAL_MASS_EM.get(pc or "", TYPICAL_MASS_DEFAULT)
+    return planet_value(pc, _col(r, "terraform"), m, first)
+
+
 def worth_mapping(r: Any, min_cr: int = 300_000) -> bool:
     """A planet whose map adds at least min_cr (or a valuable class, or
     terraformable) and is not mapped yet."""

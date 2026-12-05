@@ -287,6 +287,30 @@ check(lines[0][0].startswith("SPHERE 23/37 · ~1h52") and "Sphere" not in lines[
 check(all(len(t) <= systasks.LINE_MAX for t, _c in lines), "still 44 characters")
 check(systasks.flightplan({"sphere": dict(sp, done=50)})["open"] == 0, "more visited than known: none open")
 
+print("E4: the worth of each step")
+pl = [{"short": "1", "ls": 400, "terraform": "Terraformable", "scan_cr": 300_000, "map_cr": 1_500_000},
+      {"short": "2", "ls": 900, "valuable": True, "scan_cr": 500_000, "map_cr": 3_500_000},
+      {"short": "3", "ls": 50, "scan_cr": 500, "map_cr": 2_000}]
+r = systasks.build(sphere(fss={"honk": True, "body_count": 4, "scanned": 4, "value": 820_000},
+                          dss={"planets": pl}))
+st = {x["key"]: x for x in r["steps"]}
+check(st["dss"]["value"] == 4_200_000 and not st["dss"]["low"], "DSS: what mapping the two adds, ~4.2M")
+check(st["fss"]["value"] == 820_000, "FSS: the scans' worth")
+check("DSS 0/2 ~4.2M" in systasks.strip_text(r), "strip: 'DSS 0/2 ~4.2M' (%s)" % systasks.strip_text(r))
+pl[1]["mapped"] = True
+r = systasks.build(sphere(fss={"honk": True, "body_count": 4, "scanned": 4}, dss={"planets": pl}))
+check([x for x in r["steps"] if x["key"] == "dss"][0]["value"] == 1_200_000, "one mapped: only the rest ahead")
+cheap = [{"short": "3", "ls": 50, "scan_cr": 500, "map_cr": 2_000}]
+r = systasks.build(sphere(fss={"honk": True, "body_count": 2, "scanned": 2},
+                          dss={"planets": cheap}, profile="mapping"))
+d = [x for x in r["steps"] if x["key"] == "dss"][0]
+check(d["low"] and d["state"] == "active" and "~" not in systasks.strip_text(r),
+      "under 50 kcr: dim, still the next action, no value in the strip")
+check(systasks.cr_text(4_210_000) == "~4.2M" and systasks.cr_text(48_000) == "~48k" and systasks.cr_text(None) == "",
+      "credits short")
+check("value" not in [x for x in systasks.build(sphere())["steps"] if x["key"] == "dss"][0],
+      "no values in the facts: none shown (never a promise the data does not back)")
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
@@ -335,7 +359,9 @@ for i in range(600):
         if rnd.random() < 0.6:
             f[k] = rnd.choice(junk)
     if rnd.random() < 0.5:
-        f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk)}]}
+        f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk),
+                                                   "scan_cr": rnd.choice(junk), "map_cr": rnd.choice(junk),
+                                                   "valuable": True}]}
     if rnd.random() < 0.3:
         f["sphere"] = {"active": rnd.choice(junk + [True]), "done": rnd.choice(junk), "total": rnd.choice(junk),
                        "minutes": rnd.choice(junk + [[1, 2, "x", None, float("nan"), -3, 4, 5]])}

@@ -31,6 +31,7 @@ try:
 except ImportError:  # pragma: no cover - EDMC always has Tk
     tk = None  # type: ignore[assignment]
 
+from . import bodyvalue
 from . import overlay
 from . import systasks
 from .state import CFG, ST, cfg_bool, cfg_str, logger
@@ -206,7 +207,8 @@ def _worker() -> None:
 # ---------------------------------------------------------------------------
 
 def planet_facts(rows: List[Any], system: Optional[str]) -> List[Dict[str, Any]]:
-    """The planets of the system as systasks wants them (sysdb.bodies_for rows)."""
+    """The planets of the system as systasks wants them (sysdb.bodies_for rows),
+    with what the scan pays and what the body pays once mapped (E4)."""
     out = []
     for r in rows:
         r = dict(r)
@@ -215,8 +217,14 @@ def planet_facts(rows: List[Any], system: Optional[str]) -> List[Dict[str, Any]]
         out.append({"short": shorten(r.get("name") or "", system or "") or r.get("name"),
                     "ls": r.get("arrival_ls"), "terraform": r.get("terraform") or "",
                     "bio": r.get("sig_bio") or 0, "valuable": r.get("planet_class") in VALUABLE_CLASSES,
-                    "first": r.get("was_discovered") == 0, "mapped": bool(r.get("mapped"))})
+                    "first": r.get("was_discovered") == 0, "mapped": bool(r.get("mapped")),
+                    "scan_cr": bodyvalue.scan_value(r), "map_cr": bodyvalue.body_values(r)["mapped"]})
     return out
+
+
+def scans_worth(rows: List[Any]) -> int:
+    """E4: what the scans of the system's bodies pay (FSS)."""
+    return sum(bodyvalue.scan_value(dict(r)) for r in rows)
 
 
 def stop_facts(route: Any, done: Any, system: Optional[str]) -> List[Dict[str, Any]]:
@@ -300,7 +308,8 @@ def gather() -> Dict[str, Any]:
             rows = ST.db.bodies_for(id64, ST.db.view_fid(CURRENT))
         pos_of = _pos_reader()
         facts["fss"] = {"honk": id64 in NOTES.honked, "body_count": pr.get("body_count"),
-                        "scanned": pr.get("scanned"), "complete": bool(pr.get("fss_complete"))}
+                        "scanned": pr.get("scanned"), "complete": bool(pr.get("fss_complete")),
+                        "value": scans_worth(rows)}
         facts["dss"] = {"planets": planet_facts(rows, sys_name)}
     else:
         pos_of = (lambda name: None)

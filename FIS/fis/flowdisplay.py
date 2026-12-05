@@ -97,7 +97,18 @@ def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = 
                                  session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey),
                                  alerts=_alerts(app, live, evs, ship or {}),
                                  pre=lambda jmp: _prejump(app, jmp, live, ship or {}),
-                                 minutes=_minutes(app, survey))
+                                 minutes=_minutes(app, survey), values=_values(app, id64))
+
+
+def _values(app: Any, id64: Any) -> Dict[Any, Any]:
+    """E4: what each body's scan and map pay (the plugin's bodyvalue)."""
+    bv = getattr(app.model.plugin(), "bodyvalue", None)
+    if not id64 or bv is None or not hasattr(bv, "scan_value"):
+        return {}
+    try:
+        return flowfacts.body_values(app.db.bodies_for(int(id64), app.fid()), bv)
+    except Exception:
+        return {}
 
 
 def _minutes(app: Any, survey: Any) -> List[float]:
