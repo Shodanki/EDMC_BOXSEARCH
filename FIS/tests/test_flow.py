@@ -30,6 +30,11 @@ SYSTEM_KEYS = ['also_by', 'bio', 'bio_multi', 'bodies', 'body_count', 'fav_here'
                'pos', 'report', 'route', 'scanned_ts', 'star_class', 'time_here', 'visited']
 
 
+def setUpModule():
+    """The plugin's pure modules (systasks) importable, whichever test runs first."""
+    make_cfg(os.devnull, ".")
+
+
 class TestFacts(unittest.TestCase):
     def test_planets_and_stops(self):
         rec = {"bodies": [{"kind": "Star", "short": "A", "arrival_ls": 0},
@@ -110,6 +115,27 @@ class TestModes(unittest.TestCase):
         from fis.model import plugin
         res = plugin().systasks.build(f)
         self.assertEqual((res["mode"], res["next"]["text"]["a"]), ("bubble", {"n": 3, "ly": "40"}))
+
+
+class TestAlerts(unittest.TestCase):
+    """E1 in the FIS: the plugin's fold over this session's journal."""
+
+    def test_session_and_status(self):
+        from fis.live import parse_ts
+        from fis.model import plugin
+        st = plugin().systasks
+        evs = [{"event": "HullDamage", "Health": 0.3, "timestamp": "2027-01-15T07:00:00Z"},
+               {"event": "LoadGame", "timestamp": "2027-01-15T08:00:00Z"},
+               {"event": "JetConeDamage", "timestamp": "2027-01-15T08:01:00Z"},
+               {"event": "HeatWarning", "timestamp": "2027-01-15T08:02:00Z"}]
+        now = parse_ts("2027-01-15T08:02:30Z")
+        al = flowfacts.alerts_from(st, evs, 1 << 19, now, parse_ts).facts(4)
+        self.assertEqual(sorted(al), ["fsd", "fuel", "heat"], "the hull of an earlier session does not count")
+        res = st.build(flowfacts.build_facts(None, {}, alerts=al), now)
+        self.assertEqual([x["key"] for x in res["nn"]], ["fsd", "heat", "fuel"],
+                         "danger first, then by time (the flag is read now, after the heat)")
+        al = flowfacts.alerts_from(st, evs, 0, now + 60, parse_ts).facts(4)
+        self.assertEqual(sorted(al), ["fsd"], "flag gone, heat 60 s old: only the FSD stays")
 
 
 class TestFuelState(unittest.TestCase):

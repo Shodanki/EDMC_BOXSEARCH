@@ -43,7 +43,9 @@ EVENTS = frozenset({
     "FSDJump", "Location", "CarrierJump", "FSSDiscoveryScan", "FSSAllBodiesFound", "Scan",
     "SAAScanComplete", "SAASignalsFound", "FSSBodySignals", "ScanOrganic", "ApproachBody", "Touchdown",
     "FSDTarget", "NavRoute", "NavRouteClear", "Docked", "Undocked", "ProspectedAsteroid", "MiningRefined",
-    "Cargo", "Loadout", "StartUp", "LoadGame"})
+    "Cargo", "Loadout", "StartUp", "LoadGame",
+    # E1: the emergencies
+    "HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died", "Resurrect"})
 MINING_RECENT_S = 600.0          # prospected within this: mining mode
 
 RESULT: Optional[Dict[str, Any]] = None      # the last list built
@@ -105,6 +107,7 @@ class Notes:
 
 
 NOTES = Notes()
+ALERTS = systasks.Alerts()          # E1: the emergencies (journal + Status.json)
 
 
 def panel_on() -> bool:
@@ -140,6 +143,7 @@ def journal(ev: str, entry: Dict[str, Any]) -> None:
     """A journal event (main thread, after it is stored). Never raises."""
     try:
         NOTES.feed(ev, entry)
+        ALERTS.feed(ev, entry, time.time())
         if ev in EVENTS and (panel_on() or overlay_on()):
             request()
     except Exception:
@@ -147,8 +151,17 @@ def journal(ev: str, entry: Dict[str, Any]) -> None:
 
 
 def dashboard(entry: Dict[str, Any]) -> None:
-    """Status.json (main thread). Kept for the emergency lists (E1)."""
-    return None
+    """Status.json (main thread): low fuel and overheating open an emergency
+    list (E1); the heat list closes 60 s after the last heat message - Status
+    comes every few seconds in flight, so it is checked here. Never raises."""
+    try:
+        now = time.time()
+        changed = ALERTS.status((entry or {}).get("Flags"), now)
+        changed = ALERTS.expired(now) or changed
+        if changed and (panel_on() or overlay_on()):
+            request()
+    except Exception:
+        logger.debug("tasks | dashboard failed", exc_info=True)
 
 
 def request() -> None:
@@ -167,7 +180,7 @@ def _worker() -> None:
     global RESULT, _busy, _again
     while True:
         try:
-            RESULT = systasks.build(gather())
+            RESULT = systasks.build(gather(), time.time())
         except Exception:
             logger.exception("tasks | could not build the list")
         with _lock:
@@ -257,7 +270,16 @@ def gather() -> Dict[str, Any]:
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
+    facts["alerts"] = ALERTS.facts(_jumps_left())
     return facts
+
+
+def _jumps_left() -> Optional[int]:
+    """Full-range jumps the tank still holds (deepspace.FuelState), or None."""
+    try:
+        return ST.fuel.jumps_left
+    except Exception:
+        return None
 
 
 def mining_facts(mine: Any, notes: "Notes", carrier: bool) -> Dict[str, Any]:
@@ -367,4 +389,4 @@ def settings_changed() -> None:
 
 
 __all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines",
-           "planet_facts", "stop_facts", "jump_facts", "settings_changed", "NOTES", "Notes"]
+           "planet_facts", "stop_facts", "jump_facts", "settings_changed", "NOTES", "Notes", "ALERTS"]

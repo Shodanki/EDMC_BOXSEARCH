@@ -37,7 +37,13 @@ an error):
     jump     {name, ly, star_class, scoop, why, source}
     mining   {hotspot, at_ring, prospected, best, cargo, capacity, tritium}
     session  {systems, ly, minutes}
+    alerts   Alerts.facts(): {fuel, heat, hull, fsd, loss} - the emergencies (E1)
     docked, mining_recent, profile {mode, fss, dss, ...}
+
+E1 (KONZEPT §12): an emergency puts a short list (NN, after Boeing's
+non-normal checklists) in front of the normal one; the normal list folds
+into its strip and stays. When the emergency is over the list closes by
+itself. The lines are hints for the commander - nothing goes to the game.
 """
 
 from __future__ import annotations
@@ -106,7 +112,40 @@ MSG = {
     "why_planet": "planet",
     "sel": "{n} selected",
     "cand": "{n} cand.",
+    # E1: the emergency lists
+    "nn_fuel": "FUEL LOW",
+    "nn_heat": "HEAT",
+    "nn_hull": "HULL DAMAGED",
+    "nn_fsd": "FSD DAMAGED",
+    "nn_loss": "SHIP LOST",
+    "fuel_jumps": "{n} full-range jumps left",
+    "fuel_below_one": "Less fuel than one full jump",
+    "fuel_scoop_at": "Scoop star: {name} · {ly} ly",
+    "fuel_scoop_any": "Scoop at a KGBFOAM star",
+    "heat_damage": "Heat damage taken",
+    "heat_warning": "The ship is overheating",
+    "heat_distance": "More distance to the star cools the ship",
+    "heat_scooping": "Scooping: throttle back or stop",
+    "hull_pct": "Hull {pct} %",
+    "hull_afmu": "AFMU on board: it repairs modules, not the hull",
+    "hull_no_afmu": "No AFMU on board",
+    "hull_carrier": "Own carrier {ly} ly away",
+    "hull_repair": "A station or carrier repairs the hull",
+    "fsd_hit": "The jet cone damaged the FSD",
+    "fsd_check": "Check the FSD in the modules panel",
+    "fsd_synth": "Synthesis FSD injection: FIS › VEHICLE",
+    "loss_unsold": "Unsold data lost: {cr} cr",
+    "loss_where": "LOSSES in the FIS lists what was lost",
+    "chip_hull": "Hull {pct} %",
 }
+
+HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
+HEAT_CLOSE_S = 60.0                 # the heat list closes this long after the last heat message
+NN_KEYS = ("fuel", "heat", "hull", "fsd", "loss")
+# the levels of FIS hazards.LEVEL: HullDamage, JetConeDamage, Died danger; heat warn.
+# Fuel is danger when not even one full jump is left.
+NN_LEVEL = {"heat": "warn", "hull": "danger", "fsd": "danger", "loss": "danger"}
+LEVEL_RANK = {"danger": 0, "warn": 1}
 
 
 def msg(key: str, **args: Any) -> Dict[str, Any]:
@@ -314,6 +353,182 @@ def mining_steps(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# E1: the emergencies, folded from the journal and Status.json
+# ---------------------------------------------------------------------------
+
+FLAG_LOW_FUEL = 1 << 19
+FLAG_OVERHEATING = 1 << 20
+FLAG_SCOOPING = 1 << 11
+
+
+class Alerts:
+    """The emergencies as the journal tells them - the plugin feeds it event
+    by event, the FIS replays its archive since the last LoadGame into a new
+    one; both hand facts() to build()."""
+
+    def __init__(self) -> None:
+        self.low_fuel = False
+        self.fuel_t: Optional[float] = None
+        self.scooping = False
+        self.heat_t: Optional[float] = None
+        self.heat_damage = False
+        self.hull: Optional[float] = None       # Health 0..1 below HULL_LOW, until repaired
+        self.hull_jumped = False
+        self.hull_t: Optional[float] = None
+        self.fsd_t: Optional[float] = None
+        self.loss_t: Optional[float] = None
+
+    def feed(self, ev: str, e: Dict[str, Any], t: float) -> bool:
+        """One journal event at time t; True when an emergency changed."""
+        before = self._sig()
+        if ev in ("HeatWarning", "HeatDamage"):
+            self.heat_t = t
+            self.heat_damage = self.heat_damage or ev == "HeatDamage"
+        elif ev == "HullDamage":
+            self._hull(e, t)
+        elif ev in ("Repair", "RepairAll"):
+            items = [str(i).lower() for i in (e.get("Items") or [e.get("Item")])]
+            if ev == "RepairAll" or "hull" in items or "all" in items:
+                self.hull, self.hull_jumped = None, False
+        elif ev == "JetConeDamage":
+            self.fsd_t = t
+        elif ev in ("FSDJump", "CarrierJump"):
+            self.fsd_t = None
+            self.hull_jumped = self.hull is not None
+        elif ev == "Died":
+            self.__init__()                         # a new ship: its damage is gone
+            self.loss_t = t
+        elif ev in ("LoadGame", "Location", "Resurrect") and self.loss_t is not None and t > self.loss_t:
+            self.loss_t = None                      # E6 keeps it in the debrief
+        return self._sig() != before
+
+    def _hull(self, e: Dict[str, Any], t: float) -> None:
+        if not e.get("PlayerPilot", True) or e.get("Fighter"):
+            return                                  # cockpitinfo: the own ship only
+        try:
+            h = float(e.get("Health"))
+        except (TypeError, ValueError):
+            return
+        if h < HULL_LOW:
+            if self.hull is None:
+                self.hull_t = t
+            self.hull, self.hull_jumped = h, False
+
+    def status(self, flags: Any, t: float) -> bool:
+        """Status.json's flags; True when an emergency changed."""
+        try:
+            f = int(flags or 0)
+        except (TypeError, ValueError):
+            return False
+        before = self._sig()
+        low = bool(f & FLAG_LOW_FUEL)
+        if low and not self.low_fuel:
+            self.fuel_t = t
+        self.low_fuel, self.scooping = low, bool(f & FLAG_SCOOPING)
+        if f & FLAG_OVERHEATING:
+            self.heat_t = t
+        return self._sig() != before
+
+    def _sig(self) -> Tuple[Any, ...]:
+        return (self.low_fuel, self.heat_t is not None, self.heat_damage, self.hull, self.hull_jumped,
+                self.fsd_t, self.loss_t)
+
+    def expired(self, now: float) -> bool:
+        """True once the heat list should close (no heat message for HEAT_CLOSE_S)."""
+        if self.heat_t is not None and now - self.heat_t >= HEAT_CLOSE_S:
+            self.heat_t, self.heat_damage = None, False
+            return True
+        return False
+
+    def facts(self, jumps_left: Any = None) -> Dict[str, Any]:
+        """The facts["alerts"] of build()."""
+        out: Dict[str, Any] = {}
+        n = _n(jumps_left)
+        if self.low_fuel or (n is not None and n < 1):
+            out["fuel"] = {"low": True, "jumps_left": n, "at": self.fuel_t if self.low_fuel else None}
+        if self.heat_t is not None:
+            out["heat"] = {"at": self.heat_t, "damage": self.heat_damage, "scooping": self.scooping}
+        if self.hull is not None:
+            out["hull"] = {"health": self.hull, "jumped": self.hull_jumped, "at": self.hull_t}
+        if self.fsd_t is not None:
+            out["fsd"] = {"at": self.fsd_t}
+        if self.loss_t is not None:
+            out["loss"] = {"at": self.loss_t}
+        return out
+
+
+def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    n = _n(a.get("jumps_left"))
+    items = [msg("fuel_below_one") if n is not None and n < 1 else
+             msg("fuel_jumps", n=n) if n is not None else msg("fuel_scoop_any")]
+    sc = a.get("scoop") if isinstance(a.get("scoop"), dict) else None
+    if sc and sc.get("name"):
+        items.append(msg("fuel_scoop_at", name=sc["name"], ly=_ly(sc.get("ly"))))
+    elif n is not None:
+        items.append(msg("fuel_scoop_any"))
+    return ("danger" if n is not None and n < 1 else "warn"), items
+
+
+def _nn_heat(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    items = [msg("heat_damage" if a.get("damage") else "heat_warning")]
+    items.append(msg("heat_scooping") if a.get("scooping") else msg("heat_distance"))
+    return NN_LEVEL["heat"], items
+
+
+def _nn_hull(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    try:
+        pct = int(round(float(a.get("health")) * 100))
+    except (TypeError, ValueError):
+        pct = 0
+    items = [msg("hull_pct", pct=pct)]
+    if a.get("afmu") is not None:
+        items.append(msg("hull_afmu") if a["afmu"] else msg("hull_no_afmu"))
+    if a.get("carrier_ly") is not None:
+        items.append(msg("hull_carrier", ly=_ly(a["carrier_ly"])))
+    else:
+        items.append(msg("hull_repair"))
+    return NN_LEVEL["hull"], items
+
+
+def _nn_fsd(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    return NN_LEVEL["fsd"], [msg("fsd_hit"), msg("fsd_check"), msg("fsd_synth")]
+
+
+def _nn_loss(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    items = []
+    if _n(a.get("unsold")):
+        items.append(msg("loss_unsold", cr="{:,.0f}".format(float(a["unsold"]))))
+    items.append(msg("loss_where"))
+    return NN_LEVEL["loss"], items
+
+
+NN_FN = {"fuel": _nn_fuel, "heat": _nn_heat, "hull": _nn_hull, "fsd": _nn_fsd, "loss": _nn_loss}
+
+
+def nn_lists(facts: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The open emergency lists, danger before warn, then the oldest first;
+    and the quiet chips (the hull after the next jump)."""
+    al = _d(facts, "alerts")
+    lists, chips = [], []
+    for i, key in enumerate(NN_KEYS):
+        a = al.get(key)
+        if not isinstance(a, dict):
+            continue
+        if key == "heat" and now is not None and a.get("at") is not None and now - _f(a["at"]) >= HEAT_CLOSE_S:
+            continue
+        if key == "hull" and a.get("jumped"):
+            chips.append({"key": "hull", "text": NN_FN["hull"](a)[1][0]})
+            continue
+        level, items = NN_FN[key](a)
+        lists.append({"key": key, "level": level, "title": msg("nn_" + key), "items": items,
+                      "at": a.get("at"), "_order": (LEVEL_RANK.get(level, 9), _f(a.get("at")), i)})
+    lists.sort(key=lambda x: x["_order"])
+    for x in lists:
+        x.pop("_order", None)
+    return lists, chips
+
+
+# ---------------------------------------------------------------------------
 # the whole list
 # ---------------------------------------------------------------------------
 
@@ -331,8 +546,15 @@ def _next(steps: List[Dict[str, Any]], mode: str) -> Optional[Dict[str, Any]]:
 
 
 def build(facts: Optional[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
-    """The task list of the current system. Never raises on odd facts."""
+    """The task list of the current system, the open emergency lists (E1)
+    in front of it. Never raises on odd facts."""
     facts = facts if isinstance(facts, dict) else {}
+    out = _build_list(facts)
+    out["nn"], out["chips"] = nn_lists(facts, now)
+    return out
+
+
+def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
     prof = profile_of(facts)
     mode = detect_mode(facts)
     sys_ = _d(facts, "system")
@@ -368,17 +590,34 @@ def _chip(s: Dict[str, Any]) -> str:
 
 
 def strip_text(res: Dict[str, Any]) -> str:
-    """'✓FSS · DSS 2/3 · Bodies 0/2 · ✓Jump' - the steps that apply."""
-    return " · ".join(_chip(s) for s in res.get("steps") or [] if s["state"] != "na")
+    """'✓FSS · DSS 2/3 · Bodies 0/2 · ✓Jump' - the steps that apply, then the
+    quiet chips ('Hull 54 %')."""
+    parts = [_chip(s) for s in res.get("steps") or [] if s["state"] != "na"]
+    parts += [render(c.get("text")) for c in res.get("chips") or []]
+    return " · ".join(parts)
+
+
+def nn_text(nn: Dict[str, Any]) -> str:
+    """'FUEL LOW – 2 full-range jumps left'."""
+    items = nn.get("items") or []
+    return render(nn.get("title")) + (" – " + render(items[0]) if items else "")
 
 
 def next_text(res: Dict[str, Any]) -> str:
-    """The next action in English."""
+    """The next action in English - while an emergency is open, its list."""
+    nn = res.get("nn") or []
+    if nn:
+        return "⚠ " + nn_text(nn[0])
     return render((res.get("next") or {}).get("text"))
 
 
 def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """The add-on block AUFGABEN: head, strip, next action (colour keys of overlay.COL)."""
+    """The add-on block AUFGABEN: head, strip, next action (colour keys of
+    overlay.COL). An open emergency list replaces it (E1): its title, its
+    items, the folded strip last while there is room."""
+    nn = res.get("nn") or []
+    if nn:
+        return _nn_overlay(nn, strip_text(res))
     head = "TASKS  %s" % (res.get("system") or "")
     out = [(head[:LINE_MAX], "head")]
     strip = strip_text(res)
@@ -390,5 +629,20 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
     return out[:OVERLAY_MAX]
 
 
-__all__ = ["build", "detect_mode", "profile_of", "strip_text", "next_text", "overlay_lines", "render",
+def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
+    first = nn[0]
+    col = "alert" if first.get("level") == "danger" else "warn"
+    title = "⚠ " + render(first.get("title"))
+    if len(nn) > 1:
+        title += "  +" + " ".join(render(x.get("title")) for x in nn[1:])
+    out = [(title[:LINE_MAX], col)]
+    for it in first.get("items") or []:
+        out.append((("· " + render(it))[:LINE_MAX], "data"))
+    if strip and len(out) < OVERLAY_MAX:
+        out.append((strip[:LINE_MAX], "dim"))
+    return out[:OVERLAY_MAX]
+
+
+__all__ = ["build", "Alerts", "nn_lists", "nn_text", "detect_mode", "profile_of", "strip_text", "next_text",
+           "overlay_lines", "render",
            "msg", "MSG", "MARK", "PROFILES", "STEP_KEYS"]

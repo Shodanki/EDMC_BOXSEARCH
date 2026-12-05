@@ -147,6 +147,91 @@ check(len(lines) <= systasks.OVERLAY_MAX and all(len(t) <= systasks.LINE_MAX for
 check(lines[0][1] == "head" and lines[-1][0].startswith("▸ DSS"), "head first, the next action last")
 check(set(c for _t, c in lines) <= {"head", "data", "warn", "alert", "dim", "new"}, "only overlay colours")
 
+print("E1: emergency lists - each trigger, and each closes by itself")
+A = systasks.Alerts
+T0 = 1000.0
+
+
+def nn_of(al, now=T0, jumps_left=None, base=None):
+    f = dict(base or sphere(fss={"honk": True, "body_count": 3, "scanned": 1}))
+    f["alerts"] = al.facts(jumps_left)
+    return systasks.build(f, now)
+
+
+a = A()
+check(nn_of(a)["nn"] == [] and nn_of(a)["chips"] == [], "no emergency: no list, no chip")
+# fuel: Status.json Flags bit 19 (the journal has no event for it)
+check(a.status(1 << 19, T0), "low-fuel flag: a change")
+r = nn_of(a, jumps_left=3)
+check([x["key"] for x in r["nn"]] == ["fuel"] and r["nn"][0]["level"] == "warn", "FUEL LOW, amber")
+check(systasks.next_text(r) == "⚠ FUEL LOW – 3 full-range jumps left", systasks.next_text(r))
+check(r["steps"] and systasks.strip_text(r).startswith("FSS"), "the normal list stays, folded into its strip")
+a.status(0, T0)
+check(nn_of(a, jumps_left=0)["nn"][0]["level"] == "danger", "less than one full jump: red even without the flag")
+check(nn_of(a, jumps_left=3)["nn"] == [], "flag gone and fuel enough: the list closes")
+f = {"alerts": {"fuel": {"low": True, "jumps_left": 2, "scoop": {"name": "Scoop Sys", "ly": 7.25}}}}
+check(systasks.render(systasks.build(f)["nn"][0]["items"][1]) == "Scoop star: Scoop Sys · 7.2 ly",
+      "the nearest scoop star when known")
+# heat: HeatWarning / HeatDamage (HeatDamage never occurred in the commander's
+# journals - synthetic, after Frontier's journal manual)
+a = A()
+a.feed("HeatWarning", {"event": "HeatWarning"}, T0)
+r = nn_of(a, now=T0 + 10)
+check(r["nn"][0]["key"] == "heat" and r["nn"][0]["level"] == "warn", "HEAT after HeatWarning")
+a.feed("HeatDamage", {"event": "HeatDamage"}, T0 + 20)
+check(systasks.render(nn_of(a, now=T0 + 30)["nn"][0]["items"][0]) == "Heat damage taken", "HeatDamage named")
+check(nn_of(a, now=T0 + 20 + systasks.HEAT_CLOSE_S)["nn"] == [], "60 s without heat: closed")
+check(a.expired(T0 + 20 + systasks.HEAT_CLOSE_S) and a.facts() == {}, "and the fold forgets it")
+a.status(1 << 20, T0 + 100)
+check(nn_of(a, now=T0 + 101)["nn"][0]["key"] == "heat", "Status flag overheating opens it too")
+# hull: HullDamage below HULL_LOW, a chip after the next jump, gone after Repair
+a = A()
+a.feed("HullDamage", {"Health": 0.8, "PlayerPilot": True}, T0)
+check(nn_of(a)["nn"] == [], "hull 80 %: above HULL_LOW, no list")
+a.feed("HullDamage", {"Health": 0.5, "PlayerPilot": False}, T0)
+check(nn_of(a)["nn"] == [], "not the own ship (PlayerPilot false): no list")
+a.feed("HullDamage", {"Health": 0.54, "PlayerPilot": True}, T0)
+r = nn_of(a)
+check(r["nn"][0]["key"] == "hull" and r["nn"][0]["level"] == "danger", "HULL DAMAGED, red")
+check(systasks.render(r["nn"][0]["items"][0]) == "Hull 54 %", "hull in percent")
+a.feed("FSDJump", {}, T0 + 60)
+r = nn_of(a)
+check(r["nn"] == [] and systasks.strip_text(r).endswith("Hull 54 %"), "after the jump: a quiet chip (%s)"
+      % systasks.strip_text(r))
+a.feed("Repair", {"Items": ["Wear", "Hull"]}, T0 + 90)
+check(nn_of(a)["chips"] == [], "Repair of the hull: gone")
+a.feed("HullDamage", {"Health": 0.3}, T0 + 100)
+a.feed("RepairAll", {}, T0 + 110)
+check(a.facts() == {}, "RepairAll: gone")
+# FSD: JetConeDamage (never occurred - synthetic, after Frontier's manual)
+a = A()
+a.feed("JetConeDamage", {"event": "JetConeDamage", "Module": "$int_hyperdrive_size5_class5_name;"}, T0)
+check(nn_of(a)["nn"][0]["key"] == "fsd", "FSD DAMAGED after JetConeDamage")
+a.feed("FSDJump", {}, T0 + 30)
+check(nn_of(a)["nn"] == [], "the next jump closes it")
+# loss: Died, closed by the next Location / LoadGame
+a = A()
+a.feed("HullDamage", {"Health": 0.2}, T0)
+a.feed("Died", {}, T0 + 5)
+r = nn_of(a)
+check([x["key"] for x in r["nn"]] == ["loss"], "SHIP LOST; the old ship's damage is gone")
+a.feed("Resurrect", {"Option": "rejoin"}, T0 + 60)
+check(nn_of(a)["nn"] == [], "Resurrect closes it")
+# priority: danger before warn, then the oldest first
+a = A()
+a.feed("HeatWarning", {}, T0)
+a.feed("JetConeDamage", {}, T0 + 2)
+a.feed("HullDamage", {"Health": 0.4}, T0 + 1)
+r = nn_of(a, now=T0 + 3)
+check([x["key"] for x in r["nn"]] == ["hull", "fsd", "heat"], "danger first, then by time (%s)"
+      % [x["key"] for x in r["nn"]])
+lines = systasks.overlay_lines(r)
+check(lines[0] == ("⚠ HULL DAMAGED  +FSD DAMAGED HEAT", "alert"), "overlay: the list replaces TASKS (%s)" % (lines[0],))
+check(len(lines) <= systasks.OVERLAY_MAX and all(len(t) <= systasks.LINE_MAX for t, _c in lines),
+      "at most 4 lines of 44 characters")
+r = nn_of(a, now=T0 + 3, base={"docked": True})
+check(r["mode"] == "bubble" and r["nn"], "an emergency shows in the bubble too")
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
@@ -157,9 +242,20 @@ def walk(m):
 
 
 for f in (sphere(), sphere(fss={"honk": True, "body_count": 3, "scanned": 1}), {"docked": True},
-          {"mining_recent": True, "mining": {"capacity": 10}}):
+          {"mining_recent": True, "mining": {"capacity": 10}},
+          {"alerts": {"fuel": {"low": True, "jumps_left": 2, "scoop": {"name": "S", "ly": 3}},
+                      "heat": {"at": 1, "damage": True, "scooping": True}, "fsd": {"at": 1},
+                      "hull": {"health": 0.5, "afmu": True, "carrier_ly": 40}, "loss": {"at": 1, "unsold": 5e6}}},
+          {"alerts": {"fuel": {"low": True}, "heat": {"at": 1}, "hull": {"health": 0.5, "afmu": False}}},
+          {"alerts": {"hull": {"health": 0.5, "jumped": True}}}):
     rr = systasks.build(f)
     walk(rr["next"]["text"])
+    for x in rr["nn"]:
+        walk(x["title"])
+        for it in x["items"]:
+            walk(it)
+    for c in rr["chips"]:
+        walk(c["text"])
     for s in rr["steps"]:
         for k in ("label", "detail", "act"):
             walk(s.get(k))
@@ -172,11 +268,16 @@ bad = 0
 for i in range(600):
     f = {}
     for k in ("system", "sphere", "fss", "dss", "panel", "bodies", "jump", "mining", "session", "profile",
-              "docked", "mining_recent"):
+              "docked", "mining_recent", "alerts"):
         if rnd.random() < 0.6:
             f[k] = rnd.choice(junk)
     if rnd.random() < 0.5:
         f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk)}]}
+    if rnd.random() < 0.4:
+        f["alerts"] = {k: rnd.choice(junk + [{"at": rnd.choice(junk), "health": rnd.choice(junk),
+                                              "jumps_left": rnd.choice(junk), "scoop": rnd.choice(junk),
+                                              "unsold": rnd.choice(junk), "jumped": rnd.choice(junk)}])
+                       for k in systasks.NN_KEYS if rnd.random() < 0.5}
     if rnd.random() < 0.5:
         f["fss"] = {"honk": rnd.choice(junk), "body_count": rnd.choice(junk), "scanned": rnd.choice(junk)}
     try:

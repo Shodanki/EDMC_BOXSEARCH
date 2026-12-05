@@ -152,11 +152,38 @@ def mining(prospect: Dict[str, Any], hold: Optional[Dict[str, Any]], carrier: bo
             "tritium": carrier and key == "tritium"}
 
 
+ALERT_EVENTS = ("HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died",
+                "Resurrect", "FSDJump", "CarrierJump", "Location", "LoadGame")
+
+
+def alerts_from(st: Any, events: List[Dict[str, Any]], flags: Any, now: float, parse_ts: Any) -> Any:
+    """E1: the plugin's fold (systasks.Alerts) over this session's journal
+    (since the last LoadGame), then Status.json's flags - the same lists the
+    plugin shows."""
+    al = st.Alerts()
+    evs = events or []
+    start = 0
+    for i in range(len(evs) - 1, -1, -1):
+        if evs[i].get("event") == "LoadGame":
+            start = i
+            break
+    for e in evs[start:]:
+        ev = e.get("event")
+        if ev in ALERT_EVENTS:
+            t = parse_ts(e.get("timestamp"))
+            al.feed(ev, e, now if t is None else t)
+    if flags is not None:
+        al.status(flags, now)
+    al.expired(now)
+    return al
+
+
 def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]],
                 survey: Optional[Dict[str, Any]] = None, settings: Optional[Dict[str, Any]] = None,
                 sweep: Optional[Dict[str, Any]] = None, pos_of: Any = None,
                 session: Optional[Dict[str, Any]] = None,
-                mine: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                mine: Optional[Dict[str, Any]] = None,
+                alerts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -170,6 +197,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         "jump": jump(live, cur.get("pos"), pos_of),
         "panel": panel(live, sweep),
         "session": session or {},
+        "alerts": alerts or {},
     }
     if mine:
         facts["mining"] = mine
@@ -181,4 +209,4 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
     return facts
 
 
-__all__ = ["build_facts", "plugin_settings", "planets", "stops", "fss", "jump", "panel", "SETTING_KEYS"]
+__all__ = ["build_facts", "alerts_from", "plugin_settings", "planets", "stops", "fss", "jump", "panel", "SETTING_KEYS"]

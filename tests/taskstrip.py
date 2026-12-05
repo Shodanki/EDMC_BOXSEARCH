@@ -220,6 +220,35 @@ for pos in overlay.POSITIONS:
         apart = tasks[1] <= info[0] or tasks[0] >= info[1]
         check(tx == ix != own_x and apart and 0 <= tasks[0] and tasks[1] <= 960,
               "%s/%s: beside the route blocks, clear of the situation column %s %s" % (pos, size, tasks, info))
+
+print("E1: an emergency list in front of the normal list")
+cfg[state.CFG["flow_panel"]] = True
+ev({"event": "HullDamage", "Health": 0.54, "PlayerPilot": True}, 9)
+got = client.shown("tasks")
+colour = [c for mid, text, c, _x, _y in client.sent if text == got[0][0]][-1]
+check(got[0][0] == "⚠ HULL DAMAGED" and colour == overlay.COL["alert"],
+      "overlay: the list replaces TASKS, red (%s %s)" % (got[0][0], colour))
+check(got[1][0] == "· Hull 54 %", "its first item (%s)" % (got[1][0],))
+t, n = lines()
+check(n == "Next   ⚠ HULL DAMAGED – Hull 54 %", "panel: the Next line names it (%s)" % n)
+check(t is not None and t.startswith("Tasks  ✓FSS"), "the normal list stays, folded into its strip (%s)" % t)
+ev({"event": "FSDJump", "StarSystem": "Test Sys", "SystemAddress": 99, "StarPos": [1.0, 2.0, 3.0],
+    "JumpDist": 4.0, "Population": 0}, 10)
+t, n = lines()
+check(t.endswith("Hull 54 %") and not n.startswith("Next   ⚠"), "after the jump: a quiet chip (%s / %s)" % (t, n))
+ev({"event": "RepairAll", "Cost": 1000}, 11)
+check(not lines()[0].endswith("Hull 54 %"), "repaired: gone")
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": (1 << 19) | (1 << 24), "GuiFocus": 0})
+check(lines()[1].startswith("Next   ⚠ FUEL LOW"), "Status flag low fuel: FUEL LOW (%s)" % lines()[1])
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 1 << 24, "GuiFocus": 0})
+check(not lines()[1].startswith("Next   ⚠"), "flag gone: closed (%s)" % lines()[1])
+ev({"event": "HeatWarning"}, 12)
+check(lines()[1].startswith("Next   ⚠ HEAT"), "HeatWarning: HEAT (%s)" % lines()[1])
+taskstrip.ALERTS.heat_t -= taskstrip.systasks.HEAT_CLOSE_S
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 1 << 24, "GuiFocus": 0})
+check(not lines()[1].startswith("Next   ⚠"), "60 s later, at the next Status: closed by itself (%s)" % lines()[1])
+cfg[state.CFG["flow_panel"]] = False
+
 cfg[state.CFG["flow_overlay"]] = False
 taskstrip.settings_changed()
 check(client.shown("tasks") == [], "switched off: the block is blanked")

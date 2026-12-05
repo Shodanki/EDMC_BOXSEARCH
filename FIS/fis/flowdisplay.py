@@ -70,7 +70,7 @@ def _pos_reader(db: Any) -> Any:
     return pos_of
 
 
-def gather(app: Any, settings: Dict[str, Any]) -> Dict[str, Any]:
+def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The facts of the current system from the records the FIS serves."""
     from . import panelsweep
     live = app.live_state()
@@ -91,7 +91,48 @@ def gather(app: Any, settings: Dict[str, Any]) -> Dict[str, Any]:
         sweep = None
     evs = _events(app)
     return flowfacts.build_facts(sysrec, live, survey, settings, sweep, _pos_reader(app.db),
-                                 session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey))
+                                 session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey),
+                                 alerts=_alerts(app, live, evs, ship or {}))
+
+
+def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> Dict[str, Any]:
+    """E1: the open emergencies, with what the FIS knows besides - the nearest
+    scoop star (SG2) for fuel, the AFMU (Loadout) and the own carrier for the
+    hull. Those lookups run only while such a list is open."""
+    from .live import parse_ts
+    st = app.model.plugin().systasks
+    now = time.time()
+    al = flowfacts.alerts_from(st, evs, (live.get("status") or {}).get("flags"), now, parse_ts)
+    out = al.facts(((ship or {}).get("fuel") or {}).get("jumps_left"))
+    if "fuel" in out:
+        out["fuel"]["scoop"] = _scoop(app, live)
+    if "hull" in out:
+        out["hull"].update(_hull_help(app, live))
+    return out
+
+
+def _scoop(app: Any, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    try:
+        from .fuelsafety import fuel_safety
+        near = fuel_safety(app.db, live).get("near")
+    except Exception:
+        return None
+    return {"name": near["name"], "ly": near.get("dist")} if near else None
+
+
+def _hull_help(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    try:
+        from . import emergency
+        lo = live.get("loadout") or app.archive.current_loadout() or {}
+        if lo:
+            out["afmu"] = bool(emergency.afmu(lo).get("have"))
+        cpos, here = emergency._own_carrier(app.db), (live.get("system") or {}).get("pos")
+        if cpos and here:
+            out["carrier_ly"] = flowfacts._dist(cpos, here)
+    except Exception:
+        pass
+    return out
 
 
 def _events(app: Any) -> list:
@@ -126,13 +167,13 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
                            "enabled": bool(app.cfg.displays), "settings": settings}
     if st is None or not out["enabled"]:
         return out
-    facts = gather(app, settings)
-    res = st.build(facts, now)
     live = app.live_state()
     try:
         ship = app.model.build_ship(live)
     except Exception:
         ship = {}
+    facts = gather(app, settings, ship)
+    res = st.build(facts, now)
     out["system"] = res.get("system")
     out["tasks"] = res
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live), page_fuel(ship)]

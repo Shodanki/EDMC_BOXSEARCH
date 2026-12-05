@@ -1790,6 +1790,16 @@ button.btn-primary:disabled {
 .disp-empty { font-size: 1.2em; margin: auto; }
 .disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
 body.solo .disp-view { min-height: 100vh; }
+/* E1: an emergency list in front of the normal one (which folds, smaller) */
+.disp-nn { border: 1px solid var(--amber); border-left-width: 4px; padding: .5em .8em; }
+.disp-nn-danger { border-color: var(--red); }
+.disp-nn-title { font-size: 1.5em; letter-spacing: .08em; color: var(--amber); }
+.disp-nn-danger .disp-nn-title { color: var(--red); }
+.disp-nn-item { font-size: 1.2em; color: var(--text); margin-top: .2em; }
+.disp-folded .disp-row { font-size: 1em; }
+.disp-folded .disp-det { display: none; }
+.disp-chips { display: flex; flex-wrap: wrap; gap: .5em; }
+.disp-chip { border: 1px solid var(--line-dim); padding: .1em .6em; color: var(--amber); font-size: 1.05em; }
 
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text

@@ -31,6 +31,15 @@ export const TEMPLATES = [
   N_("Hold full – back to the carrier or a market"), N_("Free flight – no task here"),
   N_("Free flight – no task here · today: {n} systems, {ly} ly"), N_("terraformable"), N_("valuable"),
   N_("bio {n}"), N_("undiscovered"), N_("planet"), N_("{n} selected"), N_("{n} cand."),
+  // E1: the emergency lists
+  N_("FUEL LOW"), N_("HEAT"), N_("HULL DAMAGED"), N_("FSD DAMAGED"), N_("SHIP LOST"),
+  N_("{n} full-range jumps left"), N_("Less fuel than one full jump"), N_("Scoop star: {name} · {ly} ly"),
+  N_("Scoop at a KGBFOAM star"), N_("Heat damage taken"), N_("The ship is overheating"),
+  N_("More distance to the star cools the ship"), N_("Scooping: throttle back or stop"), N_("Hull {pct} %"),
+  N_("AFMU on board: it repairs modules, not the hull"), N_("No AFMU on board"), N_("Own carrier {ly} ly away"),
+  N_("A station or carrier repairs the hull"), N_("The jet cone damaged the FSD"),
+  N_("Check the FSD in the modules panel"), N_("Synthesis FSD injection: FIS › VEHICLE"),
+  N_("Unsold data lost: {cr} cr"), N_("LOSSES in the FIS lists what was lost"),
 ];
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY") };
@@ -100,6 +109,14 @@ function body(id, page) {
   return el("div");
 }
 
+// E1: an open emergency list stands in front of the normal one, which folds
+// (smaller) and stays; danger red, warn amber - the only place a task is red
+function nnBlock(nn) {
+  return el("div", { class: "disp-nn disp-nn-" + (nn.level === "danger" ? "danger" : "warn") },
+    el("div", { class: "disp-nn-title", text: "⚠ " + tm(nn.title) }),
+    (nn.items || []).map((it) => el("div", { class: "disp-nn-item", text: "· " + tm(it) })));
+}
+
 function tasksPage(r) {
   const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state },
     el("span", { class: "disp-mark", text: MARK[s.state] || "○" }),
@@ -108,9 +125,13 @@ function tasksPage(r) {
     el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
     s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null));
   const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
-  return el("div", { class: "disp-tasks" },
+  const nn = r.nn || [];
+  const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip", text: tm(c.text) }));
+  return el("div", { class: "disp-tasks" + (nn.length ? " disp-folded" : "") },
+    nn.map(nnBlock),
     el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
-    rows.length ? el("div", { class: "disp-list" }, rows) : null, next);
+    rows.length ? el("div", { class: "disp-list" }, rows) : null,
+    chips.length ? el("div", { class: "disp-chips" }, chips) : null, nn.length ? null : next);
 }
 
 function jumpPage(j) {
