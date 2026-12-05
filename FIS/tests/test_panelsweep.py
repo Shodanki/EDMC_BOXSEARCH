@@ -63,6 +63,8 @@ class TestBuild(unittest.TestCase):
         for e in _region_events():
             lt.feed(e)
         live = lt.snapshot()
+        self.assertEqual(panelsweep.build(live, FakeDB({})), {"active": False})   # WF3: picks alone - off
+        live["wayfinder"] = {"active": True}                                     # switched on in GALAXY
         last = {"ts": 1.0, "system": "Here", "selected": 5, "ruled_out": 3, "closed": 2, "range": 20.0}
         b = panelsweep.build(live, FakeDB({"panel_range_seen": "19.40", "panel_sweep_last": json.dumps(last)}))
         self.assertTrue(b["active"])
@@ -115,7 +117,22 @@ class TestEndpoint(_Base):
             e.close()
             return e.code, None
 
+    def _switch(self, body, headers=None):
+        req = urllib.request.Request(self.base + "/api/wayfinder", data=json.dumps(body).encode(),
+                                     headers=dict({"Content-Type": "application/json"}, **(headers or {})),
+                                     method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            e.close()
+            return e.code, None
+
     def test_close(self):
+        # WF3: the sweep is offered while WAYFINDER is on - switched on in GALAXY
+        self.assertEqual(self._switch({"action": "on", "goal": {"kind": "region"}})[0], 403)   # not the page
+        code, st = self._switch({"action": "on", "goal": {"kind": "region"}}, {"X-FIS-Settings": "1"})
+        self.assertEqual((code, st["active"]), (200, True))
         path = os.path.join(self.tmp, panelsweep.FILE_NAME)
         self.assertEqual(self._post()[0], 403)                          # not from the FIS page
         self.assertFalse(os.path.exists(path))

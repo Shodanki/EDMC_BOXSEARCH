@@ -26,6 +26,7 @@ from . import lifesupport
 from . import rebuywarn
 from . import fuelguard
 from . import wayfinderlive
+from . import wayfindermode
 from . import panelsweep
 from . import oneway
 from . import miningstat
@@ -80,6 +81,7 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         _system_time(ev)
         _fuel_on_jump(ev, entry)
         wayfinderlive.note_event(ev, entry)     # WAYFINDER: panel selections without a route
+        _wayfinder_goal(ev, entry)              # WF3: the goal reached switches WAYFINDER off
         handler = _HANDLERS.get(ev)
         if handler is not None:
             handler(ev, entry, cmdr, state)
@@ -723,6 +725,7 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
         journalgap.status_tick()             # 4.12.1: EDMC quiet, the journal not?
         panelsweep.check_fis_file()          # WF2: "panel checked" from the FIS
+        _wayfinder_mode()                    # WF3: the FIS's WAYFINDER switch
         _mining_overlay()                    # rate and ages move on; at most every 5 s
     except Exception:
         logger.debug("mining overlay failed", exc_info=True)
@@ -759,6 +762,47 @@ def _life_lines(entry: Dict[str, Any], now: float) -> List[Any]:
     return lifesupport.overlay_lines(verdict)
 
 
+def _wayfinder_mode() -> None:
+    """WF3, main thread at Status.json updates: the FIS's WAYFINDER switch
+    (one stat; the file is read only when it changed)."""
+    if ST.db is None:
+        return
+    with ST.lock:
+        got = wayfindermode.check_file(ST.db, ST.cmdr)
+    if got is True:
+        g = wayfindermode.MODE.state.get("goal") or {}
+        logger.info("wayfinder | on (FIS), goal %s %s", g.get("kind"), g.get("name") or "")
+        panel._set_status("WAYFINDER on - goal %s" % (g.get("name") or "out of the region"))
+        fuelguard.request()                  # the NAV panel's range for the fuel stop
+    elif got is False:
+        _wayfinder_off("off (FIS)")
+
+
+def _wayfinder_goal(ev: str, entry: Dict[str, Any]) -> None:
+    """WF3, every journal event: arriving at the goal switches WAYFINDER off."""
+    if not wayfindermode.active() or ST.db is None:
+        return
+    with ST.lock:
+        done = wayfindermode.on_event(ev, entry, ST.db)
+    if done:
+        _wayfinder_off("goal reached")
+
+
+def _wayfinder_off(why: str) -> None:
+    """WF3: WAYFINDER went off - its overlay lines go at once, the ranges are
+    the normal ones again."""
+    wayfinderlive.WAY.clear()
+    logger.info("wayfinder | %s", why)
+    ov = getattr(ST, "overlay", None)
+    if ov is not None:
+        try:
+            ov.clear("brief")                # the briefing with WAYFINDER's lines
+        except Exception:
+            logger.debug("overlay clear failed", exc_info=True)
+    panel._set_status("WAYFINDER off - %s" % why)
+    fuelguard.request()                      # the fuel stop with the normal range
+
+
 def _state_overlay(entry: Dict[str, Any]) -> None:
     """The left line: out of supercruise gear, lights, hardpoints still out
     in the ship, SRV or Nomad (shipstate, setting "overlay_state"); on foot
@@ -779,6 +823,8 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
             lines = _SUIT.feed(time.time(), entry.get("Flags2"), entry.get("Health"), entry.get("Temperature"))
         if not lines and ov.enabled and cfg_bool(CFG["overlay_state"], True):
             lines = shipstate.reminder_lines(entry.get("Flags"), _VEHICLE.kind)
+        if not lines and ov.enabled:                 # WF3: WAYFINDER on / goal reached / hint
+            lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked, panelsweep.panel_ly())
         rebuy = _REBUY.lines(entry)                  # always fed: Balance is live
         if not lines and ov.enabled and cfg_bool(CFG["overlay_rebuy"], False):
             lines = rebuy

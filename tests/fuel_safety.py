@@ -137,7 +137,7 @@ def stop_and_overlay():
 def wiring():
     j = read("journal.py")
     assert "fuelguard.lines(entry.get(\"Flags\"))" in j, "the overlay's left line asks the fuel watch"
-    assert j.count("fuelguard.request()") == 2, "after a jump/location and a new loadout"
+    assert j.count("fuelguard.request()") == 4, "after a jump/location, a new loadout, WAYFINDER on and off"
     assert "fuelguard.stop_target()" in read("survey.py"), "the fuel stop comes first as flight target"
     pn = read("panel.py")
     assert "command=fuelguard.copy_scoop" in pn, "the scoop button copies, nothing else"

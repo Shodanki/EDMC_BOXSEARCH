@@ -109,8 +109,10 @@ jobs:
         run: python tests/edd_stars.py
       - name: WAYFINDER - hops through the NAVIGATION panel <= 20 ly, rating a selection (NH2, 5.2.0)
         run: python tests/wayfinder.py
-      - name: WAYFINDER live - region from panel selections, rating by id64, next pick, overlay (NH2, 5.2.0)
+      - name: WAYFINDER live - picks without a route (hint), rating by id64, next pick, overlay (NH2, 5.2.0)
         run: python tests/wayfinder_live.py
+      - name: WAYFINDER switch - only in the FIS, off by default, per commander; manual off and auto-off at the goal (WF3, 5.2.0)
+        run: python tests/wayfinder_mode.py
       - name: NAV panel sweep - a selection proves a system, unselected whole boxels inside the range are absent (WF2, 5.2.0)
         run: python tests/panel_sweep.py
       - name: learnt existence model - slot tests, not-there, sweeps, EDSM per mass code and region; replay of a sweep (LN1, 5.2.0)

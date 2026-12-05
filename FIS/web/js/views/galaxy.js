@@ -14,10 +14,10 @@
 // CDN is not reachable the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
-import { getJSON } from "../api.js";
+import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { oneWayText, hopReason } from "./briefing.js";
+import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
@@ -249,13 +249,15 @@ function head() {
 
 export async function update(ctx, reason) {
   if (!root) return;
+  gctx = ctx;
   if (reason !== "show" && reason !== "data" && data) return;
   const qs = new URLSearchParams();
   if (days) qs.set("days", String(days));
   if (mc !== "") qs.set("mc", mc);
   const before = data && data.you ? data.you.id : null;
   try { data = await getJSON("/api/galaxy?" + qs.toString()); } catch (e) { data = null; }
-  try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }      // NH1: from the new position
+  try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+  try { way = await getJSON("/api/wayfinder"); } catch (e) { way = null; }      // WF3
   if (data && g3) g3.setData(data, on);
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
@@ -514,6 +516,62 @@ function label(p) {
 }
 
 // ------------------------------------------------------------ side panel
+// WF3 (5.2.0, user 05.12.): WAYFINDER only by choice - choose a goal (the
+// focus on the map, the own carrier, or out of the region), switch it on;
+// it drives the overlay lines, NEXT HOP, the fuel stop and the panel sweep,
+// and goes off by hand or by itself at the goal. Picks without a route only
+// give a hint here. Nothing goes to the game.
+let way = null, gctx = null;
+async function setWayfinder(body, btn, msg) {
+  btn.disabled = true;
+  try {
+    way = await postJSON("/api/wayfinder", body);
+    try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+    try { way = await getJSON("/api/wayfinder"); } catch (e) { /* keep the answer */ }
+    renderSide();
+    if (gctx) gctx.refresh("ship");               // the header shows WAYFINDER at once
+  } catch (e) {
+    msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+    btn.disabled = false;
+  }
+}
+function focusGoal(f) {
+  return { kind: f.kind === "carrier" ? "carrier" : "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] };
+}
+function wayFrame() {
+  const msg = el("span", { class: "c-dim small" });
+  const parts = [];
+  if (way.active) {
+    const g = way.goal || {};
+    const goal = g.kind === "region" ? t("out of the region") : (g.name || "?");
+    const r = hop && hop.range_ly ? fmt(hop.range_ly, 1) : "20";
+    parts.push(el("div", { class: "c-amber", text: t("ON · goal {g} · NAV panel up to {r} ly", { g: goal, r }) }));
+    const off = el("button", { text: t("Deactivate Wayfinder navigation") });
+    off.onclick = () => setWayfinder({ action: "off" }, off, msg);
+    parts.push(el("div", { class: "row-btns" }, off, msg));
+    if (way.panel_sweep && way.panel_sweep.active) parts.push(...panelSweepParts(way.panel_sweep));
+  } else {
+    if (way.note === "reached") parts.push(el("div", { class: "c-green", text: t("Goal reached – Wayfinder off") }));
+    if (way.blocked) parts.push(el("div", { class: "c-amber", text: t("The galaxy map seems to select nothing here (picks without a route). Choose a goal and switch WAYFINDER on.") }));
+    const f = focus && !focusMe && focus.name && focus.name !== "?" ? focus : null;
+    const on = el("button", { class: "btn-primary", text: f ? t("Activate Wayfinder navigation → {n}", { n: f.name }) : t("Activate Wayfinder navigation"),
+      disabled: f ? null : true, title: f ? "" : t("choose the goal first: click a system on the map") });
+    on.onclick = () => setWayfinder({ action: "on", goal: focusGoal(f) }, on, msg);
+    const btns = [on];
+    if (data.carrier_now && (!f || f.kind !== "carrier")) {
+      const cb = el("button", { text: t("→ own carrier") });
+      cb.onclick = () => setWayfinder({ action: "on", goal: focusGoal(carrierFocus()) }, cb, msg);
+      btns.push(cb);
+    }
+    const rb = el("button", { text: t("→ out of the region") });
+    rb.onclick = () => setWayfinder({ action: "on", goal: { kind: "region" } }, rb, msg);
+    btns.push(rb);
+    parts.push(el("div", { class: "row-btns" }, ...btns, msg));
+    if (!f) parts.push(el("div", { class: "c-dim small", text: t("Goal: click a system on the map, or choose the carrier or the way out of the region.") }));
+  }
+  parts.push(el("div", { class: "c-dim small", text: t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.") }));
+  return frame("WAYFINDER", way.active ? t("on") : t("off"), parts);
+}
 // NH1 (user 19.11.): where the galaxy map plots no route (systems wrongly
 // shown as permit-locked) - the systems within one jump, best chance of a
 // find first; the name copied for the map's search (nothing goes to the game)
@@ -613,6 +671,7 @@ function renderSide() {
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats;
   if (focus) side.append(focusFrame());
+  if (way) side.append(wayFrame());                           // WF3 (5.2.0)
   if (hop && on.nexthop) side.append(hopFrame());
   side.append(bioTargetFrame());                             // BZ1 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";

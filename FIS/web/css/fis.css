@@ -272,6 +272,7 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 #tabs button[aria-selected="true"] { background: rgba(var(--cyan-rgb), .18); border-color: var(--cyan); text-shadow: var(--glow); }
 .shipbar { display: flex; gap: 18px; justify-content: flex-end; align-items: center; min-width: 0; }
 .sb-cell { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.sb-cell[hidden] { display: none; }       /* WF3: hidden header cells take no room */
 .sb-cell .k { font: 600 10px var(--font-display); letter-spacing: .14em; color: var(--dim); }
 .sb-cell .v { overflow: hidden; text-overflow: ellipsis; }
 .sb-target .v { max-width: 32ch; color: var(--amber); }

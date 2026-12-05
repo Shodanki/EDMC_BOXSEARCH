@@ -408,6 +408,10 @@ export function hopReason(h, opts = {}) {
 // candidates not selected whose whole boxel lies inside the panel range
 function panelSweepRow(p) {
   if (!p || !p.active) return null;
+  return row(t("PANEL SWEEP"), el("div", { title: t("Every selected system exists. A candidate not selected counts as absent only when its whole boxel lies 2 ly inside the panel range.") }, ...panelSweepParts(p)));
+}
+// the sweep's controls - also in GALAXY's WAYFINDER frame (WF3)
+export function panelSweepParts(p) {
   const msg = el("span", { class: "c-dim small" });
   const btn = el("button", { class: "btn-primary", text: t("Panel checked"), onclick: async () => {
     btn.disabled = true;
@@ -426,7 +430,7 @@ function panelSweepRow(p) {
   if (p.range_seen) parts.push(el("div", { class: "c-dim small", text: t("panel range seen: {r} ly", { r: fmt(p.range_seen, 1) }) }));
   if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
     { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
-  return row(t("PANEL SWEEP"), el("div", { title: t("Every selected system exists. A candidate not selected counts as absent only when its whole boxel lies 2 ly inside the panel range.") }, ...parts));
+  return parts;
 }
 
 // one rated pick: "Name 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"

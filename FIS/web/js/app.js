@@ -292,6 +292,22 @@ function renderShipBar() {
   document.getElementById("sb-focus").textContent = focus;
   renderCombat(s.combat);
   renderServer(s.server);
+  renderWayfinder(s.wayfinder);
+}
+
+// WF3 (5.2.0): WAYFINDER on - the goal in the header (switched in GALAXY);
+// "goal reached" for a while after it went off by itself. No blinking.
+function renderWayfinder(w) {
+  const cell = document.getElementById("sb-wayfinder");
+  if (!cell) return;
+  const on = !!(w && w.active), note = !!(w && !w.active && w.note === "reached");
+  cell.hidden = !on && !note;
+  if (cell.hidden) return;
+  const v = document.getElementById("sb-wayfinder-v");
+  v.className = "v " + (on ? "c-amber" : "c-green");
+  v.textContent = on ? "WAYFINDER · " + (w.kind === "region" ? t("out of the region") : (w.goal || "?"))
+    : t("Goal reached – Wayfinder off");
+  cell.title = t("WAYFINDER navigation - switched in GALAXY");
 }
 
 // SV1b (5.1.0): the game wrote its journal anew - what a lost connection to

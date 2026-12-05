@@ -25,8 +25,9 @@ _CACHE: Dict[str, Any] = {"key": None, "out": None}
 
 
 def in_region(live: Optional[Dict[str, Any]]) -> bool:
-    """WATCH panel picks without a plotted route: the galaxy map selects nothing here."""
-    return ((live or {}).get("unrouted") or 0) >= WATCH
+    """WAYFINDER is on (WF3: switched on in GALAXY with a goal, live["wayfinder"]).
+    Picks without a route alone never switch it on - they only give a hint."""
+    return bool(((live or {}).get("wayfinder") or {}).get("active"))
 
 
 def reach(live: Optional[Dict[str, Any]], rng: float) -> float:

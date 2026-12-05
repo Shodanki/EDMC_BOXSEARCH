@@ -91,6 +91,9 @@ class App:
         self.learn_reset_path = os.path.join(os.path.dirname(cfg.ini_path), "learn_reset.json")
         # WF2: "panel checked" for the plugin (FIS-owned file next to fis.ini)
         self.panel_sweep_path = os.path.join(os.path.dirname(cfg.ini_path), "panel_sweep.json")
+        # WF3: the WAYFINDER switch for the plugin (FIS-owned file next to fis.ini, per commander)
+        self.wayfinder_path = os.path.join(os.path.dirname(cfg.ini_path), "wayfinder_mode.json")
+        self._wayfinder_lock = threading.Lock()
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -157,8 +160,19 @@ class App:
         self._stop.set()
 
     def live_state(self) -> Dict[str, Any]:
-        """A copy of the live state."""
-        return self.live.snapshot()
+        """A copy of the live state, with WAYFINDER's switch (WF3)."""
+        s = self.live.snapshot()
+        s["wayfinder"] = self.wayfinder(s)
+        return s
+
+    def wayfinder(self, live: Dict[str, Any]) -> Dict[str, Any]:
+        """WF3: the effective WAYFINDER state of the logged-in commander."""
+        from . import wayfindmode
+        try:
+            with self._wayfinder_lock:
+                return wayfindmode.state(self.wayfinder_path, self.archive.commander()[0], live, self.db)
+        except Exception:                 # never cost the live state
+            return {"active": False, "goal": None, "ts": 0.0, "note": None, "blocked": wayfindmode.blocked(live)}
 
     def forecast_inputs(self) -> Dict[str, Any]:
         """B-24: your minutes per worked system (own-4) and value per hour of
@@ -1044,6 +1058,47 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(500, "could not write the request")
         return self._json(res, 409 if res.get("error") else 200)
 
+    def _get_wayfinder(self, qs: Dict[str, Any]) -> None:
+        """WF3: WAYFINDER's state for GALAXY, with the panel sweep while on."""
+        from . import panelsweep
+        live = self.app.live_state()
+        out = dict(live.get("wayfinder") or {})
+        out["panel_sweep"] = panelsweep.build(live, self.app.db)
+        return self._json(out)
+
+    def _post_wayfinder(self, raw: bytes = b"") -> None:
+        """
+        WF3, POST /api/wayfinder {"action": "on", "goal": {kind, name, id64,
+        pos}} or {"action": "off"}: the WAYFINDER switch, written for the
+        plugin (FIS/wayfinder_mode.json, this commander's entry). The FIS
+        page only; with LAN the token.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        from . import wayfindmode
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "bad request")
+        action = body.get("action") if isinstance(body, dict) else None
+        app = self.app
+        cmdr = app.archive.commander()[0]
+        try:
+            with app._wayfinder_lock:
+                if action == "off":
+                    wayfindmode.write(app.wayfinder_path, cmdr, False, reason="manual")
+                elif action == "on":
+                    goal = wayfindmode.goal_from(body.get("goal"), app.db)
+                    if goal.get("error"):
+                        return self._error(400, "goal: " + goal["error"])
+                    wayfindmode.write(app.wayfinder_path, cmdr, True, goal)
+                else:
+                    return self._error(400, "action: on or off")
+        except OSError:
+            return self._error(500, "could not write the switch")
+        return self._json(app.live_state()["wayfinder"])
+
     def _post_learning_reset(self, raw: bytes) -> None:
         """
         SK3, POST /api/learning/reset {"part": "route" | "work" | "fuel" | "value"}:
@@ -1596,8 +1651,13 @@ class Handler(BaseHTTPRequestHandler):
         """The ship's state for the cockpit view."""
         app = self.app
         m = app.model
-        out = m.build_ship(app.live_state())
+        live = app.live_state()
+        out = m.build_ship(live)
         out["server"] = app.server_notice()                 # SV1b: the game rewrote its journal
+        wf = live.get("wayfinder") or {}                    # WF3: the header shows WAYFINDER on
+        out["wayfinder"] = {"active": bool(wf.get("active")), "note": wf.get("note"),
+                            "goal": (wf.get("goal") or {}).get("name") if wf.get("goal") else None,
+                            "kind": (wf.get("goal") or {}).get("kind")}
         return self._json(out)
 
     def _get_vehicle(self, qs: Dict[str, Any]) -> None:
@@ -2081,6 +2141,7 @@ _POST_ROUTES = {
     "/api/unsold/sold": Handler._post_unsold_sold,
     "/api/learning/reset": Handler._post_learning_reset,
     "/api/panelsweep/close": Handler._post_panel_sweep,
+    "/api/wayfinder": Handler._post_wayfinder,
     "/api/settings": Handler._post_settings,
 }
 # bodies larger than 4 KiB: only a Spansh route to import
@@ -2119,6 +2180,7 @@ _GET_ROUTES = {
     "/api/trade": Handler._get_trade,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
+    "/api/wayfinder": Handler._get_wayfinder,
     "/api/biotarget": Handler._get_biotarget,
     "/api/survey/export": Handler._get_survey_export,
     "/api/survey": Handler._get_survey,

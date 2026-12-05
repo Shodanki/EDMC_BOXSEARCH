@@ -57,11 +57,14 @@ class NextHopTest(unittest.TestCase):
     def test_wayfinder_region_only_the_nav_panel_range(self):
         # WAYFINDER (5.2.0): where only the NAV panel selects (picks without a route),
         # NEXT HOP offers nothing beyond its 20 ly
-        live = dict(_live(jump=30.0), unrouted=2)
+        live = dict(_live(jump=30.0), wayfinder={"active": True})        # WF3: switched on in GALAXY
         out = nexthop.build_nexthop(self.db, live)
         self.assertEqual((out["range_ly"], out["panel"]), (20.0, True))
         self.assertFalse(nexthop.build_nexthop(self.db, _live(jump=30.0))["panel"])
-        self.assertEqual(nexthop.build_nexthop(self.db, dict(_live(jump=12.0), unrouted=2))["range_ly"], 12.0)
+        self.assertEqual(nexthop.build_nexthop(self.db, dict(_live(jump=12.0), wayfinder={"active": True}))["range_ly"],
+                         12.0)
+        off = nexthop.build_nexthop(self.db, dict(_live(jump=30.0), unrouted=5))     # picks alone: not on
+        self.assertEqual((off["range_ly"], off["panel"]), (30.0, False))
 
     def test_boxels_within_reach_with_search_prefix(self):
         out = nexthop.build_nexthop(self.db, _live(jump=30.0))

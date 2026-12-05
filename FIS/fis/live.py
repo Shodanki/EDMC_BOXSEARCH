@@ -499,6 +499,7 @@ class LiveTracker:
             s["navroute"] = self._hops(e["Route"])
             if len(e["Route"]) > 1:
                 s["unrouted"] = 0         # a route plotted: the galaxy map works
+                s["route_ts"] = ts        # WF3: WAYFINDER "out of the region" reached
         elif not self._replaying:
             self._read_navroute(force=True)
         out = "target"

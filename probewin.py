@@ -19,7 +19,6 @@ from .boxelplan import K_EMPTY, K_GAP, K_PROBE
 from .procgen import boxel_prefix
 from .state import CFG, ST, cfg_bool
 from . import panel
-from . import panelsweep
 from . import planning
 from . import skin
 from . import survey
@@ -107,8 +106,7 @@ def _probe_window_open() -> None:
     tk.Button(bar2, text="carrier spot",
               command=lambda: uithread._run_async(survey._plan_staging, label="staging")).pack(
         side=tk.LEFT, padx=(4, 0))
-    tk.Button(bar2, text="panel checked",      # WF2: the NAV panel sweep here is complete
-              command=panelsweep.close).pack(side=tk.LEFT, padx=(4, 0))
+    # WF3 (user 05.12.): "panel checked" only in the FIS (GALAXY / BRIEFING), with the WAYFINDER switch
     tk.Checkbutton(bar2, text="carrier start", variable=panel._carrier_var,
                    command=panel._on_carrier_toggle).pack(side=tk.LEFT, padx=(8, 0))
 

@@ -169,7 +169,7 @@ def main():
         src = {n: open(os.path.join(HERE, n), encoding="utf-8").read() for n in ("journal.py", "probewin.py")}
         check("panelsweep.on_arrival(entry)" in src["journal.py"] and "panelsweep.note_target(entry)" in src["journal.py"]
               and "panelsweep.check_fis_file()" in src["journal.py"], "journal: arrival, FSDTarget, Status.json")
-        check("command=panelsweep.close" in src["probewin.py"], "probe window: 'panel checked'")
+        check("panelsweep.close" not in src["probewin.py"], "WF3: no 'panel checked' in the probe window - FIS only")
         ST.db.cx.close()
         ST.db = None
     print("%d failure(s)" % FAILS)

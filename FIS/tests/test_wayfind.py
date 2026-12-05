@@ -62,12 +62,14 @@ class Wayfind(unittest.TestCase):
     def setUp(self):
         wayfind._CACHE.update(key=None, out=None)
 
-    def live(self, n):
-        return {"unrouted": n, "system": {"pos": list(START)},
+    def live(self, n, on=True):
+        # WF3: WAYFINDER works while switched on (GALAXY); the picks alone never switch it on
+        return {"unrouted": n, "wayfinder": {"active": on}, "system": {"pos": list(START)},
                 "target": {"name": "Demo W1", "id64": 11, "star_class": "M"}}
 
     def test_outside_the_region_nothing(self):
-        self.assertEqual(wayfind.build(self.live(1), Edd()), {"active": False})
+        self.assertEqual(wayfind.build(self.live(1, on=False), Edd()), {"active": False})
+        self.assertEqual(wayfind.build(self.live(5, on=False), Edd()), {"active": False})   # picks: no switch
 
     def test_pick_rated_and_next_named(self):
         out = wayfind.build(self.live(2), Edd())
@@ -85,7 +87,8 @@ class Wayfind(unittest.TestCase):
     def test_reach_in_the_region(self):
         self.assertEqual(wayfind.reach(self.live(2), 45.0), 20.0)
         self.assertEqual(wayfind.reach(self.live(2), 12.0), 12.0)
-        self.assertEqual(wayfind.reach(self.live(1), 45.0), 45.0)
+        self.assertEqual(wayfind.reach(self.live(1, on=False), 45.0), 45.0)
+        self.assertEqual(wayfind.reach(self.live(3, on=False), 45.0), 45.0)       # WF3: off - the normal range
         with open(os.path.join(FIS, "fis", "fuelsafety.py"), encoding="utf-8") as f:
             self.assertIn("reach = wayfind.reach(live, fsm.safe_range(fs))", f.read())   # the fuel stop too
 

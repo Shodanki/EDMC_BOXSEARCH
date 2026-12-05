@@ -26,7 +26,7 @@ except ImportError:
 
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
-from SHBOXSEARCH import overlay, procgen, wayfinderlive as wl  # noqa: E402
+from SHBOXSEARCH import overlay, procgen, wayfindermode as wm, wayfinderlive as wl  # noqa: E402
 from SHBOXSEARCH.state import ST  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("wf_fixture", os.path.join(HERE, "tests", "wayfinder.py"))
@@ -62,23 +62,37 @@ def fixture():
     return rows, {"name": goal["name"], "x": goal["x"], "y": goal["y"], "z": goal["z"], "star_class": "N"}
 
 
+def switch(on, kind="region", **goal):
+    """WF3: the FIS's switch as the plugin holds it after check_file."""
+    wm.MODE.__init__()
+    if on:
+        g = {"kind": kind, "name": goal.get("name"), "id64": goal.get("id64"), "pos": goal.get("pos")}
+        wm.MODE.state = {"active": True, "goal": g, "ts": 1000.0}
+
+
 def region():
-    print("the region: panel selections without a route")
+    print("the region: panel selections without a route (WF3: only a hint)")
     wl.WAY.__init__()
+    switch(False)
     wl.note_event("FSDTarget", {})
-    check(not wl.WAY.active, "one selection is not yet a region")
+    check(not wl.WAY.blocked and not wl.WAY.active, "one selection: nothing")
     wl.note_event("FSDTarget", {})
-    check(wl.WAY.active, "two in a row: WAYFINDER is on")
+    check(wl.WAY.blocked, "two in a row: the galaxy map seems blocked")
+    check(not wl.WAY.active and wl.lines("x") == {}, "picks alone never switch WAYFINDER on - no lines")
+    switch(True)
+    check(wl.WAY.active, "the FIS's switch turns it on")
     wl.note_event("NavRoute", {"Route": [{}]})
-    check(wl.WAY.active, "a route of one entry changes nothing")
+    check(wl.WAY.blocked, "a route of one entry changes nothing")
     wl.note_event("NavRoute", {"Route": [{}, {}, {}]})
-    check(not wl.WAY.active and wl.lines("x") == {}, "a plotted route ends it - no lines")
+    check(not wl.WAY.blocked, "a plotted route ends the blocked region")
+    switch(False)
 
 
 def rating(rows, ns):
     print("a selection rated by id64")
     wl.WAY.__init__()
     wl.WAY.unrouted = 2
+    switch(True)
     ST.cur_pos = fx.START
     edd = FakeEDD(rows)
     with mock.patch.object(wl.eddcheck, "_edd", return_value=edd), \
@@ -100,7 +114,7 @@ def rating(rows, ns):
 def briefing():
     print("the overlay briefing")
     wl.WAY.__init__()
-    wl.WAY.unrouted = 2
+    switch(True)
     wl.WAY.rating["Demo W1"] = "Demo W1 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"
     wl.WAY.next = "select in NAV panel Demo W1 (14.3 ly), 3 hops to Demo Goal"
     info = {"kind": "target", "name": "Demo W1", "star_class": "M"}
@@ -108,6 +122,8 @@ def briefing():
     texts = [t for t, _c in overlay.briefing_lines(info)]
     check(any(t.startswith("WAYFINDER Demo W1 14.3 ly") for t in texts), "rating line (%s)" % texts)
     check(any(t.startswith("select in NAV panel Demo W1") for t in texts), "next pick line")
+    switch(False)
+    check(wl.lines("Demo W1") == {}, "WAYFINDER off: no lines")
 
 
 def wiring():

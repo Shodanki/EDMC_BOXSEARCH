@@ -9,15 +9,17 @@ WAYFINDER navigation, live (NH2, 5.2.0): the plugin side of wayfinder.py.
 Where the galaxy map can select nothing (a wrong permit, Col 132 Sector,
 05.12.) systems are selected in the cockpit's NAVIGATION panel. The game
 then writes FSDTarget with no NavRoute. After WATCH_TARGETS such selections
-in a row the region counts as one; a plotted route (NavRoute with more than
-one hop) ends it. No region is hard-coded.
+in a row the galaxy map seems blocked; a plotted route (NavRoute with more
+than one hop) ends that. No region is hard-coded.
 
-In the region:
+WF3 (5.2.0, user 05.12.): that count never switches WAYFINDER on - it only
+gives a hint. WAYFINDER works while its mode is on (wayfindermode, switched
+in the FIS's GALAXY with a goal). While on:
 * every selection (FSDTarget) is rated in a worker thread - its position by
   id64 from EDDiscovery's file, else the centre of its boxel ("~") - and the
   overlay briefing shows "n ly closer / leads away, class, scoopable";
-* after every FSDJump the chain to the goal (the nearest neutron star EDD
-  knows) is planned again: "select in NAV panel <name> (n ly)" in the
+* after every FSDJump the chain to the goal (the mode's goal; for "out of
+  the region" the nearest neutron star EDD knows) is planned again: "select in NAV panel <name> (n ly)" in the
   overlay briefing and the panel's status line.
 
 Read and display only - nothing goes to the game.
@@ -32,6 +34,7 @@ from typing import Any, Dict, Optional
 from . import eddcheck
 from . import eddstars
 from . import wayfinder
+from . import wayfindermode
 from .state import ST, logger
 from . import uithread
 
@@ -53,8 +56,21 @@ class Way:
 
     @property
     def active(self) -> bool:
-        """In the region: WATCH_TARGETS panel selections without a route."""
+        """WAYFINDER mode on (WF3, switched in the FIS)."""
+        return wayfindermode.active()
+
+    @property
+    def blocked(self) -> bool:
+        """WATCH_TARGETS panel selections without a route: the galaxy map
+        seems blocked here (only a hint - WF3)."""
         return self.unrouted >= WATCH_TARGETS
+
+    def clear(self) -> None:
+        """The mode went off: no rating, no next pick, no goal kept."""
+        with self.lock:
+            self.rating = {}
+        self.next = None
+        self.goal = None
 
 
 WAY = Way()
@@ -84,7 +100,11 @@ def _pos_of(id64: Optional[int]) -> tuple:
 
 
 def _goal(here: Any) -> Optional[Dict[str, Any]]:
-    """The goal: the nearest neutron star EDD knows (kept until reached)."""
+    """The goal: the mode's goal (WF3), else - "out of the region" - the
+    nearest neutron star EDD knows (kept until reached)."""
+    gp = wayfindermode.goal_pos()
+    if gp is not None:
+        return {"name": (wayfindermode.MODE.state.get("goal") or {}).get("name") or "goal", "pos": gp}
     g = WAY.goal
     if g is None or math.dist(tuple(here), g["pos"]) < 0.05:
         ns = eddstars.nearest_jet(here, ("neutron",), GOAL_R)
