@@ -887,7 +887,8 @@ class Handler(BaseHTTPRequestHandler):
                 # FG1: the key bindings in SHIP (reads the game's Bindings folder)
                 "show_controls": cfg.show_controls,
                 # FL (5.3.0): the cockpit displays, and the plugin's flow switches (EDMC, read only)
-                "displays": cfg.displays, "flow": self._flow_settings(),
+                "displays": cfg.displays, "flow": self._flow_settings(), "hint_off": list(cfg.hint_off),
+                "flow_hint": self._flow_hint(),
                 # 5.0: the EDDiscovery archive - switch, file, what it added
                 "edd_archive": cfg.edd_archive, "edd": self.app.archive.edd_state}
 
@@ -967,6 +968,7 @@ class Handler(BaseHTTPRequestHandler):
         cfg.open_browser = bool(body.get("open_browser", cfg.open_browser))
         cfg.show_controls = bool(body.get("show_controls", cfg.show_controls))
         cfg.displays = bool(body.get("displays", cfg.displays))
+        _hint_off(cfg, body.get("hint_off"))
         cfg.edd_archive = bool(body.get("edd_archive", cfg.edd_archive))
         self.app.archive.use_edd(cfg.edd_user_db())
         cfg.lan = bool(body.get("lan", cfg.lan))
@@ -1130,6 +1132,25 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return self._error(500, "could not write the marks")
         return self._get_permit_marks({})
+
+    def _post_hint_off(self, raw: bytes = b"") -> None:
+        """
+        E7, POST /api/display/hint_off {"cls": planet class}: "don't ask
+        again" for the profile hint of the cockpit displays (fis.ini). Like a
+        favourite harmless, so the tablet may - the FIS page only, with LAN
+        the token. The profile itself never changes here.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "bad request")
+        if not isinstance(body, dict) or not _hint_off(self.app.cfg, body.get("cls")):
+            return self._error(400, "cls missing")
+        self.app.cfg.save()
+        return self._json({"ok": True, "hint_off": list(self.app.cfg.hint_off)})
 
     def _post_wayfinder(self, raw: bytes = b"") -> None:
         """
@@ -1646,6 +1667,17 @@ class Handler(BaseHTTPRequestHandler):
         except Exception:
             raw = None
         return flowfacts.plugin_settings(raw, tuple(st.PROFILES) if st is not None else ("full",), st)
+
+    def _flow_hint(self) -> Optional[Dict[str, Any]]:
+        """E7: the one profile hint for SETTINGS > COCKPIT DISPLAYS, or None."""
+        if not self.app.cfg.displays:
+            return None
+        try:
+            from . import flowdisplay
+            hs = flowdisplay.page_debrief(self.app, self._flow_settings())["debrief"]["hints"]
+        except Exception:
+            return None
+        return hs[0] if hs else None
 
     def _get_display(self, qs: Dict[str, Any]) -> None:
         """
@@ -2249,9 +2281,21 @@ _POST_ROUTES = {
     "/api/learning/reset": Handler._post_learning_reset,
     "/api/panelsweep/close": Handler._post_panel_sweep,
     "/api/wayfinder": Handler._post_wayfinder,
+    "/api/display/hint_off": Handler._post_hint_off,
     "/api/permitmarks": Handler._post_permit_marks,
     "/api/settings": Handler._post_settings,
 }
+
+
+def _hint_off(cfg: Any, cls: Any) -> bool:
+    """E7: one planet class more on the "don't ask again" list (fis.ini)."""
+    if not isinstance(cls, str) or not cls.strip():
+        return False
+    c = cls.strip()[:60].replace("|", "")
+    cfg.hint_off = sorted(set(cfg.hint_off) | {c})[:40]
+    return True
+
+
 # bodies larger than 4 KiB: only a Spansh route to import
 _POST_LIMITS = {"/api/jumpplan/import": 256 * 1024}
 

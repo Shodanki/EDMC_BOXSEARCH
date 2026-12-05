@@ -11,6 +11,7 @@ import { getJSON, postJSON, withToken } from "../api.js";
 import { el, frame, fmt } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { cockpitRows } from "./cockpit.js";
+import { hintBox } from "./display.js";
 
 let root = null, data = null, msg = "", unsoldMsg = "", flowMsg = "", qrIndex = 0;
 // E6/P7: display links - one view alone, for OBS, a wall screen or a tablet
@@ -190,6 +191,12 @@ function flowRows() {
     el("div", { class: "c-dim small", text: t("Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.") }),
     el("button", { onclick: save, text: t("Save") }),
     flowMsg ? el("div", { class: "c-green small", text: flowMsg }) : null,
+    // E7: the one profile hint, here too (the profile never changes by itself)
+    data.displays && data.flow_hint ? hintBox(data.flow_hint, async (cls) => {
+      try { data = await postJSON("/api/settings", { hint_off: cls }); flowMsg = t("Saved."); }
+      catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
+      render();
+    }) : null,
     data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
     ...(data.displays ? DISPLAY_LINKS.map(([pages, size, label]) => {
       const u = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&pages=" + pages + "&size=" + size;
@@ -202,7 +209,7 @@ function flowRows() {
 // the cockpit displays' links: which pages, which size (S 480x320, M 800x480, L 1024x600)
 const DISPLAY_LINKS = [["tasks,jump,fuel", "M", N_("tasks · next jump · fuel (tablet)")],
   ["tasks", "S", N_("tasks only (small screen)")], ["jump", "S", N_("next jump only")], ["fuel", "S", N_("fuel only")],
-  ["flightplan", "S", N_("flight plan of the sphere only")]];
+  ["flightplan", "S", N_("flight plan of the sphere only")], ["debrief", "M", N_("debrief: the last systems and the session")]];
 const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
   mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 

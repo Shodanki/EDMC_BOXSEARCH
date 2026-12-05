@@ -12,6 +12,7 @@ import os
 import tempfile
 import threading
 import unittest
+import urllib.error
 import urllib.request
 
 from fis import flowdisplay, flowfacts
@@ -263,7 +264,8 @@ class TestDisplayApi(unittest.TestCase):
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
-        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan"])
+        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan", "debrief"])
+        self.assertIn("systems", d["pages"][4]["debrief"])
         self.assertEqual(d["pages"][1]["jump"]["star_class"], "M")
         self.assertTrue(d["pages"][1]["jump"]["scoop"], "an M star is scoopable")
         self.assertIn("jumps_left", d["pages"][2]["fuel"])
@@ -274,6 +276,32 @@ class TestDisplayApi(unittest.TestCase):
     def test_tabs_unchanged(self):
         self.assertEqual(sorted(self.get("/api/briefing")), BRIEFING_KEYS)
         self.assertEqual(sorted(self.get("/api/system/current")), SYSTEM_KEYS)
+
+    def post(self, path, body, headers=None):
+        req = urllib.request.Request(self.base + path, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers=dict({"Content-Type": "application/json"}, **(headers or {})))
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.load(r)
+        except urllib.error.HTTPError as e:
+            return e.code, None
+
+    def test_hint_off(self):
+        """E7: "don't ask again" - the FIS page only, kept in fis.ini, the profile untouched."""
+        from fis.config import Config
+        self.cfg.ini_path = os.path.join(self.tmp, "fis.ini")
+        code, _ = self.post("/api/display/hint_off", {"cls": "Icy body"})
+        self.assertEqual(code, 403, "without the page's header: refused")
+        hdr = {"X-FIS-Settings": "1", "Origin": self.base}
+        code, _ = self.post("/api/display/hint_off", {"cls": ""}, hdr)
+        self.assertEqual(code, 400)
+        code, d = self.post("/api/display/hint_off", {"cls": "Icy|body"}, hdr)
+        self.assertEqual((code, d["hint_off"]), (200, ["Icybody"]), "the list separator never gets in")
+        self.assertEqual(self.get("/api/settings")["hint_off"], ["Icybody"])
+        back = Config().load(self.cfg.ini_path)
+        self.assertEqual(back.hint_off, ["Icybody"])
+        self.assertEqual(self.get("/api/settings")["flow"]["profile"], "full")
+        self.cfg.hint_off = []
 
     def test_settings_show_flow(self):
         d = self.get("/api/settings")

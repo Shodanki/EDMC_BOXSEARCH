@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from . import flowfacts
 
 SCHEMA = 1
-PAGES = ("tasks", "jump", "fuel", "flightplan")    # T7, E3; E6 adds debrief
+PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief")    # T7, E3, E6
 SCOOP = "KGBFOAM"
 
 
@@ -241,6 +241,29 @@ def _mining(app: Any, live: Dict[str, Any], evs: list, survey: Any) -> Optional[
     return flowfacts.mining(prospect, hold, bool((survey or {}).get("carrier")))
 
 
+def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+    """E6/E7: the last systems, the session, one profile hint - from the
+    journal archive (fis/debrief.py), cached while the journals stand still."""
+    from . import debrief, hazards
+    from .live import parse_ts
+    p = app.model.plugin()
+    st = p.systasks
+    prof = st.profile_of({"profile": settings.get("custom") or settings.get("profile") or "full"})
+    evs = _events(app)
+    now = time.time() if now is None else now
+    sig = (len(evs), evs[-1].get("timestamp") if evs else None, prof.get("name"), tuple(prof.get("dss") or ()),
+           tuple(app.cfg.hint_off), int(now // 60))
+
+    def make() -> Dict[str, Any]:
+        try:
+            prices = app.archive.organic_values()
+        except Exception:
+            prices = {}
+        return debrief.build(evs, st, prof, parse_ts, getattr(p, "bodyvalue", None),
+                             getattr(p.sysroute, "VALUABLE", ()), prices, hazards.LEVEL, app.cfg.hint_off, now)
+    return {"id": "debrief", "level": 0, "debrief": app.cached("debrief", sig, make)}
+
+
 def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
     """The /api/display answer."""
     now = time.time() if now is None else now
@@ -259,7 +282,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     out["system"] = res.get("system")
     out["tasks"] = res
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
-                    {"id": "flightplan", "level": 0, "plan": res.get("plan")}]
+                    {"id": "flightplan", "level": 0, "plan": res.get("plan")}, page_debrief(app, settings, now)]
     return out
 
 

@@ -9,11 +9,12 @@
 // switched on in SETTINGS > COCKPIT DISPLAYS; it never opens by itself and
 // is no tab. The FIS tabs stay as they are. Reads /api/display only.
 //
-// Pages: tasks (the checklist of this system), jump (the next system), fuel.
+// Pages: tasks (the checklist of this system), jump (the next system), fuel,
+// flightplan (the sphere), debrief (the last systems and the session).
 // Large type, the page fills the screen; no blinking.
 
-import { getJSON } from "../api.js";
-import { el, fmt } from "../ui.js";
+import { getJSON, postJSON } from "../api.js";
+import { el, fmt, classDe } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 
 let root = null, data = null, busy = false;
@@ -50,7 +51,8 @@ export const TEMPLATES = [
   N_("Unsold data lost: {cr} cr"), N_("LOSSES in the FIS lists what was lost"),
 ];
 
-const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN") };
+const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
+  debrief: N_("DEBRIEF") };
 const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
 const MARK = { done: "✓", active: "▸", open: "○", na: "—" };
 const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_("profile mapping"),
@@ -117,6 +119,7 @@ function body(id, page) {
   if (id === "jump") return jumpPage(page.jump || {});
   if (id === "fuel") return fuelPage(page.fuel || {});
   if (id === "flightplan") return planPage(page.plan);
+  if (id === "debrief") return debriefPage(page.debrief || {});
   return el("div");
 }
 
@@ -216,4 +219,52 @@ function fuelPage(f) {
       el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
     f.state ? el("div", { class: f.state === "critical" ? "c-red" : "c-amber",
       text: (f.state === "critical" ? t("FUEL CRITICAL - scoop now") : t("Fuel low - find a KGBFOAM star")) }) : null);
+}
+
+// E6: each system folded into one log line, newest first; the session above
+export function sysLine(r) {
+  const parts = [r.fss ? "FSS ✓" : "FSS –"];
+  if (r.dss && r.dss[1]) parts.push("DSS " + r.dss[0] + "/" + r.dss[1] + (r.skipped ? " " + t("({n} skipped)", { n: r.skipped }) : ""));
+  if (r.bio) parts.push(t("Bio {n}", { n: r.bio }));
+  if (r.minutes !== null && r.minutes !== undefined) parts.push(t("{m} min", { m: fmt(r.minutes, 0) }));
+  if (r.first) parts.push(t("{n} first", { n: r.first }));
+  if (r.value) parts.push(crText(r.value));
+  return parts.join(" · ");
+}
+
+function sessionLine(s) {
+  const parts = [s.systems === 1 ? t("1 system") : t("{n} systems", { n: s.systems }), fmt(s.ly || 0, 1) + " ly"];
+  if (s.minutes !== null && s.minutes !== undefined) parts.push(t("{m} min", { m: s.minutes }));
+  if (s.value) parts.push(crText(s.value));
+  if (s.first) parts.push(t("{n} first", { n: s.first }));
+  if (s.skipped) parts.push(t("{n} maps skipped", { n: s.skipped }));
+  parts.push(s.dangers ? t("{n} emergencies", { n: s.dangers }) : t("no emergencies"));
+  return parts.join(" · ");
+}
+
+// E7: one hint at most; the profile never changes by itself
+export function hintBox(h, onOff) {
+  if (!h) return null;
+  return el("div", { class: "disp-hint" },
+    el("div", { text: t("You skipped {k} of {n} maps of {cls} - the profile counts them. Adjust the profile?", { k: h.skipped, n: h.cases, cls: classDe(h.cls) }) }),
+    el("div", { class: "c-dim small", text: t("Adjust: EDMC › Settings › SHBOXSEARCH › Overlay › Task flow (What counts).") }),
+    onOff ? el("button", { text: t("Don't ask again"), onclick: () => onOff(h.cls) }) : null);
+}
+
+async function hintOff(cls) {
+  try { await postJSON("/api/display/hint_off", { cls }); } catch (e) { /* the next update shows it again */ }
+  update();
+}
+
+function debriefPage(d) {
+  const s = d.session;
+  const rows = (d.systems || []).map((r) => el("div", { class: "disp-deb" + (r.open ? " st-active" : "") },
+    el("span", { class: "disp-deb-name", text: (r.open ? "▸ " : "") + (r.name || "?") }),
+    el("span", { class: "disp-deb-line c-dim", text: sysLine(r) })));
+  if (!s && !rows.length) return el("div", { class: "disp-empty c-dim", text: t("No jumps in the journals yet.") });
+  return el("div", { class: "disp-debrief" },
+    s ? el("div", { class: "disp-deb-sess" }, el("span", { class: "disp-plan-k", text: s.closed ? t("LAST SESSION") : t("THIS SESSION") }),
+      el("span", { text: sessionLine(s) })) : null,
+    el("div", { class: "disp-list" }, rows),
+    hintBox((d.hints || [])[0], hintOff));
 }
