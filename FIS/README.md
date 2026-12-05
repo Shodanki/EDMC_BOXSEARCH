@@ -258,31 +258,31 @@ English, theme standard.
 
 **MINING > HISTORY** - every mining field rated (purity, prospectors per good rock, by-catch); PLACES shows the chance of a good field before you mine there.
 
-![MINING HISTORY with the fields rated](docs/screenshots/demo51_mining_history.png)
+![MINING HISTORY with the fields rated](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_mining_history.png)
 
 **CARRIER > EQUIPMENT** - every module in storage, where it is, what it fits; module, class, engineering and place as choices.
 
-![CARRIER EQUIPMENT](docs/screenshots/demo51_equipment.png)
+![CARRIER EQUIPMENT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_equipment.png)
 
 **SHIP > MATERIALS** - everything collected, with the count.
 
-![SHIP MATERIALS](docs/screenshots/demo51_materials.png)
+![SHIP MATERIALS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_materials.png)
 
 **STATISTICS > RECORDS & ATLAS** - records, the codex regions, stars and worlds, the way through the galaxy, ships compared, the bio catalogue.
 
-![STATISTICS RECORDS & ATLAS](docs/screenshots/demo51_records_atlas.png)
+![STATISTICS RECORDS & ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_records_atlas.png)
 
 **STATISTICS > HISTORY** - travel per day, week and month, and PLAY PATTERNS: when you play, weekday by hour.
 
-![STATISTICS HISTORY with play patterns](docs/screenshots/demo51_play_patterns.png)
+![STATISTICS HISTORY with play patterns](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_play_patterns.png)
 
 **STATISTICS > ENGINEERING** - the engineers' crafts and grades, and the materials flow.
 
-![STATISTICS ENGINEERING](docs/screenshots/demo51_engineering.png)
+![STATISTICS ENGINEERING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_engineering.png)
 
 **STATISTICS > TRIP REPORT** - pick a span: the way, the finds, the money, the route as a map; printable.
 
-![STATISTICS TRIP REPORT](docs/screenshots/demo51_trip_report.png)
+![STATISTICS TRIP REPORT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_trip_report.png)
 
 LEDGER (in reading order, balanced columns), PLANET INFO (a report in reading
 order), GALAXY (codex region outlines, legend entries that switch their layer)
@@ -292,59 +292,59 @@ and MINING > PLACES are shown below with the other pages.
 
 **BRIEFING** - the next target and the sphere ahead: what is left, the chance of a find, the time and value still to come.
 
-![BRIEFING view](docs/screenshots/demo_briefing.png)
+![BRIEFING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_briefing.png)
 
 **PLANET** - the surface around you: bio finds, samples and their spacing.
 
-![PLANET view](docs/screenshots/demo_planet.png)
+![PLANET view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planet.png)
 
 **SYSTEM** - the system in 3D with Kepler orbits, flight plan legs, bio and first-footfall marks, and a rule-based system report.
 
-![SYSTEM view](docs/screenshots/demo_system.png)
+![SYSTEM view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 
 **GALAXY** - the survey sphere and its boxels in 3D, flight path, known systems, the next hop; the focus panel and flight log on the right.
 
-![GALAXY view](docs/screenshots/demo_galaxy.png)
+![GALAXY view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_galaxy.png)
 
 **PLANET INFO** - datasheet, science report, atmosphere and surface, biology of the selected body.
 
-![PLANET INFO view](docs/screenshots/demo_planetinfo.png)
+![PLANET INFO view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planetinfo.png)
 
 **ATLAS** - signals, rings, materials and finds of every known body, nearest first, with a top view around you.
 
-![ATLAS view](docs/screenshots/demo_atlas.png)
+![ATLAS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_atlas.png)
 
 **SHIP** - the annunciator from `Status.json`, schematic cutaway, damage and function report, engineer view of power and module health.
 
-![SHIP view](docs/screenshots/demo_ship.png)
+![SHIP view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ship.png)
 
 **VEHICLE** - SRV, Nomad and Scarab: tanks, cargo, synthesis.
 
-![VEHICLE view](docs/screenshots/demo_vehicle.png)
+![VEHICLE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_vehicle.png)
 
 **CARRIER** - your fleet carrier: position, tritium and range with the time per jump, jump plan, carrier trade, known carriers.
 
-![CARRIER view](docs/screenshots/demo_carrier.png)
+![CARRIER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_carrier.png)
 
 **MINING** - rocks, tonnes and limpets, learnt from your own runs.
 
-![MINING view](docs/screenshots/demo_mining.png)
+![MINING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_mining.png)
 
 **STATISTICS** - overview, history, rates and times, and the learning status with the reality check of every model.
 
-![STATISTICS view](docs/screenshots/demo_statistics.png)
+![STATISTICS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_statistics.png)
 
 **LEDGER** - gain and loss like a business statement: segments, balance, outlook.
 
-![LEDGER view](docs/screenshots/demo_ledger.png)
+![LEDGER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ledger.png)
 
 **TRADE** - commodity trades against the galactic mean.
 
-![TRADE view](docs/screenshots/demo_trade.png)
+![TRADE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
 
 **SETTINGS** - language, display links, unsold-data limits, the app.
 
-![SETTINGS view](docs/screenshots/demo_settings.png)
+![SETTINGS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
 
 ## Third-party parts
 

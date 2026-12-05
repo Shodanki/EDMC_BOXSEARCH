@@ -9,7 +9,7 @@
 
 Systematic, exhaustive sphere survey for Elite Dangerous. EDMC plugin.
 
-![SHBOX FIS - the SYSTEM view: every orbit, the in-system route and the system report (demo data)](FIS/docs/screenshots/demo_system.png)
+![SHBOX FIS - the SYSTEM view: every orbit, the in-system route and the system report (demo data)](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 *SHBOX FIS, SYSTEM view: the bodies on their real orbits, the in-system route leg by leg, and the system report (demo data).*
 
 **SHBOX FIS** (since 4.4), a flight information system for a second screen,
@@ -2811,7 +2811,7 @@ journals* once in the settings (Maintenance).
 
 The rules every change follows - EDMC's plugin rules, fair use of the
 community services, least privilege, licence, code style, versions - are in
-[CONTRIBUTING.md](CONTRIBUTING.md).
+[CONTRIBUTING.md](https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/CONTRIBUTING.md).
 
 ## What changed in 5.0
 

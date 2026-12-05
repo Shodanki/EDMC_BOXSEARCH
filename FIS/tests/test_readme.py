@@ -5,7 +5,9 @@
 # Copyright (c) 2025-2026 Shodanki
 """The main README's top (user 20.11.2026): a SYSTEM teaser image after the
 intro and "What you get" right before Operation - the image only on GitHub,
-never in the download (FIS/docs is export-ignore)."""
+never in the download (FIS/docs is export-ignore). Since V-01 (audit
+05.12.2026) it is named by its GitHub address, so the downloaded README has
+no dead link."""
 import os
 import re
 import unittest
@@ -23,7 +25,8 @@ class ReadmeTop(unittest.TestCase):
         self.md = _read("README.md")
 
     def test_teaser_after_the_intro_not_shipped(self):
-        m = re.search(r"!\[[^\]]*\]\((FIS/docs/screenshots/demo_system\.png)\)\n\*[^*]+\(demo data\)\.\*", self.md)
+        m = re.search(r"!\[[^\]]*\]\(https://raw\.githubusercontent\.com/Shodanki/EDMC_BOXSEARCH/main/"
+                      r"(FIS/docs/screenshots/demo_system\.png)\)\n\*[^*]+\(demo data\)\.\*", self.md)
         self.assertIsNotNone(m, "image with a one-line caption")
         self.assertLess(self.md.index("Systematic, exhaustive sphere survey"), m.start())
         self.assertLess(m.start(), self.md.index("**SHBOX FIS** (since 4.4)"))
