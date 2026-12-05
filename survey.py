@@ -790,7 +790,9 @@ def _resort_queues() -> None:
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
     ST.flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
-    boxelplan.order_probes(ST.probe, marked=permitmarks.marked)    # WF4: own permit marks last
+    # WF4: own permit marks last - the marks read once (one stat), not per probe:
+    # this runs on the main thread after every jump (audit addendum 05.12.)
+    boxelplan.order_probes(ST.probe, marked=permitmarks.index().match)
 
 
 def _prune_queues() -> None:

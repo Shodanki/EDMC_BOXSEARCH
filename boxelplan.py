@@ -530,7 +530,7 @@ def _queues(targets: List[Target], boxel_score: Dict[str, float],
     probe = [t for t in targets if t.kind in PROBE_KINDS]
     for t in probe:
         t.score = boxel_score.get(t.boxel_key or "", 0.0)
-    order_probes(probe, mc_factor, permitmarks.marked)      # WF4: own permit marks last
+    order_probes(probe, mc_factor, permitmarks.index().match)     # WF4: own permit marks last (one stat)
     check = [t for t in targets if t.kind == K_CHECK]
     return flight, probe, check
 
