@@ -256,8 +256,19 @@ def gather() -> Dict[str, Any]:
         selected = len(panelsweep.SWEEP.marked)
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
-    facts["mining"] = {"prospected": NOTES.prospected, "best": NOTES.best, "at_ring": NOTES.prospected > 0}
+    facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     return facts
+
+
+def mining_facts(mine: Any, notes: "Notes", carrier: bool) -> Dict[str, Any]:
+    """HOTSPOT · PROSPECTOR · CARGO · CARRIER from the mining tracker (miningstat):
+    the target hotspot, the hold, and tritium for the own carrier."""
+    cargo = getattr(mine, "cargo", None) or {}
+    key = mine.key() if hasattr(mine, "key") else None
+    return {"hotspot": getattr(mine, "target_name", None), "at_ring": notes.prospected > 0,
+            "prospected": notes.prospected, "best": notes.best,
+            "cargo": sum(int(v or 0) for v in cargo.values()), "capacity": getattr(mine, "capacity", 0) or None,
+            "tritium": carrier and (key or "").lower() == "tritium"}
 
 
 def _pos_reader() -> Any:

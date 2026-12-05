@@ -110,10 +110,53 @@ def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, An
             "checked": bool(last.get("here"))}
 
 
+def session_from(events: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """This session (since the last LoadGame): systems jumped to and light years."""
+    n, ly = 0, 0.0
+    for e in reversed(events or []):
+        ev = e.get("event")
+        if ev == "LoadGame":
+            break
+        if ev == "FSDJump":
+            n += 1
+            try:
+                ly += float(e.get("JumpDist") or 0)
+            except (TypeError, ValueError):
+                pass
+    return {"systems": n, "ly": ly}
+
+
+def recent_prospect(events: List[Dict[str, Any]], now: float, parse_ts: Any) -> Dict[str, Any]:
+    """Prospector reports of the last MINING_RECENT_S: how many, the best share."""
+    n, best = 0, None
+    for e in reversed(events or []):
+        t = parse_ts(e.get("timestamp"))
+        if t is not None and now - t > MINING_RECENT_S:
+            break
+        if e.get("event") != "ProspectedAsteroid":
+            continue
+        n += 1
+        for m in e.get("Materials") or []:
+            if isinstance(m, dict) and (best is None or float(m.get("Proportion") or 0) > best[1]):
+                best = (m.get("Name_Localised") or m.get("Name") or "?", float(m.get("Proportion") or 0))
+    return {"prospected": n, "best": "%s %.0f %%" % best if best else None}
+
+
+def mining(prospect: Dict[str, Any], hold: Optional[Dict[str, Any]], carrier: bool) -> Dict[str, Any]:
+    """The mining facts from the prospector reports and mining.build_live's hold."""
+    hold = hold or {}
+    key = (hold.get("target") or hold.get("key") or "").lower()
+    return {"hotspot": hold.get("target_name"), "at_ring": prospect.get("prospected", 0) > 0,
+            "prospected": prospect.get("prospected", 0), "best": prospect.get("best"),
+            "cargo": hold.get("used"), "capacity": hold.get("capacity") or None,
+            "tritium": carrier and key == "tritium"}
+
+
 def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]],
                 survey: Optional[Dict[str, Any]] = None, settings: Optional[Dict[str, Any]] = None,
                 sweep: Optional[Dict[str, Any]] = None, pos_of: Any = None,
-                session: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                session: Optional[Dict[str, Any]] = None,
+                mine: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -128,6 +171,9 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         "panel": panel(live, sweep),
         "session": session or {},
     }
+    if mine:
+        facts["mining"] = mine
+        facts["mining_recent"] = bool(mine.get("prospected"))
     if sysrec:
         facts["fss"] = fss(sysrec)
         facts["dss"] = {"planets": planets(sysrec)}

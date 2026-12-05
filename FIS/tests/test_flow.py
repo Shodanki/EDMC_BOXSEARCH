@@ -80,6 +80,38 @@ class TestFacts(unittest.TestCase):
         self.assertNotIn("fss", f, "no SYSTEM record: no FSS facts, no guess")
 
 
+class TestModes(unittest.TestCase):
+    def test_session(self):
+        evs = [{"event": "FSDJump", "JumpDist": 99}, {"event": "LoadGame"},
+               {"event": "FSDJump", "JumpDist": 10.5}, {"event": "FSDJump", "JumpDist": 4}]
+        self.assertEqual(flowfacts.session_from(evs), {"systems": 2, "ly": 14.5}, "only since the last login")
+
+    def test_prospect_and_mining(self):
+        from fis.live import parse_ts
+        evs = [{"event": "ProspectedAsteroid", "timestamp": "2027-01-01T10:00:00Z",
+                "Materials": [{"Name": "Platinum", "Proportion": 50.0}]},
+               {"event": "ProspectedAsteroid", "timestamp": "2027-01-01T10:20:00Z",
+                "Materials": [{"Name_Localised": "Tritium", "Proportion": 28.4}]}]
+        now = parse_ts("2027-01-01T10:21:00Z")
+        p = flowfacts.recent_prospect(evs, now, parse_ts)
+        self.assertEqual(p, {"prospected": 1, "best": "Tritium 28 %"}, "only the last ten minutes")
+        m = flowfacts.mining(p, {"target_name": "Tritium Hotspot", "target": "tritium", "used": 20, "capacity": 64},
+                             carrier=True)
+        self.assertEqual((m["hotspot"], m["cargo"], m["capacity"], m["tritium"]), ("Tritium Hotspot", 20, 64, True))
+        f = flowfacts.build_facts({"name": "X"}, {}, mine=m)
+        from fis.model import plugin
+        res = plugin().systasks.build(f)
+        self.assertEqual(res["mode"], "mining")
+        self.assertEqual([s["key"] for s in res["steps"]], ["hotspot", "prospector", "cargo", "carrier"])
+
+    def test_bubble(self):
+        f = flowfacts.build_facts({"name": "Sol"}, {"system": {"populated": True}},
+                                  session={"systems": 3, "ly": 40.0})
+        from fis.model import plugin
+        res = plugin().systasks.build(f)
+        self.assertEqual((res["mode"], res["next"]["text"]["a"]), ("bubble", {"n": 3, "ly": "40"}))
+
+
 class TestDisplayApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

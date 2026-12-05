@@ -153,6 +153,28 @@ t, n = lines()
 check(t is None and n == "Next   Free flight – no task here · today: 2 systems, 16 ly",
       "no steps, the session in one quiet line (%s / %s)" % (t, n))
 
+print("mining without a sphere")
+
+
+class Mine:
+    target_name = "Tritium Hotspot"
+    capacity = 64
+    cargo = {"tritium": 30, "drones": 10}
+
+    def key(self):
+        return "tritium"
+
+
+n = taskstrip.Notes()
+n.feed("ProspectedAsteroid", {"Materials": [{"Name": "Tritium", "Proportion": 31.0},
+                                            {"Name": "Bauxite", "Proportion": 9.0}]})
+m = taskstrip.mining_facts(Mine(), n, carrier=True)
+check(m == {"hotspot": "Tritium Hotspot", "at_ring": True, "prospected": 1, "best": "Tritium 31 %",
+            "cargo": 40, "capacity": 64, "tritium": True}, "hotspot, best rock, hold, tritium for the carrier (%s)" % m)
+check(not taskstrip.mining_facts(Mine(), n, carrier=False)["tritium"], "no carrier: no CARRIER step")
+r = taskstrip.systasks.build({"mining_recent": True, "mining": m})
+check(taskstrip.systasks.next_text(r) == "Fill the hold: 24 t free", taskstrip.systasks.next_text(r))
+
 print("the profile 'custom'")
 cfg[state.CFG["flow_profile"]] = "custom"
 cfg[state.CFG["flow_honk"]] = True

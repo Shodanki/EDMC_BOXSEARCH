@@ -57,7 +57,33 @@ def gather(app: Any, settings: Dict[str, Any]) -> Dict[str, Any]:
         sweep = panelsweep.build(live, app.db)
     except Exception:
         sweep = None
-    return flowfacts.build_facts(sysrec, live, survey, settings, sweep, _pos_reader(app.db))
+    evs = _events(app)
+    return flowfacts.build_facts(sysrec, live, survey, settings, sweep, _pos_reader(app.db),
+                                 session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey))
+
+
+def _events(app: Any) -> list:
+    """The commander's journal events (the archive the FIS keeps)."""
+    try:
+        return app.archive.events()
+    except Exception:
+        return []
+
+
+def _mining(app: Any, live: Dict[str, Any], evs: list, survey: Any) -> Optional[Dict[str, Any]]:
+    """Mining facts - only after a prospector report of the last minutes or with
+    a hotspot as target (the hold is read only then)."""
+    from .live import parse_ts
+    prospect = flowfacts.recent_prospect(evs, time.time(), parse_ts)
+    dest = ((live.get("status") or {}).get("destination") or {}).get("name") or ""
+    if not prospect["prospected"] and "hotspot" not in str(dest).lower():
+        return None
+    try:
+        from . import mining
+        hold = mining.build_live(app.archive, live, app.cfg.journal_dir, db=app.db)
+    except Exception:
+        hold = None
+    return flowfacts.mining(prospect, hold, bool((survey or {}).get("carrier")))
 
 
 def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
