@@ -31,6 +31,7 @@ display only towards the game.
 from __future__ import annotations
 
 import json
+import math
 import os
 import time
 from typing import Any, Dict, List, Optional, Tuple
@@ -74,7 +75,10 @@ def _mark(m: Any) -> Optional[Dict[str, Any]]:
     except (TypeError, ValueError):
         ts = 0.0
     pos = m.get("pos")
-    if not (isinstance(pos, (list, tuple)) and len(pos) == 3 and all(isinstance(v, (int, float)) for v in pos)):
+    # finite numbers only (audit addendum 05.12.): NaN or Infinity would make
+    # the file and GET /api/permitmarks invalid JSON for the page
+    if not (isinstance(pos, (list, tuple)) and len(pos) == 3
+            and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in pos)):
         pos = None
     return {"scope": m["scope"], "name": name, "id64": id64, "sector": sector, "pos": pos, "ts": ts}
 

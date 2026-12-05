@@ -122,6 +122,17 @@ class TestEndpoint(_Base):
             code, out = self._post({"action": "remove", "name": "Col 132 Sector ZZ-Y a1"})
             self.assertEqual((code, out["marks"], out["text"]), (200, [], ""))
             self.assertIsNone(self.app.permit_marked())
+            # audit addendum 05.12.: NaN / Infinity never get into the file (strict JSON for the page)
+            req = urllib.request.Request(self.base + "/api/permitmarks", method="POST",
+                                         data=b'{"action": "add", "scope": "system", "name": "X", "pos": [NaN, 1, Infinity]}',
+                                         headers={"Content-Type": "application/json", "X-FIS-Settings": "1"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                body = r.read().decode("utf-8")
+            self.assertNotIn("NaN", body)
+            self.assertIsNone(json.loads(body)["marks"][0]["pos"])
+            with open(self.app.permit_path, encoding="utf-8") as fh:
+                json.loads(fh.read(), parse_constant=lambda c: self.fail("not strict JSON: " + c))
+            self._post({"action": "remove", "name": "X"})
         with urllib.request.urlopen(self.base + "/api/permitmarks", timeout=5) as r:
             self.assertEqual(json.loads(r.read())["marks"], [])
 
