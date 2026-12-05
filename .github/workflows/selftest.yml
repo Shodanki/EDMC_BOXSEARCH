@@ -145,6 +145,8 @@ jobs:
         run: python tests/doc_links.py
       - name: every own file carries the MPL-2.0 header, .md and YAML included (V-04, 5.2.0)
         run: python tests/licence_headers.py
+      - name: third-party files are what their SOURCE.md says - SHA-256, licence text (V-05, 5.2.0)
+        run: python tests/third_party.py
       - name: file check at start (missing or damaged files named, the plugin still loads)
         run: python tests/integrity.py
       - name: docstrings (every module and public function says what it does)
