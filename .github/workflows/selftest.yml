@@ -107,6 +107,8 @@ jobs:
         run: python tests/fuel_safety.py
       - name: main star types from EDDiscovery's file - scoop stars, nearest neutron star (NS1, 5.2.0)
         run: python tests/edd_stars.py
+      - name: hops through the NAVIGATION panel - chain <= 19.7 ly, rating a selection (NH2, 5.2.0)
+        run: python tests/panel_hops.py
       - name: ONE-WAY? before a boosted jump - target boost, systems in range, jumponium, carrier (SG1, 5.2.0)
         run: python tests/dead_end.py
       - name: ai-disclosure.json names AI_TRANSPARENCY.md by its current hash (M14)
