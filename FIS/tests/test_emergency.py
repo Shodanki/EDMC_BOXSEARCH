@@ -107,10 +107,14 @@ class EmergencyTest(unittest.TestCase):
 
     def test_multi_limpet_controllers_repair(self):
         # sg4-ask: the Rescue Multi-Limpet Controller has repair and fuel transfer
-        for item in ("int_multidronecontrol_rescue_size3_class3", "int_multidronecontrol_universal_size7_class5"):
+        # the combinations checked online (Elite Dangerous Wiki, 05.12.): rescue, xeno and
+        # universal carry repair; mining (Mk II too) and operations do not
+        for item in ("int_multidronecontrol_rescue_size3_class3", "int_multidronecontrol_xeno_size3_class4",
+                     "int_multidronecontrol_universal_size7_class5"):
             r = em.limpets({"Modules": [{"Slot": "Slot06_Size3", "Item": item, "On": True}]}, 4)
             self.assertEqual((r["state"], r["text"]), ("ok", "multi-limpet controller (repair) fitted, 4 limpets"))
-        for item in ("int_multidronecontrol_mining_size3_class3", "int_multidronecontrol_operations_size3_class4"):
+        for item in ("int_multidronecontrol_mining_size3_class3", "int_multidronecontrol_miningv2_size5_class5",
+                     "int_multidronecontrol_operations_size3_class4"):
             self.assertEqual(em.limpets({"Modules": [{"Item": item}]}, 4)["state"], "bad")
 
     def test_rats_card_only_when_stranded(self):

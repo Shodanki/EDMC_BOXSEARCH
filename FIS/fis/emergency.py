@@ -36,6 +36,7 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
+from .fleet import limpet_functions
 from .synthesis import CONFIRMED_SHIP     # Life Support Basic, confirmed 29.11.2026
 
 __all__ = ["CONFIRMED_SHIP", "FUEL_RATS_URL", "build", "collect", "help_nearby", "synth_rows"]
@@ -58,7 +59,6 @@ def _items(lo: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 REFILL = "module repair"          # the journal's name for the AFM Refill synthesis
-MULTI_REPAIR = ("multidronecontrol_rescue", "multidronecontrol_universal")   # multi-limpet with repair
 
 
 def afmu(lo: Dict[str, Any], rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
@@ -87,12 +87,12 @@ def afmu(lo: Dict[str, Any], rows: Optional[List[Dict[str, Any]]] = None) -> Dic
 
 def limpets(lo: Dict[str, Any], n_limpets: Optional[int]) -> Dict[str, Any]:
     """Repair limpet controller - or a multi-limpet controller with repair
-    (rescue, universal; test list 05.12.) - and the limpets in the hold."""
+    (rescue, xeno, universal; test list 05.12.) - and the limpets in the hold."""
     items = [m["Item"].lower() for m in _items(lo)]
     n = int(n_limpets or 0)
-    if any("dronecontrol_repair" in it for it in items):
+    if any(it.startswith("int_dronecontrol_repair") for it in items):
         return {"state": "ok" if n else "bad", "text": "repair controller fitted, %d limpets" % n}
-    if any(k in it for it in items for k in MULTI_REPAIR):
+    if "repair" in limpet_functions(items):          # rescue, xeno, universal (fleet.LIMPET_FUNCS)
         return {"state": "ok" if n else "bad", "text": "multi-limpet controller (repair) fitted, %d limpets" % n}
     return {"state": "bad", "text": "no repair limpet controller (%d limpets)" % n}
 

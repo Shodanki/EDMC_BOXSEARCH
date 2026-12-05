@@ -285,6 +285,24 @@ class FleetTest(unittest.TestCase):
                  "Modules": [{"Slot": "Slot01_Size5", "Item": "int_dronecontrol_collection_size5_class5"}]}
         self.assertEqual(fl.rate_loadout(miner)["roles"]["sar"], 0)
 
+    def test_limpet_functions_per_controller(self):
+        # Elite Dangerous Wiki, read 05.12.2026 (the user asked for the combinations)
+        f = fl.limpet_functions
+        self.assertEqual(f(["int_multidronecontrol_mining_size3_class3"]), {"collector", "prospector"})
+        self.assertEqual(f(["int_multidronecontrol_miningv2_size5_class5"]), {"collector", "prospector"})
+        self.assertEqual(f(["int_multidronecontrol_operations_size3_class4"]), {"collector", "hatch breaker", "recon"})
+        self.assertEqual(f(["int_multidronecontrol_rescue_size3_class3"]), {"fuel transfer", "hatch breaker", "repair"})
+        self.assertEqual(f(["Int_MultiDroneControl_Xeno_Size3_Class4"]), {"decontamination", "repair", "research"})
+        self.assertEqual(len(f(["int_multidronecontrol_universal_size7_class5"])), 8)
+        self.assertEqual(f(["int_dronecontrol_resourcesiphon_size1_class1", "int_fuelscoop_size5_class5"]),
+                         {"hatch breaker"})
+        xeno = {"Ship": "krait_mkii", "CargoCapacity": 16, "FuelCapacity": {"Main": 32.0},
+                "Modules": [{"Slot": "Slot01_Size3", "Item": "int_multidronecontrol_xeno_size3_class4"}]}
+        r = fl.rate_loadout(xeno)
+        self.assertGreater(r["roles"]["sar"], 0)
+        self.assertIn("repair limpets", r["why"]["sar"])
+        self.assertNotIn("fuel transfer", r["why"]["sar"], "xeno has no fuel transfer")
+
     def test_ship_panel(self):
         flags = (1 << 24) | (1 << 8) | (1 << 28) | (1 << 4)   # in ship, lights, night vision, SC; shields off
         live = {"status": {"ts": time.time(), "flags": flags, "flags2": 0, "pips": [4, 6, 2]},

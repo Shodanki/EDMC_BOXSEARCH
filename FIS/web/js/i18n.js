@@ -1190,7 +1190,7 @@ const DE = /*DE*/{
   "Transport: cargo capacity - 5 dots from 500 t": "Transport: Frachtraum - 5 Punkte ab 500 t",
   "Exploration: jump range - 5 dots from 60 ly; without a fuel scoop at most 1, without a surface scanner at most 2, without a vehicle hangar (exobiology) at most 4, a Nomad hangar adds one": "Erkundung: Sprungreichweite - 5 Punkte ab 60 ly; ohne Treibstoffsammler höchstens 1, ohne Oberflächenscanner höchstens 2, ohne Fahrzeughangar (Exobiologie) höchstens 4, ein Nomad-Hangar gibt einen Punkt mehr",
   "Passengers: passenger cabins": "Passagiere: Passagierkabinen",
-  "Search and rescue: repair and fuel transfer limpets, fuel to give, fuel scoop, decontamination and collector limpets": "Suche und Rettung: Reparatur- und Treibstoff-Transfer-Drohnen, abgebbarer Treibstoff, Treibstoffsammler, Dekontaminations- und Sammeldrohnen",
+  "Search and rescue: repair and fuel transfer limpets, fuel to give, fuel scoop, decontamination or hatch breaker and collector limpets": "Suche und Rettung: Reparatur- und Treibstoff-Transfer-Drohnen, abgebbarer Treibstoff, Treibstoffsammler, Dekontaminations- oder Hatch-Breaker- und Sammeldrohnen",
   "No carrier of your own known yet - your ships are listed below. If you own one, open the carrier management once.": "Noch kein eigener Träger bekannt - deine Schiffe stehen unten. Hast du einen, öffne einmal die Trägerverwaltung.",
   "SETTINGS": "EINSTELLUNGEN",
   "Settings": "Einstellungen",
