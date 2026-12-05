@@ -213,6 +213,7 @@ def _close(source: str) -> None:
             if ST.db.mark_absent(t.name, reason="panel"):
                 closed.append(t)
             boxelplan.log_test(ST.db, t, False, "panel")      # LN1: a slot test, ruled out
+        ST.db.add_panel_sweep(here, r, MARGIN_LY, ST.cur_system)    # LN2: the planner skips what it showed
         ST.db.set_meta(META_LAST, json.dumps({"ts": time.time(), "system": ST.cur_system, "selected": len(marked),
                                               "ruled_out": len(out), "closed": len(closed), "range": r,
                                               "from": source}))
@@ -231,6 +232,8 @@ def _apply_close(selected: int, out: List[Any], closed: List[Any]) -> None:
                       % (selected, len(out), "" if len(out) == 1 else "s",
                          len(closed), "" if len(closed) == 1 else "s"))
     panel._refresh()
+    if ST.active:                         # LN2/LN3: plan again - the swept boxels are out
+        uithread._run_async(planning._rebuild_plan, label="replanning")
 
 
 def fis_path() -> str:

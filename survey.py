@@ -780,12 +780,16 @@ def _copy_probe() -> None:
 
 
 def _resort_queues() -> None:
-    """Re-rank both queues by distance from the commander's current position."""
+    """Re-rank both queues from the commander's current position: flight
+    targets by distance, probes by distance per expected find (LN2: the
+    learnt chances stay in force after every jump - before, the probes were
+    sorted by distance alone here)."""
     if not ST.cur_pos:
         return
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
-        q.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+    ST.flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+    boxelplan.order_probes(ST.probe)
 
 
 def _prune_queues() -> None:
