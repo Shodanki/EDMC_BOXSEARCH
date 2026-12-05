@@ -66,7 +66,7 @@ try:
     from .overlay import CockpitOverlay  # noqa: E402
     from .sources import SourceManager  # noqa: E402
     from .sysdb import SystemDB  # noqa: E402
-    from .state import CFG, DB_FILE, ST, VERSION, _PLUGIN_DIR, cfg_bool, cfg_str, logger  # noqa: E402
+    from .state import CFG, DB_FILE, PLUGIN_NAME, ST, VERSION, _PLUGIN_DIR, cfg_bool, cfg_str, logger  # noqa: E402
     from . import callcount  # noqa: E402
     from . import cockpit  # noqa: E402
     from . import cockpitinfo  # noqa: E402
@@ -98,7 +98,8 @@ except Exception as exc:  # noqa: BLE001 - a file of the plugin is missing or br
 def plugin_start3(plugin_dir: str) -> str:
     """
     EDMC hook: load the plugin. Opens the database and starts the journal
-    reading in worker threads; returns the name shown in EDMC.
+    reading in worker threads; returns the plugin's name - its folder's name,
+    the same the logger and the settings keys carry.
     """
     logger.info("SHBOXSEARCH v%s starting", VERSION)
     routewin._MAP_W = routewin._MAP_H = routewin._MAP_SIZES.get(cfg_str(CFG["map_size"], "medium"), 480)
@@ -110,7 +111,7 @@ def plugin_start3(plugin_dir: str) -> str:
             ST.status = maintenance.lost_back_text(ST.db.lost_taken_back)
     except Exception:
         logger.exception("could not open database")
-        return "SHBOXSEARCH"
+        return PLUGIN_NAME
     # WK1 (5.1.1): the WAL checkpoint in its own thread, not in a commit on
     # EDMC's main thread (rare ~200 ms stalls measured 25.11.)
     ST.wal = walkeeper.WalKeeper(DB_FILE, ST.db.cx, ST.lock, logger)
@@ -154,7 +155,9 @@ def plugin_start3(plugin_dir: str) -> str:
     uithread._run_async(maintenance._check_files, label="file check")   # 4.12
     uithread._run_async(cockpitinfo.bootstrap, label="situation")       # 4.12: prices, session
     planning._request_route(delay=2.5)
-    return "SHBOXSEARCH"
+    # W3 (audit 05.12.2026): the folder name, as the logger and the settings
+    # keys use it - "SHBOXSEARCH" in a normal install
+    return PLUGIN_NAME
 
 
 # Frontier's /fleetcarrier answer, kept for SHBOX FIS (cargo per good - the

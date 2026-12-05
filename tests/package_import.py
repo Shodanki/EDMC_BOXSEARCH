@@ -129,6 +129,26 @@ fails += 1 if bad else 0
 print("  [%s] no plugin module imported by its plain name" % ("FAIL" if bad else "OK"))
 for b in bad:
     print("        " + b)
+
+
+def start_returns():
+    """W3 (audit 05.12.2026): plugin_start3 returns the folder name
+    (PLUGIN_NAME, as the logger and the settings keys) - never a literal."""
+    import ast
+    bad = []
+    for m in ("load", "integrity"):
+        with open(os.path.join(ROOT, m + ".py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.FunctionDef) and fn.name == "plugin_start3":
+                bad += ["%s.py:%d" % (m, r.lineno) for r in ast.walk(fn)
+                        if isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)]
+    return bad
+
+
+bad = start_returns()
+fails += 1 if bad else 0
+print("  [%s] plugin_start3 names the plugin by its folder %s" % ("FAIL" if bad else "OK", bad or ""))
 run("EDMC's normal import: <folder>.load as a package", NORMAL)
 run("EDMC's fallback: load.py by path registers its own package", FALLBACK)
 
