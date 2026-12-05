@@ -218,6 +218,9 @@ on first run and is **your data** - never overwrite it on an update.
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
+| `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
+| `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
+| `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
 | `overlay.py` | 434 | Cockpit overlay through EDMCModernOverlay (optional) | — |
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
