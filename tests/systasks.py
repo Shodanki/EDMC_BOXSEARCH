@@ -373,6 +373,73 @@ for f in (sphere(), sphere(fss={"honk": True, "body_count": 3, "scanned": 1}), {
             walk(s.get(k))
 check(seen <= set(systasks.MSG.values()), "no text outside MSG (%s)" % (seen - set(systasks.MSG.values())))
 
+
+print("E8: page priority and the display rules 1-4")
+check(systasks.PRIO["danger"] > systasks.PRIO["warn"] > systasks.PRIO["arrive"] > 0, "warning > caution > advisory")
+import situation  # noqa: E402
+check(situation.PRIORITY["hazard"] < situation.PRIORITY["risk"] < situation.PRIORITY["system"]
+      and systasks.PRIO["risk"] > systasks.PRIO["arrive"], "the same order as SITUATION: warnings, then tasks")
+
+
+def C(**pages):
+    """causes per page: C(fuel=[("fuel", 2)])"""
+    return {p: [{"key": k, "level": lv} for k, lv in v] for p, v in pages.items()}
+
+
+FUEL, HULL = ("fuel", 2), ("hull", 3)
+d = systasks.Displayer(["tasks", "jump", "fuel"])
+check(d.tick(C(), 0)["page"] == "tasks", "start: the ring's first page")
+r = d.tick(C(nn=[FUEL], fuel=[FUEL]), 1)
+check(r["page"] == "fuel" and r["back"] == "tasks", "rule 1: fuel low calls up FUEL at once (the ring's page first)")
+d.go("tasks", 2)
+r = d.tick(C(nn=[FUEL], fuel=[FUEL]), 3)
+check(r["page"] == "tasks", "rule 3: switched away = acknowledged, nothing comes back (%s)" % r["page"])
+check([c["key"] for c in r["chips"]] == ["fuel"] and r["chips"][0]["page"] == "fuel", "a chip stays at the edge")
+r = d.tick(C(nn=[HULL, FUEL], fuel=[FUEL]), 4)
+check(r["page"] == "nn" and r["back"] == "tasks", "a warning (hull) still calls up its page")
+r = d.tick(C(nn=[FUEL], fuel=[FUEL]), 5)
+check(r["page"] == "tasks", "rule 2: hull over - back to the page before; fuel stays acknowledged")
+r = d.tick(C(), 6)
+check(r["page"] == "tasks" and r["chips"] == [] and d.acked == {}, "all over: no chips, the ack is forgotten")
+r = d.tick(C(nn=[("fuel", 3)], fuel=[("fuel", 3)]), 7)
+check(r["page"] == "fuel", "worse than acknowledged (below one jump): it calls up again")
+
+d = systasks.Displayer(["tasks", "jump"])
+d.touch(0)
+r = d.tick(C(tasks=[("arrive:1", 1)], jump=[("target:B", 1)]), 5)
+check(r["page"] == "tasks", "rule 4: an advisory waits while the display is in use")
+r = d.tick(C(tasks=[("arrive:1", 1)], jump=[("target:B", 1)]), 11)
+check(r["page"] == "jump", "rule 4: after 10 s alone the advisory comes (target set -> NEXT JUMP)")
+r = d.tick(C(tasks=[("arrive:1", 1)], jump=[("target:B", 1)]), 40)
+check(r["page"] == "jump", "an advisory shown once does not come again")
+r = d.tick(C(tasks=[("arrive:2", 1)]), 60)
+check(r["page"] == "tasks", "arrival elsewhere: back / TASKS")
+d2 = systasks.Displayer(["tasks", "jump"], auto=False)
+check(d2.tick(C(jump=[("target:B", 1)]), 100)["page"] == "tasks", "auto off: advisories never switch")
+
+dm, ds = systasks.Displayer(["tasks"], side=True), systasks.Displayer(["jump", "fuel"], role="side")
+check(dm.tick(C(fuel=[FUEL]), 1)["page"] == "tasks" and ds.tick(C(fuel=[FUEL]), 1)["page"] == "fuel",
+      "caution goes to the side display when there is one")
+check(dm.tick(C(nn=[HULL]), 2)["page"] == "nn" and ds.tick(C(nn=[HULL]), 2)["page"] != "nn",
+      "a warning goes to the main display")
+fx = systasks.Displayer(["jump"], role="fixed")
+r = fx.tick(C(nn=[HULL, FUEL], fuel=[FUEL]), 1)
+check(r["page"] == "jump" and [c["key"] for c in r["chips"]] == ["hull", "fuel"], "fixed: never taken over, only chips")
+check(systasks.Displayer([]).cur == "tasks" and systasks.Displayer(["x"], role="odd").role == "main", "odd profile")
+check(systasks.Displayer(["tasks"]).tick("junk", 0)["page"] == "tasks", "odd causes: no error")
+
+res = systasks.build({"system": {"id64": 7, "name": "A"}, "jump": {"name": "B", "source": "target"},
+                      "alerts": {"fuel": {"jumps_left": 2, "at": 1.0}, "hull": {"health": 0.4, "at": 2.0}},
+                      "risk": {"unsold": 90_000_000}}, 3.0)
+pc = systasks.page_causes(res, {"system": {"id64": 7}, "jump": {"name": "B", "source": "target"}}, 1234)
+check({c["key"]: c["level"] for c in pc["nn"]} == {"hull": 3, "fuel": 2}, "nn: hull warning, fuel caution (%s)" % pc["nn"])
+check(pc["fuel"] == [{"key": "fuel", "level": 2}], "the fuel cause also raises FUEL, under one key")
+check({c["key"] for c in pc["tasks"]} == {"risk", "arrive:7"}, "TASKS: data at stake + the arrival")
+check(pc["jump"] == [{"key": "target:B", "level": 1}] and pc["debrief"][0]["key"] == "session_end:1234",
+      "JUMP: the target set; DEBRIEF: the session over")
+check(systasks.page_level(pc["nn"]) == 3 and systasks.page_level([]) == 0, "a page's level: its strongest cause")
+check(systasks.page_causes(None, None)["tasks"] == [], "no data: no causes")
+
 print("odd facts never raise")
 rnd = random.Random(53)
 junk = [None, 0, -1, "x", [], {}, [None], {"a": 1}, 1e9, float("nan")]

@@ -751,6 +751,174 @@ def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
+# E8 (5.3.0): the pages' priority - only the cockpit displays (view `display`)
+# ---------------------------------------------------------------------------
+#
+# Like the Airbus ECAM: a cause raises the page that shows it; a display
+# calls the page up, returns when the cause is over, and a page switched away
+# from counts as acknowledged (CLR) until its level rises. The FIS's own
+# view runs these rules in the browser (views/display.js); Displayer below
+# is their reference, tested on its own. The overlay, the EDMC panel and the
+# FIS tabs never switch pages (only E1 applies there).
+#
+# The levels agree with the SITUATION column (situation.PRIORITY: "warnings
+# first, then tasks, then information"): danger and caution are its warnings
+# (hazard, risk), advisory is a task changing, normal the rest.
+
+PRIO = {"danger": 3, "warn": 2, "fuel": 2, "risk": 2, "arrive": 1, "target": 1, "sphere_done": 1, "session_end": 1}
+LEVEL_NAME = {3: "warning", 2: "caution", 1: "advisory", 0: "normal"}
+DISPLAY_PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn")
+IDLE_S = 10.0                       # rule 4: an advisory waits for a display left alone this long
+
+
+def _cause(key: str, level: int) -> Dict[str, Any]:
+    return {"key": key, "level": level}
+
+
+def page_causes(res: Dict[str, Any], facts: Dict[str, Any], session_closed: Any = None
+                ) -> Dict[str, List[Dict[str, Any]]]:
+    """Per page the causes that raise it now: [{"key", "level"}]. A cause has
+    one key wherever it shows (the fuel on `nn` and on `fuel`), so one
+    acknowledgement covers it. `session_closed`: when the last session ended
+    (the debrief's), or None."""
+    res, facts = res if isinstance(res, dict) else {}, facts if isinstance(facts, dict) else {}
+    out: Dict[str, List[Dict[str, Any]]] = {p: [] for p in DISPLAY_PAGES}
+    for x in res.get("nn") or []:
+        c = _cause(x["key"], PRIO.get(x.get("level"), 2))
+        out["nn"].append(c)
+        if x["key"] == "fuel":
+            out["fuel"].append(c)
+    jmp = next((s for s in res.get("steps") or [] if s.get("key") == "jump"), None) or {}
+    if any(ch.get("key") == "fuel" and ch.get("state") == "open" and ch.get("warn") for ch in jmp.get("checks") or []) \
+            and not out["fuel"]:
+        out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # E2: not enough fuel for the route
+    rk = res.get("risk") or {}
+    if rk.get("warn"):
+        out["tasks"].append(_cause("risk", PRIO["risk"]))
+    sys_ = _d(facts, "system")
+    if sys_.get("id64") or sys_.get("name"):
+        out["tasks"].append(_cause("arrive:%s" % (sys_.get("id64") or sys_.get("name")), PRIO["arrive"]))
+    j = _d(facts, "jump")
+    if j.get("name") and j.get("source") == "target":
+        out["jump"].append(_cause("target:%s" % j["name"], PRIO["target"]))
+    pl = res.get("plan") or {}
+    if pl.get("total") and pl.get("done") == pl.get("total"):
+        out["flightplan"].append(_cause("sphere_done:%s" % pl["total"], PRIO["sphere_done"]))
+    if session_closed:
+        out["debrief"].append(_cause("session_end:%s" % session_closed, PRIO["session_end"]))
+    return out
+
+
+def page_level(causes: List[Dict[str, Any]]) -> int:
+    """A page's level: its strongest cause, 0 without one."""
+    return max((int(c.get("level") or 0) for c in causes or []), default=0)
+
+
+class Displayer:
+    """
+    E8 rules 1-4 for one display, the reference of views/display.js:
+
+    1. A page of a higher level calls itself up: level 3 on a `main` display,
+       2 and 1 on the `side` one (on `main` too when it has no side display).
+       A `fixed` display is never taken over: it shows a chip at the edge.
+    2. When the cause is over, the display returns to the page before.
+    3. Switching away from a page with causes acknowledges them (CLR): they
+       call nothing up again until their level rises; a chip stays meanwhile.
+    4. An advisory (level 1) waits until the display was left alone IDLE_S,
+       and only with `auto` on; caution and warning come at once.
+
+    Times are passed in (seconds); nothing here reads a clock.
+    """
+
+    def __init__(self, ring: Any = ("tasks",), role: str = "main", auto: bool = True, side: bool = False) -> None:
+        self.ring = [p for p in ring or () if p in DISPLAY_PAGES] or ["tasks"]
+        self.role = role if role in ("main", "side", "fixed") else "main"
+        self.auto, self.side = bool(auto), bool(side)
+        self.cur = self.ring[0]
+        self.back: Optional[str] = None
+        self.pushed: Optional[set] = None
+        self.acked: Dict[str, int] = {}
+        self.seen: set = set()
+        self.touched = float("-inf")
+        self._causes: Dict[str, List[Dict[str, Any]]] = {}
+
+    def takes(self, level: int) -> bool:
+        """Rule 1: which levels this display calls up."""
+        if self.role == "fixed" or level <= 0:
+            return False
+        if self.role == "side":
+            return level in (1, 2)
+        return level == 3 or not self.side
+
+    def touch(self, t: float) -> None:
+        """The commander used the display (rule 4)."""
+        self.touched = t
+
+    def go(self, page: str, t: float) -> None:
+        """The commander switches to `page`: what the page shown had is acknowledged (rule 3)."""
+        for c in self._causes.get(self.cur) or []:
+            if c["level"] >= 2:
+                self.acked[c["key"]] = max(c["level"], self.acked.get(c["key"], 0))
+            self.seen.add(c["key"])
+        self.cur, self.back, self.pushed = page, None, None
+        self.touch(t)
+
+    def _quiet(self, c: Dict[str, Any]) -> bool:
+        return c["key"] in self.acked or (c["level"] == 1 and c["key"] in self.seen)
+
+    def _pick(self, causes: Dict[str, List[Dict[str, Any]]], t: float) -> Optional[Tuple[str, int]]:
+        here = max((c["level"] for c in causes.get(self.cur) or [] if not self._quiet(c)), default=0)
+        best: Optional[Tuple[int, int, int, str]] = None
+        for i, page in enumerate(DISPLAY_PAGES):
+            for c in causes.get(page) or []:
+                lv = c["level"]
+                if page == self.cur or self._quiet(c) or not self.takes(lv) or lv <= here:
+                    continue
+                if lv == 1 and (not self.auto or t - self.touched < IDLE_S):
+                    continue
+                rank = (lv, 1 if page in self.ring else 0, -i, page)
+                if best is None or rank > best:
+                    best = rank
+        return (best[3], best[0]) if best else None
+
+    def tick(self, causes: Dict[str, List[Dict[str, Any]]], t: float) -> Dict[str, Any]:
+        """The causes now (page_causes) -> the page to show and the edge chips."""
+        causes = {p: [c for c in causes.get(p) or [] if isinstance(c, dict) and c.get("key")]
+                  for p in DISPLAY_PAGES} if isinstance(causes, dict) else {}
+        live = {c["key"]: int(c.get("level") or 0) for lst in causes.values() for c in lst}
+        for k in [k for k, lv in self.acked.items() if k not in live or live[k] > lv]:
+            del self.acked[k]                                   # over, or worse than acknowledged
+        self.seen &= set(live)
+        if self.pushed is not None and not (self.pushed & set(live)):
+            self.cur, self.back, self.pushed = self.back or self.ring[0], None, None      # rule 2
+        pick = self._pick(causes, t)
+        if pick is not None:
+            if self.pushed is None:
+                self.back = self.cur
+            self.cur = pick[0]
+            self.pushed = {c["key"] for c in causes[pick[0]] if c["level"] == pick[1]}
+        for c in causes.get(self.cur) or []:
+            if c["level"] == 1:
+                self.seen.add(c["key"])
+        self._causes = causes
+        return {"page": self.cur, "back": self.back, "chips": self.chips(causes)}
+
+    def chips(self, causes: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        """The edge chips: each caution or warning not on the page shown,
+        once, at the page it calls up (the ring's first)."""
+        shown = {c["key"] for c in causes.get(self.cur) or []}
+        out: Dict[str, Dict[str, Any]] = {}
+        for i, page in enumerate(DISPLAY_PAGES):
+            for c in causes.get(page) or []:
+                if c["level"] < 2 or c["key"] in shown:
+                    continue
+                old = out.get(c["key"])
+                if old is None or (page in self.ring and old["page"] not in self.ring):
+                    out[c["key"]] = {"key": c["key"], "page": page, "level": c["level"]}
+        return sorted(out.values(), key=lambda x: (-x["level"], x["key"]))
+
+
+# ---------------------------------------------------------------------------
 # the short forms: panel lines and overlay block (strip A + "Next")
 # ---------------------------------------------------------------------------
 
@@ -833,4 +1001,5 @@ def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
 
 __all__ = ["build", "risk", "cr_text", "flightplan", "eta_text", "plan_text", "pre_checks", "Alerts", "nn_lists",
            "nn_text", "detect_mode", "profile_of", "strip_text", "next_text", "overlay_lines", "render", "msg", "MSG",
-           "MARK", "PROFILES", "STEP_KEYS"]
+           "MARK", "PROFILES", "STEP_KEYS", "PRIO", "LEVEL_NAME", "DISPLAY_PAGES", "page_causes", "page_level",
+           "Displayer"]

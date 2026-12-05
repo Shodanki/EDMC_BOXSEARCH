@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 from . import flowfacts
 
 SCHEMA = 1
-PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief")    # T7, E3, E6
+PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn")    # T7, E3, E6, E1/E8
 SCOOP = "KGBFOAM"
 
 
@@ -281,9 +281,23 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     res = st.build(facts, now)
     out["system"] = res.get("system")
     out["tasks"] = res
+    deb = page_debrief(app, settings, now)
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
-                    {"id": "flightplan", "level": 0, "plan": res.get("plan")}, page_debrief(app, settings, now)]
+                    {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
+                    {"id": "nn", "level": 0, "nn": res.get("nn") or []}]
+    _levels(st, out["pages"], res, facts, deb)
     return out
+
+
+def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],
+            deb: Dict[str, Any]) -> None:
+    """E8: each page's level and causes (systasks.PRIO, the one table) - the
+    display runs the rules (call up, return, acknowledge) in its browser."""
+    s = (deb.get("debrief") or {}).get("session") or {}
+    causes = st.page_causes(res, facts, s.get("last") if s.get("closed") else None)
+    for p in pages:
+        p["causes"] = causes.get(p["id"]) or []
+        p["level"] = st.page_level(p["causes"])
 
 
 __all__ = ["build", "gather", "SCHEMA"]

@@ -267,7 +267,10 @@ class TestDisplayApi(unittest.TestCase):
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
-        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan", "debrief"])
+        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan", "debrief", "nn"])
+        for p in d["pages"]:
+            self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
+        self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
         self.assertIn("systems", d["pages"][4]["debrief"])
         self.assertEqual(d["pages"][1]["jump"]["star_class"], "M")
         self.assertTrue(d["pages"][1]["jump"]["scoop"], "an M star is scoopable")

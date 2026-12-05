@@ -195,7 +195,8 @@ def session_sum(rp: Replay, st: Any, prof: Dict[str, Any], now: Optional[float] 
             "minutes": round((t1 - t0) / 60.0) if t0 is not None and t1 is not None else None,
             "value": sum(r["value"] for r in rows), "first": sum(r["first"] for r in rows),
             "skipped": sum(r["skipped"] for r in rows), "dangers": rp.dangers,
-            "closed": now is not None and rp.last_t is not None and now - rp.last_t > PAUSE_S}
+            "closed": now is not None and rp.last_t is not None and now - rp.last_t > PAUSE_S,
+            "last": rp.last_t}
 
 
 def hints(rp: Replay, st: Any, prof: Dict[str, Any], off: Any = ()) -> List[Dict[str, Any]]:
