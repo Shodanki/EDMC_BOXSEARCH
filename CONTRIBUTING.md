@@ -16,7 +16,7 @@ three places:
 
 A change that breaks one of them is not merged.
 
-The rules were checked against EDMC 6.1.2 on 13.11.2026, and again on 14.11.2026 against the pre-release 6.1.3-beta3 (ship data and bug fixes; PLUGINS.md unchanged since 21.01.2026). When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
+The rules were last checked on 05.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
 
 ## 1. The game and the community services
 
@@ -97,6 +97,7 @@ The rules were checked against EDMC 6.1.2 on 13.11.2026, and again on 14.11.2026
 
 * **SemVer, strict:** `VERSION` in `state.py` (re-exported by `load.py`) and `__version__` in `FIS/fis/__init__.py` are the same `Major.Minor.Patch` (`tests/package_import.py` checks it). Fixes raise the patch version, features the minor version, and only fundamental changes the major version. Tags carry a leading `v` (`v4.10.1`); the registry's `pluginVer` does not.
 * **One commit per fix or feature.** The message says what and why. The version bump and the README section *What changed* come last, in a release commit of their own.
+* **Every second release is audited** before its release commit (section 8, `tests/release_audit.py`).
 * A release is merged to `main` first. Then it is tagged and published with the ZIP from `git archive` of the merge, with its SHA-256 and a VirusTotal check.
 * **AI disclosure:** AI-assisted commits end with the `Co-Authored-By` trailer. Release notes end with the footer from [AI_TRANSPARENCY.md](AI_TRANSPARENCY.md). `AI_TRANSPARENCY.md` and `ai-disclosure.json` are updated before any AI feature runs inside the plugin (none does today).
 
@@ -109,3 +110,81 @@ The rules were checked against EDMC 6.1.2 on 13.11.2026, and again on 14.11.2026
   * `fis.ini`;
   * `favourites.json`, `lost_hidden.json` and `vehicle_tanks.json`;
   * the saved carrier data.
+
+## 8. Compliance and security audit
+
+Every **second release** gets a compliance and security audit as part of
+the pre-release. The audit checks everything against this file and against
+EDMC's [PLUGINS.md](https://github.com/EDCD/EDMarketConnector/blob/main/PLUGINS.md)
+at its **latest** state. One release may follow an audited one without an
+audit; the next needs one. Every release counts, patch releases too.
+`tests/release_audit.py` (CI) enforces this from the git tags and the
+record below. A release commit cannot pass CI while an audit is due.
+
+**The audit, before the release commit:**
+
+1. Read EDMC's newest release, its pre-release and changelog, and the
+   latest PLUGINS.md (note its last commit). If PLUGINS.md changed, update
+   section 2 and the matrix below *before* anything else.
+2. Go through the matrix: each rule is checked by its tests, and every rule
+   marked *audit* is checked by hand against the code.
+3. Security: review the changes since the last audit, and by hand the
+   FIS's HTTP paths, token handling and file writers.
+4. Check every finding against the code. Fix the confirmed ones, one
+   commit and one test each. Anything that needs a decision goes to the
+   maintainer.
+5. Add a line to the record below, with the version, the date, PLUGINS.md's
+   last commit and the EDMC versions read. Update the "checked against"
+   sentence at the top of this file.
+
+The audit report itself stays with the maintainer. The record and the
+matrix are public.
+
+### Rule matrix
+
+Each rule names the CI test that checks it, or *audit* when a person checks
+it in every audit. `tests/release_audit.py` checks that every named test
+exists and runs in CI, and that no row is dropped.
+
+| Id | Rule (source) | Checked by |
+|---|---|---|
+| E01 | `load.py` with `plugin_start3(plugin_dir)`, which returns the name (PLUGINS.md, Startup) | `tests/package_import.py`, `tests/integrity.py` |
+| E02 | Folder name importable: no `-` or `.` (Avoiding pitfalls) | `tests/package_import.py` |
+| E03 | Package plugin: `__init__.py` + `load.py`, relative imports, shared module names (Package plugins) | `tests/package_import.py` |
+| E04 | SemVer in `VERSION` / `__version__` (Writing a plugin) | `tests/package_import.py` |
+| E05 | Only documented core imports; `plug`, `companion`, `monitor` as documented (Available imports) | `tests/release_audit.py` |
+| E06 | `config` only for the plugin's own, prefixed keys; `shutting_down` as a property (Available imports) | `tests/config_keys.py`, `tests/ui_threads.py` |
+| E07 | HTTP with `requests`, `config.user_agent` and timeouts, never `urllib` (Available imports, pitfalls) | `tests/netgate_selftest.py`, `tests/release_audit.py` |
+| E08 | Logger `appname.<folder>` at module level, no `print()` (Logging) | `tests/release_audit.py` |
+| E09 | Anything over ~1 s off the main thread (pitfalls) | `tests/ui_threads.py`, `tests/wal_worker.py`, audit |
+| E10 | Tk only through `event_generate()` from a thread, nothing during shutdown (pitfalls) | `tests/ui_threads.py` |
+| E11 | Hook signatures and return values: prefs, app, events, CAPI (Plugin hooks) | `tests/package_import.py`, `tests/plugin_hooks.py`, `tests/prefs_layout.py` |
+| E12 | Journal: synthetic `StartUp`, `ShutDown` vs `Shutdown`, `state` caveats (Events) | `tests/plugin_hooks.py`, `tests/journal_gap.py`, audit |
+| E13 | Dashboard flags from `edmc_data` (Events) | audit - the plugin's own constants in `shipstate.py`, because its modules also run without EDMC (FIS, tests) |
+| E14 | CAPI: only `data`, `source_host`, `request_cmdr`; code defensively (CAPI) | audit |
+| E15 | Errors: return a string or `plug.show_error`; own widget for routine status (Error messages) | audit |
+| E16 | `plugin_stop` stops and joins the worker threads (Shutdown) | `tests/wal_worker.py`, audit |
+| E17 | Localisation through `L10n/*.strings`, when used (Localisation) | audit - not used, the FIS is bilingual |
+| E18 | ZIP of the plugin folder with its dependencies, no `.pyc` (Distribution) | `tests/manifest.py`, `tests/integrity.py`, `tests/doc_links.py` |
+| R01 | Read and display only; nothing sent to the game (section 1) | `tests/release_audit.py`, audit |
+| R02 | One door to the internet, 50 a day per service, offline switch, local first (section 1) | `tests/netgate_selftest.py`, `tests/call_count.py`, `tests/localfirst_flow.py`, `tests/release_audit.py` |
+| R03 | No first-discoverer lookups, no scraping (section 1) | audit |
+| R04 | Least privilege: ZIP only what runs, no new packages, files read only where they belong (section 3) | `tests/manifest.py`, `tests/release_audit.py`, audit |
+| R05 | The FIS: localhost by default, the home network only with the token (section 3) | `FIS/tests/test_api.py` |
+| R06 | MPL-2.0 header everywhere, third-party licences and sources (section 4) | `tests/licence_headers.py`, `tests/third_party.py`, `tests/ai_disclosure.py` |
+| R07 | flake8, complexity 15, docstrings (section 5) | `tests/complexity.py`, `tests/docstrings.py` |
+| R08 | Every fix with a test that fails without it (section 5) | audit |
+| R09 | Plugin and FIS share one SemVer version (section 6) | `tests/package_import.py` |
+| R10 | No command-line parameters for users; the FIS in English and German (section 7) | `FIS/tests/test_i18n.py`, audit |
+| R11 | An audit every second release (this section) | `tests/release_audit.py` |
+| S01 | FIS: no path traversal, no DNS rebinding, CSRF guard on POST, constant-time token, brakes (security) | `FIS/tests/test_api.py`, audit |
+| S02 | SQL always with parameters; other databases read only (security) | audit |
+| S03 | No secrets read: no EDSM key, no cAPI tokens, only the plugin's own EDMC keys (security) | `tests/config_keys.py`, audit |
+
+### Audit record
+
+| Version | Date | PLUGINS.md (last commit) | EDMC read | Scope |
+|---|---|---|---|---|
+| 4.10.1 | 13.11.2026 | 8320209 (21.01.2026) | 6.1.2 | EDMC plugin-browser listing standards, the whole plugin |
+| 5.1.0 | 24.11.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the listing standards |
+| 5.2.0 | 05.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, the whole plugin and FIS |

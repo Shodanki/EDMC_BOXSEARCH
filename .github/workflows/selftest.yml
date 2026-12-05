@@ -20,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0             # the v* tags: tests/release_audit.py counts releases since the last audit
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"     # the interpreter EDMC 6.x ships
@@ -147,6 +149,8 @@ jobs:
         run: python tests/licence_headers.py
       - name: third-party files are what their SOURCE.md says - SHA-256, licence text (V-05, 5.2.0)
         run: python tests/third_party.py
+      - name: an audit every second release, the rule matrix complete, the import scans (CONTRIBUTING section 8)
+        run: python tests/release_audit.py
       - name: file check at start (missing or damaged files named, the plugin still loads)
         run: python tests/integrity.py
       - name: docstrings (every module and public function says what it does)
