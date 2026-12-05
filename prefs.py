@@ -133,6 +133,13 @@ def _tab_data(r: _Rows) -> None:
     nb.EntryMenu(row, textvariable=_p["eddpath"], width=30).grid(row=0, column=0, sticky=tk.W)
     tk.Button(row, text="...", width=3, command=_pick_edd).grid(row=0, column=1, sticky=tk.W, padx=4)
     r.field("EDDSystem.sqlite", row)
+    # E-01 (5.2.0): the journal folder is the plugin's own setting, empty = the game's default folder
+    _p["journaldir"] = tk.StringVar(value=cfg_str(CFG["journal_dir"]))
+    row = nb.Frame(r.f)
+    nb.EntryMenu(row, textvariable=_p["journaldir"], width=30).grid(row=0, column=0, sticky=tk.W)
+    tk.Button(row, text="...", width=3, command=_pick_journal_dir).grid(row=0, column=1, sticky=tk.W, padx=4)
+    r.field("Journal folder", row)
+    r.note("empty = the game's default folder (Saved Games\\Frontier Developments\\Elite Dangerous)")
     r.check("edd_archive", "edd_archive", False,
             "learn from EDDiscovery's archive (older journals in EDDUser.sqlite, read only)")
     for name, ok, why in ST.sources.status():
@@ -263,6 +270,12 @@ def _pick_edd() -> None:
         _p["eddpath"].set(p)
 
 
+def _pick_journal_dir() -> None:
+    p = filedialog.askdirectory(title="Select the Elite Dangerous journal folder")
+    if p:
+        _p["journaldir"].set(p)
+
+
 def prefs_changed(cmdr: str, is_beta: bool) -> None:
     """EDMC hook: the settings dialog was closed - store our settings."""
     try:
@@ -278,6 +291,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["offline"], bool(_p["offline"].get()))
         ST.net.offline = bool(_p["offline"].get())
         cfg_set(CFG["edd_path"], _p["eddpath"].get())
+        cfg_set(CFG["journal_dir"], _p["journaldir"].get().strip())
         cfg_set(CFG["edd_archive"], bool(_p["edd_archive"].get()))
         cfg_set(CFG["harvest_navroute"], bool(_p["navroute"].get()))
         cfg_set(CFG["harvest_destination"], bool(_p["dest"].get()))

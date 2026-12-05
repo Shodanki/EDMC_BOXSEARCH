@@ -290,7 +290,8 @@ Progress appears in the plugin status line (`first-run import: journals`,
 this can take a few minutes; EDMC stays usable throughout.
 
 3. Open Preferences → SHBOXSEARCH → Maintenance and check:
-   * *Journal folder* — must show a path, not `NOT FOUND`
+   * *Journal folder* — must show a path, not `NOT FOUND`; if the game writes
+     its journals somewhere else, set the folder on the *Data* tab
    * *First import* — shows the timestamp of the run
    * *EDDSystem.sqlite* — set the path via `...` if needed
    * per-source status — `ok`, or the reason it is not
@@ -323,7 +324,8 @@ boxel maximum, empty probes on/off, queue outstanding scans on/off, carrier
 start on/off, what counts as needing a visit.
 
 **Data** — EDDiscovery / Spansh / EDSM individually switchable, offline,
-path to `EDDSystem.sqlite` with a file picker, per-source status line; read
+path to `EDDSystem.sqlite` with a file picker, the journal folder (empty = the
+game's default folder; EDMC's own setting is not read), per-source status line; read
 NavRoute, read target selection, auto-copy; the update check; the main
 commander when several fly on this PC.
 

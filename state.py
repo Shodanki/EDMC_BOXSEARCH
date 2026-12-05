@@ -60,6 +60,8 @@ CFG = {
     "src_edsm": "%s_src_edsm" % PLUGIN_NAME,
     "offline": "%s_offline" % PLUGIN_NAME,
     "edd_path": "%s_edd_path" % PLUGIN_NAME,
+    # E-01 (5.2.0): the journal folder is the plugin's own setting - EDMC's keys are not read
+    "journal_dir": "%s_journal_dir" % PLUGIN_NAME,
     # 5.0: the fuel model and the tonnes per rock also learn from EDDUser.sqlite
     "edd_archive": "%s_edd_archive" % PLUGIN_NAME,
     "jump_range": "%s_jump_range" % PLUGIN_NAME,
