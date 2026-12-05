@@ -73,6 +73,11 @@ Choose "this PC and devices in the home network" in the first-start questions.
 * A random **access token** is created and kept in `fis.ini`. Each other device
   needs it once (the address with `?token=...`); afterwards a cookie remembers
   it for 30 days. This PC itself opens the FIS without the token, as before.
+* What the token does **not** do: the FIS speaks plain HTTP, so in the home
+  network the pages and the token travel unencrypted - use it only in a home
+  network you trust, never on a public or shared Wi-Fi. The address with
+  `?token=...` stays in that device's browser history. When a device is lost
+  or passed on, press **New access token** on the settings page.
 * At every start the console prints the addresses of this PC, e.g.
   `http://192.168.1.20:8770/?token=...`. The footer in the browser shows the
   address (never the token).

@@ -1,6 +1,6 @@
 # SHBOXSEARCH 5.1.0 - SHA-256 of every file of this version (line endings as LF)
 bfeb35af37b5c462d21c74d0bc49832dc8601d41492fdcccddeebdfaed26bb4a  AI_TRANSPARENCY.md
-a92e2232b3f973e1ce33b063bcf1db813c9de834c4b5cc464c30574ad95bca4f  FIS/README.md
+98d2653fed86344900b89ced6de9a528aed03d40070af447207b1dd4b5ecfad5  FIS/README.md
 cbd6cfd3c24e38f8ca3147e6e64284c5b515f6b1da604d3409b9e9848552e3c2  FIS/fis.ini.example
 d8ab9e6a826bc4ea6bd396819ed1a7222ed88a4b6618b543945c32fec0fabfed  FIS/fis/__init__.py
 8f859af9b37149a53e8168caa4cb75cf843d1d1167fea88a7eb718f45e43803e  FIS/fis/__main__.py

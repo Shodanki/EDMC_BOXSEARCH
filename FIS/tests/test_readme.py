@@ -50,5 +50,21 @@ class ReadmeTop(unittest.TestCase):
             self.assertIn(page.lower(), nav, page)
 
 
+class AuditNotes(unittest.TestCase):
+    """Audit 05.12.2026: S-01 - the FIS README says what the token does not
+    protect; V-06 - CONTRIBUTING names the FIS's own exceptions."""
+
+    def test_token_limits_in_the_fis_readme(self):
+        fis = _read("FIS", "README.md")
+        part = fis[fis.index("access token"):fis.index("**Firewall:**")]
+        for words in ("plain HTTP", "browser history", "public or shared Wi-Fi", "New access token"):
+            self.assertIn(words, part)
+
+    def test_fis_exceptions_in_contributing(self):
+        rules = _read("CONTRIBUTING.md")
+        for words in ("FIS/fis/online.py", "console program of its own", "use_plugin_path"):
+            self.assertIn(words, rules)
+
+
 if __name__ == "__main__":
     unittest.main()

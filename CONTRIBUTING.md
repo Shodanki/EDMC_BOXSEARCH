@@ -29,6 +29,7 @@ The rules were checked against EDMC 6.1.2 on 13.11.2026, and again on 14.11.2026
   * every attempt is logged.
 
   Never call `requests`, `urllib` or a socket to the internet anywhere else.
+  The FIS, a program of its own without EDMC's `requests`, sends through the same gateway with the standard library's `urllib` as its transport (`FIS/fis/online.py`).
 * **Local first.** Ask the network only for what the journal, the database and EDDiscovery's file cannot answer. Keep answers and do not ask twice.
 * **Public APIs only, never scraping.** Use EDSM `api-v1`, the Spansh `api/...` endpoints and the GitHub REST API. Never parse a web page. A new service needs its API, its fair-use terms, a pause and a daily cap in `netgate.py`.
 * **User-Agent:** EDMC's `config.user_agent` first, then `SHBOXSEARCH/<version> (+repository)`.
@@ -45,10 +46,11 @@ The rules were checked against EDMC 6.1.2 on 13.11.2026, and again on 14.11.2026
 * **Never block the main thread.** Anything that may take more than a moment goes through `uithread._run_async`. That includes network requests, journal replays, reading EDDiscovery and scanning files. Hold the database lock only in short slices.
 * **Logging:**
   * use the plugin's EDMC logger (`EDMarketConnector.<folder name>`), never `print()` in plugin code;
+  * the FIS is a console program of its own, not part of EDMC: its console lines (start banner, addresses, the watchdog's restart note) are its user interface and are printed;
   * helper modules use `logging.getLogger(__name__)`, and `state.py` routes them to the plugin logger;
   * log messages are in English.
 * The folder name stays importable (`SHBOXSEARCH`, no hyphen or dot), and every setting key starts with `shboxsearch_`.
-* **Module names are shared by all plugins** (PLUGINS.md, "Common resources"). The plugin never puts its folder on `sys.path`; its modules import each other relatively, as members of the plugin's package (`from . import netgate`). The helpers keep a plain import only for running on their own (`if __package__: ... else: ...`). `tests/package_import.py` checks both of EDMC's ways to load a plugin.
+* **Module names are shared by all plugins** (PLUGINS.md, "Common resources"). The plugin never puts its folder on `sys.path`; its modules import each other relatively, as members of the plugin's package (`from . import netgate`). The helpers keep a plain import only for running on their own (`if __package__: ... else: ...`). `tests/package_import.py` checks both of EDMC's ways to load a plugin. The one exception is the FIS: in its own Python process, never inside EDMC, it appends the plugin folder to its `sys.path` to use the plugin's pure modules (`FIS/fis/config.py`, `use_plugin_path`).
 * **Where code lives:** `load.py` is only the layer EDMC talks to. The shared state and settings are in `state.py`; each part of the plugin has its own module (journal hooks, planning, survey, cockpit, panel, windows, settings page). A new feature gets a new module. A name from another module is used as `module.name`, so tests can replace it and import cycles stay harmless.
 
 ## 3. Least privilege
