@@ -201,9 +201,18 @@ def _tab_overlay(r: _Rows) -> None:
     r.head("Task flow (add-on, off by default)")
     r.check("flow_overlay", "flow_overlay", False, "TASKS block: the steps of this system and the next action")
     r.check("flow_panel", "flow_panel", False, "Tasks / Next lines at the bottom of the EDMC panel")
-    _p["flow_profile"] = tk.StringVar(value=taskstrip.profile())
-    r.field("What counts", ttk.OptionMenu(r.f, _p["flow_profile"], _p["flow_profile"].get(), *systasks.PROFILES))
+    _p["flow_profile"] = tk.StringVar(value=taskstrip.profile_name())
+    r.field("What counts", ttk.OptionMenu(r.f, _p["flow_profile"], _p["flow_profile"].get(),
+                                          *(tuple(systasks.PROFILES) + (systasks.CUSTOM,))))
     r.note("full: valuable, terraformable, bio · bio · mapping: every planet · quick: the honk only")
+    r.note("custom - the bodies to fly to are the route filters (tab Survey), shared with the route:")
+    r.check("flow_honk", "flow_honk", False, "custom: the honk is enough for FSS")
+    dss = set(cfg_str(CFG["flow_dss"], "valuable,terraform,bio").split(","))
+    row = tk.Frame(r.f)
+    for k in systasks.DSS_KINDS:
+        _p["flow_dss_" + k] = tk.IntVar(value=1 if k in dss else 0)
+        nb.Checkbutton(row, text=k, variable=_p["flow_dss_" + k]).pack(side=tk.LEFT)
+    r.field("custom: DSS counts", row)
     ov = getattr(ST, "overlay", None)
     r.note("overlay: %s" % (
         "own window" if ov is not None and isinstance(ov.client, overlaywin.WindowClient)
@@ -336,6 +345,8 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session", "flow_overlay", "flow_panel"):
             cfg_set(CFG[key], bool(_p[key].get()))
         cfg_set(CFG["flow_profile"], _p["flow_profile"].get())
+        cfg_set(CFG["flow_honk"], bool(_p["flow_honk"].get()))
+        cfg_set(CFG["flow_dss"], ",".join(k for k in systasks.DSS_KINDS if _p["flow_dss_" + k].get()))
         taskstrip.settings_changed()
         if "fis_autostart" in _p:
             cfg_set(CFG["fis_autostart"], bool(_p["fis_autostart"].get()))

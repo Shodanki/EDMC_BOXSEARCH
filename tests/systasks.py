@@ -112,6 +112,13 @@ r = systasks.build(sphere(fss={"complete": True}, profile={"name": "custom", "ds
                           dss={"planets": [dict(PLANETS[3], first=True)]}))
 check(r["steps"][1]["count"] == [0, 1] and "undiscovered" in systasks.next_text(r), "custom: undiscovered planets")
 check(systasks.profile_of({"profile": "nonsense"})["name"] == "full", "an unknown profile falls back to 'full'")
+cp = systasks.custom_profile(True, "bio, first,evil")
+check(cp == {"name": "custom", "fss": "honk", "dss": ("bio", "first"), "bodies": True},
+      "custom from its settings, unknown kinds dropped (%s)" % (cp,))
+r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 1}, profile=cp))
+check(states(r)["fss"] == "done" and r["steps"][1]["count"] == [0, 1], "custom: honk enough, bio counts")
+r = systasks.build(sphere(fss={"complete": True}, profile=systasks.custom_profile(False, "")))
+check(states(r)["dss"] == "na", "custom with nothing ticked: no DSS step")
 
 print("modes without a sphere")
 check(systasks.detect_mode({}) == "free", "nothing known: free exploration")

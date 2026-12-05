@@ -153,6 +153,16 @@ t, n = lines()
 check(t is None and n == "Next   Free flight – no task here · today: 2 systems, 16 ly",
       "no steps, the session in one quiet line (%s / %s)" % (t, n))
 
+print("the profile 'custom'")
+cfg[state.CFG["flow_profile"]] = "custom"
+cfg[state.CFG["flow_honk"]] = True
+cfg[state.CFG["flow_dss"]] = "all"
+check(taskstrip.profile() == {"name": "custom", "fss": "honk", "dss": ("all",), "bodies": True},
+      "custom from the settings (%s)" % (taskstrip.profile(),))
+cfg[state.CFG["flow_profile"]] = "nonsense"
+check(taskstrip.profile() == "full", "an unknown name: full")
+del cfg[state.CFG["flow_profile"]]
+
 print("switched off again")
 cfg[state.CFG["flow_panel"]] = False
 taskstrip.settings_changed()

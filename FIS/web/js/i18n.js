@@ -2233,5 +2233,6 @@ const DE = /*DE*/{
   "full: valuable, terraformable, bio": "vollständig: wertvoll, terraformbar, Bio",
   "bio hunting": "Bio-Jagd",
   "mapping: every planet": "Kartierung: jeder Planet",
-  "quick: the honk only": "schnell: nur der Honk"
+  "quick: the honk only": "schnell: nur der Honk",
+  "custom": "eigene Auswahl"
 }/*END*/;

@@ -83,6 +83,8 @@ CFG = {
     "flow_panel": "%s_flow_panel" % PLUGIN_NAME,             # 5.3.0 (FL): "Tasks"/"Next" lines, off by default
     "flow_overlay": "%s_flow_overlay" % PLUGIN_NAME,         # 5.3.0 (FL): the TASKS overlay block, off by default
     "flow_profile": "%s_flow_profile" % PLUGIN_NAME,         # 5.3.0 (FL): which bodies count (systasks.PROFILES)
+    "flow_honk": "%s_flow_honk" % PLUGIN_NAME,               # 5.3.0 (FL): "custom" - the honk is enough
+    "flow_dss": "%s_flow_dss" % PLUGIN_NAME,                 # 5.3.0 (FL): "custom" - what DSS counts
     "panel_queue": "%s_panel_queue" % PLUGIN_NAME,
     "mine_mat": "%s_mine_mat" % PLUGIN_NAME,
     "atlas_mode": "%s_atlas_mode" % PLUGIN_NAME,

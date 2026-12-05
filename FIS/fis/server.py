@@ -1645,7 +1645,7 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.app.cfg._plugin_settings()
         except Exception:
             raw = None
-        return flowfacts.plugin_settings(raw, tuple(st.PROFILES) if st is not None else ("full",))
+        return flowfacts.plugin_settings(raw, tuple(st.PROFILES) if st is not None else ("full",), st)
 
     def _get_display(self, qs: Dict[str, Any]) -> None:
         """

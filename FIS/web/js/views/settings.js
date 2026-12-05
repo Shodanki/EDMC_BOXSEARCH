@@ -192,7 +192,7 @@ function flowRows() {
   ];
 }
 const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
-  mapping: N_("mapping: every planet"), quick: N_("quick: the honk only") };
+  mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 
 // M12: install the FIS as an app - own window and taskbar icon, nothing cached
 function appRows() {

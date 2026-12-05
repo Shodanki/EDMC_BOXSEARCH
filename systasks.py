@@ -60,6 +60,17 @@ PROFILES = {
     "quick": {"fss": "honk", "dss": (), "bodies": False},
 }
 DEFAULT_PROFILE = "full"
+CUSTOM = "custom"
+DSS_KINDS = ("valuable", "terraform", "bio", "first", "all")     # what "custom" may count
+
+
+def custom_profile(honk: bool, dss: Any) -> Dict[str, Any]:
+    """The profile "custom" from its two settings: the honk is enough, and the
+    planets the DSS step counts (a comma list or a sequence of DSS_KINDS)."""
+    kinds = dss.split(",") if isinstance(dss, str) else list(dss or ())
+    kinds = tuple(k.strip() for k in kinds if k.strip() in DSS_KINDS)
+    return {"name": CUSTOM, "fss": "honk" if honk else "full", "dss": kinds, "bodies": True}
+
 
 # Every text the flow shows - English, the key for the FIS's German too
 MSG = {

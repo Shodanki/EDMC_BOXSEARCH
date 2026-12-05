@@ -117,10 +117,19 @@ def overlay_on() -> bool:
     return cfg_bool(CFG["flow_overlay"], False)
 
 
-def profile() -> str:
-    """The profile in the settings (systasks.PROFILES)."""
+def profile_name() -> str:
+    """The profile chosen in the settings: one of systasks.PROFILES or "custom"."""
     p = cfg_str(CFG["flow_profile"], systasks.DEFAULT_PROFILE)
-    return p if p in systasks.PROFILES else systasks.DEFAULT_PROFILE
+    return p if p in systasks.PROFILES or p == systasks.CUSTOM else systasks.DEFAULT_PROFILE
+
+
+def profile() -> Any:
+    """The profile for systasks: a name, or the custom choice as a dict."""
+    p = profile_name()
+    if p != systasks.CUSTOM:
+        return p
+    return systasks.custom_profile(cfg_bool(CFG["flow_honk"], False),
+                                   cfg_str(CFG["flow_dss"], "valuable,terraform,bio"))
 
 
 # ---------------------------------------------------------------------------

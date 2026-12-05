@@ -24,22 +24,28 @@ MINING_RECENT_S = 600.0
 
 # the plugin's settings of the flow (EDMC config.toml, read only)
 SETTING_KEYS = {"panel": "shboxsearch_flow_panel", "overlay": "shboxsearch_flow_overlay",
-                "profile": "shboxsearch_flow_profile"}
+                "profile": "shboxsearch_flow_profile", "honk": "shboxsearch_flow_honk",
+                "dss": "shboxsearch_flow_dss"}
 
 
 def _true(v: Any) -> bool:
     return str(v).strip().lower() in ("1", "true", "yes", "on")
 
 
-def plugin_settings(raw: Optional[Dict[str, Any]], profiles: Any = ("full",)) -> Dict[str, Any]:
+def plugin_settings(raw: Optional[Dict[str, Any]], profiles: Any = ("full",), st: Any = None) -> Dict[str, Any]:
     """The flow's switches and profile as the plugin keeps them (off, 'full'
-    when EDMC's config cannot be read)."""
+    when EDMC's config cannot be read). "custom" comes with its choice as
+    `custom` (systasks.custom_profile), the same the plugin builds."""
     raw = raw or {}
     prof = str(raw.get(SETTING_KEYS["profile"]) or "full")
-    return {"panel": _true(raw.get(SETTING_KEYS["panel"], False)),
-            "overlay": _true(raw.get(SETTING_KEYS["overlay"], False)),
-            "profile": prof if prof in profiles else "full",
-            "readable": bool(raw)}
+    ok = prof in profiles or (st is not None and prof == getattr(st, "CUSTOM", None))
+    out = {"panel": _true(raw.get(SETTING_KEYS["panel"], False)),
+           "overlay": _true(raw.get(SETTING_KEYS["overlay"], False)),
+           "profile": prof if ok else "full", "readable": bool(raw)}
+    if ok and st is not None and prof == st.CUSTOM:
+        out["custom"] = st.custom_profile(_true(raw.get(SETTING_KEYS["honk"], False)),
+                                          str(raw.get(SETTING_KEYS["dss"], "valuable,terraform,bio")))
+    return out
 
 
 def _dist(a: Any, b: Any) -> Optional[float]:
@@ -117,7 +123,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
                    "populated": bool(cur.get("populated"))},
         "sphere": {"active": bool((survey or {}).get("active"))},
         "docked": bool(flags & FLAG_DOCKED),
-        "profile": (settings or {}).get("profile") or "full",
+        "profile": (settings or {}).get("custom") or (settings or {}).get("profile") or "full",
         "jump": jump(live, cur.get("pos"), pos_of),
         "panel": panel(live, sweep),
         "session": session or {},

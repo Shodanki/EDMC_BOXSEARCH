@@ -63,6 +63,14 @@ class TestFacts(unittest.TestCase):
                                       ("full", "bio"))
         self.assertEqual((s["panel"], s["overlay"], s["profile"]), (True, False, "bio"))
         self.assertEqual(flowfacts.plugin_settings({"shboxsearch_flow_profile": "evil"})["profile"], "full")
+        from fis.model import plugin
+        st = plugin().systasks
+        s = flowfacts.plugin_settings({"shboxsearch_flow_profile": "custom", "shboxsearch_flow_honk": "true",
+                                       "shboxsearch_flow_dss": "first"}, tuple(st.PROFILES), st)
+        self.assertEqual(s["custom"], {"name": "custom", "fss": "honk", "dss": ("first",), "bodies": True},
+                         "the same custom profile the plugin builds")
+        f = flowfacts.build_facts({"name": "X"}, {}, settings=s)
+        self.assertEqual(f["profile"]["name"], "custom")
 
     def test_docked_and_panel(self):
         f = flowfacts.build_facts(None, {"status": {"flags": 1}, "wayfinder": {"active": True}},
