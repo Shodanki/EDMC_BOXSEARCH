@@ -825,6 +825,26 @@ class _CarrierLog:
         self.loc = e
 
 
+def _owned(lists: List[List[Dict[str, Any]]], fid: Optional[str], every: bool) -> List[Dict[str, Any]]:
+    """The events of one commander (``every``: all), in time order. An event
+    no Commander / LoadGame tagged - a journal the game wrote without them
+    (16.05.2026: 1224 events of a session it rewrote) - belongs to the
+    commander logged in before it; before every login, to everyone (test
+    list 05.12., r2-jumps: such trades went to both commanders' LEDGER)."""
+    allv = sorted((e for lst in lists for e in lst),
+                  key=lambda e: (e.get("timestamp") or "", e["event"] != "Commander"))
+    out: List[Dict[str, Any]] = []
+    cur: Optional[str] = None
+    for e in allv:
+        if e["event"] == "Commander":
+            cur = e.get("_fid") or cur
+            continue
+        owner = e.get("_fid") or cur
+        if every or fid is None or owner in (fid, None):
+            out.append(e)
+    return out
+
+
 class Archive:
     """Relevant journal events from every journal, rescanned when files change.
 
@@ -1112,10 +1132,7 @@ class Archive:
             hit = self._evcache.get(key)
             if hit is not None:
                 return list(hit)
-            evs = [e for lst in self._lists() for e in lst
-                   if e["event"] != "Commander"
-                   and (every or fid is None or e.get("_fid") in (fid, None))]
-            evs.sort(key=lambda e: e.get("timestamp") or "")
+            evs = _owned(self._lists(), fid, every)
             self._evcache = {k: v for k, v in self._evcache.items() if k[0] == self.rev}
             self._evcache[key] = evs
         return list(evs)

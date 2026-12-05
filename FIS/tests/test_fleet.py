@@ -112,6 +112,31 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(ships[7]["type_name"], "Cobra Mk III")
         self.assertNotIn("rating", ships[7])              # old eagle fitting not used for the cobra
 
+    def test_file_without_loadgame_belongs_to_the_commander_before(self):
+        # test list 05.12. (r2-jumps): the game wrote a journal without Commander /
+        # LoadGame (16.05.2026, 1224 events, a session it rewrote). Untagged, its
+        # trades went to every commander - the other one's LEDGER showed -153.8 M
+        # "unexplained". They belong to the commander logged in before it.
+        d = self.tmp.name
+        with open(os.path.join(d, "Journal.2026-05-16T093146.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(_ev("2026-05-16T07:31:28Z", "Commander", FID="F2", Name="Alt") + "\n")
+            fh.write(_ev("2026-05-16T07:31:30Z", "LoadGame", FID="F2", Commander="Alt", Credits=600) + "\n")
+        with open(os.path.join(d, "Journal.2026-05-16T113900.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(_ev("2026-05-16T09:38:36Z", "Commander", FID="F1", Name="Pilot") + "\n")
+            fh.write(_ev("2026-05-16T09:38:40Z", "LoadGame", FID="F1", Commander="Pilot", Credits=500) + "\n")
+        with open(os.path.join(d, "Journal.2026-05-16T162504.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(_ev("2026-05-16T17:20:54Z", "Fileheader", part=1) + "\n")
+            fh.write(_ev("2026-05-16T17:58:00Z", "MarketSell", Type="gold", Count=10, SellPrice=9, TotalSale=90,
+                         AvgPricePaid=0) + "\n")
+        ar = fl.Archive(d)
+        ar.refresh(force=True)
+
+        def sales(fid):
+            return [e for e in ar.events(fid) if e["event"] == "MarketSell" and e["timestamp"].startswith("2026-05-16")]
+        self.assertEqual(len(sales("F1")), 1, "the commander logged in before")
+        self.assertEqual(sales("F2"), [], "not the other one")
+        self.assertEqual(len(sales(fl.ALL_COMMANDERS)), 1)
+
     def test_ratings(self):
         r = fl.rate_loadout({"Modules": EXPLORER, "CargoCapacity": 8, "MaxJumpRange": 52.0})
         self.assertEqual(r["roles"]["exploration"], 4)
