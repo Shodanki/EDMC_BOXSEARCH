@@ -156,6 +156,16 @@ def _selftest() -> int:
     check(gw.request("edsm", "GET", "u", "sphere") is not None and gw.today("edsm") == 1,
           "a new UTC day: asked again, count starts at 1")
 
+    # V-03 (audit 05.12.): no service without a daily cap - GitHub's update check too
+    check(set(MIN_INTERVAL) <= set(DAILY_CAP) and all(0 < c <= 50 for c in DAILY_CAP.values()),
+          "every service has a daily cap of at most 50 (%s)" % sorted(DAILY_CAP.items()))
+    gw, sess, clock = _make([_FakeResp()] * 3)
+    gw.seed_today({"github": DAILY_CAP["github"] - 1})
+    r1 = gw.request("github", "GET", "u", "release")
+    r2 = gw.request("github", "GET", "u", "release")
+    check(r1 is not None and r2 is None and len(sess.sent) == 1 and "daily cap" in (gw.resting("github") or ""),
+          "the update check stops at its daily cap too")
+
     gw, sess, clock = _make([ConnectionError("no route")])
     r = gw.request("spansh", "POST", "u", "search")
     rec = gw.drain()

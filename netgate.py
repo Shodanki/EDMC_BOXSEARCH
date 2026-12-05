@@ -24,7 +24,8 @@ plugin makes goes through one Gateway, which keeps them polite:
   plugins) followed by the plugin version and the repository address, so
   the operators can see who asks and reach us;
 * at most DAILY_CAP requests per service and UTC day (EDSM, Spansh: 50 -
-  a 50 ly survey needs about 5); then the service rests until midnight UTC;
+  a 50 ly survey needs about 5; GitHub's update check: 50 too, though it
+  asks once a day); then the service rests until midnight UTC;
 * an offline switch: nothing is sent at all;
 * every attempt is recorded (time, service, endpoint, HTTP status, ok,
   duration) for the call log in the database.
@@ -60,7 +61,8 @@ MAX_WAIT = 120.0          # longer waits are not slept through
 MAX_REST = 3600.0         # a rate-limit reset further away than this is capped
 RETRY_STATUS = (429, 503)
 SESSION_REST = float("inf")
-DAILY_CAP = {"edsm": 50, "spansh": 50}   # requests per UTC day (user, 10.11.)
+# requests per UTC day (user, 10.11.); every service with a pause has a cap (V-03, audit 05.12.)
+DAILY_CAP = {"edsm": 50, "spansh": 50, "github": 50}
 
 
 def user_agent(version: str, base: str = "") -> str:
