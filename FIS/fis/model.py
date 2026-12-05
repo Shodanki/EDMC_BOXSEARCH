@@ -18,6 +18,7 @@ import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import jetcone
+from . import wayfind
 from .data import MAIN, Database, _json
 
 G0 = 9.80665
@@ -2075,7 +2076,7 @@ def approach_info(db: Database, live: Dict[str, Any]) -> Optional[Dict[str, Any]
 
 
 def build_briefing(db: Database, live: Optional[Dict[str, Any]],
-                   fid: Optional[str] = None) -> Dict[str, Any]:
+                   fid: Optional[str] = None, edd: Any = None) -> Dict[str, Any]:
     """The BRIEFING of the jump target: system, star, what is known about it,
     the plotted route."""
     live = live or {}
@@ -2086,6 +2087,10 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
         out["approach"] = approach_info(db, live)
     except Exception:                     # never cost the briefing
         out["approach"] = None
+    try:
+        out["wayfinder"] = wayfind.build(live, edd)    # WAYFINDER (5.2.0)
+    except Exception:
+        out["wayfinder"] = None
     try:
         fr = fuel_route(live)
     except Exception:

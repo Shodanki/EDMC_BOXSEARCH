@@ -111,6 +111,8 @@ export function update(ctx, reason) {
     row(t("STAR"), ...star),
     row("STATUS", statusEl),
   ];
+  const wf = wayfinderRow(b.wayfinder);                   // WAYFINDER (5.2.0)
+  if (wf) rows.splice(1, 0, wf);
   const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
   if (de) rows.splice(2, 0, de);
   const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
@@ -362,6 +364,35 @@ function hazardChip(kind, blink) {
   return c;
 }
 
+// WAYFINDER (5.2.0): where the galaxy map selects nothing, the pick in the
+// NAV panel rated, and the next pick by name
+function wayfinderRow(w) {
+  if (!w || !w.active) return null;
+  const parts = [];
+  if (w.rating) parts.push(el("div", { class: "c-amber", text: wayRating(w.rating) }));
+  if (w.next) {
+    const v = { n: w.next.name, d: fmt(w.next.dist, 1), h: w.next.hops, g: w.goal || "?" };
+    parts.push(el("div", { class: "c-cyan", text: w.next.hops === 1
+      ? t("select in NAV panel: {n} ({d} ly) - the goal", v)
+      : t("select in NAV panel: {n} ({d} ly), {h} hops to {g}", v) }));
+  }
+  if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
+  return row("WAYFINDER", el("div", { title: t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
+}
+// one rated pick: "Name 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"
+function wayRating(r) {
+  const a = r.approx ? "~" : "";
+  const p = [r.name + " " + a + fmt(r.dist, 1) + " ly"];
+  if (r.closer != null) {
+    p.push(r.closer > 0.05 ? t("{a}{c} ly closer ({l} to go)", { a, c: fmt(r.closer, 1), l: fmt(r.left, 1) })
+      : t("leads away {a}{c} ly", { a, c: fmt(-r.closer, 1) }));
+  }
+  if (r.star_class) {
+    p.push(r.scoop ? t("class {c}, scoopable", { c: r.star_class }) : t("class {c}", { c: r.star_class }));
+  }
+  if (!r.in_panel) p.push(t("beyond the panel's {p} ly", { p: fmt(r.panel, 1) }));
+  return p.join(" | ");
+}
 function hazardTitle(kind, boost) {
   return [HAZARD[kind] ? t(HAZARD[kind]) : "", boost ? t("jet cone: FSD boost") : ""].filter(Boolean).join(" · ");
 }

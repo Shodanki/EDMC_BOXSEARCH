@@ -24,8 +24,10 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
-from . import eddcheck
-from . import fuelsafe
+if __package__:
+    from . import fuelsafe
+else:                                      # from the FIS
+    import fuelsafe  # type: ignore
 
 EDSTAR = (
     "Unknown", "O", "B", "A", "F", "G", "K", "M", "L", "T", "Y", "AeBe", "TTS",
@@ -72,6 +74,7 @@ def with_class(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 
 def _read(pos: Sequence[float], radius: float) -> Optional[List[Dict[str, Any]]]:
+    from . import eddcheck               # plugin only (the FIS passes its own read)
     edd = eddcheck._edd()
     look = getattr(edd, "fetch_stars", None) if edd is not None else None
     if look is None:

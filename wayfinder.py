@@ -27,8 +27,12 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from . import fuelsafe
-from . import procgen
+if __package__:
+    from . import fuelsafe
+    from . import procgen
+else:                                      # from the FIS
+    import fuelsafe  # type: ignore
+    import procgen  # type: ignore
 
 PANEL_LY = 20.0          # the farthest system the panel lists (live test 05.12.: "20.0Ly")
 MAX_HOPS = 25

@@ -1484,7 +1484,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         m = app.model
         live = app.live_state()
-        out = m.build_briefing(app.db, live, fid=app.fid())
+        out = m.build_briefing(app.db, live, fid=app.fid(), edd=app.edd_stars())
         out["carriers_here"] = app.carriers_here(live)
         # at the jump target when there is one (11.11.: a carrier left
         # behind in the current system says nothing about the next one)

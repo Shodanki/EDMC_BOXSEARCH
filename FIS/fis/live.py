@@ -137,6 +137,7 @@ def empty_state() -> Dict[str, Any]:
         "ship": {},
         "system": {},           # name, id64, pos, ts
         "target": None,         # FSDTarget: name, id64, star_class, remaining_jumps
+        "unrouted": 0,          # WAYFINDER: FSDTargets since the last plotted route
         "ship_target": None,    # ShipTargeted: the locked ship, as far as scanned (E5)
         "vehicle": None,        # surface vehicle out now: "SRV Rhino", "Nomad" ... (M2)
         "srv": None,            # V1: the vehicle out now - type, edition, fuel, cargo, position
@@ -481,6 +482,7 @@ class LiveTracker:
                        "star_class": e.get("StarClass"),
                        "remaining_jumps": e.get("RemainingJumpsInRoute"),
                        "source": "FSDTarget", "ts": ts}
+        s["unrouted"] = (s.get("unrouted") or 0) + 1
         out = "target"
         return out
 
@@ -489,6 +491,8 @@ class LiveTracker:
         out: Optional[str] = None
         if e.get("Route"):
             s["navroute"] = self._hops(e["Route"])
+            if len(e["Route"]) > 1:
+                s["unrouted"] = 0         # a route plotted: the galaxy map works
         elif not self._replaying:
             self._read_navroute(force=True)
         out = "target"
