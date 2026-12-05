@@ -78,6 +78,7 @@ try:
     from . import routewin  # noqa: E402
     from . import statswin  # noqa: E402
     from . import survey  # noqa: E402
+    from . import taskstrip  # noqa: E402
     from . import uithread  # noqa: E402
     from . import walkeeper  # noqa: E402
 
@@ -149,6 +150,7 @@ def plugin_start3(plugin_dir: str) -> str:
     uithread._run_async(survey._bootstrap_session, label="reading journals")
     uithread._run_async(maintenance._check_files, label="file check")   # 4.12
     uithread._run_async(cockpitinfo.bootstrap, label="situation")       # 4.12: prices, session
+    taskstrip.publish_settings()                                         # 5.3.0 (FL): for the FIS
     planning._request_route(delay=2.5)
     # W3 (audit 05.12.2026): the folder name, as the logger and the settings
     # keys use it - "SHBOXSEARCH" in a normal install

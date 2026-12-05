@@ -42,6 +42,7 @@ from .sysroute import calibrate_from_journal, leg_distance_ls
 from .state import CFG, POSITION_EVENTS, ST, cfg_bool, logger
 from . import cockpit
 from . import cockpitinfo
+from . import taskstrip
 from . import eddcheck
 from . import findlog
 from . import panel
@@ -89,6 +90,7 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         if ev == "FSDJump":
             wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
+        taskstrip.journal(ev, entry)         # 5.3.0 (FL): the task flow add-on lines / block
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
 
@@ -725,6 +727,7 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         ST.mine.status(entry)                # target hotspot -> material
         ST.ground.status(entry)              # 4.12: the Rhino's load between events
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
+        taskstrip.dashboard(entry)           # 5.3.0 (FL): emergency lists
         journalgap.status_tick()             # 4.12.1: EDMC quiet, the journal not?
         panelsweep.check_fis_file()          # WF2: "panel checked" from the FIS
         _wayfinder_mode()                    # WF3: the FIS's WAYFINDER switch

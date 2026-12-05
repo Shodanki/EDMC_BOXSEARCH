@@ -35,6 +35,7 @@ from . import routewin
 from . import skin
 from . import statswin
 from . import survey
+from . import taskstrip
 from . import uithread
 from . import updater
 
@@ -196,6 +197,9 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
                         wraplength=360)
     _lbl_gap.grid(row=12, column=0, columnspan=2, sticky=tk.EW)
     _lbl_gap.grid_remove()
+
+    # 5.3.0 (FL): the task flow's add-on lines, below everything (off by default)
+    taskstrip.build_panel(_frame, 13)
 
     _refresh()
     theme.update(_frame)

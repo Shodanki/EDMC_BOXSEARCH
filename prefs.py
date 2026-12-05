@@ -29,6 +29,8 @@ from . import overlaywin
 from . import panel
 from . import planning
 from . import routewin
+from . import systasks
+from . import taskstrip
 from . import uithread
 from . import updater
 
@@ -195,6 +197,13 @@ def _tab_overlay(r: _Rows) -> None:
     r.check("overlay_info_place", "overlay_info_place", True,
             "places: landing card, system value, ring, boxel, route fuel, carrier")
     r.check("overlay_info_session", "overlay_info_session", True, "session tally after a sale or on docking")
+    # 5.3.0 (FL): the task flow - add-on lines and block, off by default
+    r.head("Task flow (add-on, off by default)")
+    r.check("flow_overlay", "flow_overlay", False, "TASKS block: the steps of this system and the next action")
+    r.check("flow_panel", "flow_panel", False, "Tasks / Next lines at the bottom of the EDMC panel")
+    _p["flow_profile"] = tk.StringVar(value=taskstrip.profile())
+    r.field("What counts", ttk.OptionMenu(r.f, _p["flow_profile"], _p["flow_profile"].get(), *systasks.PROFILES))
+    r.note("full: valuable, terraformable, bio · bio · mapping: every planet · quick: the honk only")
     ov = getattr(ST, "overlay", None)
     r.note("overlay: %s" % (
         "own window" if ov is not None and isinstance(ov.client, overlaywin.WindowClient)
@@ -324,8 +333,10 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["overlay_state"], bool(_p["overlay_state"].get()))
         cfg_set(CFG["overlay_suit"], bool(_p["overlay_suit"].get()))
         cfg_set(CFG["overlay_rebuy"], bool(_p["overlay_rebuy"].get()))
-        for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session"):
+        for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session", "flow_overlay", "flow_panel"):
             cfg_set(CFG[key], bool(_p[key].get()))
+        cfg_set(CFG["flow_profile"], _p["flow_profile"].get())
+        taskstrip.settings_changed()
         if "fis_autostart" in _p:
             cfg_set(CFG["fis_autostart"], bool(_p["fis_autostart"].get()))
         cfg_set(CFG["overlay_pos"], _p["overlay_pos"].get())
