@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.2.0
+# SHBOXSEARCH v5.3.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -44,6 +44,11 @@ are feature-complete. See [What changed in 5.0](#what-changed-in-50).
 **5.2** warns before a jump with no way back and before the fuel runs out, learns where unknown
 systems are from every probe and NAV panel selection, and guides you where the galaxy map is
 blocked (WAYFINDER, experimental). See [What changed in 5.2](#what-changed-in-52).
+
+**5.3** adds the task flow: what is left to do in this system, step by step, with what it is
+worth and what goes first in an emergency - as extra lines in the EDMC panel, an extra overlay
+block and cockpit pages for a tablet or an own screen, all off until you switch them on. The FIS
+tabs stay as they are. See [What changed in 5.3](#what-changed-in-53).
 
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
@@ -214,6 +219,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `survey.py` | 587 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 370 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 365 | The panel in EDMC's window | the plugin layer |
+| `taskstrip.py` | 498 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
 | `routewin.py` | 793 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `prefs.py` | 384 | The plugin's page in EDMC's settings | the plugin layer |
@@ -244,6 +250,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 97 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 325 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
+| `systasks.py` | 1008 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
 | `FIS/` | | SHBOX FIS, the flight information system (own Python process, see [FIS/README.md](FIS/README.md)) | the modules above |
@@ -349,7 +356,10 @@ commander when several fly on this PC.
 
 **Overlay** — draw with EDMCModernOverlay or the own window, position, the
 blocks (route targets, briefing, surface compass, mining) and the situation
-column (warnings, places, session tally).
+column (warnings, places, session tally); the task flow (5.3, off by
+default): the TASKS block, the Tasks / Next panel lines, what counts (full,
+bio, mapping, quick or your own choice), from how much unsold data the
+risk turns amber and below what a step "hardly pays".
 
 **Windows** — on top, system map, route every body (always), whether a
 finished system still gets the full tour (on by default; off: no route
@@ -1542,6 +1552,7 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
+| 5.3.0 | the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices |
 | 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
 
 ## Fixed since v3.0.8
@@ -3179,6 +3190,40 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 **New user files** (never in the download, keep them when updating): `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`, `FIS/permit_marks.json`.
 
 **Updating to 5.2.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay: the new tables are added on the first start, and the learnt model is built from what the database already holds. If you used EDMCModernOverlay without choosing it in the settings, the plugin's own window now draws instead; choose ModernOverlay in the settings to keep it.
+
+## What changed in 5.3
+
+**The focus of 5.3:** what is left to do in this system, in the order it pays. The task flow is an add-on: extra lines in the EDMC panel, an extra overlay block and cockpit pages for a tablet or an own screen. **Every part is off** until you switch it on, and the FIS tabs stay exactly as they were.
+
+### The task flow
+* **One list per system:** FSS, DSS, panel sweep, bodies, jump - each done ✓, next ▸ or open ○, with the next action spelled out ("DSS: map 3 · terraformable · 512 LS"). Without a sphere it follows free exploration; mining (hotspot, prospector, hold) and the bubble get lists of their own.
+* **What counts** is a profile: *full* (valuable, terraformable, bio), *bio*, *mapping* (every planet), *quick* (the honk only), or your own choice of what DSS counts and whether the honk is enough.
+* **Where it shows**, each switched on its own in EDMC › Settings › SHBOXSEARCH › Overlay › *Task flow*:
+  * **Tasks / Next** at the bottom of the EDMC panel;
+  * the **TASKS** block in the cockpit overlay, at the situation column (below it, above it when the overlay sits low);
+  * the **cockpit displays** of the FIS (below), switched on in FIS › SETTINGS › COCKPIT DISPLAYS.
+
+### Emergencies first
+* Fuel low (the game's own flag), heat, hull, FSD damaged by a jet cone, ship lost: an open emergency list stands in front of the task list - red for danger, amber for caution - with what helps: the nearest scoop star, the AFMU on board or not, the own carrier's distance, a synthesis. The list closes by itself when the cause is over.
+
+### Before the jump
+* The jump step ticks its own checks: fuel for the plotted jumps, a scoop star on the route, the own carrier still in fuel reach after the jump, tritium for an open carrier jump plan. An open check never holds the jump; only fuel is amber.
+
+### Flight plan and worth
+* **SPHERE 37/120 · ~1h52** above the list: systems visited of all known, and the time left from your own minutes per system - shown once five are learnt.
+* **What each step is worth:** the scans and what mapping adds, as an estimate ("~4.2M") from the plugin's body values. A step below the threshold (50 k Cr, your option) is shown dim as "hardly pays" - never skipped, never moved.
+* **Unsold data at stake:** the SHIP sheet's sum and the own carrier's distance as a chip, amber above your threshold (50 M Cr), and in the hull and heat lists.
+
+### Cockpit displays (FIS)
+* **Pages for dedicated screens:** TASKS, NEXT JUMP, FUEL & SAFETY, FLIGHT PLAN, DEBRIEF, EMERGENCY - large type, every theme, English and German, no blinking, no sound.
+* **A ring of pages** per display, switched by the buttons at the edge (big enough for gloves), a swipe or the arrow keys. A page that matters calls itself up, like an airliner's system display: warnings on the main display, cautions and advisories on a side display if there is one; **CLR** acknowledges and goes back, a chip at the edge stays. A fixed page is never taken over.
+* **Each device keeps its own setup** (pages, role, page turning, keeping the screen awake) in its browser - nothing is stored on the PC. The settings page lists ready links.
+* **DEBRIEF:** one line per system ("FSS ✓ · DSS 2/3 (1 skipped) · Bio 3 · 6 min · 2 first · ~7.1M") and the session's tally - from the journals, no new table. After 20 or more planets of a class your profile counts, with at least 80 % skipped, it asks once whether to adjust the profile. It never changes the profile itself; "Don't ask again" is remembered.
+* **For devices we do not build:** `/api/display` (schema v1, read only) gives every page with its level, its causes, titles in English and German and plain text lines - for an e-ink panel or a button box with a screen. Described in [FIS/README.md](FIS/README.md); what we could not test is listed there.
+
+**New user files:** none. `FIS/fis.ini` gains `displays` (off) and `hint_off`.
+
+**Updating to 5.3.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay, nothing switches on by itself: the task flow and the cockpit displays stay off until you turn them on.
 
 ## Releasing (for whoever maintains this)
 
