@@ -111,6 +111,33 @@ def rating(rows, ns):
         check(wl.plan_next(45.0) is None, "without EDD: no plan")
 
 
+def far_goal(rows):
+    print("a far goal: EDD is read in a short piece (audit addendum 05.12.)")
+    wl.WAY.__init__()
+    switch(True)
+    ST.cur_pos = fx.START
+    asked = []
+
+    class Spy(FakeEDD):
+        def fetch_stars(self, center, radius):
+            asked.append(radius)
+            return []
+    far = tuple(a + b for a, b in zip(fx.START, (2000.0, 0.0, 0.0)))
+    with mock.patch.object(wl.eddcheck, "_edd", return_value=Spy([])), \
+            mock.patch.object(wl.wayfindermode, "goal_pos", return_value=far):
+        wl.plan_next(45.0)
+    check(asked and max(asked) <= wl.LEG_LY / 2 + wl.wayfinder.PANEL_LY + 1e-6,
+          "2000 ly away: a ball of %s ly at most, not 1020 (%s)" % (wl.LEG_LY / 2 + wl.wayfinder.PANEL_LY, asked))
+    line = [{"name": "Line %d" % i, "x": fx.START[0] + 15.0 * i, "y": fx.START[1], "z": fx.START[2]}
+            for i in range(1, 12)]
+    with mock.patch.object(wl.eddcheck, "_edd", return_value=FakeEDD(line)), \
+            mock.patch.object(wl.wayfindermode, "goal_pos", return_value=far):
+        nxt = wl.plan_next(45.0)
+    check(nxt is not None and nxt.startswith("select in NAV panel Line 1 (15.0 ly), toward ")
+          and nxt.endswith("(2000 ly)"), "the pick heads toward the far goal (%s)" % nxt)
+    switch(False)
+
+
 def briefing():
     print("the overlay briefing")
     wl.WAY.__init__()
@@ -146,6 +173,7 @@ def main():
     rows, ns = fixture()
     region()
     rating(rows, ns)
+    far_goal(rows)
     briefing()
     wiring()
     print("%d failure(s)" % FAILS)

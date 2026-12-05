@@ -40,6 +40,8 @@ from . import uithread
 
 WATCH_TARGETS = 2          # panel selections without a route before the region counts
 GOAL_R = 150.0             # ly: the nearest neutron star searched this far
+LEG_LY = 100.0             # ly: a far goal (WF3): plan toward a point this far along the course
+# (EDD is read in a ball of LEG_LY / 2 + PANEL_LY at most)
 
 __all__ = ["WAY", "note_event", "on_target", "on_jump", "lines"]
 
@@ -137,12 +139,17 @@ def plan_next(jump_range: Optional[float]) -> Optional[str]:
     if not g or edd is None or not hasattr(edd, "fetch_stars"):
         return None
     d = math.dist(tuple(here), g["pos"])
-    mid = tuple((a + b) / 2 for a, b in zip(here, g["pos"]))
-    rows = edd.fetch_stars(mid, d / 2 + wayfinder.PANEL_LY) or []
-    hops = wayfinder.plan(here, g["pos"], rows, wayfinder.hop_limit(jump_range))
+    aim = g["pos"] if d <= LEG_LY else tuple(a + (b - a) * LEG_LY / d for a, b in zip(here, g["pos"]))
+    leg = min(d, LEG_LY)
+    mid = tuple((a + b) / 2 for a, b in zip(here, aim))
+    rows = edd.fetch_stars(mid, leg / 2 + wayfinder.PANEL_LY) or []      # a short piece, however far the goal
+    hops = wayfinder.plan(here, aim, rows, wayfinder.hop_limit(jump_range))
     if not hops:
         return None
     h = hops[0]
+    if d > LEG_LY:
+        return "select in NAV panel %s (%.1f ly), toward %s (%.0f ly)" % (
+            h.get("name") or g["name"], h["dist"], g["name"], d)
     return "select in NAV panel %s (%.1f ly), %d hop%s to %s" % (
         h.get("name") or g["name"], h["dist"], len(hops), "" if len(hops) == 1 else "s", g["name"])
 
