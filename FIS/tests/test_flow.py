@@ -9,6 +9,8 @@ payloads unchanged by the add-on."""
 
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -290,6 +292,7 @@ class TestDisplayApi(unittest.TestCase):
             with urllib.request.urlopen(req) as r:
                 return r.status, json.load(r)
         except urllib.error.HTTPError as e:
+            e.close()
             return e.code, None
 
     def test_hint_off(self):
@@ -314,6 +317,95 @@ class TestDisplayApi(unittest.TestCase):
         self.assertIs(d["displays"], False)
         self.assertEqual(d["flow"]["profile"], "full")
         self.assertIs(d["flow"]["readable"], False)
+
+
+# E8: the same flows through the Python reference and the browser's rules
+FLOWS = [
+    {"ring": ["tasks", "jump", "fuel"], "ops": [
+        ["tick", {}, 0], ["tick", {"nn": [["fuel", 2]], "fuel": [["fuel", 2]]}, 1], ["go", "tasks", 2],
+        ["tick", {"nn": [["fuel", 2]], "fuel": [["fuel", 2]]}, 3],
+        ["tick", {"nn": [["hull", 3], ["fuel", 2]], "fuel": [["fuel", 2]]}, 4],
+        ["tick", {"nn": [["fuel", 2]], "fuel": [["fuel", 2]]}, 5], ["tick", {}, 6],
+        ["tick", {"nn": [["fuel", 3]], "fuel": [["fuel", 3]]}, 7]]},
+    {"ring": ["tasks", "jump"], "ops": [
+        ["touch", 0], ["tick", {"tasks": [["arrive:1", 1]], "jump": [["target:B", 1]]}, 5],
+        ["tick", {"tasks": [["arrive:1", 1]], "jump": [["target:B", 1]]}, 11],
+        ["tick", {"tasks": [["arrive:1", 1]], "jump": [["target:B", 1]]}, 40], ["tick", {"tasks": [["arrive:2", 1]]}, 60],
+        ["go", "jump", 61], ["tick", {"tasks": [["arrive:2", 1], ["risk", 2]]}, 62], ["go", "jump", 63],
+        ["tick", {"tasks": [["arrive:3", 1], ["risk", 2]]}, 90]]},
+    {"ring": ["tasks"], "side": True, "ops": [["tick", {"fuel": [["fuel", 2]]}, 1], ["tick", {"nn": [["hull", 3]]}, 2]]},
+    {"ring": ["jump", "fuel"], "role": "side", "ops": [["tick", {"fuel": [["fuel", 2]]}, 1], ["tick", {"nn": [["hull", 3]]}, 2]]},
+    {"ring": ["jump"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3], ["fuel", 2]], "fuel": [["fuel", 2]]}, 1]]},
+    {"ring": ["tasks", "jump"], "auto": False, "ops": [["tick", {"jump": [["target:B", 1]]}, 100]]},
+    {"ring": [], "role": "odd", "ops": [["tick", "junk", 0], ["tick", {"debrief": [["session_end:9", 1]]}, 30]]},
+]
+
+
+def _causes(c):
+    if not isinstance(c, dict):
+        return c
+    return {p: [{"key": k, "level": lv} for k, lv in v] for p, v in c.items()}
+
+
+def run_py(flow):
+    from fis.model import plugin
+    d = plugin().systasks.Displayer(flow["ring"], flow.get("role", "main"), flow.get("auto", True), flow.get("side", False))
+    out = []
+    for op in flow["ops"]:
+        if op[0] == "tick":
+            out.append(d.tick(_causes(op[1]), op[2]))
+        elif op[0] == "go":
+            d.go(op[1], op[2])
+        else:
+            d.touch(op[1])
+    return out
+
+
+JS_RUN = """
+import { readFileSync } from "node:fs";
+const src = readFileSync(%s, "utf8");          // an ES module without package.json: load it as one
+const { Displayer } = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+let raw = "";
+process.stdin.on("data", (c) => { raw += c; });
+process.stdin.on("end", () => {
+  const res = [];
+  for (const f of JSON.parse(raw)) {
+    const d = new Displayer(f.ring, f.role || "main", f.auto !== false, !!f.side);
+    const out = [];
+    for (const op of f.ops) {
+      if (op[0] === "tick") out.push(d.tick(op[1], op[2]));
+      else if (op[0] === "go") d.go(op[1], op[2]);
+      else d.touch(op[1]);
+    }
+    res.push(out);
+  }
+  process.stdout.write(JSON.stringify(res));
+});
+"""
+
+
+class TestDisplayerParity(unittest.TestCase):
+    """displayer.js does what systasks.Displayer does (rules 1-4)."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_same_flows(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "displayer.js"
+        flows = [dict(f, ops=[[o[0], _causes(o[1])] + o[2:] if o[0] == "tick" else o for o in f["ops"]]) for f in FLOWS]
+        r = subprocess.run(["node", "--input-type=module", "-e", JS_RUN % json.dumps(str(js))],
+                           input=json.dumps(flows), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        for f, js_out in zip(FLOWS, got):
+            self.assertEqual(json.loads(json.dumps(run_py(f))), js_out, f)
+
+    def test_flows_meaningful(self):
+        """The flows reach every rule (a check of the table above)."""
+        first = run_py(FLOWS[0])
+        self.assertEqual([x["page"] for x in first], ["tasks", "fuel", "tasks", "nn", "tasks", "tasks", "fuel"])
+        second = run_py(FLOWS[1])
+        self.assertEqual([x["page"] for x in second], ["tasks", "jump", "jump", "tasks", "tasks", "tasks"],
+                         "the data risk calls TASKS up, is acknowledged, and a new arrival still calls TASKS")
 
 
 if __name__ == "__main__":

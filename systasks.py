@@ -775,12 +775,13 @@ def _cause(key: str, level: int) -> Dict[str, Any]:
     return {"key": key, "level": level}
 
 
-def page_causes(res: Dict[str, Any], facts: Dict[str, Any], session_closed: Any = None
-                ) -> Dict[str, List[Dict[str, Any]]]:
+def page_causes(res: Dict[str, Any], facts: Dict[str, Any], session_closed: Any = None,
+                fuel_low: bool = False) -> Dict[str, List[Dict[str, Any]]]:
     """Per page the causes that raise it now: [{"key", "level"}]. A cause has
     one key wherever it shows (the fuel on `nn` and on `fuel`), so one
     acknowledgement covers it. `session_closed`: when the last session ended
-    (the debrief's), or None."""
+    (the debrief's), or None; `fuel_low`: the tank's own state (5 full jumps
+    or fewer, the plugin's FuelState thresholds)."""
     res, facts = res if isinstance(res, dict) else {}, facts if isinstance(facts, dict) else {}
     out: Dict[str, List[Dict[str, Any]]] = {p: [] for p in DISPLAY_PAGES}
     for x in res.get("nn") or []:
@@ -792,6 +793,8 @@ def page_causes(res: Dict[str, Any], facts: Dict[str, Any], session_closed: Any 
     if any(ch.get("key") == "fuel" and ch.get("state") == "open" and ch.get("warn") for ch in jmp.get("checks") or []) \
             and not out["fuel"]:
         out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # E2: not enough fuel for the route
+    if fuel_low and not out["fuel"]:
+        out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # few full jumps left in the tank
     rk = res.get("risk") or {}
     if rk.get("warn"):
         out["tasks"].append(_cause("risk", PRIO["risk"]))

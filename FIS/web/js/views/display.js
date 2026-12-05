@@ -10,14 +10,24 @@
 // is no tab. The FIS tabs stay as they are. Reads /api/display only.
 //
 // Pages: tasks (the checklist of this system), jump (the next system), fuel,
-// flightplan (the sphere), debrief (the last systems and the session).
-// Large type, the page fills the screen; no blinking.
+// flightplan (the sphere), debrief (the last systems and the session), nn
+// (the open emergency lists). Large type, the page fills the screen; no
+// blinking, no sound, no animation over 150 ms.
+//
+// E8: each display has a ring of pages, switched by the buttons at the edge
+// (OSB), by swiping or by the arrow keys; a page of a higher level calls
+// itself up and the display returns when its cause is over (displayer.js,
+// rules 1-4). The device profile (ring, role, auto ...) lives in this
+// browser's localStorage - no file on the PC; the URL's pages=/role=/auto=
+// set it, the old card=x means pages=x&role=fixed.
 
 import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { Displayer } from "../displayer.js";
 
-let root = null, data = null, busy = false;
+let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
+let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
 
 // every text of the task model (systasks.MSG) - marked here so each has its
 // German entry (tests/test_flow.py checks the list against the plugin)
@@ -52,7 +62,12 @@ export const TEMPLATES = [
 ];
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
-  debrief: N_("DEBRIEF") };
+  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY") };
+// the edge chips: what calls a page up (systasks.page_causes keys)
+const CAUSE = { fuel: N_("FUEL"), heat: N_("HEAT"), hull: N_("HULL"), fsd: N_("FSD"), loss: N_("SHIP LOST"),
+  risk: N_("DATA AT STAKE") };
+const ROLE = { main: N_("main display"), side: N_("side display"), fixed: N_("fixed page") };
+const STORE = "fis.display";
 const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
 const MARK = { done: "✓", active: "▸", open: "○", na: "—" };
 const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_("profile mapping"),
@@ -78,11 +93,53 @@ export function pagesFromUrl(search = location.search) {
   return ids.length ? ids : ["tasks"];
 }
 
+/** The device profile: the URL's settings over the stored ones over the defaults. */
+export function profileFrom(search = location.search, stored = null) {
+  const q = new URLSearchParams(search);
+  const st = stored && typeof stored === "object" ? stored : {};
+  const p = { pages: Array.isArray(st.pages) && st.pages.length ? st.pages.filter((x) => PAGE_TITLE[x]) : ["tasks", "jump", "fuel"],
+    role: ["main", "side", "fixed"].includes(st.role) ? st.role : "main", auto: st.auto !== false, side: !!st.side,
+    cycle: [0, 10, 20, 30, 60].includes(st.cycle) ? st.cycle : 0, wake: !!st.wake };
+  if (q.get("pages") || q.get("card")) p.pages = pagesFromUrl(search);
+  if (q.get("card") && !q.get("role")) p.role = "fixed";
+  if (["main", "side", "fixed"].includes(q.get("role"))) p.role = q.get("role");
+  if (q.has("auto")) p.auto = q.get("auto") !== "0";
+  if (q.has("side")) p.side = q.get("side") === "1";
+  if (q.has("cycle")) p.cycle = Math.max(0, parseInt(q.get("cycle"), 10) || 0);
+  if (q.has("wake")) p.wake = q.get("wake") === "1";
+  if (!p.pages.length) p.pages = ["tasks"];
+  return p;
+}
+
+function loadStored() {
+  try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { return null; }
+}
+
+function setProfile(p) {
+  prof = p;
+  disp = new Displayer(p.pages, p.role, p.auto, p.side);
+  shownSig = "";
+  wake();
+}
+
+const now = () => Date.now() / 1000;
+
 export function mount(r) {
   root = r;
   root.classList.add("disp-view");
   const size = (new URLSearchParams(location.search).get("size") || "M").toUpperCase();
-  root.classList.add("disp-" + (["S", "M", "L"].includes(size) ? size : "M"));
+  root.classList.add("disp-" + (["S", "M", "L", "XL"].includes(size) ? size : "M"));
+  setProfile(profileFrom(location.search, loadStored()));
+  root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
+  root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
+  root.addEventListener("touchend", (e) => {
+    const x = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : null;
+    if (swipeX !== null && x !== null && Math.abs(x - swipeX) > 60 && !panel) step(x < swipeX ? 1 : -1);
+    swipeX = null;
+  }, { passive: true });
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+  if (!timer) timer = setInterval(second, 1000);
 }
 
 export async function update(ctx, reason) {
@@ -90,28 +147,129 @@ export async function update(ctx, reason) {
   busy = true;
   try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
   finally { busy = false; }
-  render();
+  render(true);
+}
+
+// rule 4 needs a clock: once a second, without fetching
+function second() {
+  if (!root || !data || !data.enabled || panel) return;
+  if (prof.cycle > 0 && disp.pushed === null && now() - lastCycle >= prof.cycle && now() - disp.touched >= prof.cycle) {
+    const i = prof.pages.indexOf(disp.cur);
+    disp.turn(prof.pages[(i + 1) % prof.pages.length]);
+    lastCycle = now();
+  }
+  render(false);
+}
+
+function onKey(e) {
+  if (!root || !data || !data.enabled || panel || e.target && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
+  disp.touch(now());
+  if (e.key === "ArrowRight" || e.key === " ") { step(1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
+  else if (e.key === "Escape") clr();
+  else if (/^[1-9]$/.test(e.key) && prof.pages[+e.key - 1]) goto(prof.pages[+e.key - 1]);
+}
+
+function goto(page) { disp.go(page, now()); render(false); }
+
+function step(dir) {
+  const ring = prof.pages, i = ring.indexOf(disp.cur);
+  goto(ring[((i < 0 ? 0 : i + dir) + ring.length) % ring.length]);
+}
+
+// CLR: acknowledge the page that called itself up and go back
+function clr() { if (disp.pushed !== null) goto(disp.back || prof.pages[0]); }
+
+// keep the screen awake (an option): the browser allows it only on this PC or over HTTPS
+async function wake() {
+  wakeNote = "";
+  if (!prof || !prof.wake) { if (wakeLock) { try { await wakeLock.release(); } catch (e) { /* gone */ } wakeLock = null; } return; }
+  if (!("wakeLock" in navigator) || !window.isSecureContext) {
+    wakeNote = t("Keeping the screen awake works on this PC or over HTTPS only.");
+    return;
+  }
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { wakeNote = t("The browser did not keep the screen awake."); }
 }
 
 function note(head, text) {
   root.replaceChildren(el("div", { class: "disp-note" }, el("h2", { text: head }), el("p", { class: "c-dim", text })));
 }
 
-function render() {
+function render(fresh) {
   if (!data || data.error) return note(t("COCKPIT DISPLAYS"), t("No connection to the FIS service."));
   if (!data.available) return note(t("COCKPIT DISPLAYS"), t("The plugin is older than 5.3 - update SHBOXSEARCH."));
   if (!data.enabled) return note(t("COCKPIT DISPLAYS"), t("Off. Switch them on on the game PC: FIS › SETTINGS › COCKPIT DISPLAYS."));
-  const ids = pagesFromUrl();
+  if (panel) return;
   const pages = Object.fromEntries((data.pages || []).map((p) => [p.id, p]));
-  const id = ids[0];
-  root.replaceChildren(el("div", { class: "disp-page" }, legend(id, ids), body(id, pages[id])));
+  const r = disp.tick(Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now());
+  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null]);
+  if (!fresh && sig === shownSig) return;
+  shownSig = sig;
+  const id = r.page, page = pages[id];
+  const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
+  root.replaceChildren(el("div", { class: "disp-page" + called },
+    legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
 }
 
-function legend(id, ids) {
+function legend(id, chips) {
+  const ring = prof.pages;
   return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
-    el("span", { class: "disp-dots", text: ids.map((x) => (x === id ? "●" : "○")).join(" ") }),
-    el("span", { class: "disp-sys c-dim", text: data.system || "" }));
+    el("span", { class: "disp-dots", text: ring.map((x) => (x === id ? "●" : "○")).join(" ") }),
+    el("span", { class: "disp-sys c-dim", text: data.system || "" }),
+    chips.length ? el("span", { class: "disp-edges" }, chips.map((c) => el("button", {
+      class: "disp-edge disp-edge-" + (c.level >= 3 ? "danger" : "warn"), text: "▲ " + t(CAUSE[c.key] || PAGE_TITLE[c.page] || c.key),
+      title: t(PAGE_TITLE[c.page] || ""), onclick: () => goto(c.page) }))) : null);
 }
+
+// the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, the device profile
+function osb(id) {
+  const keys = prof.pages.map((p) => el("button", { class: "disp-osb" + (p === id ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) }));
+  if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
+  keys.push(el("button", { class: "disp-osb disp-gear", text: "⚙", title: t("this display"), onclick: openPanel }));
+  return el("div", { class: "disp-osbs" }, keys);
+}
+
+// the device profile, kept in this browser only
+function openPanel() {
+  panel = true;
+  const ring = new Set(prof.pages);
+  const boxes = Object.keys(PAGE_TITLE).map((p) => {
+    const b = el("input", { type: "checkbox", checked: ring.has(p) ? true : null });
+    return [p, b, el("label", { class: "disp-set" }, b, el("span", { text: t(PAGE_TITLE[p]) }))];
+  });
+  const role = el("select", {}, Object.keys(ROLE).map((k) => el("option", { value: k, selected: prof.role === k ? true : null, text: t(ROLE[k]) })));
+  const auto = el("input", { type: "checkbox", checked: prof.auto ? true : null });
+  const side = el("input", { type: "checkbox", checked: prof.side ? true : null });
+  const wakeBox = el("input", { type: "checkbox", checked: prof.wake ? true : null });
+  const cycle = el("select", {}, [0, 10, 20, 30, 60].map((n) => el("option", { value: String(n), selected: prof.cycle === n ? true : null,
+    text: n ? t("every {n} s", { n }) : t("off") })));
+  const save = () => {
+    const pages = Object.keys(PAGE_TITLE).filter((p) => boxes.find((x) => x[0] === p)[1].checked);
+    const p = { pages: pages.length ? pages : ["tasks"], role: role.value, auto: auto.checked, side: side.checked,
+      cycle: parseInt(cycle.value, 10) || 0, wake: wakeBox.checked };
+    try { localStorage.setItem(STORE, JSON.stringify(p)); } catch (e) { /* private mode: for this visit only */ }
+    const q = new URLSearchParams(location.search);
+    for (const k of ["pages", "card", "role", "auto", "side", "cycle", "wake"]) q.delete(k);
+    history.replaceState(null, "", location.pathname + "?" + q.toString() + location.hash);
+    setProfile(p);
+    closePanel();
+  };
+  root.replaceChildren(el("div", { class: "disp-page disp-panel" },
+    el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t("THIS DISPLAY") })),
+    el("div", { class: "c-dim", text: t("Kept in this browser only - nothing is stored on the PC.") }),
+    el("div", { class: "disp-set-h", text: t("Pages (the first is the start page)") }),
+    el("div", { class: "disp-sets" }, boxes.map((x) => x[2])),
+    el("label", { class: "disp-set" }, el("span", { text: t("Role") }), role),
+    el("label", { class: "disp-set" }, auto, el("span", { text: t("Advisories switch the page (after 10 s untouched)") })),
+    el("label", { class: "disp-set" }, side, el("span", { text: t("There is a side display (main display: warnings only)") })),
+    el("label", { class: "disp-set" }, el("span", { text: t("Turn the pages") }), cycle),
+    el("label", { class: "disp-set" }, wakeBox, el("span", { text: t("Keep the screen awake") })),
+    wakeNote ? el("div", { class: "c-amber small", text: wakeNote }) : null,
+    el("div", { class: "disp-osbs" }, el("button", { class: "disp-osb", text: t("Save"), onclick: save }),
+      el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
+}
+
+function closePanel() { panel = false; render(true); }
 
 function body(id, page) {
   if (!page) return el("div", { class: "disp-empty c-dim", text: t("No data yet.") });
@@ -120,6 +278,7 @@ function body(id, page) {
   if (id === "fuel") return fuelPage(page.fuel || {});
   if (id === "flightplan") return planPage(page.plan);
   if (id === "debrief") return debriefPage(page.debrief || {});
+  if (id === "nn") return nnPage(page.nn || []);
   return el("div");
 }
 
@@ -238,7 +397,7 @@ function sessionLine(s) {
   if (s.value) parts.push(crText(s.value));
   if (s.first) parts.push(t("{n} first", { n: s.first }));
   if (s.skipped) parts.push(t("{n} maps skipped", { n: s.skipped }));
-  parts.push(s.dangers ? t("{n} emergencies", { n: s.dangers }) : t("no emergencies"));
+  parts.push(!s.dangers ? t("no emergencies") : s.dangers === 1 ? t("1 emergency") : t("{n} emergencies", { n: s.dangers }));
   return parts.join(" · ");
 }
 
@@ -267,4 +426,10 @@ function debriefPage(d) {
       el("span", { text: sessionLine(s) })) : null,
     el("div", { class: "disp-list" }, rows),
     hintBox((d.hints || [])[0], hintOff));
+}
+
+// E1/E8: the open emergency lists as a page of their own
+function nnPage(nn) {
+  if (!nn.length) return el("div", { class: "disp-empty c-dim", text: t("No emergency open.") });
+  return el("div", { class: "disp-tasks" }, nn.map(nnBlock));
 }

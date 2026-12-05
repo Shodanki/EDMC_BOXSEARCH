@@ -439,6 +439,8 @@ check(pc["jump"] == [{"key": "target:B", "level": 1}] and pc["debrief"][0]["key"
       "JUMP: the target set; DEBRIEF: the session over")
 check(systasks.page_level(pc["nn"]) == 3 and systasks.page_level([]) == 0, "a page's level: its strongest cause")
 check(systasks.page_causes(None, None)["tasks"] == [], "no data: no causes")
+check(systasks.page_causes({}, {}, fuel_low=True)["fuel"] == [{"key": "fuel", "level": 2}], "a low tank raises FUEL")
+check(len(systasks.page_causes(res, {}, fuel_low=True)["fuel"]) == 1, "one fuel cause, however it is known")
 
 print("odd facts never raise")
 rnd = random.Random(53)

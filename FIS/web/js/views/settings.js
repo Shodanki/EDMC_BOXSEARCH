@@ -199,18 +199,22 @@ function flowRows() {
       render();
     }) : null,
     data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
-    ...(data.displays ? DISPLAY_LINKS.map(([pages, size, label]) => {
-      const u = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&pages=" + pages + "&size=" + size;
+    ...(data.displays ? DISPLAY_LINKS.map(([pages, size, label, role]) => {
+      const u = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&pages=" + pages + "&role=" + role + "&size=" + size;
       return el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: u }),
         el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(u) }),
         el("button", { text: t("open"), onclick: () => window.open(u, "fis-display", "popup,width=1024,height=600") }));
     }) : []),
   ];
 }
-// the cockpit displays' links: which pages, which size (S 480x320, M 800x480, L 1024x600)
-const DISPLAY_LINKS = [["tasks,jump,fuel", "M", N_("tasks · next jump · fuel (tablet)")],
-  ["tasks", "S", N_("tasks only (small screen)")], ["jump", "S", N_("next jump only")], ["fuel", "S", N_("fuel only")],
-  ["flightplan", "S", N_("flight plan of the sphere only")], ["debrief", "M", N_("debrief: the last systems and the session")]];
+// the cockpit displays' links: which pages, which size (S 480x320, M 800x480, L 1024x600), which role (E8:
+// main takes warnings, side cautions and advisories, fixed is never taken over). The device keeps its own
+// changes (⚙ on the display) in its browser.
+const DISPLAY_LINKS = [["tasks,jump,fuel,flightplan,debrief", "M", N_("main display: tasks · next jump · fuel · plan · debrief (tablet)"), "main"],
+  ["jump,fuel,nn", "M", N_("side display: next jump · fuel · emergency"), "side"],
+  ["tasks", "S", N_("tasks only (small screen)"), "fixed"], ["jump", "S", N_("next jump only"), "fixed"],
+  ["fuel", "S", N_("fuel only"), "fixed"], ["flightplan", "S", N_("flight plan of the sphere only"), "fixed"],
+  ["debrief", "M", N_("debrief: the last systems and the session"), "fixed"]];
 const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
   mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 

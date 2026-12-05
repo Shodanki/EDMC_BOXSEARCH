@@ -1827,6 +1827,32 @@ body.solo .disp-view { min-height: 100vh; }
 .disp-hint { border: 1px solid var(--amber); padding: .4em .6em; display: flex; flex-direction: column; gap: .3em; }
 .disp-hint button { align-self: flex-start; }
 
+/* E8 (5.3.0): page ring, buttons at the edge (OSB, >= 48 px for fingers and gloves), edge chips,
+   the frame of a page that called itself up - no blinking, at most 150 ms, none with reduced motion */
+.disp-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.disp-osbs { display: flex; flex-wrap: wrap; gap: .4em; border-top: 1px solid var(--line-dim); padding-top: .5em; }
+.disp-osb { min-height: 48px; min-width: 48px; flex: 1 1 0; padding: .3em .6em; font-size: .9em; letter-spacing: .06em;
+  background: var(--bg-2, var(--bg-1)); color: var(--dim); border: 1px solid var(--line-dim); cursor: pointer; }
+.disp-osb.on { color: var(--cyan); border-color: var(--cyan); }
+.disp-osb.disp-clr { color: var(--amber); border-color: var(--amber); flex: 0 0 auto; }
+.disp-osb.disp-gear { flex: 0 0 auto; }
+.disp-edges { display: flex; gap: .4em; }
+.disp-edge { min-height: 40px; padding: .1em .6em; background: transparent; border: 1px solid var(--amber); color: var(--amber);
+  cursor: pointer; letter-spacing: .06em; }
+.disp-edge-danger { border-color: var(--red); color: var(--red); }
+.disp-page { transition: border-color .12s linear; }
+.disp-called { border-width: 2px; }
+.disp-called-3 { border-color: var(--red); }
+.disp-called-2 { border-color: var(--amber); }
+.disp-called-1 { border-color: var(--cyan); }
+.disp-panel { gap: .7em; }
+.disp-sets { display: flex; flex-wrap: wrap; gap: .3em 1.2em; }
+.disp-set { display: flex; align-items: center; gap: .5em; min-height: 40px; }
+.disp-set-h { color: var(--cyan); letter-spacing: .06em; }
+.disp-XL { font-size: 28px; }
+@media (orientation: portrait) { .disp-osb { flex-basis: 30%; } }
+@media (prefers-reduced-motion: reduce) { .disp-page { transition: none; } }
+
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay

@@ -9,9 +9,10 @@ commander's journal archive, no new table and no new file.
 
 E6, per system: when the ship jumps on, the system's list folds into one
 log line - "FSS ✓ · DSS 2/3 (1 skipped) · Bio 3 · 6 min · 2 first · ~7.1M".
-Per session (since the last LoadGame; a pause of more than PAUSE_S without
-a jump starts a new one): systems, light years, time, worth, first
-discoveries, emergencies (the danger events of hazards.LEVEL), skipped maps.
+Per session (since the last LoadGame; a jump after a pause of more than
+PAUSE_S starts a new one): systems, light years, time played (gaps over
+PAUSE_S left out), worth, first discoveries, emergencies (the danger events
+of hazards.LEVEL), skipped maps.
 
 E7: which planets the profile counts that the commander keeps skipping -
 per planet class, at least HINT_MIN cases and HINT_SHARE skipped: one hint.
@@ -78,6 +79,7 @@ class Replay:
         self.session_start: Optional[int] = None        # index into systems
         self.session_t: Optional[float] = None
         self.last_t: Optional[float] = None
+        self.active = 0.0                               # seconds played this session (pauses left out)
         self.dangers = 0
         self.levels: Dict[str, str] = {}
         self._danger_t: Dict[str, float] = {}
@@ -90,7 +92,9 @@ class Replay:
                                 and ev in ("FSDJump", "CarrierJump")):
             self._new_session(t)
         if t is not None:
-            self.last_t = t
+            if self.last_t is not None and 0 < t - self.last_t <= PAUSE_S:
+                self.active += t - self.last_t          # a longer gap is a pause, not time played
+            self.last_t = t if self.last_t is None else max(self.last_t, t)
         fn = _HANDLERS.get(ev)
         if fn is not None:
             fn(self, e, t)
@@ -102,7 +106,7 @@ class Replay:
                 self._danger_t[ev] = t
 
     def _new_session(self, t: Optional[float]) -> None:
-        self.session_start, self.session_t, self.dangers = len(self.systems), t, 0
+        self.session_start, self.session_t, self.dangers, self.active = len(self.systems), t, 0, 0.0
 
     def _arrive(self, e: Dict[str, Any], t: Optional[float]) -> None:
         if self.cur is not None and self.cur.t_out is None:
@@ -189,10 +193,11 @@ def system_line(s: _Sys, st: Any, prof: Dict[str, Any]) -> Dict[str, Any]:
 def session_sum(rp: Replay, st: Any, prof: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
     """The tally of the session: systems, ly, time, worth, first, emergencies, skipped."""
     rows = [system_line(s, st, prof) for s in rp.systems[rp.session_start or 0:]]
-    t0 = rp.session_t
-    t1 = rp.last_t if now is None or rp.last_t is None else max(rp.last_t, min(now, rp.last_t + PAUSE_S))
+    tail = 0.0                                          # still playing: the time since the last event
+    if now is not None and rp.last_t is not None and 0 < now - rp.last_t <= PAUSE_S:
+        tail = now - rp.last_t
     return {"systems": len(rows), "ly": round(sum(r["ly"] for r in rows), 1),
-            "minutes": round((t1 - t0) / 60.0) if t0 is not None and t1 is not None else None,
+            "minutes": round((rp.active + tail) / 60.0) if rp.session_t is not None else None,
             "value": sum(r["value"] for r in rows), "first": sum(r["first"] for r in rows),
             "skipped": sum(r["skipped"] for r in rows), "dangers": rp.dangers,
             "closed": now is not None and rp.last_t is not None and now - rp.last_t > PAUSE_S,

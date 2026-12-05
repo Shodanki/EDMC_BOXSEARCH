@@ -285,16 +285,16 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []}]
-    _levels(st, out["pages"], res, facts, deb)
+    _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
     return out
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],
-            deb: Dict[str, Any]) -> None:
+            deb: Dict[str, Any], fuel_low: bool = False) -> None:
     """E8: each page's level and causes (systasks.PRIO, the one table) - the
     display runs the rules (call up, return, acknowledge) in its browser."""
     s = (deb.get("debrief") or {}).get("session") or {}
-    causes = st.page_causes(res, facts, s.get("last") if s.get("closed") else None)
+    causes = st.page_causes(res, facts, s.get("last") if s.get("closed") else None, fuel_low)
     for p in pages:
         p["causes"] = causes.get(p["id"]) or []
         p["level"] = st.page_level(p["causes"])

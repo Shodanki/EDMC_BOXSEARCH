@@ -77,13 +77,15 @@ class TestDebrief(unittest.TestCase):
         evs = system(0, "Old", 9, [])                                   # a session before
         evs += [{"event": "LoadGame", "timestamp": ts(100)}]
         evs += system(100, "A", 1, [], ly=10.0) + system(106, "B", 2, [], ly=12.5)
-        evs += [{"event": "HullDamage", "timestamp": ts(107)}, {"event": "HullDamage", "timestamp": ts(107)},
-                {"event": "HeatWarning", "timestamp": ts(108)}]
+        evs += [{"event": "HullDamage", "timestamp": ts(111)}, {"event": "HullDamage", "timestamp": ts(111)},
+                {"event": "HeatWarning", "timestamp": ts(111)}]
         s = self.build(evs, now=parse_ts(ts(111)))["session"]
         self.assertEqual((s["systems"], s["ly"]), (2, 22.5), "only since the LoadGame")
         self.assertEqual(s["dangers"], 1, "a repeat folds into one; a warning is no emergency")
         self.assertFalse(s["closed"])
         self.assertEqual(s["minutes"], 11)
+        late = evs + [{"event": "HullDamage", "timestamp": "2027-03-01T08:00:00Z"}]
+        self.assertEqual(self.build(late)["session"]["minutes"], 11, "a gap of weeks is a pause, not time played")
         # a jump after a pause longer than PAUSE_S starts a new session
         evs += system(111 + 31, "C", 3, [], ly=5.0)
         s = self.build(evs)["session"]
