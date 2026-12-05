@@ -311,6 +311,13 @@ try:
         je({"event": "SupercruiseExit", "StarSystem": "Hook S", "SystemAddress": 1019,
             "Body": "Hook S", "BodyID": 0, "BodyType": "Star"})
         check(len(ST.sc_segments) == 1, "a Shutdown in between: no leg counted")
+        # PLUGINS.md (audit cycle 05.12.): EDMC's synthetic "ShutDown" counts the same
+        je({"event": "SupercruiseEntry", "StarSystem": "Hook S", "SystemAddress": 1019})
+        je({"event": "ShutDown"})
+        NOW[0] += 60
+        je({"event": "SupercruiseExit", "StarSystem": "Hook S", "SystemAddress": 1019,
+            "Body": "Hook S 1", "BodyID": 1, "BodyType": "Planet"})
+        check(len(ST.sc_segments) == 1, "EDMC's synthetic ShutDown in between: no leg counted either")
         calls.clear()
         real_tick = routewin._route_auto_tick
         routewin._route_auto_tick = lambda b, why: calls.append(("tick", b, why))

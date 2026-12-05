@@ -59,6 +59,10 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         return
     if not journalgap.journal_event(entry):
         return                  # 4.12.1: stored by the plugin while EDMC passed nothing on
+    if entry.get("event") == "ShutDown":
+        # PLUGINS.md: EDMC's synthetic "ShutDown" (game gone) and the game's
+        # own "Shutdown" are distinct names - both mean the same here
+        entry = dict(entry, event="Shutdown")
     ev = entry.get("event")
     _track_commander(cmdr, state)
     try:
