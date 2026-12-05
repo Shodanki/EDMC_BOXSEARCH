@@ -38,6 +38,8 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
 
+from . import boxelplan
+from . import learnreset
 from . import panel
 from . import planning
 from . import procgen
@@ -52,6 +54,8 @@ MARGIN_LY = 2.0             # absent only for boxels this far inside the range (
 FIS_FRESH_S = 3600.0        # a "panel checked" from the FIS counts this long
 FILE_NAME = "panel_sweep.json"
 META_RANGE = "panel_range_seen"
+META_RANGE_N = "panel_range_n"          # LN1: exact panel selections seen
+META_RANGE_TS = "panel_range_ts"        # LN1: when the range was last raised (a reset leaves it out)
 META_LAST = "panel_sweep_last"
 
 __all__ = ["SWEEP", "panel_ly", "on_arrival", "note_target", "close", "check_fis_file",
@@ -137,18 +141,26 @@ def _confirm(name: str, id64: int, star_class: Optional[str], region: bool) -> N
         logger.debug("panel sweep: confirm failed", exc_info=True)
 
 
-def _learn_range(dist: float) -> None:
-    """The farthest exact distance a panel selection had - the panel's real range."""
+def _learn_range(dist: float, now: Optional[float] = None) -> None:
+    """The farthest exact distance a panel selection had - the panel's real
+    range - and how many were seen (LN1; a reset of "exist" starts anew)."""
     if dist > panel_ly() + 5.0:
         return                                    # not a panel selection after all
+    now = time.time() if now is None else now
+    since = learnreset.since(survey._learn_marks(), "exist")
     with ST.lock:
-        old = ST.db.get_meta(META_RANGE)
+        old, ts = ST.db.get_meta(META_RANGE), ST.db.get_meta(META_RANGE_TS)
         try:
-            best = float(old) if old else 0.0
+            best, n = float(old) if old else 0.0, int(ST.db.get_meta(META_RANGE_N) or 0)
+            stale = since is not None and (float(ts) if ts else 0.0) < since
         except ValueError:
-            best = 0.0
-        if dist > best:
+            best, n, stale = 0.0, 0, False
+        if stale:
+            best, n = 0.0, 0
+        ST.db.set_meta(META_RANGE_N, str(n + 1))
+        if dist > best or stale:
             ST.db.set_meta(META_RANGE, "%.2f" % dist)
+            ST.db.set_meta(META_RANGE_TS, "%.0f" % now)
 
 
 def fully_inside(t: Any, here: Sequence[float], radius: float, margin: float = MARGIN_LY) -> bool:
@@ -200,6 +212,7 @@ def _close(source: str) -> None:
         for t in out:
             if ST.db.mark_absent(t.name, reason="panel"):
                 closed.append(t)
+            boxelplan.log_test(ST.db, t, False, "panel")      # LN1: a slot test, ruled out
         ST.db.set_meta(META_LAST, json.dumps({"ts": time.time(), "system": ST.cur_system, "selected": len(marked),
                                               "ruled_out": len(out), "closed": len(closed), "range": r,
                                               "from": source}))

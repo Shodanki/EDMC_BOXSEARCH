@@ -216,6 +216,10 @@ def build(parts: Dict[str, Any]) -> List[Dict[str, Any]]:
     fd = parts.get("finds")
     rows.append(_row("finds", "Chance of a find vs. scans", fd and "%.1f points off per band" % fd["gap_pp"],
                      fd and fd["n"], (fd["gap_pp"] <= 5.0) if fd and fd["n"] >= 30 else None))
+    ex = parts.get("exist")
+    rows.append(_row("exist", "Chance of a system in a probed slot",
+                     ex and ex.get("n") and "%.1f points off per band" % ex["gap_pp"], ex and ex.get("n"),
+                     (ex["gap_pp"] <= 5.0) if ex and (ex.get("n") or 0) >= 30 else None))
     b = parts.get("bio")
     rows.append(_row("bio", "Bio prediction (genera in top 3)", b and b.get("bodies")
                      and "%.0f %% · first right %.0f %%" % (100.0 * b["recall_top3"], 100.0 * b["top1_right"]),

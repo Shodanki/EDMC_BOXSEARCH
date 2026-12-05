@@ -82,6 +82,7 @@ def plugin():
         p.callcount = _optional("callcount")       # plugin 5.1+: the FIS's own online requests (A4)
         p.fuelsafe = _optional("fuelsafe")         # plugin 5.2+: nearest scoop star, fuel stop (SG2)
         p.deadend = _optional("deadend")           # plugin 5.2+: ONE-WAY? before a boosted jump (SG1)
+        p.existmodel = _optional("existmodel")     # plugin 5.2+: where a system exists, learnt (LN1)
         _plugin = p
     return _plugin
 

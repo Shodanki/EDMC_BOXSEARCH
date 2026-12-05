@@ -28,6 +28,9 @@ from .deepspace import tritium_systems
 from .sysdb import CURRENT, Q_CONFIRMED, Q_EXTERNAL, Q_JOURNAL, Q_UNKNOWN
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, get_masscodes, logger
 from . import cockpit
+from . import existmodel
+from . import learnreset
+from . import regionmap
 from . import maintenance
 from . import panel
 from . import probewin
@@ -420,6 +423,20 @@ EDSM_NAMES_PER_DAY = 10    # of EDSM's 50 a day - the shells of the sphere come 
 EDSM_NAMES_LABEL = "systems/names"
 
 
+def _exist_model() -> Any:
+    """LN1: the learnt existence model, counted from the database again
+    (ST.lock held). None when it cannot be counted - the plan then keeps
+    the order it had before LN1."""
+    try:
+        since = learnreset.since(survey._learn_marks(), "exist")
+        ST.exist = existmodel.build(lambda q, a: ST.db.cx.execute(q, a).fetchall(), since,
+                                    regionmap.find_region)
+    except Exception:
+        logger.debug("existence model: not counted", exc_info=True)
+        ST.exist = None
+    return ST.exist
+
+
 def _plan_build() -> Dict[str, Any]:
     with ST.lock:
         return ST.planner.build(
@@ -428,7 +445,7 @@ def _plan_build() -> Dict[str, Any]:
             probe_depth=max(0, cfg_int(CFG["probe_depth"], 2)),
             include_empty=cfg_bool(CFG["include_empty"], True),
             include_tasks=cfg_bool(CFG["include_tasks"], True),
-            origin=ST.cur_pos)
+            origin=ST.cur_pos, exist=_exist_model(), region_of=regionmap.find_region)
 
 
 def _edd_fill(probe: Sequence[Target]) -> int:

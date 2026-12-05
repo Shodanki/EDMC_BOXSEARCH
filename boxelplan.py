@@ -89,7 +89,7 @@ class Target:
     or survey, with its kind, distance, boxel and position (exact or
     estimated)."""
     __slots__ = ("name", "kind", "dist", "dist_origin", "mc", "boxel_key", "n2",
-                 "x", "y", "z", "uncertainty", "detail", "id64", "score")
+                 "x", "y", "z", "uncertainty", "detail", "id64", "score", "p", "region")
 
     def __init__(self, name, kind, dist, mc=None, boxel_key=None, n2=None,
                  pos=(None, None, None), detail="", id64=None):
@@ -104,6 +104,8 @@ class Target:
         self.detail = detail
         self.id64 = id64
         self.score = 0.0
+        self.p: Optional[float] = None       # LN1: the learnt chance of a find (probe kinds)
+        self.region: Optional[int] = None    # LN1: the codex region of its boxel
         self.uncertainty = (boxel_size(mc) * math.sqrt(3) / 2) if mc is not None else 0.0
 
     @property
@@ -320,6 +322,8 @@ class _Plan:
         self.sectors_missing: Set[Tuple[int, int, int]] = set()
         self.raw_score: Dict[str, Tuple[int, float]] = {}
         self.calib = ProspectCalibration()
+        self.exist: Any = None          # LN1: existmodel.ExistModel, or None
+        self.region_of: Any = None      # LN1: (x, y, z) -> (region id, name) or None
 
 
 class _Boxel:
@@ -398,6 +402,36 @@ def _calib_hit(cx: "_Context", keys: Sequence[str]) -> bool:
     return any(k in cx.client_boxels for k in keys) and not any(k in cx.db_boxels for k in keys)
 
 
+EXIST_KIND = {K_EMPTY: "empty", K_PROBE: "next", K_GAP: "gap"}     # LN1: existmodel.KINDS
+
+
+def log_test(db: Any, t: Target, outcome: bool, source: str) -> bool:
+    """LN1: keep the outcome of a probe target's slot test with the chance
+    the plan gave it (SystemDB.log_exist). True when stored."""
+    if t.mc is None or t.kind not in EXIST_KIND or not hasattr(db, "log_exist"):
+        return False
+    return db.log_exist(t.name, t.mc, EXIST_KIND[t.kind], t.p, outcome, source)
+
+
+def _region(acc: _Plan, pos: Sequence[float]) -> Optional[int]:
+    """LN1: the codex region of a boxel centre (None without the map)."""
+    if acc.region_of is None:
+        return None
+    try:
+        got = acc.region_of(*pos)
+    except Exception:
+        return None
+    return got[0] if isinstance(got, tuple) else got
+
+
+def _chance(acc: _Plan, t: Target, kind: str, depth: int = 1) -> Target:
+    """LN1: the learnt chance of a find for a probe target (None without a model)."""
+    if acc.exist is not None:
+        t.region = _region(acc, (t.x, t.y, t.z))
+        t.p = acc.exist.p_slot(kind, t.mc, t.region, depth)
+    return t
+
+
 def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, float, float],
                      list_end: Optional[int], closed: bool, probe_depth: int) -> None:
     """The gap targets below the highest known number (or the list end) and,
@@ -411,8 +445,11 @@ def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, 
         nm, k, _ = b.variant(n2)
         if nm is None:
             continue
-        acc.targets.append(Target(nm, K_GAP, bdist, mc, k, n2, bcenter, detail=b.also,
-                                  id64=id64_of_slot(mc, gidx, n2)))
+        t = _chance(acc, Target(nm, K_GAP, bdist, mc, k, n2, bcenter, detail=b.also,
+                                id64=id64_of_slot(mc, gidx, n2)), "gap")
+        if list_end is not None and n2 < list_end and t.p is not None:
+            t.p = 1.0                    # below the map's list end: it exists, nobody knows it
+        acc.targets.append(t)
         acc.counts[K_GAP] += 1
 
     if not closed:
@@ -420,9 +457,9 @@ def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, 
             nm, k, _ = b.variant(top + d)
             if nm is None:
                 continue
-            acc.targets.append(Target(nm, K_PROBE, bdist, mc, k, top + d, bcenter,
-                                      detail=b.also,
-                                      id64=id64_of_slot(mc, gidx, top + d)))
+            acc.targets.append(_chance(acc, Target(nm, K_PROBE, bdist, mc, k, top + d, bcenter,
+                                                   detail=b.also,
+                                                   id64=id64_of_slot(mc, gidx, top + d)), "next", d))
             acc.counts[K_PROBE] += 1
 
 
@@ -520,16 +557,20 @@ class Planner:
               masscodes: Sequence[int] = (0, 1, 2, 3),
               probe_depth: int = 2, include_empty: bool = True,
               include_tasks: bool = True, limit: int = 20000,
-              origin: Optional[Sequence[float]] = None) -> Dict[str, object]:
+              origin: Optional[Sequence[float]] = None, exist: Any = None,
+              region_of: Any = None) -> Dict[str, object]:
         """
         origin is the commander's current position. Targets are ordered by
         distance from there, so when you are outside the sphere the queue
-        leads you back in by the shortest hop.
+        leads you back in by the shortest hop. exist (LN1): the learnt
+        existence model - every probe target gets its chance p; region_of
+        gives a boxel centre's codex region for it.
         """
 
         center = tuple(center)
         cx = self._context(center, radius, masscodes)
         acc = _Plan()
+        acc.exist, acc.region_of = exist, region_of
         self._known_targets(cx, acc, center)
 
         # --- 2./3./4. boxel analysis ----------------------------------------
@@ -666,9 +707,9 @@ class Planner:
         if not b.known and not list_end:          # None, or empty (end 0)
             acc.boxel_unknown += 1
             if include_empty and probe0 is not None:
-                acc.targets.append(Target(probe0, K_EMPTY, bdist, mc, key0, 0, bcenter,
-                                          detail=b.also,
-                                          id64=id64_of_slot(mc, gidx, 0)))
+                acc.targets.append(_chance(acc, Target(probe0, K_EMPTY, bdist, mc, key0, 0, bcenter,
+                                                       detail=b.also,
+                                                       id64=id64_of_slot(mc, gidx, 0)), "empty"))
                 acc.counts[K_EMPTY] += 1
             return
         _gaps_and_probes(acc, b, bdist, bcenter, list_end, closed, probe_depth)

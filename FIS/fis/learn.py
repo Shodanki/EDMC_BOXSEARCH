@@ -399,6 +399,44 @@ def target_odds(db: Any, name: Optional[str], star: Optional[str], level: Option
             "n": pr["n"], "learnt": pr["learnt"], "why": pr["why"]}
 
 
+EXIST_TTL_S = 60.0       # LN1: the counted existence model is reused this long
+_exist_cache: Dict[str, Any] = {"t": 0.0, "db": None, "since": None, "m": None}
+
+
+def exist_model(db: Any, since: Optional[float] = None, now: Optional[float] = None) -> Any:
+    """LN1: the plugin's learnt existence model (existmodel.build) on the
+    database, counted at most once a minute; None when the plugin is older
+    or nothing can be counted."""
+    import time as _time
+    from .model import plugin
+    em = getattr(plugin(), "existmodel", None)
+    if em is None or db is None or not db.has_table("systems"):
+        return None
+    now = _time.time() if now is None else now
+    c = _exist_cache
+    if c["m"] is None or c["db"] is not db or c["since"] != since or now - c["t"] > EXIST_TTL_S:
+        rm = getattr(plugin(), "regionmap", None)
+        try:
+            m = em.build(lambda q, a: db.query(q, tuple(a)), since, rm.find_region if rm else None)
+        except Exception:
+            return None
+        c.update(m=m, db=db, since=since, t=now)
+    return c["m"]
+
+
+def exist_status(db: Any, since: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """LN1 for STATISTICS > LEARNING STATUS: per mass code the chances of an
+    empty boxel's first slot, the next slot (the probe) and a gap, the
+    systems per boxel known, "met", EDSM by name, the panel range - and the
+    predicted against the measured share (exist_log)."""
+    m = exist_model(db, since)
+    if m is None:
+        return None
+    out = m.summary()
+    out["reality"] = m.reality()
+    return out
+
+
 def wilson(k: int, n: int, z: float = 1.96) -> Tuple[Optional[float], Optional[float]]:
     """The 95 % Wilson interval of k in n, in percent (None, None for n = 0)."""
     if n <= 0:

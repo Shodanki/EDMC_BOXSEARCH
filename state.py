@@ -173,6 +173,7 @@ class State:
 
         self.flight: List[Target] = []
         self.probe: List[Target] = []
+        self.exist: Any = None                   # LN1: existmodel.ExistModel of the last plan
         self.plan_counts: Dict[str, int] = {}
         self.plan_info: str = ""
 

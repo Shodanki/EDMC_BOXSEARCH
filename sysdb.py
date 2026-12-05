@@ -365,6 +365,33 @@ CREATE TABLE IF NOT EXISTS absence_proofs (
     service  TEXT,                     -- edd / edsm / spansh: who was asked
     ts       REAL NOT NULL             -- when (Unix time)
 );
+-- 5.2.0 LN1: a slot test - a probe candidate the plan gave a chance, and
+-- the outcome it got (1 confirmed: a galaxy map pick, a target, a NAV panel
+-- selection; 0 ruled out: "not there", a panel sweep). The learnt existence
+-- model (existmodel) counts these; its reality check sets p against outcome.
+CREATE TABLE IF NOT EXISTS exist_log (
+    name     TEXT PRIMARY KEY,
+    mc       INTEGER NOT NULL,
+    kind     TEXT NOT NULL,            -- empty / next / gap (existmodel.KINDS)
+    p        REAL,                     -- the chance the plan gave it, NULL = none
+    outcome  INTEGER NOT NULL,
+    source   TEXT,                     -- map / panel / pick
+    ts       REAL NOT NULL
+);
+
+-- 5.2.0 LN2: a finished NAV panel sweep (WF2) - where the panel listed
+-- every system up to its range. The planner asks no slot of a boxel that
+-- lies wholly inside one (range minus margin); a sweep expires like a
+-- "not there" (F2: after a game patch or ABSENT_DAYS).
+CREATE TABLE IF NOT EXISTS panel_sweeps (
+    ts       REAL NOT NULL,
+    x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL,
+    radius   REAL NOT NULL,
+    margin   REAL NOT NULL,
+    system   TEXT,
+    game_version TEXT
+);
+
 CREATE TABLE IF NOT EXISTS cmdr_bodies (
     fid            TEXT NOT NULL,
     sys_id64       INTEGER NOT NULL,
@@ -2137,6 +2164,43 @@ class SystemDB:
             return {r[0] for r in self.cx.execute("SELECT name FROM absence_proofs")}
         except sqlite3.OperationalError:
             return set()
+
+    def log_exist(self, name: str, mc: int, kind: str, p: Optional[float], outcome: bool,
+                  source: str, now: Optional[float] = None) -> bool:
+        """LN1: the outcome of a slot test - kept once per name (the first
+        outcome counts; a name asked again after "not there" expired keeps
+        its first). True when stored."""
+        try:
+            cur = self.cx.execute(
+                "INSERT OR IGNORE INTO exist_log(name, mc, kind, p, outcome, source, ts) VALUES (?,?,?,?,?,?,?)",
+                (name, int(mc), kind, None if p is None else float(p), 1 if outcome else 0, source,
+                 time.time() if now is None else now))
+            self.cx.commit()
+            return cur.rowcount > 0
+        except sqlite3.OperationalError:
+            return False
+
+    def add_panel_sweep(self, pos: Sequence[float], radius: float, margin: float, system: Optional[str],
+                        now: Optional[float] = None) -> None:
+        """LN2: a finished NAV panel sweep at pos."""
+        self.cx.execute("INSERT INTO panel_sweeps(ts, x, y, z, radius, margin, system, game_version) "
+                        "VALUES (?,?,?,?,?,?,?,?)",
+                        (time.time() if now is None else now, float(pos[0]), float(pos[1]), float(pos[2]),
+                         float(radius), float(margin), system, self.get_meta("game_version")))
+        self.cx.commit()
+
+    def panel_sweeps(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """LN2: the sweeps still valid - not older than ABSENT_DAYS and from
+        this game version (F2, like "not there"); [] without the table."""
+        now = time.time() if now is None else now
+        version = self.get_meta("game_version")
+        try:
+            rows = self.cx.execute("SELECT ts, x, y, z, radius, margin, system, game_version FROM panel_sweeps")
+            return [dict(r) for r in rows
+                    if now - r["ts"] <= ABSENT_DAYS * 86400
+                    and not (version and r["game_version"] and r["game_version"] != version)]
+        except sqlite3.OperationalError:
+            return []
 
     def keep_find_prediction(self, fid: Optional[str], sys_id64: int, ts: str, name: str,
                              pred: Dict[str, Any]) -> bool:

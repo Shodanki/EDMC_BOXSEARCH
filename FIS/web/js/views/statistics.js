@@ -214,6 +214,7 @@ function learning() {
   if (L.models) rows.push(...modelRows(L.models, line, head));
   if (L.finds) rows.push(...findRows(L.finds, line, head));
   if (L.edsm_names && L.edsm_names.requests) rows.push(...edsmNameRows(L.edsm_names, head));
+  if (L.exist) rows.push(...existRows(L.exist, line, head));
   if (L.forecast) rows.push(...forecastRows(L.forecast, line, head));
   if (L.reality) rows.push(...realityRows(L.reality, head));
   if (L.scoop && L.scoop.rates.length) {          // B-15: what your scoop got per star class
@@ -245,7 +246,7 @@ function learning() {
 
 // SK3: the route, work and fuel models - what each learnt from, since when, and a reset
 const MODEL_PARTS = { route: N_("route minutes"), work: N_("scan and sample times"), fuel: N_("fuel model of this ship"),
-  value: N_("exploration values") };
+  value: N_("exploration values"), exist: N_("existence model") };
 
 async function resetModel(part) {
   if (!window.confirm(t("Reset the {m}? What it learnt is forgotten; only journals from now on count - here and in the plugin at its next start.",
@@ -253,6 +254,36 @@ async function resetModel(part) {
   try { await postJSON("/api/learning/reset", { part }); } catch (e) { window.alert(t("Reset failed: {e}", { e: e.message })); return; }
   update(null, "data");
   setTimeout(() => update(null, "data"), 2500);      // the route and work models are measured again in the background
+}
+
+// LN1 (5.2.0): where a system exists - every slot test, "not there" and panel
+// sweep counted per mass code; each value with "~", range and learned from n
+function existRows(X, line, head) {
+  // a value without tests of its own is the assumption it leans on - no 0–100 range
+  const pc = (c) => c.n ? t("~{p} % ({lo}–{hi})", { p: fmt(c.p, c.p < 1 ? 2 : 1), lo: fmt(c.low, c.low < 1 ? 2 : 0), hi: fmt(c.high, 0) })
+    : t("~{p} % (assumed)", { p: fmt(c.p, c.p < 1 ? 2 : 0) });
+  const rows = [head(t("Where systems exist (learnt from {n} slot tests and \"not there\")", { n: X.outcomes }))];
+  for (const r of X.rows) {
+    if (!r.next.n && !r.empty.n && !r.gap.n && !r.boxels) continue;
+    rows.push(line(t("Mass code {m} ({s} ly boxels)", { m: r.mc, s: fmt(r.size_ly, 0) }),
+      t("probe {a} · learned from {n}", { a: pc(r.next), n: r.next.n }), !r.next.learnt));
+    const sub = [t("empty boxel {b} · gap {c}", { b: pc(r.empty), c: pc(r.gap) })];
+    if (r.boxels) sub.push(t("≥ {k} systems per boxel known (90 %: {q}) · {b} boxels", { k: r.median, q: r.q90, b: r.boxels }));
+    rows.push(el("div", { class: "c-dim small", text: sub.join(" · ") }));
+  }
+  const M = X.met;
+  if (M && M.n) rows.push(line(t("Systems you met that no database knew"),
+    t("~{p} % ({lo}–{hi}) · learned from {n}", { p: fmt(M.p, 1), lo: fmt(M.low, 1), hi: fmt(M.high, 1), n: M.n }), M.n < 30));
+  const E = X.edsm;
+  if (E && E.n) rows.push(line(t("Candidates EDSM knew by name"),
+    t("~{p} % ({lo}–{hi}) · learned from {n}", { p: fmt(E.p, 1), lo: fmt(E.low, 1), hi: fmt(E.high, 1), n: E.n }), E.n < 30));
+  const P = X.panel;
+  rows.push(line(t("NAV panel range"), P && P.range ? t("~{r} ly (farthest exact pick) · learned from {n}", { r: fmt(P.range, 1), n: P.n })
+    : t("not seen yet - pick systems in the NAV panel"), !(P && P.n >= 10)));
+  rows.push(el("div", { class: "c-dim small st-row st-reset" },
+    el("span", { text: X.since ? t("reset {d}", { d: new Date(X.since * 1000).toLocaleString() }) : t("never reset") }), el("span"),
+    el("button", { class: "small", text: t("reset"), title: t("Forget what this model learnt"), onclick: () => resetModel("exist") })));
+  return rows;
 }
 
 // FX3: the chance of a find predicted at each first arrival, against what the scans showed (V0)
@@ -275,7 +306,8 @@ function findRows(F, line, head) {
 const REALITY = { kepler: N_("Kepler positions"), kepler_moons: N_("Kepler: double moons"), fuel: N_("Fuel per jump"), route: N_("Time per system vs. route estimate"),
   work: N_("Surface scan / bio sample"), value: N_("Exploration value vs. sales"), finds: N_("Chance of a find vs. scans"),
   bio: N_("Bio prediction (genera in top 3)"), rocks: N_("Tonnes per rock (mining)"), collectors: N_("Collector lifetime"),
-  scoop: N_("Fuel scoop rate per star class"), fields: N_("Field odds before mining (good / poor)") };
+  scoop: N_("Fuel scoop rate per star class"), fields: N_("Field odds before mining (good / poor)"),
+  exist: N_("Chance of a system in a probed slot") };
 
 let realityWait = null;     // R1: one reload while the Kepler check is computed in the background
 

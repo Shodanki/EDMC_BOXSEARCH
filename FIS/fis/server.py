@@ -276,6 +276,7 @@ class App:
         parts: Dict[str, Any] = {"route": stats_out.get("systime"), "work": models.get("work"),
                                  "value": models.get("value"),
                                  "finds": realitycheck.finds(L.get("finds")),
+                                 "exist": (L.get("exist") or {}).get("reality"),
                                  "bio": (stats_out.get("bio_rates") or {}).get("v0")}
         try:
             live = self.live_state()
@@ -1854,6 +1855,7 @@ class Handler(BaseHTTPRequestHandler):
             out["learning"]["models"]["value"] = un["exploration"].get("calibration") if un else None
             out["learning"]["finds"] = learn.find_odds(app.db)       # FX3: predicted finds vs scans
             out["learning"]["edsm_names"] = learn.edsm_names(app.db)  # EN1: EDSM by name, name-only hits
+            out["learning"]["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))  # LN1
             out["learning"]["forecast"] = app.forecasts()               # B-24
             out["learning"]["scoop"] = app.scoop()                      # B-15
             out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),    # BQ1, EA2

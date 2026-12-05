@@ -19,7 +19,7 @@ import json
 import math
 import sqlite3
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import os
 
@@ -578,6 +578,7 @@ def _probe_absent() -> None:
         known = ST.db.known_elsewhere(t.name)
         if known:
             ST.db.mark_phantom(t.name, known)
+            boxelplan.log_test(ST.db, t, False, "known")     # LN1: it exists - but is no find
     if known:
         # F2 (5.1.0): a database knows the name - the map is wrong there (as in
         # the permit-bugged regions), the system is not missing
@@ -591,6 +592,7 @@ def _probe_absent() -> None:
         return
     with ST.lock:
         closes = ST.db.mark_absent(t.name)
+        boxelplan.log_test(ST.db, t, False, "map")            # LN1: a slot test, ruled out
     if not closes:
         # 4.10: below the highest known number the slot exists - under
         # another name (a catalogue star: "Synuefe RH-U c19-0" is HIP 33254)
@@ -671,6 +673,18 @@ def _list_end() -> None:
     _copy_probe()
 
 
+def _log_confirmed(gone: Sequence[Any]) -> None:
+    """LN1: probe candidates that are known now - a slot test each. A find
+    (1) when the client confirmed it and no database reports it; a database
+    that has it makes it no find (0, "db"). Called with ST.lock held."""
+    for q in gone:
+        row = ST.db.system(q.name) or (ST.db.system_by_id64(q.id64) if q.id64 is not None else None)
+        if row is None:
+            continue
+        ext = {s for s in (row["sources"] or "").split(",") if s} & (set(ST.db.EXTERNAL_SOURCES) | {"external"})
+        boxelplan.log_test(ST.db, q, not ext, "db" if ext else "pick")
+
+
 def _probe_unknown(q: Any) -> bool:
     """True while a probe candidate is known neither by its name nor by its
     slot: every name of a boxel shares its numbers, so a system known under
@@ -686,6 +700,7 @@ def _prune_known_probes() -> None:
         return
     with ST.lock:
         keep = [q for q in ST.probe if _probe_unknown(q)]
+        _log_confirmed([q for q in ST.probe if q not in keep])
     if len(keep) != len(ST.probe):
         ST.probe = keep
         uithread._ui(panel._refresh)
@@ -802,6 +817,7 @@ def _prune_queues() -> None:
         # in the galaxy map's list can confirm any of them (4.10 fix - a
         # stale entry kept "1 gaps left" after "list end")
         keep = [q for q in ST.probe if _probe_unknown(q)]
+        _log_confirmed([q for q in ST.probe if q not in keep])
         if len(keep) != len(ST.probe):
             ST.probe = keep
             changed = True
