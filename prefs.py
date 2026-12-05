@@ -215,6 +215,8 @@ def _tab_overlay(r: _Rows) -> None:
     r.field("custom: DSS counts", row)
     _p["flow_risk_mcr"] = tk.StringVar(value=str(taskstrip.risk_mcr()))
     r.field("Unsold data amber above (M Cr)", nb.EntryMenu(r.f, textvariable=_p["flow_risk_mcr"], width=6))
+    _p["flow_low_kcr"] = tk.StringVar(value=str(taskstrip.low_kcr()))
+    r.field("A step hardly pays below (k Cr)", nb.EntryMenu(r.f, textvariable=_p["flow_low_kcr"], width=6))
     ov = getattr(ST, "overlay", None)
     r.note("overlay: %s" % (
         "own window" if ov is not None and isinstance(ov.client, overlaywin.WindowClient)
@@ -351,6 +353,10 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["flow_dss"], ",".join(k for k in systasks.DSS_KINDS if _p["flow_dss_" + k].get()))
         try:
             cfg_set(CFG["flow_risk_mcr"], min(100000, max(1, int(float(_p["flow_risk_mcr"].get() or 50)))))
+        except ValueError:
+            pass
+        try:
+            cfg_set(CFG["flow_low_kcr"], min(100000, max(1, int(float(_p["flow_low_kcr"].get() or 50)))))
         except ValueError:
             pass
         taskstrip.settings_changed()

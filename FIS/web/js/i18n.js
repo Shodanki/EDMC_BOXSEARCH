@@ -2292,6 +2292,8 @@ const DE = /*DE*/{
   "{cr} unsold": "{cr} unverkauft",
   "Unsold data amber above": "Unverkaufte Daten amber ab",
   "{n} M Cr": "{n} Mio. Cr",
+  "A step hardly pays below": "Ein Schritt lohnt kaum unter",
+  "{n} k Cr": "{n} Tsd. Cr",
   "~{v} Mcr": "~{v} Mio. Cr",
   "~{v} kcr": "~{v} Tsd. Cr",
   "~{v} cr": "~{v} Cr",

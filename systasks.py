@@ -246,12 +246,15 @@ def _step(key: str, state: str, kind: str = "auto", detail: Optional[Dict[str, A
             "count": list(count) if count else None, "act": act}
 
 
-def _valued(step: Dict[str, Any], value: Optional[float]) -> Dict[str, Any]:
-    """E4: the step's estimated worth (bodyvalue, "~"); under VALUE_LOW it is
-    shown dim - never skipped, never moved."""
+def _valued(step: Dict[str, Any], value: Optional[float], low: Any = None) -> Dict[str, Any]:
+    """E4: the step's estimated worth (bodyvalue, "~"); under the threshold
+    (the plugin's option, facts["value_low"]; VALUE_LOW when unset) it is shown
+    dim - never skipped, never moved."""
+    lim = _n(low)
+    lim = VALUE_LOW if lim is None or lim < 0 else lim
     if value is not None and value == value and value >= 0:
         step["value"] = int(round(value))
-        step["low"] = value < VALUE_LOW
+        step["low"] = value < lim
     return step
 
 
@@ -278,11 +281,11 @@ def step_fss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
     count = (min(scanned, total), total) if total else None
     v = _sum_cr([f.get("value")])
     if f.get("complete") or (total and scanned >= total) or (prof.get("fss") == "honk" and f.get("honk")):
-        return _valued(_step("fss", "done", count=count), v)
+        return _valued(_step("fss", "done", count=count), v, facts.get("value_low"))
     if not f.get("honk") and not total:
         return _step("fss", "open", detail=msg("do_honk"), act=msg("do_honk"))
     act = msg("do_fss", n=total - scanned) if total else msg("do_fss_unknown")
-    return _valued(_step("fss", "open", count=count, act=act), v)
+    return _valued(_step("fss", "open", count=count, act=act), v, facts.get("value_low"))
 
 
 def counts_for_dss(p: Dict[str, Any], want: Tuple[str, ...]) -> Optional[str]:
@@ -316,11 +319,11 @@ def step_dss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
     gain = _sum_cr([_f(p.get("map_cr")) - _f(p.get("scan_cr")) for p, _w in (left or counted)
                     if _f(p.get("map_cr")) != float("inf") and _f(p.get("scan_cr")) != float("inf")])
     if not left:
-        return _valued(_step("dss", "done", count=count), gain)
+        return _valued(_step("dss", "done", count=count), gain, facts.get("value_low"))
     p, w = left[0]
     words = render(_why(p, w))
     act = msg("do_dss", body=p.get("short") or "?", why=words, ls=_ls(p.get("ls")))
-    return _valued(_step("dss", "open", count=count, detail=act, act=act), gain)
+    return _valued(_step("dss", "open", count=count, detail=act, act=act), gain, facts.get("value_low"))
 
 
 def step_panel(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:

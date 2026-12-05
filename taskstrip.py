@@ -137,6 +137,11 @@ def profile_name() -> str:
     return p if p in systasks.PROFILES or p == systasks.CUSTOM else systasks.DEFAULT_PROFILE
 
 
+def low_kcr() -> int:
+    """E4: a step "hardly pays" below this many thousand credits (default 50)."""
+    return max(1, cfg_int(CFG["flow_low_kcr"], systasks.VALUE_LOW // 1_000))
+
+
 def risk_mcr() -> int:
     """E5: unsold data is amber above this many million credits (default 50)."""
     return max(1, cfg_int(CFG["flow_risk_mcr"], systasks.RISK_DEFAULT // 1_000_000))
@@ -327,6 +332,7 @@ def gather() -> Dict[str, Any]:
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left())
     facts["risk"] = risk_facts(time.time())
+    facts["value_low"] = low_kcr() * 1_000
     try:
         facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, list(ST.navroute or []), ST.carrier)
     except Exception:
@@ -488,5 +494,5 @@ def settings_changed() -> None:
 
 
 __all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines", "planet_facts",
-           "stop_facts", "jump_facts", "prejump_facts", "sphere_facts", "risk_facts", "settings_changed", "NOTES",
-           "Notes", "ALERTS"]
+           "stop_facts", "jump_facts", "prejump_facts", "sphere_facts", "risk_facts", "low_kcr", "settings_changed",
+           "NOTES", "Notes", "ALERTS"]

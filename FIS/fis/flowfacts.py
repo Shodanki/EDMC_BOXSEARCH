@@ -25,7 +25,8 @@ MINING_RECENT_S = 600.0
 # the plugin's settings of the flow (EDMC config.toml, read only)
 SETTING_KEYS = {"panel": "shboxsearch_flow_panel", "overlay": "shboxsearch_flow_overlay",
                 "profile": "shboxsearch_flow_profile", "honk": "shboxsearch_flow_honk",
-                "dss": "shboxsearch_flow_dss", "risk": "shboxsearch_flow_risk_mcr"}
+                "dss": "shboxsearch_flow_dss", "risk": "shboxsearch_flow_risk_mcr",
+                "low": "shboxsearch_flow_low_kcr"}
 
 
 def _true(v: Any) -> bool:
@@ -41,7 +42,8 @@ def plugin_settings(raw: Optional[Dict[str, Any]], profiles: Any = ("full",), st
     ok = prof in profiles or (st is not None and prof == getattr(st, "CUSTOM", None))
     out = {"panel": _true(raw.get(SETTING_KEYS["panel"], False)),
            "overlay": _true(raw.get(SETTING_KEYS["overlay"], False)),
-           "profile": prof if ok else "full", "readable": bool(raw), "risk_mcr": _mcr(raw.get(SETTING_KEYS["risk"]))}
+           "profile": prof if ok else "full", "readable": bool(raw), "risk_mcr": _mcr(raw.get(SETTING_KEYS["risk"])),
+           "low_kcr": _mcr(raw.get(SETTING_KEYS["low"]))}
     if ok and st is not None and prof == st.CUSTOM:
         out["custom"] = st.custom_profile(_true(raw.get(SETTING_KEYS["honk"], False)),
                                           str(raw.get(SETTING_KEYS["dss"], "valuable,terraform,bio")))
@@ -49,7 +51,8 @@ def plugin_settings(raw: Optional[Dict[str, Any]], profiles: Any = ("full",), st
 
 
 def _mcr(v: Any) -> int:
-    """E5: the plugin's threshold for unsold data (M Cr), 50 when unset or odd."""
+    """E5/E4: a threshold of the plugin (unsold data in M Cr, "hardly pays" in
+    k Cr), 50 when unset or odd."""
     try:
         return max(1, int(float(v)))
     except (TypeError, ValueError):
@@ -277,6 +280,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         "session": session or {},
         "alerts": alerts or {},
         "risk": risk_ or {},
+        "value_low": int((settings or {}).get("low_kcr") or 50) * 1_000,
     }
     if pre is not None:
         facts["prejump"] = pre(facts["jump"])         # E2, once the next system is known

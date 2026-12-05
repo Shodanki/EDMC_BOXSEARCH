@@ -310,6 +310,12 @@ check(systasks.cr_text(4_210_000) == "~4.2M" and systasks.cr_text(48_000) == "~4
       "credits short")
 check("value" not in [x for x in systasks.build(sphere())["steps"] if x["key"] == "dss"][0],
       "no values in the facts: none shown (never a promise the data does not back)")
+f = sphere(fss={"honk": True, "body_count": 2, "scanned": 2}, dss={"planets": cheap}, profile="mapping")
+f["value_low"] = 1_000
+d = [x for x in systasks.build(f)["steps"] if x["key"] == "dss"][0]
+check(not d["low"] and d["value"] == 1_500, "the threshold is the plugin's option: 1 kcr - 1.5 kcr pays")
+f["value_low"] = "junk"
+check([x for x in systasks.build(f)["steps"] if x["key"] == "dss"][0]["low"], "an odd option: the 50 kcr default")
 
 print("E5: unsold data at stake")
 rk = systasks.risk({"risk": {"unsold": 48_000_000, "carrier_ly": 1200.4}})

@@ -223,6 +223,10 @@ check(rf == {"threshold": 50_000_000, "unsold": 60_000_000, "carrier_ly": 1200.0
 cfg[state.CFG["flow_risk_mcr"]] = 100
 check(taskstrip.risk_facts(0.0)["threshold"] == 100_000_000, "the threshold from the settings")
 del cfg[state.CFG["flow_risk_mcr"]]
+check(taskstrip.low_kcr() == 50, "E4: hardly pays below 50 kcr by default")
+cfg[state.CFG["flow_low_kcr"]] = 5
+check(taskstrip.low_kcr() == 5, "E4: the threshold from the settings")
+del cfg[state.CFG["flow_low_kcr"]]
 cockpitinfo.unsold_now, ST.carrier, ST.cur_pos = _un, _car, _pos
 
 print("the profile 'custom'")
