@@ -1759,6 +1759,38 @@ button.btn-primary:disabled {
 :root[data-theme="bridge"] button.btn-primary:hover { background: var(--gold); }
 :root[data-theme="bridge"] button.btn-primary:disabled { background: rgba(var(--dim-rgb), .18); color: var(--dim); }
 :root[data-theme="next"] button.btn-primary { box-shadow: none; border-radius: 6px; }
+/* FL (5.3.0): COCKPIT DISPLAYS - the view `display` for dedicated screens and
+   tablets. Large type, the page fills the screen, no blinking; colours from
+   the theme tokens, so all six themes apply. */
+.disp-view { height: 100%; display: flex; flex-direction: column; padding: calc(var(--gap) * 1.2); font-family: var(--font-display); }
+.disp-page { flex: 1; display: flex; flex-direction: column; gap: 1.1em; border: 1px solid var(--line-dim); padding: 1em 1.2em; background: var(--bg-1); }
+.disp-legend { display: flex; align-items: baseline; gap: 1em; border-bottom: 1px solid var(--line-dim); padding-bottom: .4em; }
+.disp-title { color: var(--cyan); letter-spacing: .12em; font-size: 1.25em; }
+.disp-dots { color: var(--dim); letter-spacing: .3em; }
+.disp-sys { margin-left: auto; font-family: var(--font-mono); }
+.disp-head { font-size: .95em; }
+.disp-tasks, .disp-jump, .disp-fuel { flex: 1; display: flex; flex-direction: column; gap: .8em; }
+.disp-list { display: flex; flex-direction: column; gap: .35em; }
+.disp-row { display: grid; grid-template-columns: 1.6em 1fr auto 4.2em; align-items: baseline; gap: .5em; font-size: 1.35em; }
+.disp-row .disp-mark { text-align: center; }
+.disp-row.st-done { color: var(--dim); }
+.disp-row.st-done .disp-mark { color: var(--green); }
+.disp-row.st-active { color: var(--text); }
+.disp-row.st-active .disp-mark { color: var(--cyan); }
+.disp-cnt { font-family: var(--font-mono); color: var(--text); }
+.disp-kind { font-size: .6em; color: var(--dim); text-align: right; letter-spacing: .08em; }
+.disp-det { grid-column: 2 / -1; font-size: .72em; color: var(--cyan); }
+.disp-next { margin-top: auto; font-size: 1.3em; border-top: 1px solid var(--line-dim); padding-top: .5em; color: var(--text); }
+.disp-next .disp-mark { color: var(--cyan); margin-right: .4em; }
+.disp-big { font-size: 2.1em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-kv { display: flex; flex-wrap: wrap; gap: .4em 1.4em; font-size: 1.2em; align-items: baseline; }
+.disp-bar { width: 100%; height: 1.4em; }
+.disp-note { margin: auto; text-align: center; max-width: 34em; }
+.disp-note h2 { color: var(--cyan); letter-spacing: .12em; }
+.disp-empty { font-size: 1.2em; margin: auto; }
+.disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
+body.solo .disp-view { min-height: 100vh; }
+
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay

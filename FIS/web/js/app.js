@@ -24,8 +24,10 @@ import * as ledger from "./views/ledger.js";
 import * as trade from "./views/trade.js";
 import * as mining from "./views/mining.js";
 import * as settings from "./views/settings.js";
+import * as display from "./views/display.js";
 
-const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carrier, galaxy, statistics, ledger, trade, mining, settings };
+// display (FL, 5.3.0): the cockpit displays - no tab, only ?solo=display
+const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carrier, galaxy, statistics, ledger, trade, mining, settings, display };
 // ?solo=ship: one view alone in its own window (second screen, tablet)
 // ?system=<id64> pins another system (detail window from GALAXY, review)
 const PINNED = (/^\d+$/.exec(new URLSearchParams(location.search).get("system") || "") || [null])[0];
@@ -384,6 +386,7 @@ subscribe({
   },
   jump() {
     refresh("all");
+    if (mounted.has("display")) later("display", 800, () => display.update(ctx, "data"));
     if (mounted.has("galaxy") && store.view === "galaxy") later("galaxy", 1500, () => galaxy.update(ctx, "data"));
     if (autoView() && store.view !== "planet") show("tactical");
   },
@@ -399,6 +402,7 @@ subscribe({
     // a jump target also changes Status.json - so the FSDTarget is remembered
     // until the refresh runs, whichever event of the burst came first
     if (data && data.event === "FSDTarget") jumpTargetPending = true;
+    if (mounted.has("display")) later("display", 600, () => display.update(ctx, "data"));
     later("target", 250, async () => {
       await refresh("briefing"); await refresh("ship");
       const jump = jumpTargetPending;
@@ -408,9 +412,13 @@ subscribe({
       }
     });
   },
-  scan() { later("scan", 1200, () => { refresh("system"); refresh("planet"); }); },
+  scan() {
+    later("scan", 1200, () => { refresh("system"); refresh("planet"); });
+    if (mounted.has("display")) later("display", 1500, () => display.update(ctx, "data"));
+  },
   status(data) {
     later("status", 400, () => refresh("ship"));
+    if (mounted.has("display")) later("display", 2000, () => display.update(ctx, "data"));
     // the ship panel follows Status.json (lamps, pips, fuel) about once a second
     if (mounted.has("ship") && store.view === "ship") later("shipview", 900, () => ship.update(ctx, "data"));
     // V1: the vehicle sheet follows Status.json (tank, position, switches)

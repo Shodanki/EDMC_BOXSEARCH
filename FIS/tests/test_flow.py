@@ -14,7 +14,7 @@ import threading
 import unittest
 import urllib.request
 
-from fis import flowfacts
+from fis import flowdisplay, flowfacts
 from fis.data import Database
 from fis.server import App, make_server
 
@@ -112,6 +112,26 @@ class TestModes(unittest.TestCase):
         self.assertEqual((res["mode"], res["next"]["text"]["a"]), ("bubble", {"n": 3, "ly": "40"}))
 
 
+class TestFuelState(unittest.TestCase):
+    def test_thresholds(self):
+        # the plugin's own: 2 full-range jumps or fewer critical, 5 or fewer low
+        self.assertEqual([flowdisplay.fuel_state(n) for n in (0, 2, 3, 5, 6, None, "x")],
+                         ["critical", "critical", "low", "low", None, None, None])
+        self.assertEqual(flowdisplay.page_fuel({"fuel": {"jumps_left": 4}})["fuel"]["state"], "low")
+
+
+class TestTemplates(unittest.TestCase):
+    def test_every_template_translated(self):
+        """Each text of the task model is marked in display.js - so test_i18n
+        finds its German entry."""
+        from fis.model import plugin
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "web", "js", "views", "display.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        missing = [m for m in plugin().systasks.MSG.values() if 'N_(%s)' % json.dumps(m, ensure_ascii=False) not in js]
+        self.assertEqual(missing, [])
+
+
 class TestDisplayApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -152,6 +172,11 @@ class TestDisplayApi(unittest.TestCase):
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
+        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel"])
+        self.assertEqual(d["pages"][1]["jump"]["star_class"], "M")
+        self.assertTrue(d["pages"][1]["jump"]["scoop"], "an M star is scoopable")
+        self.assertIn("jumps_left", d["pages"][2]["fuel"])
+        self.assertIn("state", d["pages"][2]["fuel"], "the fuel level as a word the display translates")
         jump = next(s for s in d["tasks"]["steps"] if s["key"] == "jump")
         self.assertEqual(jump["act"]["a"]["name"], fx.NEXT, "the FSDTarget is the next jump")
 

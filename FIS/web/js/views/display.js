@@ -1,0 +1,140 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2025-2026 Shodanki
+//
+// FL (5.3.0): COCKPIT DISPLAYS - the view `display`, an add-on for dedicated
+// screens and tablets (?solo=display&pages=tasks,jump,fuel&size=M). Off until
+// switched on in SETTINGS > COCKPIT DISPLAYS; it never opens by itself and
+// is no tab. The FIS tabs stay as they are. Reads /api/display only.
+//
+// Pages: tasks (the checklist of this system), jump (the next system), fuel.
+// Large type, the page fills the screen; no blinking.
+
+import { getJSON } from "../api.js";
+import { el, fmt } from "../ui.js";
+import { t, N_ } from "../i18n.js";
+
+let root = null, data = null, busy = false;
+
+// every text of the task model (systasks.MSG) - marked here so each has its
+// German entry (tests/test_flow.py checks the list against the plugin)
+export const TEMPLATES = [
+  N_("FSS"), N_("DSS"), N_("Panel"), N_("Bodies"), N_("Jump"), N_("Hotspot"), N_("Prospector"), N_("Cargo"),
+  N_("Carrier"), N_("Honk: discovery scan"), N_("Finish the FSS: {n} bodies open"), N_("Finish the FSS"),
+  N_("DSS: map {body} · {why} · {ls} LS"),
+  N_("Panel sweep: select each system in the NAV panel, then PANEL CHECKED (GALAXY)"),
+  N_("Fly to {body}: {work} · {ls} LS"), N_("System done – jump: {name} · {ly} ly"),
+  N_("System done – pick the next target"), N_("Fly to the hotspot: {name}"), N_("Pick a ring hotspot"),
+  N_("Prospect the rocks"), N_("Fill the hold: {n} t free"), N_("Bring the tritium to the carrier"),
+  N_("Hold full – back to the carrier or a market"), N_("Free flight – no task here"),
+  N_("Free flight – no task here · today: {n} systems, {ly} ly"), N_("terraformable"), N_("valuable"),
+  N_("bio {n}"), N_("undiscovered"), N_("planet"), N_("{n} selected"), N_("{n} cand."),
+];
+
+const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY") };
+const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
+const MARK = { done: "✓", active: "▸", open: "○", na: "—" };
+const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_("profile mapping"),
+  quick: N_("profile quick"), custom: N_("profile custom") };
+const SOURCE = { target: N_("selected"), sphere: N_("sphere"), route: N_("plotted route") };
+
+/** A text of the task model in the display language: template + arguments. */
+export function tm(m) {
+  if (!m) return "";
+  if (m.raw) return m.t;
+  const a = {};
+  for (const [k, v] of Object.entries(m.a || {})) a[k] = typeof v === "string" ? t(v) : v;
+  return t(m.t, a);
+}
+
+/** The pages this display shows: pages=a,b,c - or the older card=x. */
+export function pagesFromUrl(search = location.search) {
+  const q = new URLSearchParams(search);
+  const raw = q.get("pages") || q.get("card") || "tasks,jump,fuel";
+  const ids = raw.split(",").map((s) => s.trim()).filter((s) => PAGE_TITLE[s]);
+  return ids.length ? ids : ["tasks"];
+}
+
+export function mount(r) {
+  root = r;
+  root.classList.add("disp-view");
+  const size = (new URLSearchParams(location.search).get("size") || "M").toUpperCase();
+  root.classList.add("disp-" + (["S", "M", "L"].includes(size) ? size : "M"));
+}
+
+export async function update(ctx, reason) {
+  if (!root || busy) return;
+  busy = true;
+  try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
+  finally { busy = false; }
+  render();
+}
+
+function note(head, text) {
+  root.replaceChildren(el("div", { class: "disp-note" }, el("h2", { text: head }), el("p", { class: "c-dim", text })));
+}
+
+function render() {
+  if (!data || data.error) return note(t("COCKPIT DISPLAYS"), t("No connection to the FIS service."));
+  if (!data.available) return note(t("COCKPIT DISPLAYS"), t("The plugin is older than 5.3 - update SHBOXSEARCH."));
+  if (!data.enabled) return note(t("COCKPIT DISPLAYS"), t("Off. Switch them on on the game PC: FIS › SETTINGS › COCKPIT DISPLAYS."));
+  const ids = pagesFromUrl();
+  const pages = Object.fromEntries((data.pages || []).map((p) => [p.id, p]));
+  const id = ids[0];
+  root.replaceChildren(el("div", { class: "disp-page" }, legend(id, ids), body(id, pages[id])));
+}
+
+function legend(id, ids) {
+  return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
+    el("span", { class: "disp-dots", text: ids.map((x) => (x === id ? "●" : "○")).join(" ") }),
+    el("span", { class: "disp-sys c-dim", text: data.system || "" }));
+}
+
+function body(id, page) {
+  if (!page) return el("div", { class: "disp-empty c-dim", text: t("No data yet.") });
+  if (id === "tasks") return tasksPage(page.tasks || {});
+  if (id === "jump") return jumpPage(page.jump || {});
+  if (id === "fuel") return fuelPage(page.fuel || {});
+  return el("div");
+}
+
+function tasksPage(r) {
+  const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state },
+    el("span", { class: "disp-mark", text: MARK[s.state] || "○" }),
+    el("span", { class: "disp-lbl", text: tm(s.label) }),
+    el("span", { class: "disp-cnt", text: s.count && s.state !== "done" ? s.count[0] + "/" + s.count[1] : "" }),
+    el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
+    s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null));
+  const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
+  return el("div", { class: "disp-tasks" },
+    el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
+    rows.length ? el("div", { class: "disp-list" }, rows) : null, next);
+}
+
+function jumpPage(j) {
+  if (!j.name) return el("div", { class: "disp-empty c-dim", text: t("No target selected and no route plotted.") });
+  return el("div", { class: "disp-jump" },
+    el("div", { class: "disp-big", text: j.name }),
+    el("div", { class: "disp-kv" },
+      el("span", { text: j.ly !== null && j.ly !== undefined ? fmt(j.ly, 1) + " ly" : "– ly" }),
+      el("span", { text: j.star_class ? t("star {c}", { c: j.star_class }) : t("star unknown") }),
+      el("span", { class: j.scoop ? "c-green" : "c-amber", text: j.star_class ? (j.scoop ? t("scoopable") : t("not scoopable")) : "" }),
+      el("span", { class: "c-dim", text: SOURCE[j.source] ? t(SOURCE[j.source]) : "" }),
+      j.remaining ? el("span", { class: "c-dim", text: j.remaining === 1 ? t("1 jump on the route") : t("{n} jumps on the route", { n: j.remaining }) }) : null));
+}
+
+function fuelPage(f) {
+  const pct = f.pct ?? null;
+  const cls = f.state === "critical" ? "alert" : f.state === "low" ? "warn" : "";
+  return el("div", { class: "disp-fuel" },
+    el("div", { class: "bar disp-bar " + cls }, el("i", { style: { width: pct !== null ? Math.min(100, pct).toFixed(1) + "%" : "0" } })),
+    el("div", { class: "disp-kv" },
+      el("span", { class: "disp-big", text: f.main !== null && f.main !== undefined ? fmt(f.main, 1) + " t" : "– t" }),
+      el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" }),
+      el("span", { text: f.jumps_left === null || f.jumps_left === undefined ? "" : f.jumps_left === 1 ? t("1 full jump") : t("{n} full jumps", { n: f.jumps_left }) }),
+      el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
+    f.state ? el("div", { class: f.state === "critical" ? "c-red" : "c-amber",
+      text: (f.state === "critical" ? t("FUEL CRITICAL - scoop now") : t("Fuel low - find a KGBFOAM star")) }) : null);
+}

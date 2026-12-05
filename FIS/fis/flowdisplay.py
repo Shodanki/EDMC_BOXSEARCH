@@ -21,6 +21,38 @@ from typing import Any, Dict, Optional
 from . import flowfacts
 
 SCHEMA = 1
+PAGES = ("tasks", "jump", "fuel")           # T7; E3/E6/E8 add flightplan, debrief, nn
+SCOOP = "KGBFOAM"
+
+
+def page_jump(facts: Dict[str, Any], live: Dict[str, Any]) -> Dict[str, Any]:
+    """NEXT JUMP: name, light years, star class, scoopable, where it comes from,
+    jumps left on the plotted route."""
+    j = dict(facts.get("jump") or {})
+    sc = (j.get("star_class") or "")
+    j["scoop"] = bool(sc) and sc[:1].upper() in SCOOP
+    tg = live.get("target") or {}
+    j["remaining"] = tg.get("remaining_jumps") if tg.get("name") == j.get("name") else None
+    return {"id": "jump", "level": 0, "jump": j}
+
+
+def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
+    """FUEL & SAFETY: the tank, full-range jumps left, the plugin's fuel warning."""
+    f = (ship or {}).get("fuel") or {}
+    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning")
+    out = {k: f.get(k) for k in keep}
+    out["state"] = fuel_state(out.get("jumps_left"))
+    return {"id": "fuel", "level": 0, "fuel": out}
+
+
+def fuel_state(jumps_left: Any) -> Optional[str]:
+    """'critical' (2 full-range jumps or fewer), 'low' (5 or fewer) - the
+    plugin's own thresholds (deepspace.FuelState.warning) - or None."""
+    try:
+        j = int(jumps_left)
+    except (TypeError, ValueError):
+        return None
+    return "critical" if j <= 2 else "low" if j <= 5 else None
 
 
 def _pos_reader(db: Any) -> Any:
@@ -96,8 +128,14 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
         return out
     facts = gather(app, settings)
     res = st.build(facts, now)
+    live = app.live_state()
+    try:
+        ship = app.model.build_ship(live)
+    except Exception:
+        ship = {}
     out["system"] = res.get("system")
     out["tasks"] = res
+    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live), page_fuel(ship)]
     return out
 
 

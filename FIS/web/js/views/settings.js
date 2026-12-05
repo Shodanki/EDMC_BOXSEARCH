@@ -189,8 +189,18 @@ function flowRows() {
     el("div", { class: "c-dim small", text: t("Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.") }),
     el("button", { onclick: save, text: t("Save") }),
     flowMsg ? el("div", { class: "c-green small", text: flowMsg }) : null,
+    data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
+    ...(data.displays ? DISPLAY_LINKS.map(([pages, size, label]) => {
+      const u = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&pages=" + pages + "&size=" + size;
+      return el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: u }),
+        el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(u) }),
+        el("button", { text: t("open"), onclick: () => window.open(u, "fis-display", "popup,width=1024,height=600") }));
+    }) : []),
   ];
 }
+// the cockpit displays' links: which pages, which size (S 480x320, M 800x480, L 1024x600)
+const DISPLAY_LINKS = [["tasks,jump,fuel", "M", N_("tasks · next jump · fuel (tablet)")],
+  ["tasks", "S", N_("tasks only (small screen)")], ["jump", "S", N_("next jump only")], ["fuel", "S", N_("fuel only")]];
 const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
   mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 
