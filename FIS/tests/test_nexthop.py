@@ -54,6 +54,15 @@ class NextHopTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in nexthop.build_nexthop(self.db, _live(jump=6.0))["rows"]],
                          ["Testia AB-C d1-6"])
 
+    def test_wayfinder_region_only_the_nav_panel_range(self):
+        # WAYFINDER (5.2.0): where only the NAV panel selects (picks without a route),
+        # NEXT HOP offers nothing beyond its 20 ly
+        live = dict(_live(jump=30.0), unrouted=2)
+        out = nexthop.build_nexthop(self.db, live)
+        self.assertEqual((out["range_ly"], out["panel"]), (20.0, True))
+        self.assertFalse(nexthop.build_nexthop(self.db, _live(jump=30.0))["panel"])
+        self.assertEqual(nexthop.build_nexthop(self.db, dict(_live(jump=12.0), unrouted=2))["range_ly"], 12.0)
+
     def test_boxels_within_reach_with_search_prefix(self):
         out = nexthop.build_nexthop(self.db, _live(jump=30.0))
         bx = out["boxels"]

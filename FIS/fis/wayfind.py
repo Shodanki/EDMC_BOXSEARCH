@@ -20,7 +20,19 @@ from typing import Any, Dict, Optional, Tuple
 
 WATCH = 2
 GOAL_R = 150.0
+PANEL_LY = 20.0           # the plugin's wayfinder.PANEL_LY (the FIS also runs without the plugin)
 _CACHE: Dict[str, Any] = {"key": None, "out": None}
+
+
+def in_region(live: Optional[Dict[str, Any]]) -> bool:
+    """WATCH panel picks without a plotted route: the galaxy map selects nothing here."""
+    return ((live or {}).get("unrouted") or 0) >= WATCH
+
+
+def reach(live: Optional[Dict[str, Any]], rng: float) -> float:
+    """A jump reach as far as it can be selected: in the region the NAV
+    panel's PANEL_LY at most (NEXT HOP, the fuel stop)."""
+    return min(rng, PANEL_LY) if in_region(live) else rng
 
 
 def build(live: Optional[Dict[str, Any]], edd: Any) -> Dict[str, Any]:
@@ -28,7 +40,7 @@ def build(live: Optional[Dict[str, Any]], edd: Any) -> Dict[str, Any]:
     the region. rating: wayfinder.rate() with name and panel, worded by the
     JS in the FIS language. edd: jumpplan.EddStars or None."""
     live = live or {}
-    if (live.get("unrouted") or 0) < WATCH:
+    if not in_region(live):
         return {"active": False}
     here = (live.get("system") or {}).get("pos")
     tgt = live.get("target") or {}

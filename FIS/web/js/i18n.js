@@ -1041,6 +1041,7 @@ const DE = /*DE*/{
   "none known": "keins bekannt",
   "Boxels within reach, survey not complete - search prefix:": "Boxel in Reichweite, Erkundung nicht abgeschlossen – Suchpräfix:",
   "within {r} ly": "innerhalb {r} Lj",
+  "within {r} ly (NAV panel)": "innerhalb {r} Lj (NAV-Panel)",
   "copy the name for the galaxy map's search": "Namen für die Suche der Galaxiekarte kopieren",
   "no position yet": "noch keine Position",
   "jump range not known yet (Loadout)": "Sprungreichweite noch unbekannt (Loadout)",

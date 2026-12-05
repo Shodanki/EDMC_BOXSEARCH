@@ -82,6 +82,13 @@ class Wayfind(unittest.TestCase):
         self.assertEqual(wayfind.build(self.live(3), None),
                          {"active": True, "rating": None, "next": None, "goal": None})
 
+    def test_reach_in_the_region(self):
+        self.assertEqual(wayfind.reach(self.live(2), 45.0), 20.0)
+        self.assertEqual(wayfind.reach(self.live(2), 12.0), 12.0)
+        self.assertEqual(wayfind.reach(self.live(1), 45.0), 45.0)
+        with open(os.path.join(FIS, "fis", "fuelsafety.py"), encoding="utf-8") as f:
+            self.assertIn("reach = wayfind.reach(live, fsm.safe_range(fs))", f.read())   # the fuel stop too
+
     def test_live_counts_picks_and_a_route_resets(self):
         t = LiveTracker.__new__(LiveTracker)
         t._replaying = True

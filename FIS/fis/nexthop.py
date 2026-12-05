@@ -38,6 +38,8 @@ from __future__ import annotations
 import math
 from typing import Any, Dict, List
 
+from . import wayfind
+
 LIMIT = 10
 BOXEL_MCS = (1, 2, 3, 4)          # mass codes b-e: 20, 40, 80, 160 ly boxels
 BOXELS_PER_MC = 2
@@ -71,8 +73,9 @@ def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT) -> Dict[str
     from .learn import target_odds
     from .model import Q_ESTIMATE, info_level
     cur = (live or {}).get("system") or {}
-    pos, rng = cur.get("pos"), _range(live or {})
-    out: Dict[str, Any] = {"from": cur.get("name"), "range_ly": round(rng, 2) or None, "rows": [], "total": 0}
+    pos, rng = cur.get("pos"), wayfind.reach(live or {}, _range(live or {}))   # WAYFINDER: NAV panel range
+    out: Dict[str, Any] = {"from": cur.get("name"), "range_ly": round(rng, 2) or None, "rows": [], "total": 0,
+                           "panel": wayfind.in_region(live)}
     if not pos or rng <= 0 or db is None or not db.has_table("systems"):
         out["why"] = "no position" if not pos else "no range" if rng <= 0 else "no database"
         return out

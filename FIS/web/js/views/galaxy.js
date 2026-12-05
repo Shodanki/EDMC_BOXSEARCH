@@ -555,7 +555,8 @@ function hopFrame() {
   if (de && de.boosted && de.one_way !== false)
     fuel.push(el("div", { class: de.level === "alert" ? "c-red" : "c-amber", text: (de.target || "") + " · " + oneWayText(de) }));
   const why = { "no position": N_("no position yet"), "no range": N_("jump range not known yet (Loadout)") }[hop.why];
-  const tag = hop.range_ly ? t("within {r} ly", { r: fmt(hop.range_ly, 1) }) : "";
+  const tag = !hop.range_ly ? "" : hop.panel ? t("within {r} ly (NAV panel)", { r: fmt(hop.range_ly, 1) })
+    : t("within {r} ly", { r: fmt(hop.range_ly, 1) });                 // WAYFINDER region (5.2.0)
   return frame(t("NEXT HOP"), tag, [
     ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
