@@ -121,6 +121,9 @@ def wiring():
     w = src["wayfinderlive.py"]
     check(w.count("threading.Thread(") == 2 and w.count("uithread._ui(") == 2,
           "EDD is read in worker threads, Tk only through uithread._ui")
+    fg = open(os.path.join(HERE, "fuelguard.py"), encoding="utf-8").read()
+    check("if wayfinderlive.WAY.active:" in fg and "reach = min(reach, wayfinder.PANEL_LY)" in fg,
+          "SG2 fuel stop: panel range in the region")
 
 
 def main():

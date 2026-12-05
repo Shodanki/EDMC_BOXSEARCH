@@ -30,6 +30,8 @@ from . import eddstars
 from . import fuelsafe
 from . import panel
 from . import uithread
+from . import wayfinder
+from . import wayfinderlive
 
 K_FUEL = "fuel"
 WATCH = fuelsafe.FuelWatch()
@@ -56,6 +58,9 @@ def refresh() -> None:
         return
     with _LOCK:
         reach = fuelsafe.safe_range(ST.fuel)
+        if wayfinderlive.WAY.active:
+            # WAYFINDER region: only what the NAV panel lists can be selected
+            reach = min(reach, wayfinder.PANEL_LY)
         radius = min(fuelsafe.NEAR_R, max(reach, float(ST.fuel.max_jump or 0.0)))
         with ST.lock:
             rows = fuelsafe.scoop_rows(ST.db.cx, ST.cur_pos, radius)
