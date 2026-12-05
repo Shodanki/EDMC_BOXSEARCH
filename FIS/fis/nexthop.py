@@ -123,10 +123,12 @@ def _boxels(db: Any, pos: List[float], rng: float, near: List[Dict[str, Any]]) -
         cand = []
         for g in pg.boxels_in_sphere(mc, pos, rng):
             ly = math.dist(pos, pg.boxel_center(g, mc))
-            labels = pg.boxel_labels(g, mc) if ly <= rng else []
-            key = pg.boxel_key_of(labels[0][0], mc, labels[0][1]) if labels else ""
-            if key and key not in done:
-                cand.append((known.get(key, 0) > 0, ly, key))
+            # every name of the boxel: where a hand-authored sphere (Col 121 ...) cuts it,
+            # its systems inside carry that sector's name (user 05.12.)
+            for name, rel in (pg.boxel_labels(g, mc) if ly <= rng else []):
+                key = pg.boxel_key_of(name, mc, rel)
+                if key and key not in done:
+                    cand.append((known.get(key, 0) > 0, ly, key))
         for has, ly, key in sorted(cand)[:BOXELS_PER_MC]:
             out.append({"prefix": pg.boxel_prefix(key), "mc": "abcdefgh"[mc], "ly": round(ly, 1),
                         "half": round(pg.boxel_size(mc) / 2, 1), "known": known.get(key, 0)})

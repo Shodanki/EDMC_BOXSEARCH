@@ -64,6 +64,17 @@ class NextHopTest(unittest.TestCase):
             self.assertTrue(b["prefix"].endswith("-") or b["prefix"][-1].isalpha())
         self.assertLessEqual(len([b for b in bx if b["mc"] == "b"]), nexthop.BOXELS_PER_MC)
 
+    def test_split_boxel_offers_every_name(self):
+        # user 05.12.: Oochoxt IK-C d14 is cut by the Col 121 sphere - its systems
+        # inside are "Col 121 Sector GG-W d2-N", found only with that prefix
+        from fis.model import plugin
+        pg = plugin().procgen
+        centre = list(pg.boxel_center((644, 511, 287), 3))
+        prefixes = [b["prefix"] for b in nexthop.build_nexthop(self.db, _live(pos=centre, jump=40.0))["boxels"]
+                    if b["mc"] == "d"]
+        self.assertIn("Oochoxt IK-C d14-", prefixes)
+        self.assertIn("Col 121 Sector GG-W d2-", prefixes)
+
     def test_nothing_without_position_or_range(self):
         self.assertEqual(nexthop.build_nexthop(self.db, _live(pos=None))["why"], "no position")
         out = nexthop.build_nexthop(self.db, _live(jump=None))
