@@ -1735,6 +1735,27 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 /* -- SV1b (5.1.0): the game rewrote its journal - in the ship bar -- */
 .sb-server .v { color: var(--amber); }
 
+/* UI (5.2.0, user 05.12.): the one primary action of a row - "Panel checked" -
+   lit in the theme's accent with dark ink, so it reads as the button to press
+   in every theme. Steady: no blinking, no animation. Disabled = sent. */
+button.btn-primary {
+  background: var(--cyan); color: var(--ink); border-color: var(--cyan);
+  font-weight: 700; text-shadow: none; box-shadow: 0 0 8px rgba(var(--cyan-rgb), .45);
+}
+button.btn-primary:hover { background: var(--text); border-color: var(--text); color: var(--ink); }
+button.btn-primary:disabled {
+  background: transparent; color: var(--dim); border-color: var(--faint); box-shadow: none; cursor: default;
+}
+.btn-progress { margin-left: 8px; font-variant-numeric: tabular-nums; }
+:root[data-theme="console"] button.btn-primary { border-left-color: var(--white); }
+:root[data-theme="industrial"] button.btn-primary {
+  background: var(--amber); border-color: var(--amber); box-shadow: none; }
+:root[data-theme="industrial"] button.btn-primary:hover { background: var(--gold); border-color: var(--gold); }
+:root[data-theme="station"] button.btn-primary { box-shadow: 0 0 10px rgba(var(--cyan-rgb), .55); }
+:root[data-theme="bridge"] button.btn-primary { background: var(--amber); color: var(--ink); box-shadow: none; }
+:root[data-theme="bridge"] button.btn-primary:hover { background: var(--gold); }
+:root[data-theme="bridge"] button.btn-primary:disabled { background: rgba(var(--dim-rgb), .18); color: var(--dim); }
+:root[data-theme="next"] button.btn-primary { box-shadow: none; border-radius: 6px; }
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay

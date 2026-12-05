@@ -409,7 +409,7 @@ export function hopReason(h, opts = {}) {
 function panelSweepRow(p) {
   if (!p || !p.active) return null;
   const msg = el("span", { class: "c-dim small" });
-  const btn = el("button", { class: "btn", text: t("Panel checked"), onclick: async () => {
+  const btn = el("button", { class: "btn-primary", text: t("Panel checked"), onclick: async () => {
     btn.disabled = true;
     try {
       await postJSON("/api/panelsweep/close", {});
@@ -420,8 +420,9 @@ function panelSweepRow(p) {
     }
   } });
   const parts = [
-    el("div", { class: "c-cyan", text: t("{n} selected here - select every system the NAV panel lists, then:", { n: p.selected }) }),
-    el("div", {}, btn, msg)];
+    el("div", { class: "c-cyan", text: t("Select every system the NAV panel lists, then:") }),
+    // UI (5.2.0): the primary action, lit in the theme's accent, the progress beside it
+    el("div", {}, btn, el("span", { class: "btn-progress c-cyan", text: t("{n} selected here", { n: p.selected }) }), msg)];
   if (p.range_seen) parts.push(el("div", { class: "c-dim small", text: t("panel range seen: {r} ly", { r: fmt(p.range_seen, 1) }) }));
   if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
     { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
