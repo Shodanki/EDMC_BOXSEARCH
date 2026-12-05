@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """
-NH2 (5.2.0, user 05.12.): hops through the cockpit's NAVIGATION panel.
+WAYFINDER navigation (NH2, 5.2.0 - the user's name, 05.12.): hops through
+the cockpit's NAVIGATION panel.
 
 Where the galaxy map shows a wrong permit (Col 132 Sector, 05.12.) it can
 select nothing - no route, not even a target. Only the NAVIGATION panel
@@ -29,7 +30,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 from . import fuelsafe
 from . import procgen
 
-PANEL_LY = 19.7          # the farthest system the panel lists (user screenshots 05.12.)
+PANEL_LY = 20.0          # the farthest system the panel lists (live test 05.12.: "20.0Ly")
 MAX_HOPS = 25
 
 Pos = Tuple[float, float, float]

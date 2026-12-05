@@ -3,11 +3,11 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
-"""NH2 (5.2.0): hops through the NAVIGATION panel where the galaxy map can
-select nothing - the chain of hops <= min(jump range, 19.7 ly), the rating
+"""WAYFINDER (NH2, 5.2.0): hops through the NAVIGATION panel where the galaxy map can
+select nothing - the chain of hops <= min(jump range, 20 ly), the rating
 of a panel selection, the "~" position of a system no database knows.
 Fixture: the geometry of the 05.12. flight (rounded EDD positions, demo
-names): 29.0 ly to the neutron star, no single system within 19.7 ly of
+names): 29.0 ly to the neutron star, no single system within 20 ly of
 both ends, three hops through the systems known."""
 import math
 import os
@@ -26,7 +26,7 @@ except ImportError:
 
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
-from SHBOXSEARCH import panelhop as ph, procgen  # noqa: E402
+from SHBOXSEARCH import wayfinder as ph, procgen  # noqa: E402
 
 FAILS = 0
 START = (1458.69, 9.59, -991.25)
@@ -70,25 +70,25 @@ def systems():
 
 def limits():
     print("panel range")
-    check((ph.hop_limit(45.0), ph.hop_limit(12.5), ph.hop_limit(None)) == (19.7, 12.5, 19.7),
-          "min(jump range, 19.7 ly)")
+    check((ph.hop_limit(45.0), ph.hop_limit(12.5), ph.hop_limit(None)) == (20.0, 12.5, 20.0),
+          "min(jump range, 20.0 ly)")
 
 
 def chain():
     print("chain of panel hops")
     rows = systems()
     check(round(math.dist(START, GOAL), 1) == 29.0, "the goal is 29.0 ly away")
-    one = [r for r in rows if math.dist(START, (r["x"], r["y"], r["z"])) <= 19.7
-           and math.dist(GOAL, (r["x"], r["y"], r["z"])) <= 19.7 and r["name"] != "Demo Goal"]
-    check(one == [], "no single system within 19.7 ly of both ends")
+    one = [r for r in rows if math.dist(START, (r["x"], r["y"], r["z"])) <= ph.PANEL_LY
+           and math.dist(GOAL, (r["x"], r["y"], r["z"])) <= ph.PANEL_LY and r["name"] != "Demo Goal"]
+    check(one == [], "no single system within 20 ly of both ends")
     hops = ph.plan(START, GOAL, rows, ph.hop_limit(45.0))
     check([h["name"] for h in hops] == ["Demo W1", "Demo W2", "Demo Goal"], "three hops (%s)"
           % [(h["name"], h["dist"], h["left"]) for h in hops])
-    check(all(h["dist"] <= 19.7 for h in hops) and hops[-1]["left"] == 0.0, "every hop in the panel")
+    check(all(h["dist"] <= ph.PANEL_LY for h in hops) and hops[-1]["left"] == 0.0, "every hop in the panel")
     check(abs(hops[0]["left"] - 21.7) < 0.1 and abs(hops[1]["dist"] - 18.7) < 0.1
           and abs(hops[1]["left"] - 11.9) < 0.1, "21.7 ly to go after the first, 18.7 + 11.9 after")
     check(ph.plan(START, GOAL, rows, 10.0) is None, "10 ly range: no chain")
-    near = ph.plan(START, towards(START, GOAL, 5.0), rows, 19.7)
+    near = ph.plan(START, towards(START, GOAL, 5.0), rows, ph.PANEL_LY)
     check(len(near) == 1 and near[0]["name"] is None and near[0]["dist"] == 5.0, "goal in range: one hop")
 
 
