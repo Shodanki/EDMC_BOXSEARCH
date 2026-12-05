@@ -17,6 +17,7 @@ import math
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import jetcone
 from .data import MAIN, Database, _json
 
 G0 = 9.80665
@@ -229,6 +230,14 @@ def _pole(sr: Any, b: Any) -> Optional[List[float]]:
     FIS turns the rings of the body into that plane."""
     p = sr.equator_pole(b)
     return [round(v, 4) for v in p] if p else None
+
+
+def _jet(sr: Any, b: Any, r: Any) -> Optional[Dict[str, Any]]:
+    """HZ2: jetcone.jet for a star row, None for any other body."""
+    keys = r.keys()
+    if r["kind"] != "Star" or "star_type" not in keys:
+        return None
+    return jetcone.jet(sr, b, boost_kind(r["star_type"]), r["axial_tilt"] if "axial_tilt" in keys else None)
 
 
 def _kepler(b: Any) -> Optional[Dict[str, Any]]:
@@ -617,6 +626,8 @@ def _body_entry(sr: Any, bid: int, b: Any, r: Any, bodies: Any,
         "group": sr.group_label(b), "moon": sr.is_moon(b),
         "flags": _body_flags(sr, b, r),
         "bio_hint": b.bio_hint,
+        # HZ2: the jet cones of a neutron star / white dwarf, direction approximate
+        "jet": _jet(sr, b, r),
     }
 
 

@@ -191,6 +191,8 @@ export function buildScene(sys, mode = "log") {
       orbit: orbitPts(b),
       // the equator's pole in scene space: rings lie in that plane, like the moons (5.0, K2)
       pole: b.pole ? toScene(b.pole) : null,
+      // HZ2: jet cones along the spin axis (approximate) - or none when only the tilt is known
+      jet: b.jet ? { kind: b.jet.kind, axis: b.jet.axis ? toScene(b.jet.axis) : null, from: b.jet.from, why: b.jet.why } : null,
       rings: ring.map((r) => ({ inner: size * ringRatio(r.inner_km / b.radius_km),
                                 outer: size * ringRatio(r.outer_km / b.radius_km) })),
       flags: b.flags || {},
@@ -246,6 +248,55 @@ function overlaps(a, b) {
  * Draw all labels on the 2D overlay canvas.
  * project(p) -> {x, y, ok, depth}; state: { selected, hover, fixAge }.
  */
+// HZ2 (user 05.12.): two opposite jet cones along the star's spin axis,
+// marked "~" - the axis comes from the axial tilt and the orbit, so it is
+// approximate. The cone shrinks on screen when the axis points at the viewer.
+const JET_PX = 34;           // screen length of a cone across the line of sight
+const JET_SPREAD = 0.32;    // half width of the cone's open end / its length
+// s: the star on screen; tips: the two ends of the axis on screen; full: how
+// long an axis of the same length looks across the line of sight
+export function jetCones(s, tip1, tip2, full) {
+  const out = [];
+  for (const tp of [tip1, tip2]) {
+    let dx = tp.x - s.x, dy = tp.y - s.y;
+    let d = Math.hypot(dx, dy);
+    if (d < 1e-6) { dx = 0; dy = -1; d = 1e-6; }
+    // foreshortened like the axis, never shorter than a quarter
+    const k = Math.max(0.25, Math.min(1, d / (full || d)));
+    const l = Math.max(JET_PX, s.rad * 3) * k, ux = dx / d, uy = dy / d;
+    const ex = s.x + ux * (s.rad + l), ey = s.y + uy * (s.rad + l), w = l * JET_SPREAD;
+    out.push({ apex: [s.x + ux * s.rad, s.y + uy * s.rad], a: [ex - uy * w, ey + ux * w], b: [ex + uy * w, ey - ux * w], end: [ex, ey] });
+  }
+  return out;
+}
+function drawJets(ctx2d, scene, screen, project) {
+  for (const b of scene.bodies) {
+    const s = screen.get(b.id);
+    if (!s || !b.jet || !b.jet.axis) continue;
+    const L = Math.max(b.size, 1);
+    const t1 = project(add(b.p, mul(b.jet.axis, L))), t2 = project(sub(b.p, mul(b.jet.axis, L)));
+    if (!t1.ok || !t2.ok) continue;
+    let full = 0;
+    for (const e of [[L, 0, 0], [0, L, 0], [0, 0, L]]) {
+      const q = project(add(b.p, e));
+      if (q.ok) full = Math.max(full, Math.hypot(q.x - s.x, q.y - s.y));
+    }
+    const col = b.jet.kind === "neutron" ? "red" : "violet";
+    ctx2d.save();
+    for (const c of jetCones(s, t1, t2, full)) {
+      ctx2d.fillStyle = alpha(col, .18); ctx2d.strokeStyle = alpha(col, .75); ctx2d.lineWidth = 1;
+      ctx2d.setLineDash([3, 2]);
+      ctx2d.beginPath(); ctx2d.moveTo(c.apex[0], c.apex[1]); ctx2d.lineTo(c.a[0], c.a[1]);
+      ctx2d.lineTo(c.b[0], c.b[1]); ctx2d.closePath(); ctx2d.fill(); ctx2d.stroke();
+      ctx2d.setLineDash([]);
+      ctx2d.fillStyle = alpha(col, .95); ctx2d.font = "bold 13px monospace";
+      ctx2d.textAlign = "center"; ctx2d.textBaseline = "middle";
+      ctx2d.fillText("~", c.end[0] + (c.end[0] - c.apex[0]) * 0.25, c.end[1] + (c.end[1] - c.apex[1]) * 0.25);
+    }
+    ctx2d.restore();
+  }
+}
+
 export function drawOverlay(ctx2d, w, h, scene, project, state) {
   ctx2d.clearRect(0, 0, w, h);
   const dpr = window.devicePixelRatio || 1;
@@ -289,6 +340,8 @@ export function drawOverlay(ctx2d, w, h, scene, project, state) {
     }
   }
 
+  drawJets(ctx2d, scene, screen, project);
+
   // moon groups: collapse when the group fits in a few pixels
   const collapsed = new Map();   // group -> head id
   const groups = new Map();
@@ -331,6 +384,7 @@ export function drawOverlay(ctx2d, w, h, scene, project, state) {
     if (b.flags.footfall) tags.push(["FF", UI.violet]);
     if (b.flags.settlement) tags.push(["⌂" + (b.flags.settlement > 1 ? b.flags.settlement : ""), UI.text]);
     let text = b.short || "?";
+    if (b.jet && !b.jet.axis && state.jetNote) text += "  · " + state.jetNote(b.jet.why);
     if (b.far) text += "  ≈" + (b.far >= 1000 ? Math.round(b.far / 1000) + "k" : Math.round(b.far)) + " LS";
     if (col && col.head === b.id && b.id !== state.selected) text += "  +" + col.n;
     items.push({ s, text, tags, pri, b, colour: b.id === state.selected ? UI.amber : (pri >= 90 ? UI.cyan : UI.text) });

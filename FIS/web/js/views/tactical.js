@@ -115,6 +115,8 @@ function redrawOverlay() {
     selected: sel && scene && ctxRef.store.system && sel.id64 === ctxRef.store.system.id64 ? sel.body_id : null,
     hover: hover,
     radius: (b) => renderer.radiusPx(b.size, b.p),
+    // HZ2: a jet star without a direction says why beside its label
+    jetNote: (why) => (why === "tilt" ? t("jet cones: tilt known, direction unknown") : t("jet cones: direction unknown")),
   });
 }
 
@@ -201,15 +203,37 @@ function ringClass(c) {
   return RING_CLS[k] ? t(RING_CLS[k]) : (k || "?");
 }
 
+// HZ2 (user 05.12.): where the jet cones point, under the star's hazard line -
+// drawn along the spin axis ("~", approximate) or why no direction is drawn
+function jetLines(sys, kind, rows, done) {
+  for (const b of sys.bodies || []) {
+    const j = b.jet;
+    if (!j || j.kind !== kind || done.has(b.body_id)) continue;
+    done.add(b.body_id);
+    const name = b.short || b.name || "?";
+    if (j.axis) {
+      rows.push(el("div", { class: "sr-line c-amber", title: j.from === "orbit"
+        ? t("direction from axial tilt and orbit (approximate)")
+        : t("direction from axial tilt and the system's reference plane (approximate)") },
+      t("~ Jet cones of {name} drawn along its spin axis", { name })));
+    } else {
+      rows.push(el("div", { class: "sr-line c-dim", title: t("The axial tilt says how far the axis leans, not in which direction.") },
+        j.why === "tilt" ? t("Jet cones of {name}: tilt known, direction unknown", { name })
+          : t("Jet cones of {name}: direction unknown – the scan has no axial tilt", { name })));
+    }
+  }
+}
+
 function systemReport(sys) {
   if (!sys.report || !sys.report.length) return null;
-  const rows = [];
+  const rows = [], jetSeen = new Set();
   let last = null;
   for (const f of sys.report) {
     if (f.section !== last) { rows.push(el("div", { class: "sr-h", text: t(SYS_SECTION[f.section] || f.section) })); last = f.section; }
     const v = {};
     for (const [k, x] of Object.entries(f.v || {})) v[k] = typeof x === "number" ? fmt(x, 0) : (x ?? "–");
     rows.push(el("div", { class: "sr-line " + (SYS_LEVEL[f.level] || "") }, t(SYS_REPORT[f.id] || f.id, v)));
+    if (f.id === "sys_neutron" || f.id === "sys_white_dwarf") jetLines(sys, f.id.slice(4), rows, jetSeen);
   }
   rows.push(el("div", { class: "c-dim small", text: t("Rule-based from the journal and the plugin database – no AI.") }));
   return frame(t("SYSTEM REPORT"), "", rows, { cls: "sr-frame", appear: false });
