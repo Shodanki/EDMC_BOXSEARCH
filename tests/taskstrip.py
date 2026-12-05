@@ -19,7 +19,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
-from SHBOXSEARCH import state, taskstrip, uithread  # noqa: E402
+from SHBOXSEARCH import overlay, state, taskstrip, uithread  # noqa: E402
 from SHBOXSEARCH.sysdb import CMDR_READY, SystemDB  # noqa: E402
 
 sys.stdout.reconfigure(errors="replace")    # the marks on a Windows console
@@ -64,7 +64,26 @@ class SyncThread:
         self.target(*self.args)
 
 
+class Client:
+    """Records what the overlay sends."""
+
+    def __init__(self):
+        self.sent = []
+
+    def send_message(self, mid, text, colour, x, y, ttl=0, size="small"):
+        self.sent.append((mid, text, colour, x, y))
+
+    def shown(self, group):
+        last = {}
+        for mid, text, _c, x, y in self.sent:
+            if mid.startswith("shbox-%s-" % group):
+                last[mid] = (text, x, y)
+        return [v for v in last.values() if v[0]]
+
+
 ST = state.ST
+client = Client()
+ST.overlay = overlay.CockpitOverlay(client=client)
 ST.db = SystemDB(os.path.join(tempfile.mkdtemp(), "t.sqlite"))
 ST.db.set_meta(CMDR_READY, "test")
 cfg = {}
@@ -141,6 +160,40 @@ print("switched off again")
 cfg[state.CFG["flow_panel"]] = False
 taskstrip.settings_changed()
 check(lines() == (None, None), "the lines go away")
+check(client.shown("tasks") == [], "the overlay block was never drawn while its switch is off")
+
+print("the overlay block (its own switch)")
+cfg[state.CFG["flow_overlay"]] = True
+ev({"event": "FSDJump", "StarSystem": "Test Sys", "SystemAddress": 99, "StarPos": [1.0, 2.0, 3.0],
+    "JumpDist": 4.0, "Population": 0}, 8)
+got = client.shown("tasks")
+check(len(got) == 3 and got[0][0] == "TASKS  Test Sys" and got[-1][0].startswith("▸ "),
+      "head, strip, next action (%s)" % [g[0] for g in got])
+check(all(len(g[0]) <= 44 for g in got), "every line within 44 characters")
+check(lines() == (None, None), "the panel lines stay off - each has its own switch")
+info_x = overlay.ANCHORS["top-right"][0]
+check(got[0][1] == info_x and got[0][2] > overlay.ANCHORS["top-right"][1] + overlay.MAX_INFO * 16,
+      "in the situation column's corner, below the column (%s)" % (got[0][1:],))
+ST.overlay.set_focus(6)
+client.sent.clear()
+ST.overlay.set_focus(0)
+check(len(client.shown("tasks")) == 3, "drawn again when the galaxy map closes")
+for pos in overlay.POSITIONS:
+    o = overlay.CockpitOverlay(client=Client())
+    o.position = pos
+    for size, lh in overlay.LINE_H.items():
+        o.size = size
+        tx, ty = o._tasks_origin()
+        ix, iy = o._info_origin()
+        tasks = (ty, ty + overlay.MAX_TASKS * lh)
+        info = (iy, iy + overlay.MAX_INFO * lh)
+        own_x = overlay.ANCHORS[pos][0]
+        apart = tasks[1] <= info[0] or tasks[0] >= info[1]
+        check(tx == ix != own_x and apart and 0 <= tasks[0] and tasks[1] <= 960,
+              "%s/%s: beside the route blocks, clear of the situation column %s %s" % (pos, size, tasks, info))
+cfg[state.CFG["flow_overlay"]] = False
+taskstrip.settings_changed()
+check(client.shown("tasks") == [], "switched off: the block is blanked")
 
 print("\n%s" % ("ALL OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

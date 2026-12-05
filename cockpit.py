@@ -90,6 +90,7 @@ def _overlay_keepalive() -> None:
         ov = getattr(ST, "overlay", None)
         if ov is not None and ov.enabled:
             ov.keep_targets()
+            ov.keep_tasks()                  # 5.3.0 (FL): the add-on TASKS block
     except Exception:
         logger.debug("overlay keep-alive failed", exc_info=True)
     finally:
