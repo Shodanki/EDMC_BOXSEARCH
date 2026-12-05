@@ -9,10 +9,10 @@
 
 import { getJSON, postJSON, withToken } from "../api.js";
 import { el, frame, fmt } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, N_ } from "../i18n.js";
 import { cockpitRows } from "./cockpit.js";
 
-let root = null, data = null, msg = "", unsoldMsg = "", qrIndex = 0;
+let root = null, data = null, msg = "", unsoldMsg = "", flowMsg = "", qrIndex = 0;
 // E6/P7: display links - one view alone, for OBS, a wall screen or a tablet
 const LINK_VIEWS = [["briefing", "BRIEFING"], ["surface", "PLANET"], ["tactical", "SYSTEM"], ["galaxy", "GALAXY"],
   ["planet", "PLANET INFO"], ["atlas", "ATLAS"], ["ship", "SHIP"], ["vehicle", "VEHICLE"], ["carrier", "CARRIER"], ["mining", "MINING"],
@@ -109,6 +109,7 @@ function render() {
     data.unsold ? frame(t("UNSOLD DATA"), t("your risk limits"), unsoldRows(), { appear: false }) : null,
     frame(t("DISPLAY LINKS"), t("one view alone"), linkRows(), { appear: false }),
     frame(t("APP"), t("only on this PC"), appRows(), { appear: false }),
+    frame(t("COCKPIT DISPLAYS"), t("add-on · off by default"), flowRows(), { appear: false }),
     frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale }), render),
       { appear: false }),
     data.lan ? frame(t("HOME NETWORK"), "", lanRows.length ? lanRows : el("div", { class: "c-dim", text: t("Save to create the address.") }), { appear: false }) : null,
@@ -164,6 +165,34 @@ function unsoldRows() {
     unsoldMsg ? el("div", { class: "c-green small", text: unsoldMsg }) : null,
   ];
 }
+
+// FL (5.3.0): the task flow's add-on cockpit elements - the FIS tabs stay as
+// they are. Overlay block and panel lines are switched in EDMC (shown here,
+// read only); the cockpit displays (view `display`) here.
+function flowRows() {
+  const F = data.flow || {};
+  const onOff = (v) => el("span", { class: v ? "c-green" : "c-dim", text: v ? t("on") : t("off") });
+  const box = el("input", { type: "checkbox", checked: data.displays ? true : null });
+  const save = async () => {
+    try { data = await postJSON("/api/settings", { displays: box.checked }); flowMsg = t("Saved."); }
+    catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
+    render();
+  };
+  return [
+    el("div", { class: "c-dim small", text: t("The task flow of each system as add-on elements: FSS, DSS, panel sweep, bodies, next jump. The FIS tabs stay as they are.") }),
+    el("div", { class: "st-set" }, el("span", { text: t("TASKS block in the overlay") }), onOff(F.overlay)),
+    el("div", { class: "st-set" }, el("span", { text: t("Tasks / Next lines in the EDMC panel") }), onOff(F.panel)),
+    el("div", { class: "st-set" }, el("span", { text: t("What counts") }), el("span", { text: t(PROFILE_NAMES[F.profile] || "full") })),
+    el("div", { class: "c-dim small", text: F.readable === false ? t("EDMC's settings could not be read - the plugin's defaults are shown.")
+      : t("Switched in EDMC: Settings › SHBOXSEARCH › Overlay › Task flow.") }),
+    el("label", { class: "st-set" }, el("span", { text: t("Cockpit displays (tablet, own screen)") }), box),
+    el("div", { class: "c-dim small", text: t("Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.") }),
+    el("button", { onclick: save, text: t("Save") }),
+    flowMsg ? el("div", { class: "c-green small", text: flowMsg }) : null,
+  ];
+}
+const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
+  mapping: N_("mapping: every planet"), quick: N_("quick: the honk only") };
 
 // M12: install the FIS as an app - own window and taskbar icon, nothing cached
 function appRows() {

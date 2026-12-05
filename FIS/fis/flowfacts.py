@@ -1,0 +1,132 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+5.3.0 (FL): the facts of the task flow, from what the FIS already serves -
+the SYSTEM record (bodies, route), the live state (target, route, Status.json,
+WAYFINDER) and the survey - for the plugin's pure model systasks.build().
+
+The flow is an add-on: it reads these records and changes none of them;
+the tabs BRIEFING, SYSTEM and GALAXY stay as they are. Only for the
+cockpit displays (view `display`, /api/display).
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Optional
+
+FLAG_DOCKED = 1 << 0
+FLAG_LOW_FUEL = 1 << 19
+MINING_RECENT_S = 600.0
+
+# the plugin's settings of the flow (EDMC config.toml, read only)
+SETTING_KEYS = {"panel": "shboxsearch_flow_panel", "overlay": "shboxsearch_flow_overlay",
+                "profile": "shboxsearch_flow_profile"}
+
+
+def _true(v: Any) -> bool:
+    return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+def plugin_settings(raw: Optional[Dict[str, Any]], profiles: Any = ("full",)) -> Dict[str, Any]:
+    """The flow's switches and profile as the plugin keeps them (off, 'full'
+    when EDMC's config cannot be read)."""
+    raw = raw or {}
+    prof = str(raw.get(SETTING_KEYS["profile"]) or "full")
+    return {"panel": _true(raw.get(SETTING_KEYS["panel"], False)),
+            "overlay": _true(raw.get(SETTING_KEYS["overlay"], False)),
+            "profile": prof if prof in profiles else "full",
+            "readable": bool(raw)}
+
+
+def _dist(a: Any, b: Any) -> Optional[float]:
+    try:
+        return math.dist(a, b) if a and b else None
+    except (TypeError, ValueError):
+        return None
+
+
+def planets(sysrec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The planets of the SYSTEM record, as systasks wants them."""
+    out = []
+    for b in sysrec.get("bodies") or []:
+        if b.get("kind") != "Planet":
+            continue
+        f = b.get("flags") or {}
+        out.append({"short": b.get("short"), "ls": b.get("arrival_ls"), "terraform": b.get("terraform") or "",
+                    "bio": f.get("bio") or 0, "valuable": bool(f.get("valuable")), "first": bool(f.get("first")),
+                    "mapped": bool(f.get("mapped"))})
+    return out
+
+
+def stops(sysrec: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The stops of the SYSTEM record's route; a leg with nothing to do there
+    (the arrival star the route starts at) is a waypoint, not a task."""
+    ls = {b.get("body_id"): b.get("arrival_ls") for b in sysrec.get("bodies") or []}
+    legs = ((sysrec.get("route") or {}).get("legs")) or []
+    return [{"short": g.get("short"), "ls": ls.get(g.get("body_id")), "work": g.get("work"),
+             "done": bool(g.get("done"))} for g in legs if (g.get("work") or "").strip()]
+
+
+def fss(sysrec: Dict[str, Any]) -> Dict[str, Any]:
+    """Honk (the body count is known), bodies scanned, complete."""
+    n = sysrec.get("body_count")
+    scanned = sum(1 for b in sysrec.get("bodies") or [] if b.get("kind") in ("Star", "Planet"))
+    return {"honk": n is not None, "body_count": n, "scanned": scanned, "complete": bool(sysrec.get("fss_complete"))}
+
+
+def jump(live: Dict[str, Any], here: Any, pos_of: Any = None) -> Dict[str, Any]:
+    """The next system: the selected target first, then the plotted route."""
+    tg = live.get("target") or {}
+    if tg.get("name"):
+        pos = pos_of(tg.get("id64"), tg.get("name")) if pos_of else None
+        return {"name": tg["name"], "ly": _dist(here, pos), "star_class": tg.get("star_class"), "source": "target"}
+    hops = live.get("navroute") or []
+    if len(hops) > 1:
+        h = hops[1]
+        return {"name": h.get("name"), "ly": _dist(here, h.get("pos")), "star_class": h.get("star_class"),
+                "source": "route"}
+    return {}
+
+
+def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """PANEL: while WAYFINDER navigation is on and the sweep applies here.
+    The FIS cannot see the plugin's probe queue: one candidate stands for
+    'the sweep applies' (the plugin's own lines count them)."""
+    wf = live.get("wayfinder") or {}
+    sw = sweep or {}
+    on = bool(wf.get("active")) and bool(sw.get("active"))
+    last = sw.get("last") or {}
+    return {"wayfinder": on, "candidates": 1 if on else 0, "selected": sw.get("selected") or 0,
+            "checked": bool(last.get("here"))}
+
+
+def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]],
+                survey: Optional[Dict[str, Any]] = None, settings: Optional[Dict[str, Any]] = None,
+                sweep: Optional[Dict[str, Any]] = None, pos_of: Any = None,
+                session: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """All the facts systasks.build() reads; a missing record leaves its part out."""
+    sysrec, live = sysrec or {}, live or {}
+    cur = live.get("system") or {}
+    flags = int(((live.get("status") or {}).get("flags")) or 0)
+    facts: Dict[str, Any] = {
+        "system": {"name": sysrec.get("name") or cur.get("name"), "id64": sysrec.get("id64") or cur.get("id64"),
+                   "populated": bool(cur.get("populated"))},
+        "sphere": {"active": bool((survey or {}).get("active"))},
+        "docked": bool(flags & FLAG_DOCKED),
+        "profile": (settings or {}).get("profile") or "full",
+        "jump": jump(live, cur.get("pos"), pos_of),
+        "panel": panel(live, sweep),
+        "session": session or {},
+    }
+    if sysrec:
+        facts["fss"] = fss(sysrec)
+        facts["dss"] = {"planets": planets(sysrec)}
+        facts["bodies"] = {"stops": stops(sysrec)}
+    return facts
+
+
+__all__ = ["build_facts", "plugin_settings", "planets", "stops", "fss", "jump", "panel", "SETTING_KEYS"]

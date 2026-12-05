@@ -11,7 +11,6 @@ follow the honk, the scans and the maps; the existing panel lines stay.
 
     python tests/taskstrip.py      (from the plugin folder)
 """
-import json
 import os
 import sys
 import tempfile
@@ -120,8 +119,6 @@ check(not taskstrip.panel_on() and not taskstrip.overlay_on(), "both switches of
 print("switched on")
 cfg[state.CFG["flow_panel"]] = True
 taskstrip.settings_changed()
-check(json.loads(ST.db.get_meta(taskstrip.META_SETTINGS))["panel"] is True,
-      "the settings are stored for the FIS (meta %s)" % taskstrip.META_SETTINGS)
 t, n = lines()
 check(t is not None and t.startswith("Tasks  FSS"), "Tasks line (%s)" % t)
 check(n == "Next   Honk: discovery scan", "Next line: the honk (%s)" % n)

@@ -84,6 +84,7 @@ def plugin():
         p.deadend = _optional("deadend")           # plugin 5.2+: ONE-WAY? before a boosted jump (SG1)
         p.existmodel = _optional("existmodel")     # plugin 5.2+: where a system exists, learnt (LN1)
         p.permitmarks = _optional("permitmarks")   # plugin 5.2+: own permit marks (WF4)
+        p.systasks = _optional("systasks")         # plugin 5.3+: the task flow (FL)
         _plugin = p
     return _plugin
 

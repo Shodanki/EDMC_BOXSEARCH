@@ -1,0 +1,130 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""FL (5.3.0): the task flow in the FIS - facts from the records it serves,
+/api/display (off by default, schema v1), the settings, and the tabs'
+payloads unchanged by the add-on."""
+
+import json
+import os
+import tempfile
+import threading
+import unittest
+import urllib.request
+
+from fis import flowfacts
+from fis.data import Database
+from fis.server import App, make_server
+
+from tests import fixtures as fx
+from tests.test_api import fed_tracker, make_cfg
+
+# the tabs stay as they are (Grundsatz 05.12.): their payloads keep these keys
+BRIEFING_KEYS = ['approach', 'bio_target', 'boxel', 'carriers_here', 'carriers_where', 'dead_end', 'expectation',
+                 'fuel', 'fuel_route', 'generated', 'materials_found', 'navroute', 'panel_sweep', 'permit_mark',
+                 'signals', 'sphere', 'status', 'target', 'wayfinder']
+SYSTEM_KEYS = ['also_by', 'bio', 'bio_multi', 'bodies', 'body_count', 'fav_here', 'fix', 'fss_complete', 'generated',
+               'id64', 'info_level', 'kepler', 'known', 'known_sources', 'known_updated', 'name', 'nav_beacon', 'poi',
+               'pos', 'report', 'route', 'scanned_ts', 'star_class', 'time_here', 'visited']
+
+
+class TestFacts(unittest.TestCase):
+    def test_planets_and_stops(self):
+        rec = {"bodies": [{"kind": "Star", "short": "A", "arrival_ls": 0},
+                          {"kind": "Planet", "short": "1", "arrival_ls": 500, "body_id": 1,
+                           "flags": {"bio": 2, "valuable": False, "first": True, "mapped": False}},
+                          {"kind": "Planet", "short": "2", "arrival_ls": 900, "body_id": 2, "terraform": "Terraformable",
+                           "flags": {"mapped": True}}],
+               "body_count": 3, "fss_complete": False,
+               "route": {"legs": [{"body_id": 0, "short": "A", "work": "", "done": False},
+                                  {"body_id": 1, "short": "1", "work": "DSS, bio x2", "done": False}]}}
+        p = flowfacts.planets(rec)
+        self.assertEqual([(x["short"], x["bio"], x["first"], x["mapped"]) for x in p],
+                         [("1", 2, True, False), ("2", 0, False, True)])
+        self.assertEqual(p[1]["terraform"], "Terraformable")
+        self.assertEqual(flowfacts.stops(rec), [{"short": "1", "ls": 500, "work": "DSS, bio x2", "done": False}],
+                         "the arrival star the route starts at is a waypoint, not a task")
+        self.assertEqual(flowfacts.fss(rec), {"honk": True, "body_count": 3, "scanned": 3, "complete": False})
+
+    def test_jump_target_first_then_route(self):
+        live = {"target": {"name": "B", "id64": 2}, "navroute": [{"name": "A"}, {"name": "C", "pos": [3, 4, 0]}]}
+        j = flowfacts.jump(live, [0, 0, 0], lambda i, n: [0, 0, 5])
+        self.assertEqual((j["name"], j["ly"], j["source"]), ("B", 5.0, "target"))
+        j = flowfacts.jump({"navroute": live["navroute"]}, [0, 0, 0])
+        self.assertEqual((j["name"], j["ly"], j["source"]), ("C", 5.0, "route"))
+        self.assertEqual(flowfacts.jump({}, None), {})
+
+    def test_settings_default_off(self):
+        s = flowfacts.plugin_settings(None)
+        self.assertEqual((s["panel"], s["overlay"], s["profile"], s["readable"]), (False, False, "full", False))
+        s = flowfacts.plugin_settings({"shboxsearch_flow_panel": True, "shboxsearch_flow_profile": "bio"},
+                                      ("full", "bio"))
+        self.assertEqual((s["panel"], s["overlay"], s["profile"]), (True, False, "bio"))
+        self.assertEqual(flowfacts.plugin_settings({"shboxsearch_flow_profile": "evil"})["profile"], "full")
+
+    def test_docked_and_panel(self):
+        f = flowfacts.build_facts(None, {"status": {"flags": 1}, "wayfinder": {"active": True}},
+                                  sweep={"active": True, "selected": 4, "last": {"here": True}})
+        self.assertTrue(f["docked"])
+        self.assertEqual(f["panel"], {"wayfinder": True, "candidates": 1, "selected": 4, "checked": True})
+        self.assertNotIn("fss", f, "no SYSTEM record: no FSS facts, no guess")
+
+
+class TestDisplayApi(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="fis-flow-")
+        cls.db_path = fx.make_db(os.path.join(cls.tmp, "db.sqlite"))
+        cls.cfg = make_cfg(cls.db_path, cls.tmp)
+        cls.cfg.edmc_config = os.path.join(cls.tmp, "no-config.toml")
+        cls.app = App(cls.cfg, live=fed_tracker(cls.tmp), db=Database(cls.db_path))
+        cls.srv = make_server(cls.app, host="127.0.0.1", port=0)
+        cls.base = "http://127.0.0.1:%d" % cls.srv.server_address[1]
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def get(self, path):
+        with urllib.request.urlopen(self.base + path) as r:
+            return json.load(r)
+
+    def test_off_by_default(self):
+        self.cfg.displays = False
+        d = self.get("/api/display")
+        self.assertEqual((d["v"], d["enabled"], d["available"]), (1, False, True))
+        self.assertNotIn("tasks", d, "switched off: no data")
+
+    def test_on_tasks(self):
+        self.cfg.displays = True
+        try:
+            d = self.get("/api/display")
+        finally:
+            self.cfg.displays = False
+        self.assertEqual(d["system"], fx.SYS)
+        steps = {s["key"]: s["state"] for s in d["tasks"]["steps"]}
+        self.assertEqual(list(steps), ["fss", "dss", "panel", "bodies", "jump"])
+        self.assertEqual(steps["fss"], "done")
+        from fis.model import plugin
+        templates = set(plugin().systasks.MSG.values())
+        self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
+        jump = next(s for s in d["tasks"]["steps"] if s["key"] == "jump")
+        self.assertEqual(jump["act"]["a"]["name"], fx.NEXT, "the FSDTarget is the next jump")
+
+    def test_tabs_unchanged(self):
+        self.assertEqual(sorted(self.get("/api/briefing")), BRIEFING_KEYS)
+        self.assertEqual(sorted(self.get("/api/system/current")), SYSTEM_KEYS)
+
+    def test_settings_show_flow(self):
+        d = self.get("/api/settings")
+        self.assertIs(d["displays"], False)
+        self.assertEqual(d["flow"]["profile"], "full")
+        self.assertIs(d["flow"]["readable"], False)
+
+
+if __name__ == "__main__":
+    unittest.main()

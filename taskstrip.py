@@ -7,7 +7,8 @@
 """
 5.3.0 (FL): the task flow of the current system in the plugin - two add-on
 lines in EDMC's panel ("Tasks", "Next") and an add-on overlay block, both
-switched off by default (EDMC settings). The existing lines (Fly, Probe,
+switched off by default (EDMC settings; the FIS reads them from EDMC's
+config.toml, read only). The existing lines (Fly, Probe,
 Here, the route) and blocks (NEXT TARGETS, SITUATION) stay as they are.
 
 journal() and dashboard() run on EDMC's main thread and only note what
@@ -44,7 +45,6 @@ EVENTS = frozenset({
     "FSDTarget", "NavRoute", "NavRouteClear", "Docked", "Undocked", "ProspectedAsteroid", "MiningRefined",
     "Cargo", "Loadout", "StartUp", "LoadGame"})
 MINING_RECENT_S = 600.0          # prospected within this: mining mode
-META_SETTINGS = "flow_settings"  # the settings, for the FIS to show
 
 RESULT: Optional[Dict[str, Any]] = None      # the last list built
 _lock = threading.Lock()
@@ -339,25 +339,12 @@ def apply() -> None:
 
 
 def settings_changed() -> None:
-    """The EDMC settings were saved: publish them for the FIS and redraw."""
-    publish_settings()
+    """The EDMC settings were saved: redraw (the FIS reads them from EDMC's config)."""
     if panel_on() or overlay_on():
         request()
     else:
         apply()
 
 
-def publish_settings() -> None:
-    """The flow settings as JSON in the database (meta), for the FIS to show."""
-    if ST.db is None:
-        return
-    data = {"panel": panel_on(), "overlay": overlay_on(), "profile": profile()}
-    try:
-        with ST.lock:
-            ST.db.set_meta(META_SETTINGS, json.dumps(data))
-    except Exception:
-        logger.debug("tasks | settings not stored", exc_info=True)
-
-
 __all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines",
-           "planet_facts", "stop_facts", "jump_facts", "settings_changed", "publish_settings", "NOTES", "Notes"]
+           "planet_facts", "stop_facts", "jump_facts", "settings_changed", "NOTES", "Notes"]

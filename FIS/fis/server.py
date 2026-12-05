@@ -886,6 +886,8 @@ class Handler(BaseHTTPRequestHandler):
                 "unsold_defaults": {k: v[0] for k, v in config_mod.UNSOLD_LIMITS.items()},
                 # FG1: the key bindings in SHIP (reads the game's Bindings folder)
                 "show_controls": cfg.show_controls,
+                # FL (5.3.0): the cockpit displays, and the plugin's flow switches (EDMC, read only)
+                "displays": cfg.displays, "flow": self._flow_settings(),
                 # 5.0: the EDDiscovery archive - switch, file, what it added
                 "edd_archive": cfg.edd_archive, "edd": self.app.archive.edd_state}
 
@@ -964,6 +966,7 @@ class Handler(BaseHTTPRequestHandler):
         cfg.language = lang if lang in config_mod.LANGUAGES else cfg.language
         cfg.open_browser = bool(body.get("open_browser", cfg.open_browser))
         cfg.show_controls = bool(body.get("show_controls", cfg.show_controls))
+        cfg.displays = bool(body.get("displays", cfg.displays))
         cfg.edd_archive = bool(body.get("edd_archive", cfg.edd_archive))
         self.app.archive.use_edd(cfg.edd_user_db())
         cfg.lan = bool(body.get("lan", cfg.lan))
@@ -1634,6 +1637,25 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         return self._json(app.live_state())
 
+    def _flow_settings(self) -> Dict[str, Any]:
+        """FL: the plugin's flow switches and profile (EDMC config.toml, read only)."""
+        from . import flowfacts
+        st = self.app.model.plugin().systasks
+        try:
+            raw = self.app.cfg._plugin_settings()
+        except Exception:
+            raw = None
+        return flowfacts.plugin_settings(raw, tuple(st.PROFILES) if st is not None else ("full",))
+
+    def _get_display(self, qs: Dict[str, Any]) -> None:
+        """
+        FL (5.3.0): the data of the cockpit displays (view `display`), read
+        only, schema v1 - for the FIS's own view and for devices we do not
+        build. Off until switched on in SETTINGS > COCKPIT DISPLAYS.
+        """
+        from . import flowdisplay
+        return self._json(flowdisplay.build(self.app, self._flow_settings()))
+
     def _get_system_current(self, qs: Dict[str, Any]) -> None:
         """The SYSTEM record of the current system."""
         app = self.app
@@ -2243,6 +2265,7 @@ _GET_ROUTES = {
     "/api/events": Handler._get_events,
     "/api/live": Handler._get_live,
     "/api/system/current": Handler._get_system_current,
+    "/api/display": Handler._get_display,
     "/api/briefing": Handler._get_briefing,
     "/api/ship": Handler._get_ship,
     "/api/vehicle": Handler._get_vehicle,

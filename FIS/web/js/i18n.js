@@ -2219,5 +2219,19 @@ const DE = /*DE*/{
   "{r}: {p} % chance of a good field ({n} fields)": "{r}: {p} % Chance auf ein gutes Feld ({n} Felder)",
   "Field odds before mining (good / poor)": "Feldprognose vor dem Abbau (gut / schlecht)",
   "fair field": "mittleres Feld",
-  "poor field": "schwaches Feld"
+  "poor field": "schwaches Feld",
+  "COCKPIT DISPLAYS": "COCKPIT-ANZEIGEN",
+  "add-on · off by default": "Zusatz · standardmäßig aus",
+  "The task flow of each system as add-on elements: FSS, DSS, panel sweep, bodies, next jump. The FIS tabs stay as they are.": "Der Aufgabenablauf je System als Zusatz-Elemente: FSS, DSS, Panel-Durchlauf, Körper, nächster Sprung. Die FIS-Reiter bleiben, wie sie sind.",
+  "TASKS block in the overlay": "Block AUFGABEN im Overlay",
+  "Tasks / Next lines in the EDMC panel": "Zeilen Tasks / Next im EDMC-Panel",
+  "What counts": "Was zählt",
+  "EDMC's settings could not be read - the plugin's defaults are shown.": "Die EDMC-Einstellungen sind nicht lesbar – gezeigt werden die Standardwerte des Plugins.",
+  "Switched in EDMC: Settings › SHBOXSEARCH › Overlay › Task flow.": "Geschaltet wird in EDMC: Einstellungen › SHBOXSEARCH › Overlay › Task flow.",
+  "Cockpit displays (tablet, own screen)": "Cockpit-Anzeigen (Tablet, eigener Bildschirm)",
+  "Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.": "Seiten für eigene Displays: Aufgaben, nächster Sprung, Treibstoff und mehr – mit Vorrang-Seiten. Nichts öffnet sich von selbst.",
+  "full: valuable, terraformable, bio": "vollständig: wertvoll, terraformbar, Bio",
+  "bio hunting": "Bio-Jagd",
+  "mapping: every planet": "Kartierung: jeder Planet",
+  "quick: the honk only": "schnell: nur der Honk"
 }/*END*/;

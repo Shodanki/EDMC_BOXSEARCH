@@ -129,6 +129,14 @@ FIX_EVENTS = {"ApproachBody", "SupercruiseExit", "Touchdown", "Liftoff",
               "ApproachSettlement", "LeaveBody"}
 
 
+def _populated(e: Dict[str, Any]) -> bool:
+    """FL (5.3.0): people live in the system (Population of the arrival)."""
+    try:
+        return int(e.get("Population") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
 def empty_state() -> Dict[str, Any]:
     """The live state before the first journal line: no commander, ship,
     system, target ..."""
@@ -357,7 +365,8 @@ class LiveTracker:
         new_id = e.get("SystemAddress")
         changed = new_id != s["system"].get("id64")
         s["system"] = {"name": e.get("StarSystem"), "id64": new_id,
-                       "pos": star_pos(e.get("StarPos")), "ts": ts}
+                       "pos": star_pos(e.get("StarPos")), "ts": ts,
+                       "populated": _populated(e)}        # FL (5.3.0): the bubble needs no tasks
         if changed or ev == "FSDJump":
             s["panel_marked"] = []        # WF2: a new place, a new panel sweep
         if ev == "FSDJump":
