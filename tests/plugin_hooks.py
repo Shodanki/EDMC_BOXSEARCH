@@ -64,6 +64,17 @@ def check(ok, what):
     fails += 0 if ok else 1
 
 
+def locked(fn):
+    """The test reads the database like the plugin does: under ST.lock. The
+    hooks start workers that use the same connection under that lock; an
+    unlocked read beside them was this test's flake (5.2.0: sqlite3
+    InterfaceError, rows built from another statement's columns)."""
+    def call(*a, **k):
+        with ST.lock:
+            return fn(*a, **k)
+    return call
+
+
 NOW = [1_800_000_000.0]
 time.time = lambda: NOW[0]               # the plugin and sysdb share the time module
 
@@ -96,7 +107,7 @@ try:
         check(ST.fuel.level == 27.8, "FSDJump: fuel level kept")
         check("briefing arrival" in calls and "_request_route" in calls,
               "FSDJump: arrival briefing and a route request")
-        check(ST.db.system("Hook B") is not None, "FSDJump stored in the database")
+        check(locked(ST.db.system)("Hook B") is not None, "FSDJump stored in the database")
 
         # 2) plotted route
         je({"event": "NavRoute", "Route": [
@@ -184,7 +195,7 @@ try:
         check(ok, "a malformed event does not raise out of journal_entry")
         check(ST.cur_pos == (200.0, 0.0, 0.0),
               "a malformed StarPos is not taken as the position (was up to 5.0 run 1)")
-        row = ST.db.system("Hook E")
+        row = locked(ST.db.system)("Hook E")
         check(row is None or row["x"] is None, "and not stored as coordinates")
 
         # 6b) briefing (what the overlay shows before a jump), own data only
@@ -205,7 +216,7 @@ try:
         dest = {"Flags": 0, "Destination": {"System": 422810994947, "Body": 0,
                                             "Name": "Synuefe XV-C d12"}}
         load.dashboard_entry("Tester", False, dest)
-        row = ST.db.system_by_id64(422810994947)
+        row = locked(ST.db.system_by_id64)(422810994947)
         check(row is not None and row["name"] == "Synuefe XV-C d12",
               "Status.json: the selected destination is stored with its id64")
         seen = []
@@ -233,14 +244,14 @@ try:
         check(ST.active and ST.center == ST.cur_pos and ST.radius == 40.0
               and ST.start_system == ST.cur_system and "async starting survey" in calls,
               "free start: sphere around the current system, worker started")
-        sp = ST.db.list_spheres()
+        sp = locked(ST.db.list_spheres)()
         check(len(sp) == 1 and sp[0]["origin"] == "free" and sp[0]["closed"] is None
               and ST.sphere_id == sp[0]["id"], "free start: sphere recorded, still open")
-        sv = ST.db.load_survey()
+        sv = locked(ST.db.load_survey)()
         check(sv["active"] == 1 and sv["radius"] == 40.0, "free start: survey saved as active")
         first_id = ST.sphere_id
         survey._start_survey()
-        check(ST.sphere_id == first_id and len(ST.db.list_spheres()) == 1,
+        check(ST.sphere_id == first_id and len(locked(ST.db.list_spheres)()) == 1,
               "the same sphere started again is not recorded twice")
         status.clear()
         survey._start_worker()
@@ -264,14 +275,14 @@ try:
         # sphere end: closed only when the plan says finished
         ST.stats = {}
         survey._stop_survey()
-        check(not ST.active and ST.db.list_spheres()[0]["closed"] is None
+        check(not ST.active and locked(ST.db.list_spheres)()[0]["closed"] is None
               and ST.flight == [] and ST.probe == [],
               "stop with work left: sphere stays open, queues empty")
-        check(ST.db.load_survey()["active"] == 0, "stop: survey saved as inactive")
+        check(locked(ST.db.load_survey)()["active"] == 0, "stop: survey saved as inactive")
         survey._start_survey()
         ST.stats = {"finished": True}
         survey._stop_survey()
-        closed = {r["id"]: r["closed"] for r in ST.db.list_spheres()}
+        closed = {r["id"]: r["closed"] for r in locked(ST.db.list_spheres)()}
         check(len(closed) == 2 and closed[ST.sphere_id] is not None and closed[first_id] is None,
               "stop of a finished sphere: that one closed in the history, the first still open")
         status.clear()
@@ -436,12 +447,27 @@ try:
         edmc_config.get_bool.side_effect = RuntimeError("broken")
         check(state.cfg_bool(state.CFG["debug"], True) is True, "a failing EDMC call gives the default")
         plugin_pkg.use_settings(cfg)
-        ST.db.cx.close()
-        ST.db = None
+        with ST.lock:
+            ST.db.cx.close()
+            ST.db = None
 except Exception:
     import traceback
     traceback.print_exc()
     fails += 1
+
+
+def unlocked_reads():
+    """Lines where this test calls ST.db.<method>(...) itself, not through locked()."""
+    import ast
+    with open(os.path.abspath(__file__), encoding="utf-8") as fh:
+        tree = ast.parse(fh.read())
+    return [n.lineno for n in ast.walk(tree) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            and isinstance(n.func.value, ast.Attribute) and n.func.value.attr == "db"
+            and isinstance(n.func.value.value, ast.Name) and n.func.value.value.id == "ST"]
+
+
+check(not unlocked_reads(), "the test reads the database only under ST.lock, like the plugin (lines %s)"
+      % unlocked_reads())
 
 print("plugin hooks: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
