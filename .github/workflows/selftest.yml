@@ -1,3 +1,8 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
 # Runs on every push and pull request: every module must compile, the
 # procgen maths self test must report 0 failures, and the overlay and bio
 # modules must import without EDMC. load.py needs EDMC and is only compiled.
@@ -138,6 +143,8 @@ jobs:
         run: python tests/manifest.py
       - name: no dead links in the download - screenshots and the rule book by their GitHub address (V-01, 5.2.0)
         run: python tests/doc_links.py
+      - name: every own file carries the MPL-2.0 header, .md and YAML included (V-04, 5.2.0)
+        run: python tests/licence_headers.py
       - name: file check at start (missing or damaged files named, the plugin still loads)
         run: python tests/integrity.py
       - name: docstrings (every module and public function says what it does)

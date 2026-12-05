@@ -1,3 +1,10 @@
+<!--
+This Source Code Form is subject to the terms of the Mozilla Public
+License, v. 2.0. If a copy of the MPL was not distributed with this
+file, You can obtain one at https://mozilla.org/MPL/2.0/.
+SPDX-License-Identifier: MPL-2.0
+Copyright (c) 2025-2026 Shodanki
+-->
 # Hinweis zur KI-Nutzung (Art. 50 KI-Verordnung) · AI disclosure (Art. 50 EU AI Act)
 
 > **Hinweis zur KI-Nutzung:** SHBOXSEARCH wird mit Unterstützung eines
