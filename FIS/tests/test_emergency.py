@@ -86,6 +86,33 @@ class EmergencyTest(unittest.TestCase):
         self.assertEqual(em.afmu({"Modules": []})["text"], "no AFMU fitted")
         self.assertEqual(em.limpets({"Modules": []}, 9)["state"], "bad")
 
+    def test_afmu_ammo_not_in_the_journal(self):
+        # test list 05.12. (sg4-ask): the game's Loadout carries no ammunition for an
+        # AFMU - a full one read as "ammo 0" and failed. Unknown is not empty.
+        lo = {"Modules": [{"Slot": "Slot03_Size4", "Item": "int_repairer_size4_class5", "On": True, "Health": 0.995}]}
+        a = em.afmu(lo)
+        self.assertEqual((a["state"], a["text"]), ("open", "AFMU on, health 100 %, ammo not in the journal"))
+        refill = [{"name": "Module Repair Basic", "can": 2, "materials": []}]     # the journal's name for AFM Refill
+        a = em.afmu(lo, refill)
+        self.assertEqual((a["state"], a["text"]),
+                         ("ok", "AFMU on, health 100 %, ammo not in the journal · AFMU refill by synthesis ×2"))
+        self.assertEqual(em.afmu(lo, [dict(refill[0], can=0)])["state"], "open")
+        off = {"Modules": [dict(lo["Modules"][0], On=False)]}
+        self.assertEqual(em.afmu(off, refill)["state"], "bad")
+        self.assertEqual(em.afmu(LO)["text"], "AFMU on, ammo 1100, health 100 %")    # reported: as before
+        out = em.build(_ship(hull=0.3), LIVE, _fs(8), lo, [{"name": "Module Repair Basic", "can": 1}], {},
+                       {"state": "ok", "text": "x"})
+        d = {s["id"]: s for s in next(x for x in out["lists"] if x["key"] == "damage")["steps"]}
+        self.assertEqual(d["damage.2"]["answer"]["state"], "ok", "build passes the recipes on")
+
+    def test_multi_limpet_controllers_repair(self):
+        # sg4-ask: the Rescue Multi-Limpet Controller has repair and fuel transfer
+        for item in ("int_multidronecontrol_rescue_size3_class3", "int_multidronecontrol_universal_size7_class5"):
+            r = em.limpets({"Modules": [{"Slot": "Slot06_Size3", "Item": item, "On": True}]}, 4)
+            self.assertEqual((r["state"], r["text"]), ("ok", "multi-limpet controller (repair) fitted, 4 limpets"))
+        for item in ("int_multidronecontrol_mining_size3_class3", "int_multidronecontrol_operations_size3_class4"):
+            self.assertEqual(em.limpets({"Modules": [{"Item": item}]}, 4)["state"], "bad")
+
     def test_rats_card_only_when_stranded(self):
         helpn = {"state": "bad", "text": "-", "carrier_ly": 640.0}
         out = em.build(_ship(), LIVE, _fs(1), LO, [], {}, helpn, "DEMO", 12.5)

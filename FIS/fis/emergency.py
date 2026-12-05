@@ -57,27 +57,44 @@ def _items(lo: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [m for m in (lo or {}).get("Modules") or [] if m.get("Item")]
 
 
-def afmu(lo: Dict[str, Any]) -> Dict[str, Any]:
-    """The auto field-maintenance unit: present, on, health, ammunition."""
+REFILL = "module repair"          # the journal's name for the AFM Refill synthesis
+MULTI_REPAIR = ("multidronecontrol_rescue", "multidronecontrol_universal")   # multi-limpet with repair
+
+
+def afmu(lo: Dict[str, Any], rows: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """The auto field-maintenance unit: present, on, health, ammunition.
+    The game's Loadout names no ammunition for an AFMU (test list 05.12.): then
+    it is unknown, not empty - "ok" when a refill can be synthesised now
+    (rows: synth_rows), else "open"."""
     ms = [m for m in _items(lo) if "int_repairer" in m["Item"].lower()]
     if not ms:
         return {"state": "bad", "text": "no AFMU fitted", "have": False}
     m = ms[0]
-    ammo = (m.get("AmmoInClip") or 0) + (m.get("AmmoInHopper") or 0)
     on = m.get("On", True)
-    ok = on and ammo > 0 and (m.get("Health") or 0) > 0
-    return {"state": "ok" if ok else "bad", "have": True, "on": on, "ammo": ammo,
-            "health": m.get("Health"),
-            "text": "AFMU %s, ammo %d, health %.0f %%" % ("on" if on else "OFF", ammo, 100 * (m.get("Health") or 0))}
+    works = on and (m.get("Health") or 0) > 0
+    out = {"have": True, "on": on, "health": m.get("Health")}
+    if "AmmoInClip" not in m and "AmmoInHopper" not in m:
+        refill = sum(int(r.get("can") or 0) for r in rows or [] if r["name"].lower().startswith(REFILL))
+        text = "AFMU %s, health %.0f %%, ammo not in the journal" % (
+            "on" if on else "OFF", 100 * (m.get("Health") or 0))
+        if refill:
+            text += " · AFMU refill by synthesis ×%d" % refill
+        return dict(out, ammo=None, state="bad" if not works else "ok" if refill else "open", text=text)
+    ammo = (m.get("AmmoInClip") or 0) + (m.get("AmmoInHopper") or 0)
+    return dict(out, ammo=ammo, state="ok" if works and ammo > 0 else "bad",
+                text="AFMU %s, ammo %d, health %.0f %%" % ("on" if on else "OFF", ammo, 100 * (m.get("Health") or 0)))
 
 
 def limpets(lo: Dict[str, Any], n_limpets: Optional[int]) -> Dict[str, Any]:
-    """Repair limpet controller and the limpets in the hold."""
-    ctl = any("dronecontrol_repair" in m["Item"].lower() for m in _items(lo))
+    """Repair limpet controller - or a multi-limpet controller with repair
+    (rescue, universal; test list 05.12.) - and the limpets in the hold."""
+    items = [m["Item"].lower() for m in _items(lo)]
     n = int(n_limpets or 0)
-    if not ctl:
-        return {"state": "bad", "text": "no repair limpet controller (%d limpets)" % n}
-    return {"state": "ok" if n else "bad", "text": "repair controller fitted, %d limpets" % n}
+    if any("dronecontrol_repair" in it for it in items):
+        return {"state": "ok" if n else "bad", "text": "repair controller fitted, %d limpets" % n}
+    if any(k in it for it in items for k in MULTI_REPAIR):
+        return {"state": "ok" if n else "bad", "text": "multi-limpet controller (repair) fitted, %d limpets" % n}
+    return {"state": "bad", "text": "no repair limpet controller (%d limpets)" % n}
 
 
 def synth_rows(recipes: List[Dict[str, Any]], have: Dict[str, int]) -> List[Dict[str, Any]]:
@@ -216,7 +233,7 @@ def build(ship: Dict[str, Any], live: Dict[str, Any], fs: Dict[str, Any], lo: Di
     stranded = fs.get("jumps_left") == 0 and not fs.get("near")
     act = _active(ship, fs, lo, stranded)
     rows = synth_rows(recipes, have)
-    answers = dict(_fuel_checks(fs), afmu=afmu(lo), help=helpn,
+    answers = dict(_fuel_checks(fs), afmu=afmu(lo, rows), help=helpn,
                    limpets=limpets(lo, ((ship.get("logistics") or {}).get("limpets"))))
     lists = []
     for key in LISTS:
