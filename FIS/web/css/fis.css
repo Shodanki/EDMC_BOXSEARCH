@@ -752,6 +752,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .sh-unhide { margin-top: 4px; color: var(--cyan); }
 .sh-sold { margin-top: 4px; color: var(--cyan); }
 .hop-row { padding: 2px 0; overflow-wrap: anywhere; }
+.hop-why { padding-left: 22px; }          /* LN3 (5.2.0): the reason under a hop */
 .hop-copy { padding: 0 6px; margin-right: 2px; }
 /* SG4 (5.2.0): QRH emergency checklists - marked only while the emergency lasts */
 .kc-tabs button.qrh-on { color: var(--red); border-color: var(--red); }

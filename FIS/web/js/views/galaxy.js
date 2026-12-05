@@ -17,7 +17,7 @@
 import { getJSON } from "../api.js";
 import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { oneWayText } from "./briefing.js";
+import { oneWayText, hopReason } from "./briefing.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
@@ -524,9 +524,13 @@ function hopFrame() {
   const rows = (hop.rows || []).map((h) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(h.name, btn) });
-    return el("div", { class: "hop-row" }, btn, el("span", { class: h.level === "known" ? "" : "c-green", text: " " + h.name }),
+    const why = hopReason(h);                               // LN3 (5.2.0): the value and its reason
+    return el("div", { class: "hop-row" + (h.dead_end ? " c-dim" : "") }, btn,
+      el("span", { class: h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green", text: " " + h.name }),
       el("span", { class: "c-dim", text: " · " + (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly · " + t(HOP_LEVEL[h.level] || h.level)
-        + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "") }));
+        + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "")
+        + (hop.fuel && h.scoop ? " · " + t("scoopable") : "") }),
+      ...(why ? [el("div", { class: "hop-why c-dim small", text: why })] : []));
   });
   const box = (hop.boxels || []).map((b) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the search prefix - the map lists every system of this boxel"),
@@ -561,7 +565,7 @@ function hopFrame() {
     ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
     ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
-    el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, best chance of a find first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump; ~ = position estimated from the name.") }),
+    el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.") }),
   ]);
 }
 

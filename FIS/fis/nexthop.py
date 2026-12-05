@@ -36,7 +36,7 @@ sends nothing to the game.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from . import wayfind
 
@@ -68,8 +68,11 @@ def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
     return list(best.values())
 
 
-def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT) -> Dict[str, Any]:
-    """{from, range_ly, rows: [{name, ly, level, approx, odds}], total, why}."""
+def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Optional[float] = None
+                  ) -> Dict[str, Any]:
+    """{from, range_ly, rows: [{name, ly, level, approx, odds, star_class,
+    value, gain, dead_end, scoop}], total, value, best, why}. since: the
+    "exist" reset mark of LEARNING STATUS (LN1), for the hop values (LN3)."""
     from .learn import target_odds
     from .model import Q_ESTIMATE, info_level
     cur = (live or {}).get("system") or {}
@@ -80,19 +83,80 @@ def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT) -> Dict[str
         out["why"] = "no position" if not pos else "no range" if rng <= 0 else "no database"
         return out
     regions = db.shell_regions()
-    rows, near = [], _near(db, pos, rng)
+    wide = _near(db, pos, 2 * rng)            # LN3: the hops' onward systems too
+    rows, near = [], [r for r in wide if all(abs(a - b) <= rng for a, b in zip(pos, (r["x"], r["y"], r["z"])))]
     for r in near:
         ly = math.dist(pos, (r["x"], r["y"], r["z"]))
         if ly < 0.05 or ly > rng or r.get("visited") or (cur.get("name") or "").lower() == str(r["name"]).lower():
             continue
         level = info_level(r, regions)[0]
         rows.append({"name": r["name"], "ly": round(ly, 2), "level": level,
-                     "approx": (r.get("quality") or 0) <= Q_ESTIMATE,
-                     "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"])})
-    rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), LEVEL_RANK.get(h["level"], 9), h["ly"]))
-    out.update(rows=rows[:limit], total=len(rows), boxels=_boxels(db, pos, rng, near))
+                     "approx": (r.get("quality") or 0) <= Q_ESTIMATE, "star_class": r.get("star_class") or None,
+                     "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"]),
+                     "_pos": (r["x"], r["y"], r["z"]), "_rank": LEVEL_RANK.get(level, 9)})
+    rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), h["_rank"], h["ly"]))
     _fuel_stop(db, live or {}, out)
+    done = _done(db)
+    out["value"] = _value(db, rows, pos, rng, wide, done, out, cur, since)
+    for h in rows:
+        h.pop("_pos", None)
+        h.pop("_rank", None)
+    out.update(rows=rows[:limit], total=len(rows), boxels=_boxels(db, pos, rng, near, done))
+    out["best"] = _best(rows)
     return out
+
+
+def _value(db: Any, rows: List[Dict[str, Any]], pos: List[float], rng: float, wide: List[Dict[str, Any]],
+           done: set, out: Dict[str, Any], cur: Dict[str, Any], since: Optional[float]) -> Optional[Dict[str, Any]]:
+    """LN3: value and sort the hops (hopvalue.rank); None when it cannot."""
+    from . import hopvalue
+    from .learn import exist_model
+    from .model import plugin
+    p = plugin()
+    try:
+        model = exist_model(db, since)
+        ds = getattr(p, "deepspace", None)
+        rm = getattr(p, "regionmap", None)
+        return hopvalue.rank(rows, pg=getattr(p, "procgen", None), model=model,
+                             region_of=rm.find_region if rm else None, here=pos, rng=rng,
+                             panel=hopvalue.panel_range(model, wayfind.PANEL_LY), wide=wide, done=done,
+                             sw=hopvalue.sweeps(db), fuel_level=(out.get("fuel") or {}).get("level"),
+                             scoopable=getattr(ds, "is_scoopable", None), cur_name=str(cur.get("name") or ""))
+    except Exception:                    # never lose the list over the values
+        return None
+
+
+_BEST: Dict[str, Any] = {"key": None, "t": 0.0, "out": None}
+BEST_TTL_S = 10.0
+
+
+def best_for_wayfinder(db: Any, live: Dict[str, Any], since: Optional[float] = None,
+                       now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """LN3: the best hop for the search for the BRIEFING's WAYFINDER row -
+    worked out at most every BEST_TTL_S for the same place and reach (the
+    BRIEFING asks often)."""
+    import time
+    now = time.time() if now is None else now
+    cur = (live or {}).get("system") or {}
+    key = repr((id(db), cur.get("pos"), _range(live or {}), (live or {}).get("unrouted"), since))
+    if _BEST["key"] == key and now - _BEST["t"] < BEST_TTL_S:
+        return _BEST["out"]
+    out = build_nexthop(db, live, since=since).get("best")
+    _BEST.update(key=key, t=now, out=out)
+    return out
+
+
+def _best(rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """LN3: the best hop for the search, for WAYFINDER - with its reason."""
+    h = rows[0] if rows else None
+    if h is None or h.get("value") is None or h.get("dead_end"):
+        return None
+    return {k: h.get(k) for k in ("name", "ly", "approx", "value", "gain", "odds", "scoop", "star_class")}
+
+
+def _done(db: Any) -> set:
+    """The boxels whose survey is complete (plugin table boxels)."""
+    return {r["key"] for r in db.query("SELECT key FROM boxels WHERE complete=1")} if db.has_table("boxels") else set()
 
 
 def _fuel_stop(db: Any, live: Dict[str, Any], out: Dict[str, Any]) -> None:
@@ -108,7 +172,8 @@ def _fuel_stop(db: Any, live: Dict[str, Any], out: Dict[str, Any]) -> None:
         out["fuel"] = {k: fs.get(k) for k in ("level", "jumps_left", "reach_ly", "near", "est")}
 
 
-def _boxels(db: Any, pos: List[float], rng: float, near: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+def _boxels(db: Any, pos: List[float], rng: float, near: List[Dict[str, Any]], done: set
+            ) -> List[Dict[str, Any]]:
     """The boxels within reach whose survey is not complete, with the search
     prefix for the galaxy map (see the module text). Empty without procgen."""
     from .model import plugin
@@ -120,7 +185,6 @@ def _boxels(db: Any, pos: List[float], rng: float, near: List[Dict[str, Any]]) -
         pn = pg.parse_name(r.get("name") or "")
         if pn is not None:
             known[pn.boxel_key] = known.get(pn.boxel_key, 0) + 1
-    done = {r["key"] for r in db.query("SELECT key FROM boxels WHERE complete=1")} if db.has_table("boxels") else set()
     out: List[Dict[str, Any]] = []
     for mc in BOXEL_MCS:
         cand = []

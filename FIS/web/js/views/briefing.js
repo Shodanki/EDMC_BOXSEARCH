@@ -379,8 +379,29 @@ function wayfinderRow(w) {
       ? t("select in NAV panel: {n} ({d} ly) - the goal", v)
       : t("select in NAV panel: {n} ({d} ly), {h} hops to {g}", v) }));
   }
+  if (w.best) {                                         // LN3 (5.2.0): the best hop for the search
+    const b = w.best;
+    parts.push(el("div", { class: "c-green", text: t("best for the search: {n} ({d} ly)",
+      { n: b.name, d: (b.approx ? "~" : "") + fmt(b.ly, 1) }) + " · " + hopReason(b, { alone: true }) }));
+  }
   if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
   return row("WAYFINDER", el("div", { title: t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
+}
+// LN3 (5.2.0): why a hop is worth it - "+3 unswept boxels in panel range,
+// together ~22 % find": the chance of at least one find there (the hop's own
+// body odds and the boxels newly inside the NAV panel's range together);
+// opts.alone: also the chance when no boxel comes in (WAYFINDER's line)
+export function hopReason(h, opts = {}) {
+  const parts = [];
+  const g = h.gain || {};
+  const p = h.value != null ? Math.round(100 * h.value) : null;
+  if (g.boxels) {
+    parts.push(t(g.boxels === 1 ? "+1 unswept boxel in panel range" : "+{b} unswept boxels in panel range",
+      { b: g.boxels }) + (g.n ? "" : " " + t("(assumed)")));
+    if (p != null) parts.push(t("together ~{p} % find", { p }));
+  } else if (p != null && opts.alone) parts.push(t("~{p} % find", { p }));
+  if (h.dead_end) parts.push(t("no onward system known - only back"));
+  return parts.join(", ");
 }
 // WF2 (5.2.0): the NAV panel as an existence oracle - select every system the
 // panel lists once, then "Panel checked": the plugin rules out the own probe

@@ -1537,7 +1537,20 @@ class Handler(BaseHTTPRequestHandler):
         out["carriers_where"] = "target" if out.get("target") else "here"
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0)
         out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
+        out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         return self._json(out)
+
+    def _wayfinder_best(self, wf: Optional[Dict[str, Any]], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """LN3: WAYFINDER gets the best hop for the search (NEXT HOP's head),
+        as a copy - wayfind keeps its own cache."""
+        if not wf or not wf.get("active"):
+            return wf
+        from . import nexthop
+        try:
+            best = nexthop.best_for_wayfinder(self.app.db, live, self.app._learn_marks().get("exist"))
+        except Exception:
+            best = None
+        return dict(wf, best=best)
 
     def _bio_briefing(self, b: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """BZ2: suited for valuable bio - for the jump target; None on trouble."""
@@ -1675,7 +1688,7 @@ class Handler(BaseHTTPRequestHandler):
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
         live = self.app.live_state()
-        out = nexthop.build_nexthop(self.app.db, live)
+        out = nexthop.build_nexthop(self.app.db, live, since=self.app._learn_marks().get("exist"))   # LN3
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY
         return self._json(out)
 
