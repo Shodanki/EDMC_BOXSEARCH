@@ -401,6 +401,9 @@ export function hopReason(h, opts = {}) {
     if (p != null) parts.push(t("together ~{p} % find", { p }));
   } else if (p != null && opts.alone) parts.push(t("~{p} % find", { p }));
   if (h.dead_end) parts.push(t("no onward system known - only back"));
+  // WF4: an own permit mark - the galaxy map shows it locked
+  if (h.beyond_panel) parts.push(t("map shows permit (own mark) - beyond the NAV panel, cannot be plotted"));
+  else if (h.permit_mark) parts.push(t("map shows permit (own mark) - select it in the NAV panel"));
   return parts.join(", ");
 }
 // WF2 (5.2.0): the NAV panel as an existence oracle - select every system the

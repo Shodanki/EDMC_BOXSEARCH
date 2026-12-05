@@ -40,6 +40,7 @@ from .sysroute import (bodies_from_rows, calibrate_from_journal, calibrate_work_
 from .state import CFG, ST, cfg_bool, cfg_str, get_masscodes, logger
 from . import maintenance
 from . import panel
+from . import permitmarks
 from . import planning
 from . import probewin
 from . import routewin
@@ -789,7 +790,7 @@ def _resort_queues() -> None:
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
     ST.flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
-    boxelplan.order_probes(ST.probe)
+    boxelplan.order_probes(ST.probe, marked=permitmarks.marked)    # WF4: own permit marks last
 
 
 def _prune_queues() -> None:

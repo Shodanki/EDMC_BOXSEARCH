@@ -109,6 +109,8 @@ The rules were last checked on 05.12.2026, against EDMC 6.1.2 and the pre-releas
   * the database;
   * `fis.ini`;
   * `favourites.json`, `lost_hidden.json` and `vehicle_tanks.json`;
+  * `learn_reset.json`, `market_means.json`, `jump_plan.json`, `fis_calls.json`, `panel_sweep.json`,
+    `wayfinder_mode.json` and `permit_marks.json` (all in `FIS/`, written only by the FIS);
   * the saved carrier data.
 
 ## 8. Compliance and security audit

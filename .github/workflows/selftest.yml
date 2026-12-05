@@ -113,6 +113,8 @@ jobs:
         run: python tests/wayfinder_live.py
       - name: WAYFINDER switch - only in the FIS, off by default, per commander; manual off and auto-off at the goal (WF3, 5.2.0)
         run: python tests/wayfinder_mode.py
+      - name: own permit marks - a system or its sector, undo, probes last, the WAYFINDER hint, the report text (WF4, 5.2.0)
+        run: python tests/permit_marks.py
       - name: NAV panel sweep - a selection proves a system, unselected whole boxels inside the range are absent (WF2, 5.2.0)
         run: python tests/panel_sweep.py
       - name: learnt existence model - slot tests, not-there, sweeps, EDSM per mass code and region; replay of a sweep (LN1, 5.2.0)

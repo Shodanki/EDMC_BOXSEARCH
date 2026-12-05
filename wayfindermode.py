@@ -174,11 +174,12 @@ def on_event(ev: str, entry: Dict[str, Any], db: Any, now: Optional[float] = Non
     return True
 
 
-def state_lines(blocked: bool, panel_ly: float, now: Optional[float] = None) -> list:
+def state_lines(blocked: bool, panel_ly: float, now: Optional[float] = None, marked: bool = False) -> list:
     """The overlay's WAYFINDER state line (lowest priority in the state block):
     on - goal and panel range; just off at the goal - the note; off where the
     galaxy map seems blocked - the hint, once per region for HINT_S (a
-    plotted route ends the region). [] otherwise. No blinking."""
+    plotted route ends the region; marked: here or the target carries an
+    own permit mark, WF4). [] otherwise. No blinking."""
     if __package__:
         from .overlay import COL
     else:                                  # pragma: no cover - the FIS never draws it
@@ -195,5 +196,6 @@ def state_lines(blocked: bool, panel_ly: float, now: Optional[float] = None) -> 
     if blocked and not MODE.hint_ts:
         MODE.hint_ts = now
     if blocked and now - MODE.hint_ts <= HINT_S:
-        return [("galaxy map blocked here? WAYFINDER: FIS > GALAXY", COL["dim"])]
+        return [("permit mark here - WAYFINDER: FIS > GALAXY" if marked
+                 else "galaxy map blocked here? WAYFINDER: FIS > GALAXY", COL["dim"])]
     return []

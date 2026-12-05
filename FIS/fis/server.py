@@ -94,6 +94,7 @@ class App:
         # WF3: the WAYFINDER switch for the plugin (FIS-owned file next to fis.ini, per commander)
         self.wayfinder_path = os.path.join(os.path.dirname(cfg.ini_path), "wayfinder_mode.json")
         self._wayfinder_lock = threading.Lock()
+        self.permit_path = os.path.join(os.path.dirname(cfg.ini_path), "permit_marks.json")   # WF4
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -164,6 +165,19 @@ class App:
         s = self.live.snapshot()
         s["wayfinder"] = self.wayfinder(s)
         return s
+
+    def permit_marked(self) -> Any:
+        """WF4: marked(name, id64) for the own permit marks, or None (no
+        plugin module, or no marks)."""
+        from .model import plugin
+        pm = getattr(plugin(), "permitmarks", None)
+        if pm is None:
+            return None
+        try:
+            idx = pm.index(self.permit_path)
+        except Exception:
+            return None
+        return idx.match if idx.n else None
 
     def wayfinder(self, live: Dict[str, Any]) -> Dict[str, Any]:
         """WF3: the effective WAYFINDER state of the logged-in commander."""
@@ -1066,6 +1080,54 @@ class Handler(BaseHTTPRequestHandler):
         out["panel_sweep"] = panelsweep.build(live, self.app.db)
         return self._json(out)
 
+    def _get_permit_marks(self, qs: Dict[str, Any]) -> None:
+        """WF4: the own permit marks and their text for a bug report."""
+        from .model import plugin
+        pm = getattr(plugin(), "permitmarks", None)
+        marks = pm.read(self.app.permit_path) if pm else []
+        return self._json({"marks": marks, "text": pm.export_text(marks) if pm and marks else ""})
+
+    def _post_permit_marks(self, raw: bytes = b"") -> None:
+        """
+        WF4, POST /api/permitmarks {"action": "add", "scope": "system" |
+        "sector", "name", "id64", "pos"} or {"action": "remove", "name",
+        "id64"}: the commander's own mark "the galaxy map shows permit here"
+        (FIS/permit_marks.json). A real permit (EDDiscovery) is not marked.
+        The FIS page only; with LAN the token.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        from .model import plugin
+        pm = getattr(plugin(), "permitmarks", None)
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "bad request")
+        if pm is None or not isinstance(body, dict):
+            return self._error(400, "bad request")
+        name, id64 = str(body.get("name") or "")[:80], body.get("id64")
+        try:
+            id64 = int(id64) if id64 is not None else None
+        except (TypeError, ValueError):
+            id64 = None
+        try:
+            with self.app._wayfinder_lock:
+                if body.get("action") == "remove":
+                    pm.remove(self.app.permit_path, name, id64)
+                elif body.get("action") == "add":
+                    edd = self.app.edd_stars()
+                    if id64 is not None and edd and id64 in edd.permits():
+                        return self._error(409, "a real permit (EDDiscovery) - not an own mark")
+                    pm.add(self.app.permit_path, str(body.get("scope") or ""), name, id64, body.get("pos"))
+                else:
+                    return self._error(400, "action: add or remove")
+        except ValueError as e:
+            return self._error(400, "mark: %s" % e)
+        except OSError:
+            return self._error(500, "could not write the marks")
+        return self._get_permit_marks({})
+
     def _post_wayfinder(self, raw: bytes = b"") -> None:
         """
         WF3, POST /api/wayfinder {"action": "on", "goal": {kind, name, id64,
@@ -1602,7 +1664,8 @@ class Handler(BaseHTTPRequestHandler):
             return wf
         from . import nexthop
         try:
-            best = nexthop.best_for_wayfinder(self.app.db, live, self.app._learn_marks().get("exist"))
+            best = nexthop.best_for_wayfinder(self.app.db, live, self.app._learn_marks().get("exist"),
+                                              marked=self.app.permit_marked())
         except Exception:
             best = None
         return dict(wf, best=best)
@@ -1748,7 +1811,8 @@ class Handler(BaseHTTPRequestHandler):
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
         live = self.app.live_state()
-        out = nexthop.build_nexthop(self.app.db, live, since=self.app._learn_marks().get("exist"))   # LN3
+        out = nexthop.build_nexthop(self.app.db, live, since=self.app._learn_marks().get("exist"),   # LN3
+                                    marked=self.app.permit_marked())                             # WF4
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY
         return self._json(out)
 
@@ -2142,6 +2206,7 @@ _POST_ROUTES = {
     "/api/learning/reset": Handler._post_learning_reset,
     "/api/panelsweep/close": Handler._post_panel_sweep,
     "/api/wayfinder": Handler._post_wayfinder,
+    "/api/permitmarks": Handler._post_permit_marks,
     "/api/settings": Handler._post_settings,
 }
 # bodies larger than 4 KiB: only a Spansh route to import
@@ -2181,6 +2246,7 @@ _GET_ROUTES = {
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
+    "/api/permitmarks": Handler._get_permit_marks,
     "/api/biotarget": Handler._get_biotarget,
     "/api/survey/export": Handler._get_survey_export,
     "/api/survey": Handler._get_survey,

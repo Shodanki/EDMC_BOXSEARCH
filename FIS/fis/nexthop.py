@@ -68,11 +68,12 @@ def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
     return list(best.values())
 
 
-def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Optional[float] = None
-                  ) -> Dict[str, Any]:
+def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Optional[float] = None,
+                  marked: Any = None) -> Dict[str, Any]:
     """{from, range_ly, rows: [{name, ly, level, approx, odds, star_class,
-    value, gain, dead_end, scoop}], total, value, best, why}. since: the
-    "exist" reset mark of LEARNING STATUS (LN1), for the hop values (LN3)."""
+    value, gain, dead_end, scoop, permit_mark, beyond_panel}], total, value,
+    best, why}. since: the "exist" reset mark of LEARNING STATUS (LN1), for
+    the hop values (LN3); marked: own permit marks (WF4)."""
     from .learn import target_odds
     from .model import Q_ESTIMATE, info_level
     cur = (live or {}).get("system") or {}
@@ -97,7 +98,7 @@ def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Opti
     rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), h["_rank"], h["ly"]))
     _fuel_stop(db, live or {}, out)
     done = _done(db)
-    out["value"] = _value(db, rows, pos, rng, wide, done, out, cur, since)
+    out["value"] = _value(db, rows, pos, rng, wide, done, out, cur, since, marked)
     for h in rows:
         h.pop("_pos", None)
         h.pop("_rank", None)
@@ -107,7 +108,8 @@ def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Opti
 
 
 def _value(db: Any, rows: List[Dict[str, Any]], pos: List[float], rng: float, wide: List[Dict[str, Any]],
-           done: set, out: Dict[str, Any], cur: Dict[str, Any], since: Optional[float]) -> Optional[Dict[str, Any]]:
+           done: set, out: Dict[str, Any], cur: Dict[str, Any], since: Optional[float],
+           marked: Any = None) -> Optional[Dict[str, Any]]:
     """LN3: value and sort the hops (hopvalue.rank); None when it cannot."""
     from . import hopvalue
     from .learn import exist_model
@@ -121,7 +123,8 @@ def _value(db: Any, rows: List[Dict[str, Any]], pos: List[float], rng: float, wi
                              region_of=rm.find_region if rm else None, here=pos, rng=rng,
                              panel=hopvalue.panel_range(model, wayfind.PANEL_LY), wide=wide, done=done,
                              sw=hopvalue.sweeps(db), fuel_level=(out.get("fuel") or {}).get("level"),
-                             scoopable=getattr(ds, "is_scoopable", None), cur_name=str(cur.get("name") or ""))
+                             scoopable=getattr(ds, "is_scoopable", None), cur_name=str(cur.get("name") or ""),
+                             marked=marked)
     except Exception:                    # never lose the list over the values
         return None
 
@@ -131,7 +134,7 @@ BEST_TTL_S = 10.0
 
 
 def best_for_wayfinder(db: Any, live: Dict[str, Any], since: Optional[float] = None,
-                       now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+                       now: Optional[float] = None, marked: Any = None) -> Optional[Dict[str, Any]]:
     """LN3: the best hop for the search for the BRIEFING's WAYFINDER row -
     worked out at most every BEST_TTL_S for the same place and reach (the
     BRIEFING asks often)."""
@@ -141,7 +144,7 @@ def best_for_wayfinder(db: Any, live: Dict[str, Any], since: Optional[float] = N
     key = repr((id(db), cur.get("pos"), _range(live or {}), (live or {}).get("unrouted"), since))
     if _BEST["key"] == key and now - _BEST["t"] < BEST_TTL_S:
         return _BEST["out"]
-    out = build_nexthop(db, live, since=since).get("best")
+    out = build_nexthop(db, live, since=since, marked=marked).get("best")
     _BEST.update(key=key, t=now, out=out)
     return out
 
@@ -149,9 +152,10 @@ def best_for_wayfinder(db: Any, live: Dict[str, Any], since: Optional[float] = N
 def _best(rows: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """LN3: the best hop for the search, for WAYFINDER - with its reason."""
     h = rows[0] if rows else None
-    if h is None or h.get("value") is None or h.get("dead_end"):
+    if h is None or h.get("value") is None or h.get("dead_end") or h.get("beyond_panel"):
         return None
-    return {k: h.get(k) for k in ("name", "ly", "approx", "value", "gain", "odds", "scoop", "star_class")}
+    keys = ("name", "ly", "approx", "value", "gain", "odds", "scoop", "star_class", "permit_mark")
+    return {k: h.get(k) for k in keys}
 
 
 def _done(db: Any) -> set:

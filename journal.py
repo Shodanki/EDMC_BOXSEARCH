@@ -28,6 +28,7 @@ from . import fuelguard
 from . import wayfinderlive
 from . import wayfindermode
 from . import panelsweep
+from . import permitmarks
 from . import oneway
 from . import miningstat
 from . import overlay
@@ -394,6 +395,7 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
     eddcheck.check_target(entry)         # FX4: EDD by id64 before the jump
     wayfinderlive.on_target(entry, _wayfinder_brief)    # WAYFINDER: rate the panel selection
     panelsweep.note_target(entry)        # WF2: a selected system exists - stored when unknown
+    permitmarks.note_target(entry)       # WF4: the hint where the target carries an own permit mark
     t = survey.current_probe()
     if t and nm == t.name:
         panel._set_status("confirmed: %s" % nm)
@@ -824,7 +826,8 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
         if not lines and ov.enabled and cfg_bool(CFG["overlay_state"], True):
             lines = shipstate.reminder_lines(entry.get("Flags"), _VEHICLE.kind)
         if not lines and ov.enabled:                 # WF3: WAYFINDER on / goal reached / hint
-            lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked, panelsweep.panel_ly())
+            mark = permitmarks.here_or_target(ST.cur_system, ST.cur_id64)     # WF4
+            lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked or mark, panelsweep.panel_ly(), marked=mark)
         rebuy = _REBUY.lines(entry)                  # always fed: Balance is live
         if not lines and ov.enabled and cfg_bool(CFG["overlay_rebuy"], False):
             lines = rebuy

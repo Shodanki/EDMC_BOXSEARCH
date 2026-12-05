@@ -174,13 +174,16 @@ def _onward(pos: Sequence[float], rng: float, rows: Sequence[Dict[str, Any]], sk
 
 def rank(rows: List[Dict[str, Any]], *, pg: Any, model: Any, region_of: Any, here: Sequence[float],
          rng: float, panel: float, wide: Sequence[Dict[str, Any]], done: set, sw: List[Dict[str, Any]],
-         fuel_level: Optional[str] = None, scoopable: Any = None, cur_name: str = "") -> Dict[str, Any]:
+         fuel_level: Optional[str] = None, scoopable: Any = None, cur_name: str = "",
+         marked: Any = None) -> Dict[str, Any]:
     """
     Value the hops (rows with name, ly, odds and the private "_pos") and sort
     them in place: dead ends last, at low fuel the scoopable first, then by
     value, information level and distance as before. Returns
     {panel_ly, valued, learnt} for the list's head line; without the
     procgen module or the model the rows keep their order (value None).
+    WF4: marked(name, id64) - own permit marks; a marked hop beyond the NAV
+    panel cannot be plotted (the galaxy map shows it locked): last of all.
     """
     reach = panel - MARGIN_LY
     info = {"panel_ly": round(panel, 1), "valued": 0, "learnt": model is not None}
@@ -204,7 +207,10 @@ def rank(rows: List[Dict[str, Any]], *, pg: Any, model: Any, region_of: Any, her
         sc = scoopable(h.get("star_class")) if scoopable and h.get("star_class") else None
         h["scoop"] = sc
         h["_fuel"] = fuel_first and not sc
-    rows.sort(key=lambda h: (h["dead_end"], h["_fuel"], -(h["value"] if h["value"] is not None else -1.0),
+        h["permit_mark"] = marked(h.get("name"), h.get("id64")) if marked else None
+        h["beyond_panel"] = bool(h["permit_mark"]) and float(h.get("ly") or 0) > panel
+    rows.sort(key=lambda h: (h["beyond_panel"], h["dead_end"], h["_fuel"],
+                             -(h["value"] if h["value"] is not None else -1.0),
                              -((h.get("odds") or {}).get("p") or 0), h.get("_rank", 9), h["ly"]))
     for h in rows:
         h.pop("_fuel", None)

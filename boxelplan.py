@@ -34,7 +34,7 @@ The commander checks a candidate in the galaxy map search:
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 if __package__:     # inside the plugin package (EDMC)
     from .procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
@@ -42,12 +42,14 @@ if __package__:     # inside the plugin package (EDMC)
                           boxel_size, boxel_prefix, boxels_in_sphere,
                           ha_regions_near, id64_of_slot, make_name, parse_name)
     from .sysdb import SystemDB
+    from . import permitmarks
 else:               # on its own: the FIS, plain imports
     from procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
                          boxel_key_of, boxel_labels,
                          boxel_size, boxel_prefix, boxels_in_sphere,
                          ha_regions_near, id64_of_slot, make_name, parse_name)
     from sysdb import SystemDB
+    import permitmarks  # type: ignore
 
 K_NEW = "new"
 K_GAP = "gap"
@@ -528,7 +530,7 @@ def _queues(targets: List[Target], boxel_score: Dict[str, float],
     probe = [t for t in targets if t.kind in PROBE_KINDS]
     for t in probe:
         t.score = boxel_score.get(t.boxel_key or "", 0.0)
-    order_probes(probe, mc_factor)
+    order_probes(probe, mc_factor, permitmarks.marked)      # WF4: own permit marks last
     check = [t for t in targets if t.kind == K_CHECK]
     return flight, probe, check
 
@@ -545,7 +547,8 @@ def boxel_finds(probe: Sequence[Target]) -> Dict[str, float]:
     return {k: 1.0 - v for k, v in miss.items()}
 
 
-def order_probes(probe: List[Target], mc_factor: Optional[Dict[int, float]] = None) -> List[Target]:
+def order_probes(probe: List[Target], mc_factor: Optional[Dict[int, float]] = None,
+                 marked: Optional[Callable[..., Any]] = None) -> List[Target]:
     """
     Sort the probe queue in place by distance per expected find, boxel by
     boxel (one galaxy map search shows the whole boxel, so working boxel by
@@ -557,6 +560,10 @@ def order_probes(probe: List[Target], mc_factor: Optional[Dict[int, float]] = No
     score is the boxel's neighbourhood score (ProspectMap, calibrated), the
     distance the nearest candidate's from the commander (dist_origin) - so
     after every jump the same call orders the queue from the new place.
+
+    WF4: marked(name, id64) - the commander's own permit marks - puts the
+    probes the galaxy map shows as permit-locked last: a probe is a galaxy
+    map search, and there it finds nothing (the NAV panel sweep does).
     """
     rank: Dict[str, float] = {}
     for t in probe:
@@ -574,7 +581,8 @@ def order_probes(probe: List[Target], mc_factor: Optional[Dict[int, float]] = No
 
     # a boxel twice as far but three times as likely wins; at the same cost
     # (both where you are) the likelier first
-    probe.sort(key=lambda t: (cost(t), -finds.get(t.boxel_key or t.name, 0.0), t.boxel_key or "",
+    blocked = {t.name for t in probe if marked(t.name, t.id64)} if marked else set()
+    probe.sort(key=lambda t: (t.name in blocked, cost(t), -finds.get(t.boxel_key or t.name, 0.0), t.boxel_key or "",
                               t.n2 if t.n2 is not None else 0))
     return probe
 

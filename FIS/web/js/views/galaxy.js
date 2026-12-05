@@ -258,6 +258,7 @@ export async function update(ctx, reason) {
   try { data = await getJSON("/api/galaxy?" + qs.toString()); } catch (e) { data = null; }
   try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
   try { way = await getJSON("/api/wayfinder"); } catch (e) { way = null; }      // WF3
+  try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
   if (data && g3) g3.setData(data, on);
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
@@ -368,6 +369,12 @@ function draw() {
       g.fillStyle = s.u ? C.violet : s.v ? (s.f ? C.green : alpha("green", .6)) : alpha("dim", .45);
       const r = s.v ? 2.2 : 1.3;
       g.fillRect(sx - r, sy - r, r * 2, r * 2);
+      if (permitMark(s.n, s.id)) {                // WF4: own permit mark - an amber box with a slash
+        const q = r + 3;
+        g.strokeStyle = alpha("amber", .85); g.lineWidth = 1;
+        g.strokeRect(sx - q + .5, sy - q + .5, 2 * q - 1, 2 * q - 1);
+        g.beginPath(); g.moveTo(sx - q, sy + q); g.lineTo(sx + q, sy - q); g.stroke();
+      }
       picks.push({ sx, sy, kind: "system", s, id: s.id });
     }
   }
@@ -535,6 +542,70 @@ async function setWayfinder(body, btn, msg) {
     btn.disabled = false;
   }
 }
+// WF4 (user 05.12.): the commander's own permit marks - "the galaxy map shows
+// permit here" for a system or its whole sector, kept apart from real permits
+// (EDDiscovery); shading on the map, NEXT HOP and the probes respect them
+let pm = { marks: [], text: "" }, pmIdx = { ids: new Set(), names: new Set(), sectors: new Set() };
+const SECTOR_RE = /^(.*\S) [A-Za-z]{2}-[A-Za-z] [a-hA-H](?:\d+-)?\d+$/;
+function sectorOf(n) { const m = SECTOR_RE.exec(String(n || "")); return m ? m[1] : null; }
+function setMarks(got) {
+  pm = got && Array.isArray(got.marks) ? got : { marks: [], text: "" };
+  pmIdx = { ids: new Set(), names: new Set(), sectors: new Set() };
+  for (const m of pm.marks) {
+    if (m.scope === "sector" && m.sector) pmIdx.sectors.add(m.sector.toLowerCase());
+    else { pmIdx.names.add(String(m.name).toLowerCase()); if (m.id64) pmIdx.ids.add(String(m.id64)); }
+  }
+}
+function permitMark(name, id) {
+  if (!pm.marks.length) return null;
+  if ((id && pmIdx.ids.has(String(id))) || pmIdx.names.has(String(name || "").toLowerCase())) return "system";
+  const s = sectorOf(name);
+  return s && pmIdx.sectors.has(s.toLowerCase()) ? "sector" : null;
+}
+async function setMark(body, btn, msg) {
+  btn.disabled = true;
+  try {
+    setMarks(await postJSON("/api/permitmarks", body));
+    try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+    draw(); renderSide();
+  } catch (e) {
+    msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+    btn.disabled = false;
+  }
+}
+function permitParts(msg) {
+  const f = focus && focus.name && focus.name !== "?" ? focus : meFocus();
+  const out = [el("div", { class: "gal-sub c-dim", text: t("OWN PERMIT MARKS") })];
+  if (f) {
+    const mark = permitMark(f.name, f.id), sec = sectorOf(f.name);
+    if (mark) {
+      out.push(el("div", { class: "c-amber", text: mark === "sector"
+        ? t("Own mark: the galaxy map shows permit in sector {s} - reachable through the NAV panel", { s: sec })
+        : t("Own mark: the galaxy map shows permit at {n} - reachable through the NAV panel", { n: f.name }) }));
+      const undo = el("button", { text: t("Undo mark") });
+      undo.onclick = () => setMark({ action: "remove", name: f.name, id64: f.id || null }, undo, msg);
+      out.push(el("div", { class: "row-btns" }, undo));
+    } else {
+      const one = el("button", { text: t("Galaxy map shows permit here"), title: t("{n}: an own mark, not a real permit", { n: f.name }) });
+      one.onclick = () => setMark({ action: "add", scope: "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] }, one, msg);
+      const btns = [one];
+      if (sec) {
+        const all = el("button", { text: t("… the whole sector {s}", { s: sec }) });
+        all.onclick = () => setMark({ action: "add", scope: "sector", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] }, all, msg);
+        btns.push(all);
+      }
+      out.push(el("div", { class: "row-btns" }, ...btns));
+    }
+  }
+  if (pm.marks.length) {
+    const cp = el("button", { text: t("Copy list ({n}) for a bug report", { n: pm.marks.length }),
+      title: t("names, system addresses and dates as text - you file the report, nothing is sent") });
+    cp.onclick = (e) => copyText(pm.text, e.currentTarget);
+    out.push(el("div", { class: "row-btns" }, cp));
+  }
+  out.push(el("div", { class: "c-dim small", text: t("Real permits come from EDDiscovery and are never marked here.") }));
+  return out;
+}
 function focusGoal(f) {
   return { kind: f.kind === "carrier" ? "carrier" : "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] };
 }
@@ -553,6 +624,7 @@ function wayFrame() {
   } else {
     if (way.note === "reached") parts.push(el("div", { class: "c-green", text: t("Goal reached – Wayfinder off") }));
     if (way.blocked) parts.push(el("div", { class: "c-amber", text: t("The galaxy map seems to select nothing here (picks without a route). Choose a goal and switch WAYFINDER on.") }));
+    else if (data.you && permitMark(data.you.name, data.you.id)) parts.push(el("div", { class: "c-amber", text: t("Own permit mark here - switch WAYFINDER on?") }));
     const f = focus && !focusMe && focus.name && focus.name !== "?" ? focus : null;
     const on = el("button", { class: "btn-primary", text: f ? t("Activate Wayfinder navigation → {n}", { n: f.name }) : t("Activate Wayfinder navigation"),
       disabled: f ? null : true, title: f ? "" : t("choose the goal first: click a system on the map") });
@@ -570,6 +642,7 @@ function wayFrame() {
     if (!f) parts.push(el("div", { class: "c-dim small", text: t("Goal: click a system on the map, or choose the carrier or the way out of the region.") }));
   }
   parts.push(el("div", { class: "c-dim small", text: t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.") }));
+  parts.push(...permitParts(msg));                           // WF4
   return frame("WAYFINDER", way.active ? t("on") : t("off"), parts);
 }
 // NH1 (user 19.11.): where the galaxy map plots no route (systems wrongly
@@ -714,6 +787,7 @@ function renderSide() {
   side.append(el("div", { class: "legend" },
     legendChip("systems", "c-violet", "■ " + t("only known to us")), legendChip("systems", "c-green", "■ " + t("visited")),
     legendChip("carrier", "c-amber", "┄ " + t("carrier")),
+    pm.marks.length ? legendChip("systems", "c-amber", "▨ " + t("map shows permit (own mark)")) : null,
     ...Object.entries(FIND_COL).map(([k, c]) => legendChip("finds", "", "◆ " + t(FIND_NAME[k]), { color: c })),
     legendChip("path", "c-cyan", "━ " + t("flight path")),
     el("span", { class: "c-dim", text: view3d()
