@@ -30,6 +30,7 @@ from . import eddhistory
 from . import findlog
 from . import fuelguard
 from . import miningstat
+from . import boxelplan
 from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Target, bundled_probe_prefix, set_origin
 from .deepspace import best_staging, staging_lines
 from .procgen import boxel_prefix
@@ -634,6 +635,7 @@ def _list_end() -> None:
     if not t or not t.boxel_key:
         return
     key = t.boxel_key
+    also = t.detail or ""
     _prune_known_probes()          # names known meanwhile are no gaps any more
     raw = (probewin._list_end_var.get() if probewin._list_end_var is not None else "").strip()
     raw = raw.rsplit("-", 1)[-1].strip()       # "Synuefe RH-U c19-21" works too
@@ -658,14 +660,23 @@ def _list_end() -> None:
     logger.info("boxel %s: galaxy map list ends at %d (known to %s) - closed, %d "
                 "candidates above dropped, %d gaps left", key, last,
                 "-" if top is None else top, dropped, left)
-    panel._set_status("%s ends at %d - %d dropped%s" % (
-        boxel_prefix(key), last, dropped,
-        (", %d in the list nobody knows: pick them in the map" % left) if left else ""))
+    hint = boxelplan.list_end_hint(left, also, boxel_prefix(key))
+    if "or under" in hint:
+        logger.info("boxel %s: %s", key, hint.lstrip(", "))
+    panel._set_status("%s ends at %d - %d dropped%s" % (boxel_prefix(key), last, dropped, hint))
     if top is None or last > top:
         # numbers above what was known exist: the plan gets them as gaps
         uithread._run_async(planning._rebuild_plan, label="replanning")
     panel._refresh()
     _copy_probe()
+
+
+def _probe_unknown(q: Any) -> bool:
+    """True while a probe candidate is known neither by its name nor by its
+    slot: every name of a boxel shares its numbers, so a system known under
+    another name (Col 121 Sector ... for Oochoxt ..., user 05.12.) fills it.
+    Called with ST.lock held."""
+    return ST.db.system(q.name) is None and (q.id64 is None or ST.db.system_by_id64(q.id64) is None)
 
 
 def _prune_known_probes() -> None:
@@ -674,7 +685,7 @@ def _prune_known_probes() -> None:
     if not ST.db or not ST.probe:
         return
     with ST.lock:
-        keep = [q for q in ST.probe if ST.db.system(q.name) is None]
+        keep = [q for q in ST.probe if _probe_unknown(q)]
     if len(keep) != len(ST.probe):
         ST.probe = keep
         uithread._ui(panel._refresh)
@@ -790,7 +801,7 @@ def _prune_queues() -> None:
         # every known name, not only the head: a plotted route or a pick
         # in the galaxy map's list can confirm any of them (4.10 fix - a
         # stale entry kept "1 gaps left" after "list end")
-        keep = [q for q in ST.probe if ST.db.system(q.name) is None]
+        keep = [q for q in ST.probe if _probe_unknown(q)]
         if len(keep) != len(ST.probe):
             ST.probe = keep
             changed = True

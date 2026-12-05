@@ -426,6 +426,23 @@ def _gaps_and_probes(acc: _Plan, b: _Boxel, bdist: float, bcenter: Tuple[float, 
             acc.counts[K_PROBE] += 1
 
 
+def list_end_hint(left: int, also: str, prefix: str) -> str:
+    """The status tail after "list ends at": the gaps nobody knows - and
+    where a hand-authored sector cuts the boxel (also: a target's "also
+    named: ..." detail), that they may be listed under that other name,
+    as its systems share the boxel's numbers (user 05.12.: Oochoxt IK-C
+    d14 and Col 121 Sector GG-W d2)."""
+    if not left:
+        return ""
+    out = ", %d in the list nobody knows: pick them in the map" % left
+    tag = "also named: "
+    other = [p.strip() for p in also[len(tag):].split(",")] if also.startswith(tag) else []
+    other = [p for p in other if p and p != prefix]
+    if other:
+        out += " - or under %s (the same boxel)" % " / ".join(other)
+    return out
+
+
 PROBE_WEIGHT = 10.0      # FX4: pseudo-probes a mass code needs to outweigh the average
 PROBE_MIN_HITS = 2       # below this the misses alone decide (F4) ...
 PRIOR_RATE = 0.02        # ... against the hit rate measured before (18.11.2026: 4 of 332)
