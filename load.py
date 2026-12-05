@@ -72,6 +72,7 @@ try:
     from . import cockpitinfo  # noqa: E402
     from . import maintenance  # noqa: E402
     from . import miningwin  # noqa: E402
+    from . import netgate  # noqa: E402
     from . import planning  # noqa: E402
     from . import probewin  # noqa: E402
     from . import routewin  # noqa: E402
@@ -119,13 +120,7 @@ def plugin_start3(plugin_dir: str) -> str:
 
     ST.sources = SourceManager(cfg_str(CFG["edd_path"]) or None, gateway=ST.net)
     ST.net.offline = cfg_bool(CFG["offline"], False)
-    try:
-        day0 = time.time() // 86400 * 86400
-        fis_calls = callcount.today(callcount.plugin_path(_PLUGIN_DIR))   # A4: one cap with the FIS
-        ST.net.seed_today({k: ST.db.external_calls_since(day0, k) + fis_calls.get(k, 0)
-                           for k in ("edsm", "spansh")})
-    except Exception:
-        logger.exception("could not read today's external calls")
+    _seed_daily_caps()
     ST.overlay = CockpitOverlay(logger)
     cockpit._overlay_apply_settings()
 
@@ -158,6 +153,21 @@ def plugin_start3(plugin_dir: str) -> str:
     # W3 (audit 05.12.2026): the folder name, as the logger and the settings
     # keys use it - "SHBOXSEARCH" in a normal install
     return PLUGIN_NAME
+
+
+def _seed_daily_caps() -> None:
+    """One daily cap with the FIS (A4): today's requests from the call log
+    plus the FIS's fis_calls.json - and what the FIS sends while EDMC runs
+    is read before each request (audit 05.12.2026)."""
+    try:
+        day0 = time.time() // 86400 * 86400
+        fis_file = callcount.plugin_path(_PLUGIN_DIR)
+        fis_calls = callcount.today(fis_file)
+        ST.net.seed_today({k: ST.db.external_calls_since(day0, k) + fis_calls.get(k, 0)
+                           for k in netgate.DAILY_CAP})
+        ST.net.watch_others(lambda: callcount.today(fis_file))
+    except Exception:
+        logger.exception("could not read today's external calls")
 
 
 # Frontier's /fleetcarrier answer, kept for SHBOX FIS (cargo per good - the

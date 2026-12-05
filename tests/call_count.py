@@ -16,6 +16,36 @@ sys.path.insert(0, HERE)
 import callcount as cc  # noqa: E402
 
 
+def seeded_at_start():
+    """The plugin's start-up seeding for real (audit 05.12.2026): the call
+    log plus the FIS's file, for every capped service, and what the FIS
+    sends later counts too - a missing import there would only log."""
+    from unittest import mock
+    sys.path.insert(0, os.path.join(HERE, "tests"))
+    import plugin_pkg
+    load = plugin_pkg.import_plugin()
+    from SHBOXSEARCH import netgate, state
+    from SHBOXSEARCH.sysdb import SystemDB
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "FIS"))
+        fis_file = cc.plugin_path(d)
+        cc.add(fis_file, {"spansh": 5})
+        db = SystemDB(os.path.join(d, "t.sqlite"))
+        errors = []
+        with mock.patch.object(load, "_PLUGIN_DIR", d), mock.patch.object(state.ST, "db", db),                 mock.patch.object(state.ST, "net", netgate.Gateway("t")),                 mock.patch.object(load.logger, "exception", lambda *a, **k: errors.append(a)):
+            db.external_calls_since = lambda day0, k: {"edsm": 3}.get(k, 0)
+            load._seed_daily_caps()
+            gw = state.ST.net
+            seeded = {k: gw.today(k) for k in netgate.DAILY_CAP}
+            cc.add(fis_file, {"spansh": 2})
+            gw._take_others("spansh")
+            later = gw.today("spansh")
+        db.cx.close()
+    assert not errors, errors
+    assert seeded == {"edsm": 3, "spansh": 5, "github": 0}, seeded
+    assert later == 7, "the FIS's 2 later requests count too (%d)" % later
+
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, cc.FILE_NAME)
@@ -39,6 +69,7 @@ def main():
     with open(os.path.join(HERE, "load.py"), encoding="utf-8") as fh:
         src = fh.read()
     assert "ST.db.external_calls_since(day0, k) + fis_calls.get(k, 0)" in src, "plugin seeds with the FIS's count"
+    seeded_at_start()
     print("call count: ok")
 
 

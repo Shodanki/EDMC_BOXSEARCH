@@ -166,6 +166,23 @@ def _selftest() -> int:
     check(r1 is not None and r2 is None and len(sess.sent) == 1 and "daily cap" in (gw.resting("github") or ""),
           "the update check stops at its daily cap too")
 
+    # A4 gap (audit 05.12.): what the FIS sends while EDMC runs counts too
+    fis = {"spansh": 4}
+    gw, sess, clock = _make([_FakeResp()] * 5)
+    gw.seed_today({"spansh": 4 + DAILY_CAP["spansh"] - 6})   # the plugin's log + the FIS's 4 at start
+    gw.watch_others(lambda: dict(fis))
+    first = gw.request("spansh", "GET", "u", "search")
+    fis["spansh"] = 7                                          # the FIS sent 3 more meanwhile
+    later = gw.request("spansh", "GET", "u", "search")
+    check(first is not None and later is None and len(sess.sent) == 1 and gw.today("spansh") == DAILY_CAP["spansh"] + 2,
+          "the FIS's requests while EDMC runs count into the cap (%d)" % gw.today("spansh"))
+    clock.t = (int(clock.t // 86400) + 1) * 86400.0 + 1
+    fis["spansh"] = 1                                          # a new day: the FIS's file starts at 0 again
+    check(gw.request("spansh", "GET", "u", "search") is not None and gw.today("spansh") == 2,
+          "a new UTC day: the FIS's new count from 0, not against yesterday's")
+    gw.watch_others(lambda: 1 / 0)
+    check(gw.request("spansh", "GET", "u", "search") is not None, "a broken count source never stops a request")
+
     gw, sess, clock = _make([ConnectionError("no route")])
     r = gw.request("spansh", "POST", "u", "search")
     rec = gw.drain()
