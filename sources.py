@@ -370,7 +370,9 @@ class EDDiscoverySource(Source):
                 self.cols = {"x": names["x"], "y": names["y"], "z": names["z"],
                              "id": "", "nameid": names["nameid"],
                              "sectorid": names["sectorid"],
-                             "key": names.get("edsmid", "")}
+                             "key": names.get("edsmid", ""),
+                             # NS1: the main star's type (EDD's EDStar enum, eddstars.py)
+                             "info": names.get("info", "")}
                 self.has_names = "names" in tables
                 return True
         for (tbl,) in cx.execute(
@@ -651,7 +653,10 @@ class EDDiscoverySource(Source):
                 continue
             key = r[5] if len(r) > 5 else None
             id64 = int(key) if key and id64_matches_position(key, (x, y, z)) else None
-            out.append({"name": name, "x": x, "y": y, "z": z, "id64": id64})
+            row = {"name": name, "x": x, "y": y, "z": z, "id64": id64}
+            if len(r) > 6:
+                row["info"] = r[6]          # NS1: main star type code
+            out.append(row)
         if skipped:
             logger.info("EDD: %d systems without a decodable name skipped", skipped)
         return out
@@ -690,6 +695,34 @@ class EDDiscoverySource(Source):
         finally:
             cx.close()
         return out
+
+    def fetch_stars(self, center, radius: float) -> Optional[List[Dict]]:
+        """
+        NS1 (5.2.0): the systems in a ball with their main star type code
+        ("info", EDD's EDStar enum - eddstars.py names it). One short read,
+        read only; the caller keeps the radius small. None when the file
+        cannot be asked now or has no such column.
+        """
+        if not (self.calibrated and self.mode == "edd2" and self.cols.get("info") and self.cols.get("key")):
+            return None
+        cx = self._connect()
+        if cx is None:
+            return None
+        c = self.cols
+        lo = [int((center[i] - radius) * self.scale + self.offset) for i in range(3)]
+        hi = [int((center[i] + radius) * self.scale + self.offset) for i in range(3)]
+        q = ("SELECT %s,%s,%s,%s,%s,%s,%s FROM %s WHERE %s BETWEEN ? AND ? "
+             "AND %s BETWEEN ? AND ? AND %s BETWEEN ? AND ?"
+             % (c["x"], c["y"], c["z"], c["sectorid"], c["nameid"], c["key"], c["info"], self.table,
+                c["x"], c["z"], c["y"]))
+        try:
+            rows = cx.execute(q, (lo[0], hi[0], lo[2], hi[2], lo[1], hi[1])).fetchall()
+            return self._edd2_rows(cx, rows, center, radius)
+        except sqlite3.Error as e:
+            logger.info("EDD star read not possible now: %s", e)
+            return None
+        finally:
+            cx.close()
 
     def _fetch_edd2(self, cx: sqlite3.Connection, center, radius) -> List[Dict]:
         c = self.cols

@@ -8,7 +8,8 @@ SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
 
 * After every jump, a game start and a new loadout a background thread
   looks up the nearest scoop star the fuel still reaches, in the plugin
-  database only (no network), and the learnt share per mass code.
+  database and (NS1) EDDiscovery's local file - no network - and the learnt
+  share per mass code.
 * Status.json: the overlay's fuel line (amber at 5 jumps, red at 2) in the
   left column, after "life support off".
 * At 2 jumps or fewer the flight target is the fuel stop (survey.current_flight).
@@ -25,6 +26,7 @@ from typing import Any, List, Optional
 
 from .boxelplan import Target
 from .state import ST, logger
+from . import eddstars
 from . import fuelsafe
 from . import panel
 from . import uithread
@@ -58,6 +60,7 @@ def refresh() -> None:
         with ST.lock:
             rows = fuelsafe.scoop_rows(ST.db.cx, ST.cur_pos, radius)
             here_ls = _here_ls()
+        rows = merge_rows(rows, _edd_scoop(ST.cur_pos, reach))
         near = fuelsafe.nearest_scoop(rows, ST.cur_pos, reach, here_ls=here_ls)
         mc = (int(ST.cur_id64) & 7) if ST.cur_id64 else None
         est = fuelsafe.estimate_here(_share(), mc)
@@ -68,6 +71,22 @@ def refresh() -> None:
                     ("%s (%s) %.1f ly" % (near["name"], near["star_class"], near["dist"])) if near
                     else "no known scoop star in reach")
     uithread._ui(panel._refresh)
+
+
+def _edd_scoop(pos: Any, reach: float) -> List[dict]:
+    """NS1: scoop stars EDDiscovery's file knows within reach (outside
+    ST.lock; [] without EDD or on any read problem)."""
+    try:
+        return eddstars.scoop_rows(pos, min(reach, fuelsafe.NEAR_R))
+    except Exception:
+        logger.debug("EDD scoop star read failed", exc_info=True)
+        return []
+
+
+def merge_rows(own: List[dict], edd: List[dict]) -> List[dict]:
+    """Our own rows first; EDD adds only names we do not have."""
+    seen = {r["name"].lower() for r in own if r.get("name")}
+    return list(own) + [r for r in edd if r["name"].lower() not in seen]
 
 
 def _here_ls() -> Optional[float]:
