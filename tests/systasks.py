@@ -1,0 +1,187 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+5.3.0 (FL): the task flow of one system (systasks.py) - the steps of the
+mockup's sphere scenarios 0-6, the modes without a sphere, the profiles,
+the short forms for panel and overlay, and odd facts that must never raise.
+
+    python tests/systasks.py      (from the plugin folder)
+"""
+import os
+import random
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import systasks  # noqa: E402
+
+sys.stdout.reconfigure(errors="replace")    # the marks on a Windows console
+
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print("  [%s] %s" % ("OK" if ok else "FAIL", what))
+    fails += 0 if ok else 1
+
+
+def states(res):
+    return {s["key"]: s["state"] for s in res["steps"]}
+
+
+PLANETS = [
+    {"short": "A 3", "ls": 1240, "terraform": "Terraformable", "mapped": False},
+    {"short": "A 4", "ls": 1250, "bio": 2, "mapped": False},
+    {"short": "B 1", "ls": 3400, "valuable": True, "mapped": False},
+    {"short": "B 2", "ls": 3500, "mapped": False},                       # icy, counts nowhere but "mapping"
+]
+STOPS = [{"short": "A 4", "ls": 1250, "work": "Bio 2", "done": False},
+         {"short": "B 1", "ls": 3400, "work": "DSS", "done": False}]
+JUMP = {"name": "DEMO SECTOR AB-C d1-43", "ly": 17.3, "star_class": "K", "scoop": True}
+
+
+def sphere(**kw):
+    f = {"system": {"name": "DEMO SECTOR AB-C d1-42"}, "sphere": {"active": True},
+         "fss": {"honk": False}, "dss": {"planets": [dict(p) for p in PLANETS]},
+         "bodies": {"stops": [dict(s) for s in STOPS]}}
+    f.update(kw)
+    return f
+
+
+print("sphere scenario 0: just arrived, no honk")
+r = systasks.build(sphere())
+check(r["mode"] == "sphere", "mode sphere while a sphere is active")
+check(states(r)["fss"] == "active", "FSS is the next action")
+check(systasks.next_text(r) == "Honk: discovery scan", "next: the honk (%s)" % systasks.next_text(r))
+check(states(r)["panel"] == "na", "no PANEL step without WAYFINDER")
+check(states(r)["jump"] == "open", "no target yet: JUMP open")
+
+print("scenario 1: honked, 5 of 12 bodies scanned")
+r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 7}))
+check(systasks.next_text(r) == "Finish the FSS: 5 bodies open", systasks.next_text(r))
+check(r["steps"][0]["count"] == [7, 12], "count 7/12")
+
+print("scenario 2: FSS done - the nearest counting planet to map")
+r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}))
+check(states(r)["fss"] == "done", "all bodies scanned: FSS done")
+check(states(r)["dss"] == "active", "DSS next")
+check(systasks.next_text(r) == "DSS: map A 3 · terraformable · 1,240 LS", systasks.next_text(r))
+check(r["steps"][1]["count"] == [0, 3], "3 planets count under 'full' (the icy one not)")
+
+print("scenario 3: WAYFINDER on, candidates in reach")
+pl = [dict(p, mapped=True) for p in PLANETS]
+f = sphere(fss={"complete": True}, dss={"planets": pl},
+           panel={"wayfinder": True, "candidates": 6, "selected": 0})
+r = systasks.build(f)
+check(states(r)["panel"] == "active" and r["steps"][2]["kind"] == "you", "PANEL is the commander's step")
+check(systasks.next_text(r).startswith("Panel sweep:"), "next: the panel sweep")
+check("Panel 6 cand." in systasks.strip_text(r), "strip shows the candidates (%s)" % systasks.strip_text(r))
+f["panel"]["checked"] = True
+check(states(systasks.build(f))["panel"] == "done", "PANEL CHECKED in GALAXY ticks it")
+f["panel"] = {"wayfinder": True, "candidates": 0}
+check(states(systasks.build(f))["panel"] == "na", "no candidates in reach: no PANEL step")
+
+print("scenario 4: bodies")
+r = systasks.build(sphere(fss={"complete": True}, dss={"planets": pl}))
+check(systasks.next_text(r) == "Fly to A 4: Bio 2 · 1,250 LS", systasks.next_text(r))
+
+print("scenario 5: all done, a target known")
+st = [dict(s, done=True) for s in STOPS]
+r = systasks.build(sphere(fss={"complete": True}, dss={"planets": pl}, bodies={"stops": st}, jump=JUMP))
+check(states(r) == {"fss": "done", "dss": "done", "panel": "na", "bodies": "done", "jump": "active"},
+      "everything done, JUMP the next action (%s)" % states(r))
+check(systasks.next_text(r) == "System done – jump: DEMO SECTOR AB-C d1-43 · 17.3 ly", systasks.next_text(r))
+check(systasks.strip_text(r) == "✓FSS · ✓DSS · ✓Bodies · ✓Jump", systasks.strip_text(r))
+
+print("scenario 6: all done, no target")
+r = systasks.build(sphere(fss={"complete": True}, dss={"planets": pl}, bodies={"stops": st}))
+check(systasks.next_text(r) == "System done – pick the next target", systasks.next_text(r))
+
+print("profiles")
+r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 3}, profile="quick"))
+check(states(r)["fss"] == "done" and states(r)["dss"] == "na" and states(r)["bodies"] == "na",
+      "quick: the honk is enough, no DSS, no stops (%s)" % states(r))
+r = systasks.build(sphere(fss={"complete": True}, profile="mapping"))
+check(r["steps"][1]["count"] == [0, 4], "mapping: every planet counts")
+r = systasks.build(sphere(fss={"complete": True}, profile="bio"))
+check(r["steps"][1]["count"] == [0, 1], "bio: only the planet with signals")
+r = systasks.build(sphere(fss={"complete": True}, profile={"name": "custom", "dss": ("first",)},
+                          dss={"planets": [dict(PLANETS[3], first=True)]}))
+check(r["steps"][1]["count"] == [0, 1] and "undiscovered" in systasks.next_text(r), "custom: undiscovered planets")
+check(systasks.profile_of({"profile": "nonsense"})["name"] == "full", "an unknown profile falls back to 'full'")
+
+print("modes without a sphere")
+check(systasks.detect_mode({}) == "free", "nothing known: free exploration")
+check(systasks.detect_mode({"docked": True}) == "bubble", "docked: bubble")
+check(systasks.detect_mode({"system": {"populated": True}}) == "bubble", "populated: bubble")
+check(systasks.detect_mode({"mining_recent": True, "docked": True}) == "mining", "prospected lately: mining")
+check(systasks.detect_mode({"profile": {"mode": "sphere"}}) == "free",
+      "fixed 'sphere' without an active sphere: the exploration steps")
+r = systasks.build({"system": {"populated": True}, "session": {"systems": 14, "ly": 612.4}})
+check(r["steps"] == [] and systasks.next_text(r) == "Free flight – no task here · today: 14 systems, 612 ly",
+      systasks.next_text(r))
+check(systasks.next_text(systasks.build({"docked": True})) == "Free flight – no task here", "bubble without session")
+r = systasks.build({"mining_recent": True, "mining": {"hotspot": "Platinum", "at_ring": True, "prospected": 3,
+                                                      "best": "Platinum 38 %", "cargo": 40, "capacity": 64}})
+check([s["key"] for s in r["steps"]] == ["hotspot", "prospector", "cargo"], "mining: three steps without tritium")
+check(systasks.next_text(r) == "Fill the hold: 24 t free", systasks.next_text(r))
+r = systasks.build({"mining_recent": True, "mining": {"cargo": 64, "capacity": 64, "at_ring": True,
+                                                      "prospected": 1, "tritium": True}})
+check(systasks.next_text(r) == "Bring the tritium to the carrier", systasks.next_text(r))
+
+print("short forms")
+r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}))
+lines = systasks.overlay_lines(r)
+check(len(lines) <= systasks.OVERLAY_MAX and all(len(t) <= systasks.LINE_MAX for t, _c in lines),
+      "overlay: at most 4 lines of 44 characters")
+check(lines[0][1] == "head" and lines[-1][0].startswith("▸ DSS"), "head first, the next action last")
+check(set(c for _t, c in lines) <= {"head", "data", "warn", "alert", "dim", "new"}, "only overlay colours")
+
+print("every text is a template of MSG (the FIS translates them)")
+seen = set()
+
+
+def walk(m):
+    if isinstance(m, dict) and "t" in m and not m.get("raw"):
+        seen.add(m["t"])
+
+
+for f in (sphere(), sphere(fss={"honk": True, "body_count": 3, "scanned": 1}), {"docked": True},
+          {"mining_recent": True, "mining": {"capacity": 10}}):
+    rr = systasks.build(f)
+    walk(rr["next"]["text"])
+    for s in rr["steps"]:
+        for k in ("label", "detail", "act"):
+            walk(s.get(k))
+check(seen <= set(systasks.MSG.values()), "no text outside MSG (%s)" % (seen - set(systasks.MSG.values())))
+
+print("odd facts never raise")
+rnd = random.Random(53)
+junk = [None, 0, -1, "x", [], {}, [None], {"a": 1}, 1e9, float("nan")]
+bad = 0
+for i in range(600):
+    f = {}
+    for k in ("system", "sphere", "fss", "dss", "panel", "bodies", "jump", "mining", "session", "profile",
+              "docked", "mining_recent"):
+        if rnd.random() < 0.6:
+            f[k] = rnd.choice(junk)
+    if rnd.random() < 0.5:
+        f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk)}]}
+    if rnd.random() < 0.5:
+        f["fss"] = {"honk": rnd.choice(junk), "body_count": rnd.choice(junk), "scanned": rnd.choice(junk)}
+    try:
+        r = systasks.build(f)
+        systasks.overlay_lines(r)
+        systasks.strip_text(r)
+    except Exception as e:  # noqa: BLE001
+        bad += 1
+        if bad == 1:
+            print("    first failure:", repr(f), repr(e))
+check(bad == 0, "600 random fact sets: no exception (%d failed)" % bad)
+check(systasks.build(None)["mode"] == "free", "no facts at all: free, no error")
+
+print("\n%s" % ("ALL OK" if not fails else "%d FAILED" % fails))
+sys.exit(1 if fails else 0)
