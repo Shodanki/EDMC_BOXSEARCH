@@ -246,6 +246,7 @@ class CockpitOverlay:
         self._targets_t = 0.0                # when the targets block was last sent
         self._last_state: List[Line] = []    # 5.0 (own-3): gear, lights, hardpoints
         self._state_t = 0.0
+        self._state_logged: Dict[str, float] = {}   # line -> when it was last logged
 
     # -- game screens ------------------------------------------------------
     def set_focus(self, focus: Optional[int]) -> None:
@@ -411,26 +412,38 @@ class CockpitOverlay:
         return self.draw("targets", self._last_targets, ttl=self.TARGETS_TTL)
 
     STATE_TTL = 600         # s; sent again after half of it while unchanged
+    STATE_LOG_REPEAT = 600.0  # s; one line is logged again only after this (mining toggles it)
 
-    def show_state(self, lines: Sequence[Line]) -> bool:
+    def show_state(self, lines: Sequence[Line], now: Optional[float] = None) -> bool:
         """5.0 (own-3): what is still out (shipstate.reminder_lines) - drawn
         when it changes, blanked when nothing is out or a game screen is in
-        front. True while it is on screen."""
+        front. True while it is on screen. Logged when it changes, but the
+        same line at most once per STATE_LOG_REPEAT: while mining, hardpoints
+        and the cargo scoop flip it up to 171 times an hour (re-audit 01.12.)."""
         lines = list(lines)
         if self.hidden or not lines:
             if self._drawn.get("state"):
                 self.clear("state")
             self._last_state = []
             return False
-        now = time.time()
+        now = time.time() if now is None else now
         if lines == self._last_state and self._drawn.get("state") and now - self._state_t < self.STATE_TTL / 2:
             return True
         if not self.draw("state", lines, ttl=self.STATE_TTL):
             return False
         if lines != self._last_state:
-            self.log.info("overlay | still out: %s", lines[0][0])
+            self._log_state(lines[0][0], now)
         self._last_state, self._state_t = lines, now
         return True
+
+    def _log_state(self, text: str, now: float) -> None:
+        """One 'still out' log line, unless the same text was logged within
+        STATE_LOG_REPEAT (every different state still gets its line)."""
+        if now - self._state_logged.get(text, -1e18) < self.STATE_LOG_REPEAT:
+            return
+        self._state_logged = {k: t for k, t in self._state_logged.items() if now - t < self.STATE_LOG_REPEAT}
+        self._state_logged[text] = now
+        self.log.info("overlay | still out: %s", text)
 
     def show_bio(self, lines: Sequence[Line], seconds: int = 8) -> bool:
         """Exobiology distance line while sampling; held back like a briefing."""
