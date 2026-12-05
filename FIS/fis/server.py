@@ -1808,6 +1808,7 @@ class Handler(BaseHTTPRequestHandler):
             un = app._unsold_now()
             out["learning"]["models"]["value"] = un["exploration"].get("calibration") if un else None
             out["learning"]["finds"] = learn.find_odds(app.db)       # FX3: predicted finds vs scans
+            out["learning"]["edsm_names"] = learn.edsm_names(app.db)  # EN1: EDSM by name, name-only hits
             out["learning"]["forecast"] = app.forecasts()               # B-24
             out["learning"]["scoop"] = app.scoop()                      # B-15
             out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),    # BQ1, EA2

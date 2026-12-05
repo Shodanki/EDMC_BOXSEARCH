@@ -10,7 +10,7 @@
 
 import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, hbar, meter, withPopout } from "../ui.js";
-import { t, N_, lang } from "../i18n.js";
+import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
@@ -188,6 +188,21 @@ function carrierMoney() {
     { cls: "st-card", appear: false });
 }
 
+// EN1 (5.2.0): the probe candidates the plugin asked EDSM for by name; a
+// name EDSM knows without coordinates exists - it becomes a flight target
+function edsmNameRows(E, head) {
+  const row = (label, value, cls) => el("div", { class: "st-row" },
+    el("span", { text: label }), el("span", { class: "num " + (cls || ""), text: value }));
+  const when = E.last_hit ? new Date(E.last_hit * 1000).toLocaleDateString(locale()) : t("none yet");
+  const out = [head(t("EDSM by name: probe candidates looked up")),
+    row(t("Requests · names asked"), E.requests + " · " + E.names),
+    row(t("Known with coordinates"), String(E.pos)),
+    row(t("Name only → flight targets"), String(E.name_only), E.name_only ? "c-green" : ""),
+    row(t("Last name-only hit"), when)];
+  if (E.unknown) out.push(el("div", { class: "c-dim small", text: t("{n} names asked before 5.2.0 - their answer was not kept", { n: E.unknown }) }));
+  return out;
+}
+
 // L4: what the FIS has learnt from your own data - and where it is still thin
 function learning() {
   const L = data.learning;
@@ -198,6 +213,7 @@ function learning() {
   const head = (s) => el("div", { class: "c-cyan small st-learn-h", text: s });
   if (L.models) rows.push(...modelRows(L.models, line, head));
   if (L.finds) rows.push(...findRows(L.finds, line, head));
+  if (L.edsm_names && L.edsm_names.requests) rows.push(...edsmNameRows(L.edsm_names, head));
   if (L.forecast) rows.push(...forecastRows(L.forecast, line, head));
   if (L.reality) rows.push(...realityRows(L.reality, head));
   if (L.scoop && L.scoop.rates.length) {          // B-15: what your scoop got per star class

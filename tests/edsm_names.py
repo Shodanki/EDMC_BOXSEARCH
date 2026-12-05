@@ -103,6 +103,11 @@ with tempfile.TemporaryDirectory() as d:
     check(row5 is not None and (row5["x"], row5["z"]) == (31.0, 41.0), "known with a position: stored with it")
     check(any(r["name"] == probe[2].name and not r["visited"] for r in ST.db.sphere((30.0, 5.0, 40.0), 60.0)),
           "the name-only system is in the sphere, unvisited - the planner makes it a flight target")
+    res = {r["name"]: r["result"] for r in ST.db.cx.execute("SELECT name, result FROM edsm_names")}
+    check(res.get(probe[2].name) == "name" and res.get(probe[5].name) == "pos" and res.get(probe[0].name) == "no"
+          and sum(1 for v in res.values() if v == "no") == 38,
+          "EN1: what EDSM said is kept per name (name only / with a position / not known)")
+    check(all(r[0] is not None for r in ST.db.cx.execute("SELECT asked_at FROM edsm_names")), "EN1: and when")
     print("never twice")
     asked.clear()
     planning._edsm_names(probe)

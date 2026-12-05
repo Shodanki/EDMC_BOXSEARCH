@@ -296,6 +296,33 @@ def learning_status(archive: Any, db: Any) -> Dict[str, Any]:
     return out
 
 
+def edsm_names(db: Any) -> Optional[Dict[str, Any]]:
+    """
+    EN1 (5.2.0) for STATISTICS > LEARNING STATUS: what the plugin's "EDSM by
+    name" (H3 #5) brought - requests, names asked, known with coordinates,
+    known by name only (each a flight target now) and when the last of those
+    came. From the plugin's table edsm_names, read only; None without it.
+    Before 5.2.0 the answer per name was not kept (counted as unknown).
+    """
+    try:
+        if db is None or not db.has_table("edsm_names"):
+            return None
+        cols = {r["name"] for r in db.query("PRAGMA table_info(edsm_names)")}
+        if "result" not in cols:
+            r = db.query("SELECT COUNT(*) AS n, COUNT(DISTINCT expires_at) AS req FROM edsm_names")[0]
+            return {"requests": r["req"], "names": r["n"], "pos": 0, "name_only": 0, "no": 0,
+                    "unknown": r["n"], "last_hit": None}
+        r = db.query("SELECT COUNT(*) AS n, COUNT(DISTINCT expires_at) AS req, "
+                     "SUM(result='pos') AS pos, SUM(result='name') AS name_only, SUM(result='no') AS no, "
+                     "SUM(result IS NULL) AS unknown, MAX(CASE WHEN result='name' THEN asked_at END) AS last_hit "
+                     "FROM edsm_names")[0]
+        return {"requests": r["req"] or 0, "names": r["n"] or 0, "pos": r["pos"] or 0,
+                "name_only": r["name_only"] or 0, "no": r["no"] or 0, "unknown": r["unknown"] or 0,
+                "last_hit": r["last_hit"]}
+    except Exception:
+        return None
+
+
 def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: Any) -> Dict[str, Any]:
     """
     SK3 for STATISTICS > LEARNING STATUS: the three models the route and

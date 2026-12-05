@@ -286,7 +286,9 @@ CREATE INDEX IF NOT EXISTS fetched_shells_svc ON fetched_shells(service, expires
 -- A name EDSM did not know is NOT absent - it is only not asked again soon.
 CREATE TABLE IF NOT EXISTS edsm_names (
     name       TEXT PRIMARY KEY,
-    expires_at REAL NOT NULL
+    expires_at REAL NOT NULL,
+    asked_at   REAL,                   -- 5.2.0 (EN1): when; NULL before
+    result     TEXT                    -- 5.2.0 (EN1): pos | name | no; NULL before
 );
 
 -- 4.8 (C1): more than one commander on one PC. What is KNOWN about a system
@@ -754,6 +756,10 @@ class SystemDB:
                          ("open_ts", "TEXT")):
             if col not in bchave:
                 self.cx.execute("ALTER TABLE cmdr_bodies ADD COLUMN %s %s" % (col, typ))
+        nhave = {r[1] for r in self.cx.execute("PRAGMA table_info(edsm_names)")}
+        for col, typ in (("asked_at", "REAL"), ("result", "TEXT")):       # EN1 (5.2.0)
+            if col not in nhave:
+                self.cx.execute("ALTER TABLE edsm_names ADD COLUMN %s %s" % (col, typ))
         self.cx.commit()
 
     def _migrate_repairs(self) -> None:
@@ -970,11 +976,14 @@ class SystemDB:
             "SELECT name FROM edsm_names WHERE expires_at > ?", (now,))}
 
     def edsm_names_mark(self, names: Sequence[str], ttl_s: float,
-                        now: Optional[float] = None) -> None:
-        """H3 #5: these names were asked at EDSM - not again for ttl_s."""
+                        now: Optional[float] = None, results: Optional[Dict[str, str]] = None) -> None:
+        """H3 #5: these names were asked at EDSM - not again for ttl_s. EN1:
+        with what EDSM said per name (pos = known with a position, name =
+        known by name only, a flight target now, no = not known)."""
         now = time.time() if now is None else now
-        self.cx.executemany("INSERT OR REPLACE INTO edsm_names(name, expires_at) VALUES (?,?)",
-                            [(n, now + float(ttl_s)) for n in names if n])
+        res = results or {}
+        self.cx.executemany("INSERT OR REPLACE INTO edsm_names(name, expires_at, asked_at, result) VALUES (?,?,?,?)",
+                            [(n, now + float(ttl_s), now, res.get(n)) for n in names if n])
         self.cx.commit()
 
     def valid_shells(self, service: str, now: Optional[float] = None

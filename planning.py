@@ -554,7 +554,7 @@ def _edsm_names(probe: Sequence[Target]) -> int:
                 if t.name.lower() in res and res[t.name.lower()].get("x") is not None]
     name_only = [t for t in todo if t.name.lower() in res and res[t.name.lower()].get("x") is None]
     with ST.lock:
-        ST.db.edsm_names_mark([t.name for t in todo], EDSM_NAMES_TTL_S)
+        ST.db.edsm_names_mark([t.name for t in todo], EDSM_NAMES_TTL_S, results=_name_results(todo, res))
         for t in name_only:
             ST.db.upsert(t.name, id64=t.id64, quality=Q_CONFIRMED, source=edsm.name, commit=False)
         ST.db.cx.commit()
@@ -564,6 +564,15 @@ def _edsm_names(probe: Sequence[Target]) -> int:
                 "(flight targets now, at the boxel centre), %d with", len(with_pos) + len(name_only),
                 len(todo), len(name_only), len(with_pos))
     return len(with_pos) + len(name_only)
+
+
+def _name_results(todo: Sequence[Target], res: Dict[str, Any]) -> Dict[str, str]:
+    """EN1: what EDSM said per name asked - pos, name (only) or no."""
+    out = {}
+    for t in todo:
+        r = res.get(t.name.lower())
+        out[t.name] = "no" if r is None else "name" if r.get("x") is None else "pos"
+    return out
 
 
 def _rebuild_plan() -> None:
