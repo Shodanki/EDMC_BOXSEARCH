@@ -89,13 +89,38 @@ def jump(live: Dict[str, Any], here: Any, pos_of: Any = None) -> Dict[str, Any]:
     tg = live.get("target") or {}
     if tg.get("name"):
         pos = pos_of(tg.get("id64"), tg.get("name")) if pos_of else None
-        return {"name": tg["name"], "ly": _dist(here, pos), "star_class": tg.get("star_class"), "source": "target"}
+        return {"name": tg["name"], "ly": _dist(here, pos), "star_class": tg.get("star_class"), "source": "target",
+                "pos": pos, "remaining": tg.get("remaining_jumps")}
     hops = live.get("navroute") or []
     if len(hops) > 1:
         h = hops[1]
         return {"name": h.get("name"), "ly": _dist(here, h.get("pos")), "star_class": h.get("star_class"),
-                "source": "route"}
+                "source": "route", "pos": h.get("pos"), "remaining": len(hops) - 1}
     return {}
+
+
+def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]], carrier_pos: Any,
+            scoopable: Any, tritium: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """E2: what the checks before the jump read - the tank (model.build_ship's
+    fuel), the next jumps of the plotted route, the own carrier, the carrier's
+    jump plan. The same facts the plugin's taskstrip.prejump_facts builds."""
+    if not jmp.get("name"):
+        return {}
+    out: Dict[str, Any] = {}
+    n = max(1, int(jmp.get("remaining") or 1))
+    if fuel.get("jumps_left") is not None:
+        out["fuel"] = {"jumps_left": fuel["jumps_left"], "need": n}
+    if fuel.get("capacity"):
+        sc = jmp.get("star_class")
+        ahead = [h.get("star_class") for h in (hops or [])[1:n + 1] if h.get("star_class")]
+        out["scoop"] = {"full": float(fuel.get("pct") or 0) >= 99.0, "target": scoopable(sc) if sc else None,
+                        "route": any(scoopable(c) for c in ahead), "n": n}
+    reach, after = fuel.get("range_ly"), _dist(jmp.get("pos"), carrier_pos)
+    if after is not None and reach is not None:
+        out["carrier"] = {"after_ly": after, "reach_ly": max(0.0, float(reach) - float(jmp.get("ly") or 0))}
+    if tritium:
+        out["tritium"] = tritium
+    return out
 
 
 def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -183,7 +208,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
                 sweep: Optional[Dict[str, Any]] = None, pos_of: Any = None,
                 session: Optional[Dict[str, Any]] = None,
                 mine: Optional[Dict[str, Any]] = None,
-                alerts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                alerts: Optional[Dict[str, Any]] = None, pre: Any = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -199,6 +224,8 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         "session": session or {},
         "alerts": alerts or {},
     }
+    if pre is not None:
+        facts["prejump"] = pre(facts["jump"])         # E2, once the next system is known
     if mine:
         facts["mining"] = mine
         facts["mining_recent"] = bool(mine.get("prospected"))
@@ -209,4 +236,5 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
     return facts
 
 
-__all__ = ["build_facts", "alerts_from", "plugin_settings", "planets", "stops", "fss", "jump", "panel", "SETTING_KEYS"]
+__all__ = ["build_facts", "alerts_from", "prejump", "plugin_settings", "planets", "stops", "fss", "jump", "panel",
+           "SETTING_KEYS"]

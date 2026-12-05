@@ -138,6 +138,25 @@ class TestAlerts(unittest.TestCase):
         self.assertEqual(sorted(al), ["fsd"], "flag gone, heat 60 s old: only the FSD stays")
 
 
+class TestPrejump(unittest.TestCase):
+    """E2 in the FIS: the same facts the plugin's taskstrip.prejump_facts builds."""
+
+    def test_facts(self):
+        from fis.model import plugin
+        scoop = plugin().deepspace.is_scoopable
+        jmp = {"name": "Next", "ly": 30.0, "star_class": "L", "pos": [30.0, 0, 0], "remaining": 3}
+        fuel = {"jumps_left": 2, "capacity": 32, "pct": 60.0, "range_ly": 120.0}
+        hops = [{"star_class": "K"}, {"star_class": "L"}, {"star_class": "T"}, {"star_class": "G"}]
+        pj = flowfacts.prejump(jmp, fuel, hops, (90.0, 0, 0), scoop,
+                               tritium={"need": 900, "have": 400, "short": True})
+        self.assertEqual(pj["fuel"], {"jumps_left": 2, "need": 3})
+        self.assertEqual(pj["scoop"], {"full": False, "target": False, "route": True, "n": 3})
+        self.assertEqual((round(pj["carrier"]["after_ly"]), round(pj["carrier"]["reach_ly"])), (60, 90))
+        res = plugin().systasks.build({"jump": jmp, "prejump": pj, "fss": {"complete": True}})
+        self.assertTrue(plugin().systasks.strip_text(res).endswith("Jump ✓2/4"))
+        self.assertEqual(flowfacts.prejump({}, fuel, hops, None, scoop), {}, "no next system: no checks")
+
+
 class TestFuelState(unittest.TestCase):
     def test_thresholds(self):
         # the plugin's own: 2 full-range jumps or fewer critical, 5 or fewer low

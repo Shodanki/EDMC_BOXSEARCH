@@ -25,10 +25,13 @@ PAGES = ("tasks", "jump", "fuel")           # T7; E3/E6/E8 add flightplan, debri
 SCOOP = "KGBFOAM"
 
 
-def page_jump(facts: Dict[str, Any], live: Dict[str, Any]) -> Dict[str, Any]:
+def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[str, Any]] = None
+              ) -> Dict[str, Any]:
     """NEXT JUMP: name, light years, star class, scoopable, where it comes from,
-    jumps left on the plotted route."""
-    j = dict(facts.get("jump") or {})
+    jumps left on the plotted route, and the checks before the jump (E2)."""
+    j = {k: v for k, v in (facts.get("jump") or {}).items() if k not in ("pos", "remaining")}
+    step = next((s for s in (res or {}).get("steps") or [] if s.get("key") == "jump"), None)
+    j["checks"] = (step or {}).get("checks") or []
     sc = (j.get("star_class") or "")
     j["scoop"] = bool(sc) and sc[:1].upper() in SCOOP
     tg = live.get("target") or {}
@@ -92,7 +95,41 @@ def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = 
     evs = _events(app)
     return flowfacts.build_facts(sysrec, live, survey, settings, sweep, _pos_reader(app.db),
                                  session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey),
-                                 alerts=_alerts(app, live, evs, ship or {}))
+                                 alerts=_alerts(app, live, evs, ship or {}),
+                                 pre=lambda jmp: _prejump(app, jmp, live, ship or {}))
+
+
+def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str, Any]) -> Dict[str, Any]:
+    """E2: the facts of the checks before the jump (only with a next system)."""
+    if not jmp.get("name"):
+        return {}
+    try:
+        from . import emergency
+        cpos = emergency._own_carrier(app.db)
+    except Exception:
+        cpos = None
+    scoop = app.model.plugin().deepspace.is_scoopable
+    return flowfacts.prejump(jmp, ship.get("fuel") or {}, live.get("navroute") or [], cpos, scoop, _tritium(app))
+
+
+def _tritium(app: Any) -> Optional[Dict[str, Any]]:
+    """TRITIUM: the carrier's jump plan (CARRIER > JUMP PLAN), only while one
+    is open - what it needs against the carrier's tank and the hold."""
+    try:
+        from . import capi, jumpplan, shipview
+        plan = (app.jumpplans.get(app.archive.commander()[0]) or {}).get("plan")
+        if not plan or not plan.get("hops"):
+            return None
+        car = app.carrier_now()
+        hold = int((shipview.hold_tritium(capi.path_for(app.cfg.plugin_dir), time.time()) or {}).get("t") or 0)
+        out = jumpplan.build(plan, car, app.archive.own_carrier_events(), hold, time.time())
+    except Exception:
+        return None
+    if out.get("arrived") or not out.get("need"):
+        return None
+    have = int((car or {}).get("fuel") or 0) + hold
+    return {"need": int(out["need"]), "have": have,
+            "short": any(r.get("short") for r in out.get("rows") or [] if not r.get("done"))}
 
 
 def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> Dict[str, Any]:
@@ -176,7 +213,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     res = st.build(facts, now)
     out["system"] = res.get("system")
     out["tasks"] = res
-    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live), page_fuel(ship)]
+    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship)]
     return out
 
 

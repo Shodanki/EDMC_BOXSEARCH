@@ -232,6 +232,41 @@ check(len(lines) <= systasks.OVERLAY_MAX and all(len(t) <= systasks.LINE_MAX for
 r = nn_of(a, now=T0 + 3, base={"docked": True})
 check(r["mode"] == "bubble" and r["nn"], "an emergency shows in the bubble too")
 
+print("E2: before the jump - each check ticks itself, none holds the jump")
+DONE = dict(fss={"honk": True, "body_count": 2, "scanned": 2}, jump={"name": "Next Sys", "ly": 14.2},
+            dss={"planets": [dict(p, mapped=True) for p in PLANETS]},
+            bodies={"stops": [dict(s, done=True) for s in STOPS]})
+r = systasks.build(sphere(**DONE))
+check("checks" not in [s for s in r["steps"] if s["key"] == "jump"][0], "no facts: no checks")
+check(systasks.strip_text(r) == "✓FSS · ✓DSS · ✓Bodies · ✓Jump", "and the strip as before (%s)"
+      % systasks.strip_text(r))
+pj = {"fuel": {"jumps_left": 2, "need": 3}, "scoop": {"full": False, "target": False, "route": True, "n": 3},
+      "carrier": {"after_ly": 120.0, "reach_ly": 300.0}, "tritium": {"short": False, "need": 900, "have": 1200}}
+r = systasks.build(sphere(prejump=pj, **DONE))
+j = [s for s in r["steps"] if s["key"] == "jump"][0]
+check([(c["key"], c["state"]) for c in j["checks"]] == [("fuel", "open"), ("scoop", "done"), ("carrier", "done"),
+                                                        ("tritium", "done")], "FUEL open, the rest ticked")
+check(j["checks"][0]["warn"] and not any(c["warn"] for c in j["checks"][1:]), "only fuel is amber")
+check(systasks.strip_text(r).endswith("Jump ✓3/4"), "strip: 'Jump ✓3/4' (%s)" % systasks.strip_text(r))
+check(r["next"]["key"] == "jump" and systasks.next_text(r) == "System done – jump: Next Sys · 14.2 ly · "
+      "Fuel for 2 of 3 jumps", "the open check stands in Next: %s" % systasks.next_text(r))
+lines = systasks.overlay_lines(r)
+check(lines[-1] == ("○ Fuel for 2 of 3 jumps", "warn") and len(lines) <= systasks.OVERLAY_MAX,
+      "overlay: the open check on its own line, amber (%s)" % (lines[-1],))
+pj["fuel"]["jumps_left"] = 5
+r = systasks.build(sphere(prejump=pj, **DONE))
+check(systasks.strip_text(r).endswith("✓Jump") and "note" not in r["next"], "all ticked: ✓Jump, no note")
+check(len([c for c in systasks.pre_checks({"prejump": dict(pj, scoop={"full": True})})]) == 3,
+      "tank full: no SCOOP check")
+c = systasks.pre_checks({"prejump": {"carrier": {"after_ly": 500, "reach_ly": 300}}})[0]
+check(systasks.render(c["text"]) == "Carrier 500.0 ly after the jump – beyond the fuel reach of 300.0 ly"
+      and not c["warn"], "carrier beyond reach: open, not amber")
+c = systasks.pre_checks({"prejump": {"tritium": {"short": True, "need": 900, "have": 400}}})[0]
+check(c["state"] == "open" and c["key"] == "tritium", "tritium short: open")
+r = systasks.build(sphere(prejump=dict(pj, fuel={"jumps_left": 0, "need": 1}),
+                          fss={"honk": True, "body_count": 3, "scanned": 1}, jump={"name": "Next Sys"}))
+check(r["next"]["key"] == "fss" and "note" not in r["next"], "jump not the next action: no note in Next")
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
@@ -247,7 +282,11 @@ for f in (sphere(), sphere(fss={"honk": True, "body_count": 3, "scanned": 1}), {
                       "heat": {"at": 1, "damage": True, "scooping": True}, "fsd": {"at": 1},
                       "hull": {"health": 0.5, "afmu": True, "carrier_ly": 40}, "loss": {"at": 1, "unsold": 5e6}}},
           {"alerts": {"fuel": {"low": True}, "heat": {"at": 1}, "hull": {"health": 0.5, "afmu": False}}},
-          {"alerts": {"hull": {"health": 0.5, "jumped": True}}}):
+          {"alerts": {"hull": {"health": 0.5, "jumped": True}}},
+          sphere(prejump=pj, **DONE), sphere(prejump={"fuel": {"jumps_left": 9}, "scoop": {"target": True},
+                                                      "carrier": {"after_ly": 9e3, "reach_ly": 1},
+                                                      "tritium": {"short": True, "need": 5, "have": 1}}, **DONE),
+          sphere(prejump={"scoop": {"n": 2}}, **DONE)):
     rr = systasks.build(f)
     walk(rr["next"]["text"])
     for x in rr["nn"]:
@@ -256,6 +295,10 @@ for f in (sphere(), sphere(fss={"honk": True, "body_count": 3, "scanned": 1}), {
             walk(it)
     for c in rr["chips"]:
         walk(c["text"])
+    walk(rr["next"].get("note"))
+    for st in rr["steps"]:
+        for c in st.get("checks") or []:
+            walk(c["text"])
     for s in rr["steps"]:
         for k in ("label", "detail", "act"):
             walk(s.get(k))
@@ -268,11 +311,18 @@ bad = 0
 for i in range(600):
     f = {}
     for k in ("system", "sphere", "fss", "dss", "panel", "bodies", "jump", "mining", "session", "profile",
-              "docked", "mining_recent", "alerts"):
+              "docked", "mining_recent", "alerts", "prejump"):
         if rnd.random() < 0.6:
             f[k] = rnd.choice(junk)
     if rnd.random() < 0.5:
         f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk)}]}
+    if rnd.random() < 0.4:
+        f["jump"] = {"name": "J", "ly": rnd.choice(junk)}
+        f["prejump"] = {k: rnd.choice(junk + [{"jumps_left": rnd.choice(junk), "need": rnd.choice(junk),
+                                               "after_ly": rnd.choice(junk), "reach_ly": rnd.choice(junk),
+                                               "full": rnd.choice(junk), "n": rnd.choice(junk),
+                                               "short": rnd.choice(junk), "have": rnd.choice(junk)}])
+                        for k in ("fuel", "scoop", "carrier", "tritium") if rnd.random() < 0.6}
     if rnd.random() < 0.4:
         f["alerts"] = {k: rnd.choice(junk + [{"at": rnd.choice(junk), "health": rnd.choice(junk),
                                               "jumps_left": rnd.choice(junk), "scoop": rnd.choice(junk),

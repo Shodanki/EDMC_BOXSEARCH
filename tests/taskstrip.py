@@ -175,6 +175,26 @@ check(not taskstrip.mining_facts(Mine(), n, carrier=False)["tritium"], "no carri
 r = taskstrip.systasks.build({"mining_recent": True, "mining": m})
 check(taskstrip.systasks.next_text(r) == "Fill the hold: 24 t free", taskstrip.systasks.next_text(r))
 
+print("E2: the facts of the checks before the jump")
+
+
+class Fuel:
+    jumps_left, capacity, level, range_left = 2, 32.0, 20.0, 120.0
+
+
+jf = taskstrip.jump_facts({"name": "Next Sys", "star_class": "L", "remaining": 3}, [0.0, 0.0, 0.0],
+                          lambda name: [30.0, 0.0, 0.0], None, [])
+route = [("Here", "K", None), ("Next Sys", "L", None), ("Two", "T", None), ("Three", "G", None)]
+pj = taskstrip.prejump_facts(jf, Fuel(), route, {"coords": (90.0, 0.0, 0.0)})
+check(pj["fuel"] == {"jumps_left": 2, "need": 3}, "fuel: 2 full jumps for the 3 of the route (%s)" % pj["fuel"])
+check(pj["scoop"] == {"full": False, "target": False, "route": True, "n": 3},
+      "an L dwarf as target, a G star on the route")
+check(round(pj["carrier"]["after_ly"]) == 60 and round(pj["carrier"]["reach_ly"]) == 90,
+      "the carrier 60 ly from the target, 90 ly of reach left after the jump (%s)" % pj["carrier"])
+check(taskstrip.prejump_facts({}, Fuel(), route, None) == {}, "no target: no checks")
+r = taskstrip.systasks.build({"jump": jf, "prejump": pj, "fss": {"complete": True}})
+check(taskstrip.systasks.strip_text(r).endswith("Jump ✓2/3"), taskstrip.systasks.strip_text(r))
+
 print("the profile 'custom'")
 cfg[state.CFG["flow_profile"]] = "custom"
 cfg[state.CFG["flow_honk"]] = True

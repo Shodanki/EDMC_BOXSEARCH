@@ -31,6 +31,12 @@ export const TEMPLATES = [
   N_("Hold full – back to the carrier or a market"), N_("Free flight – no task here"),
   N_("Free flight – no task here · today: {n} systems, {ly} ly"), N_("terraformable"), N_("valuable"),
   N_("bio {n}"), N_("undiscovered"), N_("planet"), N_("{n} selected"), N_("{n} cand."),
+  // E2: before the jump
+  N_("Fuel for {n} jumps"), N_("Fuel for the jump"), N_("Fuel for {have} of {n} jumps"), N_("The target star is scoopable"),
+  N_("A scoop star on the next {n} jumps"), N_("No scoop star known on the next {n} jumps"),
+  N_("Carrier {ly} ly after the jump – in fuel reach"),
+  N_("Carrier {ly} ly after the jump – beyond the fuel reach of {r} ly"),
+  N_("Tritium for the jump plan: {have} of {need} t"), N_("Tritium short for the jump plan: {have} of {need} t"),
   // E1: the emergency lists
   N_("FUEL LOW"), N_("HEAT"), N_("HULL DAMAGED"), N_("FSD DAMAGED"), N_("SHIP LOST"),
   N_("{n} full-range jumps left"), N_("Less fuel than one full jump"), N_("Scoop star: {name} · {ly} ly"),
@@ -117,13 +123,21 @@ function nnBlock(nn) {
     (nn.items || []).map((it) => el("div", { class: "disp-nn-item", text: "· " + tm(it) })));
 }
 
+// E2: the checks before the jump - ticked green, an open one plain (amber for fuel)
+function checkList(checks) {
+  if (!checks || !checks.length) return null;
+  return el("div", { class: "disp-checks" }, checks.map((c) => el("div", { class: "disp-check st-" + c.state + (c.warn ? " c-amber" : "") },
+    el("span", { class: "disp-mark", text: c.state === "done" ? "✓" : "○" }), tm(c.text))));
+}
+
 function tasksPage(r) {
   const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state },
     el("span", { class: "disp-mark", text: MARK[s.state] || "○" }),
     el("span", { class: "disp-lbl", text: tm(s.label) }),
     el("span", { class: "disp-cnt", text: s.count && s.state !== "done" ? s.count[0] + "/" + s.count[1] : "" }),
     el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
-    s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null));
+    s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
+    s.key === "jump" ? checkList(s.checks) : null));
   const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
   const nn = r.nn || [];
   const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip", text: tm(c.text) }));
@@ -143,7 +157,8 @@ function jumpPage(j) {
       el("span", { text: j.star_class ? t("star {c}", { c: j.star_class }) : t("star unknown") }),
       el("span", { class: j.scoop ? "c-green" : "c-amber", text: j.star_class ? (j.scoop ? t("scoopable") : t("not scoopable")) : "" }),
       el("span", { class: "c-dim", text: SOURCE[j.source] ? t(SOURCE[j.source]) : "" }),
-      j.remaining ? el("span", { class: "c-dim", text: j.remaining === 1 ? t("1 jump on the route") : t("{n} jumps on the route", { n: j.remaining }) }) : null));
+      j.remaining ? el("span", { class: "c-dim", text: j.remaining === 1 ? t("1 jump on the route") : t("{n} jumps on the route", { n: j.remaining }) }) : null),
+    checkList(j.checks));
 }
 
 function fuelPage(f) {

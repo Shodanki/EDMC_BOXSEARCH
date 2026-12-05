@@ -79,7 +79,7 @@ class Notes:
             self._arrival(ev, e)
         elif ev == "FSDTarget":
             self.target = {"name": e.get("Name"), "id64": e.get("SystemAddress"),
-                           "star_class": e.get("StarClass")}
+                           "star_class": e.get("StarClass"), "remaining": e.get("RemainingJumpsInRoute")}
         elif ev == "ProspectedAsteroid":
             self.prospect_t = now
             self.prospected += 1
@@ -233,14 +233,45 @@ def jump_facts(target: Optional[Dict[str, Any]], here: Any, pos_of: Any, flight:
         except (TypeError, ValueError):
             return None
     if target and target.get("name"):
-        return {"name": target["name"], "ly": ly(pos_of(target["name"])), "star_class": target.get("star_class"),
-                "source": "target"}
+        pos = pos_of(target["name"])
+        return {"name": target["name"], "ly": ly(pos), "star_class": target.get("star_class"),
+                "source": "target", "pos": pos, "remaining": target.get("remaining")}
     if flight is not None:
         return {"name": flight.name, "ly": getattr(flight, "dist_origin", None), "source": "sphere"}
     if navroute and len(navroute) > 1:
         name, cls, pos = navroute[1]
-        return {"name": name, "ly": ly(pos), "star_class": cls, "source": "route"}
+        return {"name": name, "ly": ly(pos), "star_class": cls, "source": "route", "pos": pos,
+                "remaining": len(navroute) - 1}
     return {}
+
+
+def prejump_facts(jump: Dict[str, Any], fuel: Any, navroute: List[Any], carrier: Optional[Dict[str, Any]]
+                  ) -> Dict[str, Any]:
+    """E2: what the checks before the jump read - the tank (deepspace.FuelState),
+    the next jumps of the route, the own carrier. Empty without a target."""
+    from .deepspace import is_scoopable
+    if not jump.get("name"):
+        return {}
+    out: Dict[str, Any] = {}
+    n = max(1, int(jump.get("remaining") or 1))
+    jl = getattr(fuel, "jumps_left", None)
+    if jl is not None:
+        out["fuel"] = {"jumps_left": jl, "need": n}
+    cap, level = getattr(fuel, "capacity", 0) or 0, getattr(fuel, "level", 0) or 0
+    if cap > 0:
+        sc = jump.get("star_class")
+        ahead = [h[1] for h in (navroute or [])[1:n + 1] if h and h[1]]
+        out["scoop"] = {"full": level >= cap * 0.99, "target": is_scoopable(sc) if sc else None,
+                        "route": any(is_scoopable(c) for c in ahead), "n": n}
+    reach = getattr(fuel, "range_left", None)
+    coords = (carrier or {}).get("coords")
+    if coords and jump.get("pos") and reach is not None:
+        try:
+            out["carrier"] = {"after_ly": math.dist(jump["pos"], coords),
+                              "reach_ly": max(0.0, reach - float(jump.get("ly") or 0))}
+        except (TypeError, ValueError):
+            pass
+    return out
 
 
 def gather() -> Dict[str, Any]:
@@ -271,6 +302,10 @@ def gather() -> Dict[str, Any]:
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left())
+    try:
+        facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, list(ST.navroute or []), ST.carrier)
+    except Exception:
+        logger.debug("tasks | checks before the jump failed", exc_info=True)
     return facts
 
 
@@ -389,4 +424,4 @@ def settings_changed() -> None:
 
 
 __all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines",
-           "planet_facts", "stop_facts", "jump_facts", "settings_changed", "NOTES", "Notes", "ALERTS"]
+           "planet_facts", "stop_facts", "jump_facts", "prejump_facts", "settings_changed", "NOTES", "Notes", "ALERTS"]

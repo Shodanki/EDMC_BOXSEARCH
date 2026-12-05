@@ -1790,6 +1790,13 @@ button.btn-primary:disabled {
 .disp-empty { font-size: 1.2em; margin: auto; }
 .disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
 body.solo .disp-view { min-height: 100vh; }
+/* E2: the checks before the jump, under JUMP */
+.disp-checks { grid-column: 2 / -1; display: flex; flex-direction: column; gap: .15em; font-size: .75em; }
+.disp-check { color: var(--text); }
+.disp-check.st-done { color: var(--dim); }
+.disp-check .disp-mark { display: inline-block; width: 1.4em; color: var(--green); }
+.disp-check.st-open .disp-mark { color: var(--dim); }
+.disp-jump .disp-checks { font-size: 1.15em; }
 /* E1: an emergency list in front of the normal one (which folds, smaller) */
 .disp-nn { border: 1px solid var(--amber); border-left-width: 4px; padding: .5em .8em; }
 .disp-nn-danger { border-color: var(--red); }

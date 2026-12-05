@@ -38,6 +38,8 @@ an error):
     mining   {hotspot, at_ring, prospected, best, cargo, capacity, tritium}
     session  {systems, ly, minutes}
     alerts   Alerts.facts(): {fuel, heat, hull, fsd, loss} - the emergencies (E1)
+    prejump  {fuel: {jumps_left, need}, scoop: {full, target, route, n},
+              carrier: {after_ly, reach_ly}, tritium: {short, need, have}} (E2)
     docked, mining_recent, profile {mode, fss, dss, ...}
 
 E1 (KONZEPT §12): an emergency puts a short list (NN, after Boeing's
@@ -137,6 +139,17 @@ MSG = {
     "loss_unsold": "Unsold data lost: {cr} cr",
     "loss_where": "LOSSES in the FIS lists what was lost",
     "chip_hull": "Hull {pct} %",
+    # E2: before the jump - every check ticks itself, none holds the jump
+    "pj_fuel_ok": "Fuel for {n} jumps",
+    "pj_fuel_one": "Fuel for the jump",
+    "pj_fuel_short": "Fuel for {have} of {n} jumps",
+    "pj_scoop_target": "The target star is scoopable",
+    "pj_scoop_route": "A scoop star on the next {n} jumps",
+    "pj_scoop_none": "No scoop star known on the next {n} jumps",
+    "pj_carrier_ok": "Carrier {ly} ly after the jump – in fuel reach",
+    "pj_carrier_far": "Carrier {ly} ly after the jump – beyond the fuel reach of {r} ly",
+    "pj_tritium_ok": "Tritium for the jump plan: {have} of {need} t",
+    "pj_tritium_short": "Tritium short for the jump plan: {have} of {need} t",
 }
 
 HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
@@ -303,14 +316,55 @@ def step_bodies(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def step_jump(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
-    """JUMP: ready once a target is known; the next action when all else is done."""
+    """JUMP: ready once a target is known; the next action when all else is
+    done. With a target it carries the checks before the jump (E2)."""
     j = _d(facts, "jump")
     if j.get("name"):
         act = msg("do_jump", name=j["name"], ly=_ly(j.get("ly")))
         out = _step("jump", "done", detail=act, act=act)
         out["ready"] = True
+        checks = pre_checks(facts)
+        if checks:
+            out["checks"] = checks
+            out["count"] = [sum(1 for c in checks if c["state"] == "done"), len(checks)]
         return out
     return _step("jump", "open", act=msg("do_jump_none"))
+
+
+def _check(key: str, ok: bool, text: Dict[str, Any], warn: bool = False) -> Dict[str, Any]:
+    return {"key": key, "state": "done" if ok else "open", "warn": bool(warn and not ok), "text": text}
+
+
+def pre_checks(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """E2 (KONZEPT §12, "before takeoff"): FUEL · SCOOP · CARRIER · TRITIUM -
+    each only where it applies, each ticks itself; an open one never holds
+    the jump and is amber only for fuel."""
+    pj = _d(facts, "prejump")
+    out = []
+    f = pj.get("fuel") if isinstance(pj.get("fuel"), dict) else {}
+    have, need = _n(f.get("jumps_left")), max(1, _n(f.get("need")) or 1)
+    if have is not None:
+        ok_text = msg("pj_fuel_one") if need == 1 else msg("pj_fuel_ok", n=need)
+        out.append(_check("fuel", have >= need, ok_text if have >= need
+                          else msg("pj_fuel_short", have=max(0, have), n=need), warn=True))
+    sc = pj.get("scoop") if isinstance(pj.get("scoop"), dict) else {}
+    if sc and not sc.get("full"):
+        n = max(1, _n(sc.get("n")) or 1)
+        ok = bool(sc.get("target")) or bool(sc.get("route"))
+        out.append(_check("scoop", ok, msg("pj_scoop_target") if sc.get("target") else
+                          msg("pj_scoop_route", n=n) if ok else msg("pj_scoop_none", n=n)))
+    c = pj.get("carrier") if isinstance(pj.get("carrier"), dict) else {}
+    after, reach = c.get("after_ly"), c.get("reach_ly")
+    if after is not None and reach is not None and _f(after) != float("inf") and _f(reach) != float("inf"):
+        ok = float(after) <= float(reach)
+        out.append(_check("carrier", ok, msg("pj_carrier_ok", ly=_ly(after)) if ok
+                          else msg("pj_carrier_far", ly=_ly(after), r=_ly(reach))))
+    tr = pj.get("tritium") if isinstance(pj.get("tritium"), dict) else {}
+    if tr and _n(tr.get("need")):
+        args = {"have": _n(tr.get("have")) or 0, "need": _n(tr.get("need"))}
+        out.append(_check("tritium", not tr.get("short"),
+                          msg("pj_tritium_short" if tr.get("short") else "pj_tritium_ok", **args)))
+    return out
 
 
 STEP_FN = {"fss": step_fss, "dss": step_dss, "panel": step_panel, "bodies": step_bodies, "jump": step_jump}
@@ -571,8 +625,14 @@ def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
     nxt = _next(steps, mode)
     if nxt is not None and nxt.get("state") in ("open", "done"):
         nxt["state"] = "active"
-    return {"mode": mode, "system": sys_.get("name"), "profile": prof["name"], "steps": steps,
-            "next": {"key": nxt.get("key") if nxt else None, "text": nxt.get("act") if nxt else None}}
+    out = {"mode": mode, "system": sys_.get("name"), "profile": prof["name"], "steps": steps,
+           "next": {"key": nxt.get("key") if nxt else None, "text": nxt.get("act") if nxt else None}}
+    if nxt is not None and nxt.get("key") == "jump":
+        open_ = [c for c in nxt.get("checks") or [] if c["state"] == "open"]
+        if open_:
+            out["next"]["note"] = open_[0]["text"]          # E2: the open check stands in "Next"
+            out["next"]["warn"] = open_[0]["warn"]
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -582,6 +642,9 @@ def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
 def _chip(s: Dict[str, Any]) -> str:
     label = render(s["label"])
     c = s.get("count")
+    if s.get("checks") and c and c[0] < c[1]:
+        return "%s %s%d/%d" % (label, MARK["done"], c[0], c[1])      # E2: 'Jump ✓4/5'
+
     if s["key"] == "panel" and s["state"] != "done" and s.get("detail"):
         label += " " + render(s["detail"])
     elif c and s["state"] != "done" and not s.get("ready") and c[1]:
@@ -608,7 +671,9 @@ def next_text(res: Dict[str, Any]) -> str:
     nn = res.get("nn") or []
     if nn:
         return "⚠ " + nn_text(nn[0])
-    return render((res.get("next") or {}).get("text"))
+    nx = res.get("next") or {}
+    text = render(nx.get("text"))
+    return text + (" · " + render(nx["note"]) if nx.get("note") and text else "")
 
 
 def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
@@ -623,9 +688,12 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
     strip = strip_text(res)
     if strip:
         out.append((strip[:LINE_MAX], "data"))
-    nt = next_text(res)
+    nx = res.get("next") or {}
+    nt = render(nx.get("text"))
     if nt:
         out.append((("▸ " + nt)[:LINE_MAX], "data"))
+    if nx.get("note"):
+        out.append((("○ " + render(nx["note"]))[:LINE_MAX], "warn" if nx.get("warn") else "dim"))
     return out[:OVERLAY_MAX]
 
 
@@ -643,6 +711,7 @@ def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     return out[:OVERLAY_MAX]
 
 
-__all__ = ["build", "Alerts", "nn_lists", "nn_text", "detect_mode", "profile_of", "strip_text", "next_text",
+__all__ = ["build", "pre_checks", "Alerts", "nn_lists", "nn_text", "detect_mode", "profile_of", "strip_text",
+           "next_text",
            "overlay_lines", "render",
            "msg", "MSG", "MARK", "PROFILES", "STEP_KEYS"]
