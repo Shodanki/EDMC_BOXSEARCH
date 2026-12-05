@@ -34,7 +34,7 @@ except ImportError:  # pragma: no cover - EDMC always has Tk
 from . import bodyvalue
 from . import overlay
 from . import systasks
-from .state import CFG, ST, cfg_bool, cfg_str, logger
+from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, logger
 from .sysdb import CURRENT, VALUABLE_CLASSES
 from .sysroute import shorten
 from . import uithread
@@ -135,6 +135,11 @@ def profile_name() -> str:
     """The profile chosen in the settings: one of systasks.PROFILES or "custom"."""
     p = cfg_str(CFG["flow_profile"], systasks.DEFAULT_PROFILE)
     return p if p in systasks.PROFILES or p == systasks.CUSTOM else systasks.DEFAULT_PROFILE
+
+
+def risk_mcr() -> int:
+    """E5: unsold data is amber above this many million credits (default 50)."""
+    return max(1, cfg_int(CFG["flow_risk_mcr"], systasks.RISK_DEFAULT // 1_000_000))
 
 
 def profile() -> Any:
@@ -321,11 +326,32 @@ def gather() -> Dict[str, Any]:
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left())
+    facts["risk"] = risk_facts(time.time())
     try:
         facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, list(ST.navroute or []), ST.carrier)
     except Exception:
         logger.debug("tasks | checks before the jump failed", exc_info=True)
     return facts
+
+
+def risk_facts(now: float) -> Dict[str, Any]:
+    """E5: what a loss would cost (cockpitinfo's unsold sum, the same as the
+    SITUATION risk line), the own carrier's distance, the threshold."""
+    from . import cockpitinfo
+    out: Dict[str, Any] = {"threshold": risk_mcr() * 1_000_000}
+    try:
+        u = cockpitinfo.unsold_now(now)
+    except Exception:
+        logger.debug("tasks | unsold data failed", exc_info=True)
+        u = None
+    out["unsold"] = (u or {}).get("value")
+    coords = (ST.carrier or {}).get("coords")
+    if coords and ST.cur_pos:
+        try:
+            out["carrier_ly"] = math.dist(coords, ST.cur_pos)
+        except (TypeError, ValueError):
+            pass
+    return out
 
 
 def _jumps_left() -> Optional[int]:
@@ -461,6 +487,6 @@ def settings_changed() -> None:
         apply()
 
 
-__all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines",
-           "planet_facts", "stop_facts", "jump_facts", "prejump_facts", "sphere_facts", "settings_changed", "NOTES",
+__all__ = ["journal", "dashboard", "request", "gather", "build_panel", "apply", "panel_lines", "planet_facts",
+           "stop_facts", "jump_facts", "prejump_facts", "sphere_facts", "risk_facts", "settings_changed", "NOTES",
            "Notes", "ALERTS"]

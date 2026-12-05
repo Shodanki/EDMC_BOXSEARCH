@@ -213,6 +213,18 @@ check((sf["active"], sf["done"], sf["total"]) == (True, 2, 3), "2 of 3 known sys
 ST.db.sphere, ST.active, ST.center = _sphere, _active, _center
 check(taskstrip.sphere_facts() == {"active": False, "minutes": list(taskstrip.NOTES.minutes)}, "no sphere: no count")
 
+print("E5: unsold data at stake")
+from SHBOXSEARCH import cockpitinfo  # noqa: E402
+_un, _car, _pos = cockpitinfo.unsold_now, ST.carrier, ST.cur_pos
+cockpitinfo.unsold_now = lambda now=None: {"value": 60_000_000}
+ST.carrier, ST.cur_pos = {"coords": (0.0, 0.0, 1200.0)}, (0.0, 0.0, 0.0)
+rf = taskstrip.risk_facts(0.0)
+check(rf == {"threshold": 50_000_000, "unsold": 60_000_000, "carrier_ly": 1200.0}, "the sum, the carrier, 50 Mcr (%s)" % rf)
+cfg[state.CFG["flow_risk_mcr"]] = 100
+check(taskstrip.risk_facts(0.0)["threshold"] == 100_000_000, "the threshold from the settings")
+del cfg[state.CFG["flow_risk_mcr"]]
+cockpitinfo.unsold_now, ST.carrier, ST.cur_pos = _un, _car, _pos
+
 print("the profile 'custom'")
 cfg[state.CFG["flow_profile"]] = "custom"
 cfg[state.CFG["flow_honk"]] = True

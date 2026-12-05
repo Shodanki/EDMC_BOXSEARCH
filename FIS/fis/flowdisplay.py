@@ -97,7 +97,22 @@ def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = 
                                  session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey),
                                  alerts=_alerts(app, live, evs, ship or {}),
                                  pre=lambda jmp: _prejump(app, jmp, live, ship or {}),
-                                 minutes=_minutes(app, survey), values=_values(app, id64))
+                                 minutes=_minutes(app, survey), values=_values(app, id64),
+                                 risk_=_risk(app, live, settings))
+
+
+def _risk(app: Any, live: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any]:
+    """E5: unsold data (the SHIP sheet's sum) and the own carrier's distance."""
+    try:
+        from . import emergency
+        cpos = emergency._own_carrier(app.db)
+    except Exception:
+        cpos = None
+    try:
+        unsold = app._unsold_now()
+    except Exception:
+        unsold = None
+    return flowfacts.risk(unsold, (live.get("system") or {}).get("pos"), cpos, settings)
 
 
 def _values(app: Any, id64: Any) -> Dict[Any, Any]:

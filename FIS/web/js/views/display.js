@@ -37,6 +37,8 @@ export const TEMPLATES = [
   N_("Carrier {ly} ly after the jump – in fuel reach"),
   N_("Carrier {ly} ly after the jump – beyond the fuel reach of {r} ly"),
   N_("Tritium for the jump plan: {have} of {need} t"), N_("Tritium short for the jump plan: {have} of {need} t"),
+  // E5: unsold data at stake
+  N_("{cr} unsold · {ly} ly from the carrier"), N_("{cr} unsold"),
   // E1: the emergency lists
   N_("FUEL LOW"), N_("HEAT"), N_("HULL DAMAGED"), N_("FSD DAMAGED"), N_("SHIP LOST"),
   N_("{n} full-range jumps left"), N_("Less fuel than one full jump"), N_("Scoop star: {name} · {ly} ly"),
@@ -181,7 +183,7 @@ function tasksPage(r) {
     s.key === "jump" ? checkList(s.checks) : null));
   const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
   const nn = r.nn || [];
-  const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip", text: tm(c.text) }));
+  const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip disp-chip-" + c.key + (c.warn ? " disp-chip-warn" : ""), text: tm(c.text) }));
   return el("div", { class: "disp-tasks" + (nn.length ? " disp-folded" : "") },
     nn.map(nnBlock), planHead(r.plan),
     el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),

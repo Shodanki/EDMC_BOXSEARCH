@@ -38,6 +38,7 @@ an error):
     mining   {hotspot, at_ring, prospected, best, cargo, capacity, tritium}
     session  {systems, ly, minutes}
     alerts   Alerts.facts(): {fuel, heat, hull, fsd, loss} - the emergencies (E1)
+    risk     {unsold, carrier_ly, threshold} - unsold data at stake (E5)
     prejump  {fuel: {jumps_left, need}, scoop: {full, target, route, n},
               carrier: {after_ly, reach_ly}, tritium: {short, need, have}} (E2)
     docked, mining_recent, profile {mode, fss, dss, ...}
@@ -139,6 +140,9 @@ MSG = {
     "loss_unsold": "Unsold data lost: {cr} cr",
     "loss_where": "LOSSES in the FIS lists what was lost",
     "chip_hull": "Hull {pct} %",
+    # E5: unsold data at stake
+    "risk_carrier": "{cr} unsold · {ly} ly from the carrier",
+    "risk_plain": "{cr} unsold",
     # E2: before the jump - every check ticks itself, none holds the jump
     "pj_fuel_ok": "Fuel for {n} jumps",
     "pj_fuel_one": "Fuel for the jump",
@@ -152,6 +156,7 @@ MSG = {
     "pj_tritium_short": "Tritium short for the jump plan: {have} of {need} t",
 }
 
+RISK_DEFAULT = 50_000_000           # E5: above this unsold data is amber (a plugin option)
 VALUE_LOW = 50_000                  # E4: below this a step "hardly pays" and is shown dim
 PLAN_MIN_N = 5                      # E3: fewer learnt systems and the time left is "–"
 HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
@@ -395,6 +400,9 @@ def pre_checks(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
         args = {"have": _n(tr.get("have")) or 0, "need": _n(tr.get("need"))}
         out.append(_check("tritium", not tr.get("short"),
                           msg("pj_tritium_short" if tr.get("short") else "pj_tritium_ok", **args)))
+    rk = risk(facts)
+    if rk is not None and rk["warn"]:
+        out.append(_check("data", False, rk["text"]))       # E5: shown, never ticked
     return out
 
 
@@ -435,6 +443,26 @@ def mining_steps(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
     if m.get("tritium"):
         out.append(_step("carrier", "open", act=msg("do_carrier")))
     return out
+
+
+# ---------------------------------------------------------------------------
+# E5: unsold data at stake
+# ---------------------------------------------------------------------------
+
+def risk(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """What a loss would cost (unsold.py's sum) and how far the own carrier
+    is; amber above the threshold. None when nothing is unsold."""
+    r = _d(facts, "risk")
+    cr = _f(r.get("unsold"))
+    if cr == float("inf") or cr <= 0:
+        return None
+    th = _f(r.get("threshold"))
+    th = RISK_DEFAULT if th == float("inf") or th <= 0 else th
+    ly = _f(r.get("carrier_ly"))
+    text = (msg("risk_carrier", cr=cr_text(cr), ly="{:,.0f}".format(ly)) if ly != float("inf")
+            else msg("risk_plain", cr=cr_text(cr)))
+    return {"key": "risk", "cr": int(cr), "ly": None if ly == float("inf") else round(ly, 1),
+            "warn": cr >= th, "text": text}
 
 
 # ---------------------------------------------------------------------------
@@ -650,6 +678,9 @@ def nn_lists(facts: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[D
             chips.append({"key": "hull", "text": NN_FN["hull"](a)[1][0]})
             continue
         level, items = NN_FN[key](a)
+        rk = risk(facts)
+        if key in ("hull", "heat") and rk is not None:
+            items = items + [rk["text"]]                  # E5: what is at stake, in the list
         lists.append({"key": key, "level": level, "title": msg("nn_" + key), "items": items,
                       "at": a.get("at"), "_order": (LEVEL_RANK.get(level, 9), _f(a.get("at")), i)})
     lists.sort(key=lambda x: x["_order"])
@@ -682,6 +713,10 @@ def build(facts: Optional[Dict[str, Any]], now: Optional[float] = None) -> Dict[
     out = _build_list(facts)
     out["nn"], out["chips"] = nn_lists(facts, now)
     out["plan"] = flightplan(facts)
+    rk = risk(facts)
+    if rk is not None:
+        out["chips"].append({"key": "risk", "text": rk["text"], "warn": rk["warn"]})
+    out["risk"] = rk
     return out
 
 
@@ -793,8 +828,6 @@ def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     return out[:OVERLAY_MAX]
 
 
-__all__ = ["build", "cr_text", "flightplan", "eta_text", "plan_text", "pre_checks", "Alerts", "nn_lists", "nn_text",
-           "detect_mode", "profile_of", "strip_text",
-           "next_text",
-           "overlay_lines", "render",
-           "msg", "MSG", "MARK", "PROFILES", "STEP_KEYS"]
+__all__ = ["build", "risk", "cr_text", "flightplan", "eta_text", "plan_text", "pre_checks", "Alerts", "nn_lists",
+           "nn_text", "detect_mode", "profile_of", "strip_text", "next_text", "overlay_lines", "render", "msg", "MSG",
+           "MARK", "PROFILES", "STEP_KEYS"]

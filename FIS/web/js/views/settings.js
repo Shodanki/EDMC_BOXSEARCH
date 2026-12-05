@@ -183,6 +183,7 @@ function flowRows() {
     el("div", { class: "st-set" }, el("span", { text: t("TASKS block in the overlay") }), onOff(F.overlay)),
     el("div", { class: "st-set" }, el("span", { text: t("Tasks / Next lines in the EDMC panel") }), onOff(F.panel)),
     el("div", { class: "st-set" }, el("span", { text: t("What counts") }), el("span", { text: t(PROFILE_NAMES[F.profile] || "full") })),
+    el("div", { class: "st-set" }, el("span", { text: t("Unsold data amber above") }), el("span", { text: t("{n} M Cr", { n: F.risk_mcr || 50 }) })),
     el("div", { class: "c-dim small", text: F.readable === false ? t("EDMC's settings could not be read - the plugin's defaults are shown.")
       : t("Switched in EDMC: Settings › SHBOXSEARCH › Overlay › Task flow.") }),
     el("label", { class: "st-set" }, el("span", { text: t("Cockpit displays (tablet, own screen)") }), box),

@@ -25,7 +25,7 @@ MINING_RECENT_S = 600.0
 # the plugin's settings of the flow (EDMC config.toml, read only)
 SETTING_KEYS = {"panel": "shboxsearch_flow_panel", "overlay": "shboxsearch_flow_overlay",
                 "profile": "shboxsearch_flow_profile", "honk": "shboxsearch_flow_honk",
-                "dss": "shboxsearch_flow_dss"}
+                "dss": "shboxsearch_flow_dss", "risk": "shboxsearch_flow_risk_mcr"}
 
 
 def _true(v: Any) -> bool:
@@ -41,10 +41,29 @@ def plugin_settings(raw: Optional[Dict[str, Any]], profiles: Any = ("full",), st
     ok = prof in profiles or (st is not None and prof == getattr(st, "CUSTOM", None))
     out = {"panel": _true(raw.get(SETTING_KEYS["panel"], False)),
            "overlay": _true(raw.get(SETTING_KEYS["overlay"], False)),
-           "profile": prof if ok else "full", "readable": bool(raw)}
+           "profile": prof if ok else "full", "readable": bool(raw), "risk_mcr": _mcr(raw.get(SETTING_KEYS["risk"]))}
     if ok and st is not None and prof == st.CUSTOM:
         out["custom"] = st.custom_profile(_true(raw.get(SETTING_KEYS["honk"], False)),
                                           str(raw.get(SETTING_KEYS["dss"], "valuable,terraform,bio")))
+    return out
+
+
+def _mcr(v: Any) -> int:
+    """E5: the plugin's threshold for unsold data (M Cr), 50 when unset or odd."""
+    try:
+        return max(1, int(float(v)))
+    except (TypeError, ValueError):
+        return 50
+
+
+def risk(unsold: Optional[Dict[str, Any]], here: Any, carrier_pos: Any, settings: Dict[str, Any]) -> Dict[str, Any]:
+    """E5: what a loss would cost (unsold.py's total, the same as SHIP), the own
+    carrier's distance, the plugin's threshold."""
+    out: Dict[str, Any] = {"unsold": (unsold or {}).get("total"),
+                           "threshold": int(settings.get("risk_mcr") or 50) * 1_000_000}
+    d = _dist(here, carrier_pos)
+    if d is not None:
+        out["carrier_ly"] = d
     return out
 
 
@@ -241,7 +260,8 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
                 session: Optional[Dict[str, Any]] = None,
                 mine: Optional[Dict[str, Any]] = None,
                 alerts: Optional[Dict[str, Any]] = None, pre: Any = None,
-                minutes: Optional[List[float]] = None, values: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
+                minutes: Optional[List[float]] = None, values: Optional[Dict[Any, Any]] = None,
+                risk_: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -256,6 +276,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         "panel": panel(live, sweep),
         "session": session or {},
         "alerts": alerts or {},
+        "risk": risk_ or {},
     }
     if pre is not None:
         facts["prejump"] = pre(facts["jump"])         # E2, once the next system is known

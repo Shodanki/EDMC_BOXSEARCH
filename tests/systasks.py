@@ -311,6 +311,24 @@ check(systasks.cr_text(4_210_000) == "~4.2M" and systasks.cr_text(48_000) == "~4
 check("value" not in [x for x in systasks.build(sphere())["steps"] if x["key"] == "dss"][0],
       "no values in the facts: none shown (never a promise the data does not back)")
 
+print("E5: unsold data at stake")
+rk = systasks.risk({"risk": {"unsold": 48_000_000, "carrier_ly": 1200.4}})
+check(rk["warn"] is False and systasks.render(rk["text"]) == "~48.0M unsold · 1,200 ly from the carrier",
+      "under 50 Mcr: plain text (%s)" % systasks.render(rk["text"]))
+check(systasks.risk({"risk": {"unsold": 60_000_000}})["warn"], "over 50 Mcr: amber")
+check(not systasks.risk({"risk": {"unsold": 60_000_000, "threshold": 100_000_000}})["warn"], "the threshold is an option")
+check(systasks.risk({"risk": {"unsold": 0}}) is None and systasks.risk({}) is None, "nothing unsold: nothing shown")
+r = systasks.build(sphere(risk={"unsold": 60_000_000, "carrier_ly": 900}, **DONE))
+check(r["chips"][-1]["key"] == "risk" and r["chips"][-1]["warn"], "a chip, amber")
+check(systasks.strip_text(r).endswith("~60.0M unsold · 900 ly from the carrier"), systasks.strip_text(r))
+j = [x for x in r["steps"] if x["key"] == "jump"][0]
+check(j["checks"][-1]["key"] == "data" and j["checks"][-1]["state"] == "open", "E2: DATA, shown, never ticked")
+a = A()
+a.feed("HullDamage", {"Health": 0.4}, T0)
+f = dict(sphere(risk={"unsold": 20_000_000}), alerts=a.facts())
+check(systasks.render(systasks.build(f, T0)["nn"][0]["items"][-1]) == "~20.0M unsold",
+      "E1: in the hull list, even under the threshold")
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
@@ -330,7 +348,8 @@ for f in (sphere(), sphere(fss={"honk": True, "body_count": 3, "scanned": 1}), {
           sphere(prejump=pj, **DONE), sphere(prejump={"fuel": {"jumps_left": 9}, "scoop": {"target": True},
                                                       "carrier": {"after_ly": 9e3, "reach_ly": 1},
                                                       "tritium": {"short": True, "need": 5, "have": 1}}, **DONE),
-          sphere(prejump={"scoop": {"n": 2}}, **DONE)):
+          sphere(prejump={"scoop": {"n": 2}}, **DONE),
+          sphere(risk={"unsold": 9e7, "carrier_ly": 5}, **DONE), {"risk": {"unsold": 5e6}}):
     rr = systasks.build(f)
     walk(rr["next"]["text"])
     for x in rr["nn"]:
@@ -355,13 +374,15 @@ bad = 0
 for i in range(600):
     f = {}
     for k in ("system", "sphere", "fss", "dss", "panel", "bodies", "jump", "mining", "session", "profile",
-              "docked", "mining_recent", "alerts", "prejump"):
+              "docked", "mining_recent", "alerts", "prejump", "risk"):
         if rnd.random() < 0.6:
             f[k] = rnd.choice(junk)
     if rnd.random() < 0.5:
         f["dss"] = {"planets": [rnd.choice(junk), {"ls": rnd.choice(junk), "bio": rnd.choice(junk),
                                                    "scan_cr": rnd.choice(junk), "map_cr": rnd.choice(junk),
                                                    "valuable": True}]}
+    if rnd.random() < 0.3:
+        f["risk"] = {"unsold": rnd.choice(junk), "carrier_ly": rnd.choice(junk), "threshold": rnd.choice(junk)}
     if rnd.random() < 0.3:
         f["sphere"] = {"active": rnd.choice(junk + [True]), "done": rnd.choice(junk), "total": rnd.choice(junk),
                        "minutes": rnd.choice(junk + [[1, 2, "x", None, float("nan"), -3, 4, 5]])}

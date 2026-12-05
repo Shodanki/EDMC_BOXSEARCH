@@ -175,6 +175,20 @@ class TestValues(unittest.TestCase):
         self.assertEqual(dss["value"], vals[1][1] - vals[1][0])
 
 
+class TestRisk(unittest.TestCase):
+    """E5 in the FIS: unsold.py's total, the carrier, the plugin's threshold."""
+
+    def test_risk(self):
+        from fis.model import plugin
+        st = flowfacts.plugin_settings({"shboxsearch_flow_risk_mcr": "40"})
+        self.assertEqual(st["risk_mcr"], 40)
+        self.assertEqual(flowfacts.plugin_settings({})["risk_mcr"], 50, "unset: 50 M Cr")
+        rf = flowfacts.risk({"total": 45_000_000}, [0, 0, 0], (0, 0, 900.0), st)
+        self.assertEqual(rf, {"unsold": 45_000_000, "threshold": 40_000_000, "carrier_ly": 900.0})
+        res = plugin().systasks.build(flowfacts.build_facts(None, {}, risk_=rf))
+        self.assertEqual(res["chips"], [{"key": "risk", "text": res["risk"]["text"], "warn": True}])
+
+
 class TestPlan(unittest.TestCase):
     """E3 in the FIS: build_survey's count, the minutes per system."""
 

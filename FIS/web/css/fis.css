@@ -1814,7 +1814,9 @@ body.solo .disp-view { min-height: 100vh; }
 .disp-folded .disp-row { font-size: 1em; }
 .disp-folded .disp-det { display: none; }
 .disp-chips { display: flex; flex-wrap: wrap; gap: .5em; }
-.disp-chip { border: 1px solid var(--line-dim); padding: .1em .6em; color: var(--amber); font-size: 1.05em; }
+.disp-chip { border: 1px solid var(--line-dim); padding: .1em .6em; color: var(--text); font-size: 1.05em; }
+.disp-chip-warn, .disp-chip-hull { color: var(--amber); }
+.disp-chip-warn { border-color: var(--amber); }
 
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text

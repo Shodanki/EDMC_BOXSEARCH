@@ -213,6 +213,8 @@ def _tab_overlay(r: _Rows) -> None:
         _p["flow_dss_" + k] = tk.IntVar(value=1 if k in dss else 0)
         nb.Checkbutton(row, text=k, variable=_p["flow_dss_" + k]).pack(side=tk.LEFT)
     r.field("custom: DSS counts", row)
+    _p["flow_risk_mcr"] = tk.StringVar(value=str(taskstrip.risk_mcr()))
+    r.field("Unsold data amber above (M Cr)", nb.EntryMenu(r.f, textvariable=_p["flow_risk_mcr"], width=6))
     ov = getattr(ST, "overlay", None)
     r.note("overlay: %s" % (
         "own window" if ov is not None and isinstance(ov.client, overlaywin.WindowClient)
@@ -347,6 +349,10 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["flow_profile"], _p["flow_profile"].get())
         cfg_set(CFG["flow_honk"], bool(_p["flow_honk"].get()))
         cfg_set(CFG["flow_dss"], ",".join(k for k in systasks.DSS_KINDS if _p["flow_dss_" + k].get()))
+        try:
+            cfg_set(CFG["flow_risk_mcr"], min(100000, max(1, int(float(_p["flow_risk_mcr"].get() or 50)))))
+        except ValueError:
+            pass
         taskstrip.settings_changed()
         if "fis_autostart" in _p:
             cfg_set(CFG["fis_autostart"], bool(_p["fis_autostart"].get()))
