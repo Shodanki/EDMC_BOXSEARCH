@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.1.0
+# SHBOXSEARCH v5.2.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -40,6 +40,10 @@ back on the overlay - see [What changed in 4.12](#what-changed-in-412).
 where the game has it, checks every learnt value against what really
 happened, and plans your carrier's jumps - with it the plugin and the FIS
 are feature-complete. See [What changed in 5.0](#what-changed-in-50).
+
+**5.2** warns before a jump with no way back and before the fuel runs out, learns where unknown
+systems are from every probe and NAV panel selection, and guides you where the galaxy map is
+blocked (WAYFINDER, experimental). See [What changed in 5.2](#what-changed-in-52).
 
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
@@ -1538,6 +1542,7 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
+| 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
 
 ## Fixed since v3.0.8
 
@@ -3101,6 +3106,79 @@ index and columns are added on the first start, and the mining fields and
 vouchers are read from your journals in the background after every start
 (a few seconds). "Not in the galaxy map" entries older than 90 days are
 asked again once - the probe list grows by those.
+
+## What changed in 5.2
+
+**The focus of 5.2:** getting there safely, and finding more with fewer probes. The plugin warns before a jump with no way back and before you run out of fuel. It helps where the galaxy map cannot plot a route. Every probe, panel selection and miss now feeds one learnt model of where unknown systems are.
+
+### Safety
+* **Fuel safety.** The overlay warns in amber at 5 jumps of fuel left and in red at 2. It names the nearest scoopable star you can still reach, from the plugin database and EDDiscovery's systems file (read only). At 2 jumps or fewer that star becomes the flight target, and FIS NEXT HOP puts it first. Far from the arrival star (over 20 000 ls) a scoop star one jump away comes before a long supercruise back. A **scoop** button in the plugin panel copies the star's name.
+* **ONE-WAY?** A single jump beyond the ship's normal range is checked before you make it:
+  * does the target boost the next jump?
+  * how many systems are known within normal range of it?
+  * does the jumponium on board pay for the way back?
+  * is a known carrier within 500 ly?
+
+  Without a way out, the overlay and the FIS BRIEFING say "ONE-WAY?" with the first reason. A plotted route of several jumps is the game's own plot and gets no verdict.
+* **Stars that hurt.** The BRIEFING warns of a neutron star, white dwarf or black hole ahead. The SYSTEM map draws a hazard ring around jet-cone stars; the game data gives no direction for the cone.
+* **QRH in FIS › SHIP.** This is a quick reference handbook, like an airliner's. It has one tickable list per emergency: fuel low, hull or modules damaged, life support off, stranded, FSD damaged. "?" writes the answer into the line: jumps left, the nearest scoop star, a carrier or station nearby, AFMU and repair limpets, and what can be synthesised from the materials on board. The game's journal does not report an AFMU's ammunition, so it shows as unknown; the check is ok when an AFM refill can be synthesised. Repair limpets count from a repair controller or from a Rescue, Xeno or Universal multi-limpet controller. The **Fuel Rats** card is beside it.
+
+### Finding more with fewer probes
+* **One learnt existence model.** Every piece of evidence counts, per mass code and codex region:
+  * a galaxy map pick;
+  * a target;
+  * a NAV panel selection;
+  * "not there";
+  * a panel sweep;
+  * a name only EDSM knew.
+
+  Route systems and free picks are not counted as finds; as hits they made a probe look 50 % likely, against 4 of 332 probes that paid. LEARNING STATUS shows the model and checks it.
+* **Probes ordered by expected finds.** The queue goes boxel by boxel by distance per expected find, and it is ordered again after every jump. On a copy of the developer's database that gives about twice the expected finds per look; gaps are left out of the measurement.
+* **The NAV panel as proof.** Every system you select in the cockpit's NAV panel exists. A system the plugin did not know is stored, and a probe candidate of that name is confirmed. Press "Panel checked" after looking through the panel (probe window or FIS BRIEFING) and the candidates whose whole boxel lies inside the panel's range are ruled out. Like "not there", that expires after 90 days or a game patch. The panel is never read from the screen.
+* **NEXT HOP by expected value.** Each hop within reach gets the chance of at least one find in the boxels it brings into the panel's range. Safety comes first: a dead end goes last, and at low fuel a scoopable star goes first.
+* **Boxels cut by a hand-authored sector.** Such a boxel carries the same slots under two names; both are offered and its gaps are listed.
+* **Main star types from EDDiscovery's file** (read only, short reads): scoop stars and neutron stars the plugin has never seen.
+* **EDSM name-only hits:** a system EDSM knows by name only exists, so it becomes a flight target. LEARNING STATUS counts them.
+
+### WAYFINDER (experimental)
+In some regions the galaxy map shows systems as permit-locked and selects nothing, though they are not locked (seen in Col 132 Sector). There you can only pick systems in the cockpit's NAV panel, about 20 ly at a time.
+* **Switched on in FIS › GALAXY only,** with a goal: a system, a carrier, or "out of the region". It is off by default and goes off by itself at the goal.
+* **It rates every NAV panel pick** against the goal and names the next pick, in the overlay and in the FIS BRIEFING. NEXT HOP and the fuel stop keep to the panel's 20 ly. For a far goal the next pick heads toward it in steps of 100 ly.
+* **Your own permit marks.** "Report as permit locked" in the BRIEFING marks the target you selected, never the system you are in. GALAXY can mark a system or its whole sector, shades marked ones and copies the list as text for a bug report to Frontier; nothing is sent. Real permits (from EDDiscovery) are never marked. Marked probes and hops beyond the panel go last.
+* **Experimental:** it relies on the NAV panel and on regions where the galaxy map is blocked. Tell us how it goes.
+
+### Biology
+* **BIO TARGET in GALAXY.** Choose a species or genus and a radius. The known planets nobody sampled it on are ranked by a chance learnt from your own finds (planet class, atmosphere, main star), with a range, n and the distance.
+* **VALUABLE BIO in the BRIEFING:** the chance of a species worth at least 10 M Cr at your own sale price, on the jump target.
+* **MOST BIO SIGNALS** in RECORDS & ATLAS, per planet and per system. First footfalls are marked.
+
+### Overlay and FIS
+* **The overlay's own window is the default** on Windows; EDMCModernOverlay is the backup. A saved choice is kept.
+* The GALAXY region names were one id off: Sol's Inner Orion Spur showed as "Temple".
+* "Still out" lines are logged at most every 10 minutes, so mining no longer floods the log.
+* The FIS asks Spansh about nearby carriers in a worker, not in the request handler. Fair use is unchanged.
+
+### Also fixed
+* Route pace: a game restart starts a fresh leg clock. A three-hour break no longer reads "pace 23x".
+* Find odds: the kept prediction uses the arrival star, which the journal names before FSDJump.
+* The plugin database's WAL checkpoint runs in its own thread, so EDMC's main thread no longer has the rare 200 ms stall.
+* A journal the game wrote without a login (it happens when it rewrites a session) now counts for the commander logged in before it. With two commanders, the other one's LEDGER showed those trades as "unexplained" credits.
+
+### Compliance and security audit (05.12.)
+Every second release now gets an audit before its release commit (CONTRIBUTING §8). The one for 5.2 fixed:
+* only the plugin's own settings in EDMC's config;
+* no dead links in the download;
+* a daily cap for the GitHub update check too;
+* the MPL header in every own file;
+* SHA-256 for the shipped three.js files;
+* the FIS token compared as bytes;
+* the FIS started from its folder;
+* EDMC's synthetic `ShutDown` handled like the game's;
+* the FIS's requests counted in the plugin's daily cap while EDMC runs.
+
+**New user files** (never in the download, keep them when updating): `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`, `FIS/permit_marks.json`.
+
+**Updating to 5.2.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay: the new tables are added on the first start, and the learnt model is built from what the database already holds. If you used EDMCModernOverlay without choosing it in the settings, the plugin's own window now draws instead; choose ModernOverlay in the settings to keep it.
 
 ## Releasing (for whoever maintains this)
 
