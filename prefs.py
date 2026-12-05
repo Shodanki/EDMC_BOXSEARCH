@@ -108,6 +108,8 @@ def _tab_survey(r: _Rows) -> None:
     r.field("Mass codes", mcf)
     _p["probe"] = tk.StringVar(value=str(cfg_int(CFG["probe_depth"], 2)))
     r.field("Probes above max", nb.EntryMenu(r.f, textvariable=_p["probe"], width=5))
+    _p["panel_ly"] = tk.StringVar(value=str(cfg_int(CFG["panel_ly"], 20)))   # WF2 (5.2.0)
+    r.field("NAV panel range (ly)", nb.EntryMenu(r.f, textvariable=_p["panel_ly"], width=5))
     r.check("empty", "include_empty", True, "probe unexplored boxels")
     r.check("tasks", "include_tasks", True, "queue outstanding scans")
     r.check("carrier_start", "carrier_start", False, "carrier start (centre on the carrier)")
@@ -282,6 +284,10 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["radius"], int(_p["radius"].get()))
         cfg_set(CFG["masscodes"], ",".join(str(i) for i, v in _p["mc"].items() if v.get()))
         cfg_set(CFG["probe_depth"], int(_p["probe"].get() or 2))
+        try:
+            cfg_set(CFG["panel_ly"], min(50, max(5, int(float(_p["panel_ly"].get() or 20)))))
+        except ValueError:
+            pass
         cfg_set(CFG["include_empty"], bool(_p["empty"].get()))
         cfg_set(CFG["include_tasks"], bool(_p["tasks"].get()))
         cfg_set(CFG["jump_range"], int(float(_p["jump"].get() or 0)))

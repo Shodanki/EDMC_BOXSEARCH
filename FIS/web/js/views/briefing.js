@@ -7,6 +7,7 @@
 
 import { blinkFor, el, frame, fmt, chip, countUp, hbar } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { postJSON } from "../api.js";
 
 let root = null;
 
@@ -115,6 +116,8 @@ export function update(ctx, reason) {
   if (wf) rows.splice(1, 0, wf);
   const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
   if (de) rows.splice(2, 0, de);
+  const ps = panelSweepRow(b.panel_sweep);                // WF2 (5.2.0): after WAYFINDER
+  if (ps) rows.splice(wf ? 2 : 1, 0, ps);
   const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
   if (bt) rows.push(bt);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
@@ -379,6 +382,31 @@ function wayfinderRow(w) {
   if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
   return row("WAYFINDER", el("div", { title: t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
 }
+// WF2 (5.2.0): the NAV panel as an existence oracle - select every system the
+// panel lists once, then "Panel checked": the plugin rules out the own probe
+// candidates not selected whose whole boxel lies inside the panel range
+function panelSweepRow(p) {
+  if (!p || !p.active) return null;
+  const msg = el("span", { class: "c-dim small" });
+  const btn = el("button", { class: "btn", text: t("Panel checked"), onclick: async () => {
+    btn.disabled = true;
+    try {
+      await postJSON("/api/panelsweep/close", {});
+      msg.textContent = " " + t("sent - the plugin rules out the candidates not selected");
+    } catch (e) {
+      msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+      btn.disabled = false;
+    }
+  } });
+  const parts = [
+    el("div", { class: "c-cyan", text: t("{n} selected here - select every system the NAV panel lists, then:", { n: p.selected }) }),
+    el("div", {}, btn, msg)];
+  if (p.range_seen) parts.push(el("div", { class: "c-dim small", text: t("panel range seen: {r} ly", { r: fmt(p.range_seen, 1) }) }));
+  if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
+    { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
+  return row(t("PANEL SWEEP"), el("div", { title: t("Every selected system exists. A candidate not selected counts as absent only when its whole boxel lies 2 ly inside the panel range.") }, ...parts));
+}
+
 // one rated pick: "Name 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"
 function wayRating(r) {
   const a = r.approx ? "~" : "";

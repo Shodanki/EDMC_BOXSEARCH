@@ -52,6 +52,7 @@ CFG = {
     "radius": "%s_radius" % PLUGIN_NAME,
     "masscodes": "%s_masscodes" % PLUGIN_NAME,
     "probe_depth": "%s_probe_depth" % PLUGIN_NAME,
+    "panel_ly": "%s_panel_ly" % PLUGIN_NAME,          # WF2 (5.2.0): the NAV panel's range
     "include_empty": "%s_include_empty" % PLUGIN_NAME,
     "include_tasks": "%s_include_tasks" % PLUGIN_NAME,
     "autocopy": "%s_autocopy" % PLUGIN_NAME,

@@ -2092,6 +2092,11 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
     except Exception:
         out["wayfinder"] = None
     try:
+        from . import panelsweep
+        out["panel_sweep"] = panelsweep.build(live, db)   # WF2 (5.2.0)
+    except Exception:
+        out["panel_sweep"] = None
+    try:
         fr = fuel_route(live)
     except Exception:
         fr = None

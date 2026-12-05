@@ -26,6 +26,7 @@ from . import lifesupport
 from . import rebuywarn
 from . import fuelguard
 from . import wayfinderlive
+from . import panelsweep
 from . import oneway
 from . import miningstat
 from . import overlay
@@ -258,6 +259,7 @@ def _restart_route_clock() -> None:
 def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDJump, Location, CarrierJump: a new current system."""
     ST.awaiting_position = False
+    panelsweep.on_arrival(entry)          # WF2: a new place, a new panel sweep
     if entry.get("SystemAddress") != ST.cur_id64:
         ST.route_done.clear()
         ST.route_started = None
@@ -389,6 +391,7 @@ def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, A
                               entry.get("StarClass"))
     eddcheck.check_target(entry)         # FX4: EDD by id64 before the jump
     wayfinderlive.on_target(entry, _wayfinder_brief)    # WAYFINDER: rate the panel selection
+    panelsweep.note_target(entry)        # WF2: a selected system exists - stored when unknown
     t = survey.current_probe()
     if t and nm == t.name:
         panel._set_status("confirmed: %s" % nm)
@@ -719,6 +722,7 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         ST.ground.status(entry)              # 4.12: the Rhino's load between events
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
         journalgap.status_tick()             # 4.12.1: EDMC quiet, the journal not?
+        panelsweep.check_fis_file()          # WF2: "panel checked" from the FIS
         _mining_overlay()                    # rate and ages move on; at most every 5 s
     except Exception:
         logger.debug("mining overlay failed", exc_info=True)

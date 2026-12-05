@@ -128,7 +128,8 @@ CREATE TABLE IF NOT EXISTS absent (
     n2    INTEGER,
     ts    TEXT,
     game_version TEXT,       -- F2 (5.1.0): the game's version when the map said so
-    reason TEXT              -- F2: NULL / 'map' not there; 'phantom' - a database knows it
+    reason TEXT              -- F2: NULL / 'map' not there; 'phantom' - a database knows it;
+                             -- WF2 (5.2.0): 'panel' - a full NAV panel sweep did not list it
 );
 CREATE INDEX IF NOT EXISTS ix_absent_boxel ON absent(boxel);
 
@@ -851,7 +852,7 @@ class SystemDB:
         absent_by_key: Dict[str, List[Tuple[str, int]]] = {}
         bad_absent = []
         for nm, key in self.cx.execute("SELECT name, boxel FROM absent "
-                                       "WHERE reason IS NULL OR reason='map'").fetchall():   # F2: not the phantoms
+                                       "WHERE reason IS NULL OR reason IN ('map','panel')").fetchall():  # no phantom
             p = parse_name(nm)
             if p is None:
                 bad_absent.append(nm)       # e.g. old "XV-C d-3" form
@@ -1206,7 +1207,7 @@ class SystemDB:
         version = self.get_meta("game_version")
         gone = 0
         for r in self.cx.execute("SELECT name, boxel, n2, ts, game_version FROM absent "
-                                 "WHERE reason IS NULL OR reason='map'").fetchall():
+                                 "WHERE reason IS NULL OR reason IN ('map','panel')").fetchall():
             try:
                 age = now - calendar.timegm(time.strptime(r["ts"], "%Y-%m-%dT%H:%M:%SZ"))
             except (TypeError, ValueError):
@@ -1223,8 +1224,9 @@ class SystemDB:
             self.cx.commit()
         return gone
 
-    def mark_absent(self, name: str) -> bool:
-        """The galaxy map does not know this name. True when that closes
+    def mark_absent(self, name: str, reason: str = "map") -> bool:
+        """The galaxy map does not know this name (reason 'map'), or a full
+        NAV panel sweep did not list it (WF2: 'panel'). True when that closes
         the boxel there (n2 runs on from 0, so nothing above it exists).
 
         Below the highest system known in the boxel it closes nothing: that
@@ -1234,7 +1236,7 @@ class SystemDB:
         p = parse_name(name)
         self.cx.execute(
             "INSERT OR REPLACE INTO absent(name,boxel,n2,ts,game_version,reason) VALUES (?,?,?,?,?,?)",
-            (name, p.boxel_key if p else None, p.n2 if p else None, _now(), self.get_meta("game_version"), "map"))
+            (name, p.boxel_key if p else None, p.n2 if p else None, _now(), self.get_meta("game_version"), reason))
         closes = False
         if p:
             top = self.boxel_known_max(p.boxel_key)
@@ -1252,7 +1254,8 @@ class SystemDB:
     def absent_set(self) -> Set[str]:
         """Every name the galaxy map said does not exist (F2: phantoms - names
         a database knows - are not ruled out)."""
-        return {r[0] for r in self.cx.execute("SELECT name FROM absent WHERE reason IS NULL OR reason='map'")}
+        return {r[0] for r in self.cx.execute(
+            "SELECT name FROM absent WHERE reason IS NULL OR reason IN ('map','panel')")}
 
     def probe_outcomes(self) -> Dict[int, List[int]]:
         """FX4: the galaxy map's own verdicts per mass code, [hits, n]:

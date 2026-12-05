@@ -89,6 +89,8 @@ class App:
         # SK3: when a learnt model was reset (FIS-owned file next to fis.ini,
         # read by the plugin at start-up too)
         self.learn_reset_path = os.path.join(os.path.dirname(cfg.ini_path), "learn_reset.json")
+        # WF2: "panel checked" for the plugin (FIS-owned file next to fis.ini)
+        self.panel_sweep_path = os.path.join(os.path.dirname(cfg.ini_path), "panel_sweep.json")
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -1026,6 +1028,20 @@ class Handler(BaseHTTPRequestHandler):
         if seen:
             app.favourites.set_online(fid, cs, seen)     # H2: starred from the nearby list
         return self._json({"callsign": cs, "favourite": fav is not None, "note": (fav or {}).get("note", "")})
+
+    def _post_panel_sweep(self, raw: bytes = b"") -> None:
+        """WF2, POST /api/panelsweep/close: 'Panel checked' - the plugin closes
+        the NAV panel sweep at the current system (it reads the file at its
+        next Status.json update). The FIS page only; with LAN the token."""
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        from . import panelsweep
+        try:
+            res = panelsweep.write_close(self.app.panel_sweep_path, self.app.live_state())
+        except OSError:
+            return self._error(500, "could not write the request")
+        return self._json(res, 409 if res.get("error") else 200)
 
     def _post_learning_reset(self, raw: bytes) -> None:
         """
@@ -2049,6 +2065,7 @@ _POST_ROUTES = {
     "/api/ship/lost_hidden": Handler._post_lost_hidden,
     "/api/unsold/sold": Handler._post_unsold_sold,
     "/api/learning/reset": Handler._post_learning_reset,
+    "/api/panelsweep/close": Handler._post_panel_sweep,
     "/api/settings": Handler._post_settings,
 }
 # bodies larger than 4 KiB: only a Spansh route to import
