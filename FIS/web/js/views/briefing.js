@@ -94,7 +94,8 @@ export function update(ctx, reason) {
     ? [el("span", { class: "c-cyan", text: tg.star_class }), " · ",
        tg.scoopable ? el("span", { class: "c-green", text: t("scoopable") }) : el("span", { class: "c-amber", text: t("NOT scoopable") }),
        tg.boost ? el("span", { class: "c-violet", text: " · ⚡ " + (tg.boost === "neutron" ? t("neutron star: FSD boost ×4 in the jet cone")
-         : t("white dwarf: FSD boost ×1.5 in the jet cone")) }) : null]
+         : t("white dwarf: FSD boost ×1.5 in the jet cone")) }) : null,
+       tg.hazard ? " " : null, hazardChip(tg.hazard, blinkFor("br-haz:" + (tg.name || ""), !!tg.hazard, 5))]
     : [el("span", { class: "c-dim", text: t("unknown (only at StartJump)") })];
   // a new target never seen anywhere pulses a few times, not for as long as it is targeted
   const discBlink = blinkFor("br-disc:" + (tg.name || ""), unknown, 5);
@@ -347,6 +348,24 @@ function fuelLine(fr) {
   return el("div", { class: "c-dim small", text: "⛽ " + t("Fuel lasts all {n} jumps (~{f} t left)", { n: fr.jumps, f: fmt(fr.arrive, 0) }) });
 }
 
+// HZ1 (user 05.12.): the stars that hurt, as the overlay warns of them
+const HAZARD = {
+  neutron: N_("NEUTRON STAR – jet cones hurt, heat"),
+  white_dwarf: N_("WHITE DWARF – jet cones hurt, heat"),
+  black_hole: N_("BLACK HOLE – no fuel scoop there"),
+};
+function hazardChip(kind, blink) {
+  if (!HAZARD[kind]) return null;
+  const c = chip("⚠ " + t(HAZARD[kind]), kind === "neutron" ? "alert" : "warn");
+  if (blink) { c.classList.add("blinking"); c.setAttribute("style", blink); }
+  c.title = t(HAZARD[kind]);
+  return c;
+}
+
+function hazardTitle(kind, boost) {
+  return [HAZARD[kind] ? t(HAZARD[kind]) : "", boost ? t("jet cone: FSD boost") : ""].filter(Boolean).join(" · ");
+}
+
 function navList(hops, target, appear, fr) {
   const list = el("ol", { class: "navlist" });
   for (const h of hops) {
@@ -356,8 +375,11 @@ function navList(hops, target, appear, fr) {
     list.append(el("li", { class: (h.name === target ? "cur" : "") + (h.scoop_latest ? " scoop-latest" : "") },
       el("span", { class: "nl-n", text: String(h.n).padStart(2, "0") }),
       el("span", { class: "nl-name", text: h.name }),
-      el("span", { class: "nl-star " + (h.boost ? "c-violet" : h.scoopable === false ? "c-amber" : "c-cyan"),
-        text: (h.star_class || "?") + (h.boost ? " ⚡" : ""), title: h.boost ? t("jet cone: FSD boost") : "" }),
+      // HZ1: a star that hurts is marked in its own column - the row keeps its layout
+      el("span", { class: "nl-star " + (h.hazard === "neutron" ? "c-red" : h.hazard ? "c-amber"
+        : h.boost ? "c-violet" : h.scoopable === false ? "c-amber" : "c-cyan"),
+        text: (h.star_class || "?") + (h.boost ? " ⚡" : "") + (h.hazard ? " ⚠" : ""),
+        title: hazardTitle(h.hazard, h.boost) }),
       el("span", { class: "nl-ly", text: h.jump_ly ? fmt(h.jump_ly, 1) + " ly" : "" }),
       unknown ? levelTag(h.level) : (h.visited ? chip(t("visited"), "mapped") : el("span", { class: "c-dim", text: h.known_sources.join(" ") })),
       h.lost ? chip(t("lost"), "alert") : null,

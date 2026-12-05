@@ -201,6 +201,15 @@ def boost_kind(star_type: Optional[str]) -> Optional[str]:
     return None
 
 
+def hazard_kind(star_type: Optional[str]) -> Optional[str]:
+    """HZ1 (user 05.12.): a star that can hurt, as the overlay warns of it -
+    neutron star or white dwarf (jet cones, heat), black hole."""
+    s = (star_type or "").strip()
+    if s in ("H", "SupermassiveBlackHole"):
+        return "black_hole"
+    return boost_kind(s)
+
+
 # ---------------------------------------------------------------------------
 # system (TAKTIK)
 # ---------------------------------------------------------------------------
@@ -1924,6 +1933,7 @@ def _navpoints(db: Database, live: Dict[str, Any], limit: int = 14) -> List[Dict
                     "star_class": h.get("star_class"),
                     "scoopable": is_scoopable(h.get("star_class")) if h.get("star_class") else None,
                     "boost": boost_kind(h.get("star_class")),
+                    "hazard": hazard_kind(h.get("star_class")),
                     "jump_ly": _r(_dist3(prev, pos), 2) if prev and pos else None,
                     "known_sources": Database.known_sources(row),
                     "level": info_level(row, regions)[0],
@@ -2091,6 +2101,7 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
         "name": name, "id64": id64, "source": tgt.get("source"),
         "star_class": star, "scoopable": is_scoopable(star) if star else None,
         "boost": boost_kind(star),
+        "hazard": hazard_kind(star),
         "distance_ly": dist, "in_db": row is not None,
         "visited": bool(row["visited"]) if row is not None else False,
         "known_sources": known, "in_no_database": level == "checked",
