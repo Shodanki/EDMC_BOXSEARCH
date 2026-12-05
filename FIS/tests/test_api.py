@@ -908,6 +908,17 @@ class TestLanToken(_Base):
         self.assertEqual(cm.exception.code, 401)
         cm.exception.close()
 
+    def test_page_cookie_with_a_non_ascii_token(self):
+        # S-02 (audit 05.12.): the cookie check compares as bytes too - a
+        # non-ASCII ?token= is a plain 401, never a TypeError in the handler
+        from fis import server as server_mod
+        self.assertFalse(server_mod.same_token("ü", "secret-token"))
+        self.assertTrue(server_mod.same_token("secret-token", "secret-token"))
+        h = server_mod.Handler.__new__(server_mod.Handler)
+        h.app = self.app
+        self.assertEqual(h._token_cookie({"token": ["ü"]}), "")
+        self.assertIn("fis_token=secret-token;", h._token_cookie({"token": ["secret-token"]}))
+
     def test_page_cookie_is_the_stored_token(self):
         # the cookie carries the stored token - nothing a request sends ends
         # up in a header (S1: CodeQL http-response-splitting)

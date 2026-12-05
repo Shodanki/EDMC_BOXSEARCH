@@ -663,6 +663,13 @@ class App:
 DAY_SPANS = (1, 7, 30, 90)        # the period buttons of STATISTICS, GAIN / LOSS, GALAXY
 
 
+def same_token(given: str, stored: str) -> bool:
+    """Constant-time token comparison as bytes. compare_digest raises
+    TypeError on a str with non-ASCII characters (A1, 5.0.1); every token
+    check goes through here (S-02, audit 05.12.2026)."""
+    return hmac.compare_digest(given.encode("utf-8", "replace"), stored.encode("utf-8", "replace"))
+
+
 def _days(qs: Dict[str, Any]) -> Optional[int]:
     """M2: ?days= as one of DAY_SPANS, else None (all time) - any other value
     would only fill the answer cache with copies."""
@@ -773,8 +780,7 @@ class Handler(BaseHTTPRequestHandler):
         # A1 (5.0.1): compared as bytes - compare_digest raises TypeError on a
         # str with non-ASCII characters (?token=%C3%BC), which tore the
         # connection down without an answer and without counting the try
-        return bool(cfg.token) and hmac.compare_digest(tok.encode("utf-8", "replace"),
-                                                       cfg.token.encode("utf-8", "replace"))
+        return bool(cfg.token) and same_token(tok, cfg.token)
 
     GZIP_MIN = 2048                   # smaller answers are sent as they are
 
@@ -1989,7 +1995,7 @@ class Handler(BaseHTTPRequestHandler):
         across browser restarts (5.0.1)."""
         cfg = self.app.cfg
         tok = (qs.get("token") or [""])[0]
-        if not (cfg.lan and cfg.token and tok and hmac.compare_digest(tok, cfg.token)):
+        if not (cfg.lan and cfg.token and tok and same_token(tok, cfg.token)):
             return ""     # this PC passes without a token - a wrong one sets nothing
         return "fis_token=%s; Path=/; Max-Age=%d; SameSite=Strict; HttpOnly" % (
             cfg.token, self.COOKIE_DAYS * 86400)
