@@ -3276,7 +3276,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING Â
 * Cockpit displays over the home network: the links carry the address with the token and show as a QR code; on the game PC a cockpit display opens in a window of its own on another screen.
 * GALAXY stacked on a phone or a tablet held upright: the side column was 0 px high.
 * SYSTEM says why its map is empty: no body scanned yet. The discovery scan only counts the bodies, and after a carrier jump not even the arrival star is scanned - resolve them in the FSS, or scan the nav beacon when the system has one (every body at once).
-* Fuel with a full hold: the warning priced the longest jump at the range of the empty ship, a jump a laden ship cannot make, and said "fuel low - 3 jumps" with the tank 94 % full. The longest jump now costs at most what the drive burns in one jump (with a guardian FSD booster: at least what your dearest jump used), and the range left counts the shorter laden jumps.
+* Fuel with a full hold: the warning priced the longest jump at the range of the empty ship, a jump a laden ship cannot make, and said "fuel low - 3 jumps" with the tank 94 % full. The longest jump now costs what the drive burns at most in one jump - laden or empty, at least what your dearest jump used (a guardian FSD booster bends the curve) - and the range left counts the shorter laden jumps.
 
 **New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
 
