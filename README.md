@@ -253,6 +253,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
+| `fsdmodel.py` | 175 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster (5.3.0) | — |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
@@ -3277,6 +3278,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * GALAXY stacked on a phone or a tablet held upright: the side column was 0 px high.
 * SYSTEM says why its map is empty: no body scanned yet. The discovery scan only counts the bodies, and after a carrier jump not even the arrival star is scanned - resolve them in the FSS, or scan the nav beacon when the system has one (every body at once).
 * Fuel with a full hold: the warning priced the longest jump at the range of the empty ship, a jump a laden ship cannot make, and said "fuel low - 3 jumps" with the tank 94 % full. The longest jump now costs what the drive burns at most in one jump - laden or empty, at least what your dearest jump used (a guardian FSD booster bends the curve) - and the range left counts the shorter laden jumps.
+* Fuel from the ship's modules: the drive's own formula - its size and rating, the optimal mass and max fuel per jump from the engineering, the guardian booster - prices every jump from the first one on, laden or empty. Checked exact on the developer's ships; where it misses a ship's own jumps by more than 5 %, and for drives without engineering or the SCO Mk II, the learnt curve stays. FIS ship bar and STATISTICS › LEARNING STATUS say which one is in use.
 
 **New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
 
