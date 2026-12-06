@@ -250,6 +250,7 @@ class CockpitOverlay:
         self._state_logged: Dict[str, float] = {}   # line -> when it was last logged
         self._last_tasks: List[Line] = []    # 5.3.0 (FL): the add-on TASKS block
         self._tasks_t = 0.0
+        self._pending_notice: Optional[Tuple[List[Line], int, float]] = None   # 5.3: spherepause
 
     # -- game screens ------------------------------------------------------
     def set_focus(self, focus: Optional[int]) -> None:
@@ -278,6 +279,10 @@ class CockpitOverlay:
         self._pending_brief = None
         if pb and time.time() - pb[2] <= self.BRIEF_KEEP:
             self.draw("brief", pb[0], ttl=pb[1])
+        pn = self._pending_notice
+        self._pending_notice = None
+        if pn and time.time() - pn[2] <= self.BRIEF_KEEP:
+            self.draw("notice", pn[0], ttl=pn[1])
 
     # -- connection --------------------------------------------------------
     def _get(self):
@@ -329,6 +334,9 @@ class CockpitOverlay:
             # 5.0 (own-3): left middle (user 18.11.) - the bottom-left corner
             # sat on the cockpit's own orange panels and went unseen
             return STATE_ANCHOR
+        if group == "notice":
+            # 5.3 (spherepause): two lines above the state block, left middle
+            return STATE_ANCHOR[0], STATE_ANCHOR[1] - 2 * LINE_H.get(self.size, 16)
         if group in ("brief", "bio", "nav", "mine"):
             lh = LINE_H.get(self.size, 16)
             down = (self._drawn.get("targets", 0) + 1) * lh
@@ -524,6 +532,16 @@ class CockpitOverlay:
             return False
         self._tasks_t = now
         return self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
+
+    def show_notice(self, lines: Sequence[Line], seconds: int = 20) -> bool:
+        """5.3 (spherepause): a short notice - at most two lines for a while,
+        no answer expected; held back like a briefing while a game screen is
+        in front, and drawn when it closes."""
+        lines = list(lines)[:2]
+        if self.hidden:
+            self._pending_notice = (lines, seconds, time.time())
+            return False
+        return self.draw("notice", lines, ttl=seconds)
 
     def show_briefing(self, info: Dict[str, Any], seconds: int = 10) -> bool:
         """The briefing of a jump target; while a game screen hides the overlay

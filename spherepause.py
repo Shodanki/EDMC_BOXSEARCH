@@ -14,12 +14,20 @@ ends a sphere and a new "Start" centres on wherever you are, so:
   sphere id - in the plugin's database (meta key ``sphere_paused``) and
   stops the survey. **Resume** takes it up again with those values, without
   re-centring. **Stop** while paused discards the pause.
-* With a carrier, the carrier is the anchor: where it stood when paused is
-  kept with the pause.
+* **Return:** with a carrier, the carrier is the anchor - when it comes to a
+  place inside the paused sphere (or back to the system it stood in when
+  paused), or when the ship comes back to it there, the panel and the
+  overlay say "Paused sphere reached - continue exploring?". Without a
+  carrier the first system inside the sphere does. Only a click resumes.
+* **Control hint:** with a carrier, the ship jumps out of the sphere
+  (running or paused), the carrier stays in it and no carrier jump is
+  announced (an open CarrierJumpRequest) - once, a line in the overlay and
+  the panel says so, with the real state. Again only after the ship was
+  back inside.
 
 Nothing is paused or resumed by itself and nothing goes to the game. Runs on
-EDMC's main thread only (the panel's buttons); the SHBOX FIS reads the meta
-key, read only.
+EDMC's main thread only (the journal hook and the panel's buttons); the
+SHBOX FIS reads the meta key, read only.
 """
 
 from __future__ import annotations
@@ -32,16 +40,20 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .state import CFG, ST, cfg_set, get_masscodes, logger
 from . import cockpitinfo
+from . import overlay
 from . import panel
 from . import survey
 from . import uithread
 
 META_KEY = "sphere_paused"
 ARRIVED_AFTER_S = 5 * 60   # a carrier jump without you aboard counts as done this long after departure
+NOTICE_S = 20              # seconds a notice stays in the overlay (a line, not a dialog)
 LABEL_PAUSE, LABEL_RESUME = "Pause", "Resume"
 
 PAUSE: Optional[Dict[str, Any]] = None   # the paused sphere, as stored (None: nothing paused)
 _loaded_db: Any = None                   # the database PAUSE was read from
+_last_pos: Optional[Tuple[float, float, float]] = None   # the ship before this event
+_hint_armed = True                       # the control hint may come (again)
 _dest_pos: Dict[str, Any] = {}           # carrier jump destinations: name -> position
 
 # panel widgets (main thread only; built by build_button / build_panel)
@@ -67,6 +79,29 @@ def carrier_in(p: Dict[str, Any], system: Optional[str], pos: Optional[Sequence[
     if system and p.get("carrier_system_at_pause") and system == p["carrier_system_at_pause"]:
         return True
     return inside(pos, p.get("center"), p.get("radius") or 0.0)
+
+
+def returned(p: Dict[str, Any], ship_in: Optional[bool], car_in: Optional[bool]) -> Optional[str]:
+    """How the commander came back ("carrier" | "ship"), or None. Only a
+    change from outside to inside counts - pausing inside never reports."""
+    if p.get("anchor") == "carrier":
+        if car_in and p.get("carrier_in") is False:
+            return "carrier"
+        if car_in and ship_in and p.get("ship_in") is False:
+            return "ship"            # back by ship to a carrier that stayed
+        return None
+    if ship_in and p.get("ship_in") is False:
+        return "ship"
+    return None
+
+
+def hint_text(paused: bool, system: str) -> str:
+    """The control hint, with the real state of the exploration."""
+    state = "exploration paused" if paused else "exploration still running"
+    return "Sphere left · %s · carrier stays at %s - is that right?" % (state, system or "?")
+
+
+RETURN_TEXT = "Paused sphere reached - continue exploring? (Resume in the EDMC panel)"
 
 
 def _iso_epoch(ts: Any) -> Optional[float]:
@@ -135,6 +170,12 @@ def _find_pos(name: str) -> Optional[Tuple[float, float, float]]:
             row = ST.db.system(name)
         _dest_pos[name] = (row["x"], row["y"], row["z"]) if row and row["x"] is not None else None
     return _dest_pos[name]
+
+
+def jump_planned(now: Optional[float] = None) -> bool:
+    """An own carrier jump is announced and not yet done (journal:
+    CarrierJumpRequest without CarrierJumpCancelled or CarrierJump)."""
+    return cockpitinfo.CARRIER.pending(time.time() if now is None else now)
 
 
 # ---------------------------------------------------------------- the actions
@@ -222,10 +263,95 @@ def on_button() -> None:
         logger.exception("pause | button failed")
 
 
-# ---------------------------------------------------------------- the panel
+# ---------------------------------------------------------------- the journal
+def journal(ev: str, entry: Dict[str, Any]) -> None:
+    """EDMC journal event (main thread, after the plugin's own handlers):
+    the return to a paused sphere and the control hint. Never raises."""
+    global _last_pos
+    try:
+        prev, _last_pos = _last_pos, ST.cur_pos
+        if ST.db is None:
+            return
+        _watch_return(entry)
+        if ev == "FSDJump":
+            _control_hint(prev)
+    except Exception:
+        logger.exception("pause | %s failed", ev)
+
+
+def _watch_return(entry: Dict[str, Any]) -> None:
+    """Paused: has the anchor come back into the sphere? Stored on a change."""
+    p = paused()
+    if not p:
+        return
+    ship_in = inside(ST.cur_pos, p["center"], p["radius"])
+    csys, cpos = carrier_place()
+    car_in = carrier_in(p, csys, cpos) if p.get("anchor") == "carrier" else None
+    via = returned(p, ship_in, car_in)
+    q = dict(p)
+    if ship_in is not None:
+        q["ship_in"] = ship_in
+    if car_in is not None:
+        q["carrier_in"] = car_in
+    if via:
+        q["returned_at"] = _iso_epoch(entry.get("timestamp")) or time.time()
+        q["returned_via"] = via
+    elif q.get("returned_at") and not (car_in if p.get("anchor") == "carrier" else ship_in):
+        q["returned_at"] = q["returned_via"] = None      # gone out again
+    if q != p:
+        _save(q)
+    if via:
+        logger.info("pause | paused sphere %s reached (%s)", p.get("label"), via)
+        _status(RETURN_TEXT)
+        _notice(RETURN_TEXT)
+        _refresh()
+
+
+def _current_sphere() -> Optional[Tuple[Sequence[float], float, bool]]:
+    """(centre, radius, paused) of the running or the paused sphere."""
+    if ST.active and ST.center:
+        return ST.center, ST.radius, False
+    p = paused()
+    return (p["center"], p["radius"], True) if p else None
+
+
+def _control_hint(prev: Optional[Sequence[float]]) -> None:
+    """After a jump: out of the sphere by ship while the carrier stays in it
+    and no carrier jump is announced - once, until the ship was back."""
+    global _hint_armed
+    sph = _current_sphere()
+    if sph is None or not (ST.carrier or {}).get("system"):
+        return
+    center, radius, is_paused = sph
+    now_in = inside(ST.cur_pos, center, radius)
+    if now_in:
+        _hint_armed = True
+        return
+    if now_in is None or not _hint_armed or not inside(prev, center, radius):
+        return
+    csys, cpos = carrier_place()
+    p = paused()
+    stays = carrier_in(p, csys, cpos) if (is_paused and p) else inside(cpos, center, radius)
+    if not stays or jump_planned():
+        return
+    _hint_armed = False
+    text = hint_text(is_paused, csys or "?")
+    logger.info("pause | %s", text)
+    _status(text)
+    _notice(text)
+
+
+# ---------------------------------------------------------------- panel and overlay
 def _status(text: str) -> None:
     """A line in the panel's status row."""
     panel._set_status(text)
+
+
+def _notice(text: str) -> None:
+    """One amber line in the overlay for NOTICE_S seconds (none without one)."""
+    ov = getattr(ST, "overlay", None)
+    if ov is not None:
+        ov.show_notice([("SHBOX · " + text, overlay.COL["warn"])], seconds=NOTICE_S)
 
 
 def _refresh() -> None:

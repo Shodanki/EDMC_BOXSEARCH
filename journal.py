@@ -48,6 +48,7 @@ from . import findlog
 from . import panel
 from . import planning
 from . import routewin
+from . import spherepause
 from . import survey
 from . import uithread
 
@@ -91,6 +92,7 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
             wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
         taskstrip.journal(ev, entry)         # 5.3.0 (FL): the task flow add-on lines / block
+        spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
 

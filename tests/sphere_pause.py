@@ -5,11 +5,17 @@
 # Copyright (c) 2025-2026 Shodanki
 """
 5.3 (return points): pause a survey sphere and come back to it
-(spherepause.py) - the panel's buttons.
+(spherepause.py) - journal events in, panel and overlay out.
 
 * Pause keeps the sphere (centre, radius, mass codes, label, id) and stops
   the survey; Resume takes it up again unchanged; Stop while paused drops it.
-* With a carrier, the carrier is the anchor of the pause.
+* The return message: without a carrier the first system inside the
+  sphere, with a carrier the carrier back inside (with you aboard, or alone
+  after its departure) or the ship back to a carrier that stayed. Never
+  resumed by itself.
+* The control hint: out of the sphere by ship, carrier stays inside, no
+  carrier jump announced - once, with the real state, again only after the
+  ship was back inside.
 
     python tests/sphere_pause.py      (from the plugin folder)
 """
@@ -168,8 +174,114 @@ check(spherepause.paused() is None and not ST.active, "Stop: pause dropped, noth
 check(statuses[-1].startswith("paused sphere Centre Sys discarded"), statuses[-1])
 check(not spherepause.pause(), "nothing running - nothing to pause")
 
+print("Return without a carrier: the first system inside the sphere")
+fresh()
+spherepause.pause()
+jump(*OUTSIDE)
+check(not client.notices(), "out of the sphere: no message, no hint (no carrier)")
+jump(*OUTSIDE2)
+jump(*INSIDE2)
+check(client.notices() and "Paused sphere reached" in client.notices()[-1], "back inside: the message in the overlay")
+check(statuses[-1] == spherepause.RETURN_TEXT, "... and in the panel")
+check(not ST.active, "never resumed by itself")
+check(spherepause.paused()["returned_via"] == "ship" and spherepause.paused()["returned_at"], "stored for the FIS")
+n = len(client.notices())
+jump("Inside Three", 3, (110.0, 5.0, 90.0))
+check(len(client.notices()) == n, "a second system inside: no repeat")
+
+print("Return with a carrier that stayed: the ship back to it")
+fresh()
+own_carrier("Centre Sys", 1, CENTRE)
+spherepause.pause()
+check(spherepause.paused()["anchor"] == "carrier" and spherepause.paused()["carrier_system_at_pause"] == "Centre Sys",
+      "the carrier is the anchor")
+jump(*OUTSIDE)
+check(any("exploration paused · carrier stays at Centre Sys" in s for s in client.notices()),
+      "control hint while paused (%s)" % client.notices())
+client.sent.clear()
+jump(*INSIDE2)
+check(client.notices() and "Paused sphere reached" in client.notices()[-1], "ship back, carrier there: the message")
+check(spherepause.paused()["returned_via"] == "ship", "via the ship")
+
+print("Return with the carrier: it jumps back with you aboard")
+fresh()
+own_carrier("Centre Sys", 1, CENTRE)
+spherepause.pause()
+jump(*OUTSIDE, event="CarrierJump", MarketID=3700000001, StationName="ABC-123", StationType="FleetCarrier", Docked=True)
+ST.carrier = ST.db.get_carrier()
+check(ST.carrier["system"] == "Far Away", "the carrier went with you (%s)" % ST.carrier["system"])
+check(not client.notices(), "the carrier moved with you: no control hint")
+jump(*INSIDE2, event="CarrierJump", MarketID=3700000001, StationName="ABC-123", StationType="FleetCarrier", Docked=True)
+check(client.notices() and "Paused sphere reached" in client.notices()[-1], "carrier back inside: the message")
+check(spherepause.paused()["returned_via"] == "carrier", "via the carrier")
+
+print("Return with the carrier alone: its jump's departure has passed")
+fresh()
+own_carrier("Centre Sys", 1, CENTRE)
+spherepause.pause()
+ev({"event": "CarrierJumpRequest", "CarrierID": 3700000001, "SystemName": OUTSIDE[0], "SystemAddress": 9,
+    "DepartureTime": ts(-3600), "timestamp": ts(-4500)})
+jump(*OUTSIDE)                         # you went by ship; the carrier is out there too now
+check(spherepause.paused()["carrier_in"] is False, "the carrier counts as out (departure passed)")
+jump(*OUTSIDE2)
+ST.db.upsert(INSIDE2[0], *INSIDE2[2], id64=2)       # a system of the sphere, known to the plugin
+ev({"event": "CarrierJumpRequest", "CarrierID": 3700000001, "SystemName": INSIDE2[0], "SystemAddress": 2,
+    "DepartureTime": ts(-600), "timestamp": ts(-1500)})
+ev({"event": "Music", "MusicTrack": "Exploration"})
+check(client.notices() and "Paused sphere reached" in client.notices()[-1],
+      "the carrier back inside without you: the message (%s)" % client.notices())
+
+print("Control hint while the sphere runs")
+fresh()
+own_carrier("Inside Two", 2, INSIDE2[2])
+jump(*OUTSIDE)
+hints = [s for s in client.notices() if "Sphere left" in s]
+check(len(hints) == 1 and "exploration still running · carrier stays at Inside Two" in hints[0], hints)
+check(statuses[-1] == spherepause.hint_text(False, "Inside Two"), "... and in the panel status")
+jump(*OUTSIDE2)
+jump(*OUTSIDE)
+check(len([s for s in client.notices() if "Sphere left" in s]) == 1, "only once while out")
+jump(*INSIDE2)
+jump(*OUTSIDE)
+check(len([s for s in client.notices() if "Sphere left" in s]) == 2, "again after being back inside")
+check(not any(s[1] for s in client.sent if s[0].startswith("shbox-notice-") and "?" in s[1] and "Resume" in s[1]),
+      "no answer button anywhere (a line only)")
+
+print("No control hint with a carrier jump announced")
+fresh()
+own_carrier("Inside Two", 2, INSIDE2[2])
+ev({"event": "CarrierJumpRequest", "CarrierID": 3700000001, "SystemName": OUTSIDE[0], "SystemAddress": 9,
+    "DepartureTime": ts(900)})
+jump(*OUTSIDE)
+check(not [s for s in client.notices() if "Sphere left" in s], "jump announced: no hint")
+ev({"event": "CarrierJumpCancelled", "CarrierID": 3700000001})
+jump(*INSIDE2)
+jump(*OUTSIDE)
+check([s for s in client.notices() if "Sphere left" in s], "cancelled: the hint again")
+
+print("No control hint without a carrier, or with the carrier outside the sphere")
+fresh()
+jump(*OUTSIDE)
+check(not client.notices(), "no carrier: nothing")
+fresh()
+own_carrier(*OUTSIDE2)
+jump(*OUTSIDE)
+check(not client.notices(), "carrier outside the sphere anyway: nothing")
+
+print("The overlay holds the notice back while a game screen is in front")
+fresh()
+own_carrier("Inside Two", 2, INSIDE2[2])
+ST.overlay.set_focus(6)                         # galaxy map
+jump(*OUTSIDE)
+check(not client.notices(), "held back behind the galaxy map")
+ST.overlay.set_focus(0)
+check([s for s in client.notices() if "Sphere left" in s], "drawn on the way back to the cockpit")
+x, y = [s for s in client.sent if s[0] == "shbox-notice-0" and s[1]][-1][3:5]
+check((x, y) == (16, 440 - 32), "left middle, above the state block (%s, %s)" % (x, y))
+
 print("Pure parts")
 check(spherepause.inside(None, CENTRE, 50) is None, "unknown position: None")
+check(spherepause.returned({"anchor": "ship", "ship_in": True}, True, None) is None, "paused inside: no report")
 check(spherepause.panel_line({"label": "X", "center": [0, 0, 0], "radius": 50.0}, (0, 0, 862)) ==
       "PAUSED  X r 50 ly · 812 ly away", "distance to the sphere's edge")
 
