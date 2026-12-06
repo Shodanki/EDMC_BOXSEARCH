@@ -231,7 +231,7 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 273 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 316 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 568 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 775 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
@@ -241,12 +241,12 @@ on first run and is **your data** - never overwrite it on an update.
 | `taskstrip.py` | 498 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
 | `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
-| `routewin.py` | 793 | In-system route and its window with the system map | the plugin layer |
+| `routewin.py` | 873 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 384 | The plugin's page in EDMC's settings | the plugin layer |
+| `prefs.py` | 386 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 695 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 3047 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
-| `sysroute.py` | 921 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
+| `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 958 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 782 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 300 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
@@ -385,8 +385,9 @@ risk turns amber and below what a step "hardly pays".
 **Windows** — on top, system map, route every body (always), whether a
 finished system still gets the full tour (on by default; off: no route
 where nothing is left, the panel says *all done here*), start at the
-arrival star, map size; the panel's route line, fuel and queue counters,
-jump range.
+arrival star, plan with the bodies where they are now (5.3, off by default:
+the positions at the scan), map size; the panel's route line, fuel and queue
+counters, jump range.
 
 **FIS** — start, open in the browser, start together with EDMC.
 
@@ -1355,6 +1356,12 @@ Bodies keep orbiting while the game is paused, while you sit landed, and while
 it is shut down. The orbital elements in a `Scan` event are a snapshot taken at
 that moment, so every body is now advanced along its orbit by the time elapsed
 since - the scan timestamp is stored per body for exactly that.
+
+Since 5.3 that is a choice. The FIS SYSTEM view has **Positions: scan time |
+now** and takes *now* by itself only once the orbit check (STATISTICS ›
+LEARNING STATUS › *Orbit model hits*) has 10 later sightings and 90 % of them
+within 1 % of their orbit; the plugin's route moves the bodies on only with
+*plan with the bodies where they are now* (Windows tab, off by default).
 
 **How much does it actually matter?** Measured across every body on record:
 
@@ -3254,6 +3261,14 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 
 ### The overlay follows the scene
 * **In flight** everything as before. **Docked** (carrier or station): the route and the next jump only while a sphere is active - for trading or other work you use other tools; warnings stay; a briefing chosen while docked waits and shows on undock. **On foot aboard** (hangar, social area, taxi, multicrew): the suit line and notices. **On a planet** (landed, SRV, Nomad, on foot): compass, bio, ground mining and the TASKS of the body. Only the overlay hides blocks; the FIS shows everything.
+
+### Planets where they are now
+* **Orbit model hits** in FIS › STATISTICS › LEARNING STATUS: every later scan of a body in your journals (a second visit, a rescan, the EDDiscovery archive) is a check of the Kepler model carried forward in time - the share within 1 % of the body's own orbit, with the count. On the developer's data: 832 sightings in 268 systems, 95.7 %, steady from one day to a year.
+* **Positions: scan time | now** in the bar of FIS › SYSTEM: *scan time* shows each body where its scan saw it, *now* carries all orbits to the present, moons with their planet. Each device keeps its choice; without one the FIS takes *now* only once the orbit check has 10 sightings and 90 % of them hit. The tooltip shows the current rate. The FIS route follows the switch. No time slider, no animation - for that see [Works well with](#works-well-with).
+* The plugin's route window has its own setting (Windows tab, **off by default**): *plan with the bodies where they are now*. Off, the route uses the positions at the scan.
+
+### Works well with
+* A new README section [Works well with](#works-well-with) links community tools for what SHBOXSEARCH does not build (trade, engineering, BGS, voice, a live orrery, galaxy maps). The FIS shows a quiet *Works well with* line at the foot of TRADE, SHIP › MATERIALS, COLONISATION and SYSTEM. Plain links: fixed addresses, a new tab, nothing loaded before a click, nothing sent.
 
 ### Smaller things
 * FIS SETTINGS in three pages - GENERAL, DEVICES (home network with the QR codes, display links, the app), COCKPIT - and the page scrolls when it is taller than the screen.
