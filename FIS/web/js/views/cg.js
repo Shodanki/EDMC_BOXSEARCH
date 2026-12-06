@@ -34,6 +34,6 @@ function empty() {
 
 function render() {
   if (!root) return;
-  root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll" },
+  root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll cg-grid" },
     withPopout(cgFrame(data) || empty(), "cg"))));
 }

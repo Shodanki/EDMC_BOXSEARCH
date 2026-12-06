@@ -268,7 +268,9 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 .brand { font: 700 18px var(--font-display); letter-spacing: .18em; color: var(--text); white-space: nowrap; }
 .brand b { color: var(--cyan); text-shadow: var(--glow); }
 .brand-mark { color: var(--cyan); }
-#tabs { display: flex; gap: 6px; }
+/* 5.3 (browser check 06.12.): the tabs wrap to a second row instead of making
+   the page wider than a 1024 px tablet; the phone keeps one scrolling row */
+#tabs { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 4px; min-width: 0; }
 #tabs button[aria-selected="true"] { background: rgba(var(--cyan-rgb), .18); border-color: var(--cyan); text-shadow: var(--glow); }
 .shipbar { display: flex; gap: 18px; justify-content: flex-end; align-items: center; min-width: 0; }
 .sb-cell { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
@@ -692,7 +694,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .kvline { grid-template-columns: auto 1fr; }
 .lay-phone .lg-row { grid-template-columns: 70px 1fr 100px; }
 .lay-phone #top { flex-wrap: wrap; }
-.lay-phone #tabs { overflow-x: auto; }
+.lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
 
 /* desktop: narrow browser window still stacks */
 @media (max-width: 1100px) { .lay-desktop .sh-grid, .lay-desktop .ns-grid { grid-template-columns: 1fr; } }
@@ -1072,6 +1074,7 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 }
 /* HD1: TRADE - one wide table */
 .trade-grid { grid-template-columns: 1fr; }
+.cg-grid { grid-template-columns: minmax(0, 1fr); }   /* CG tab: one frame, full width */
 /* 5.3 Z1: community goals in TRADE, one block per goal */
 .cg-goal { padding: 6px 0 8px; border-top: 1px solid var(--faint); display: grid; gap: 4px; }
 .cg-goal:first-of-type { border-top: 0; }

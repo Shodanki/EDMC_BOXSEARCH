@@ -151,6 +151,15 @@ class CgTabTest(unittest.TestCase):
         # browser check 06.12.: "3 d 23 h left" broke after "23" on a phone
         self.assertIn('.replace(/ /g, "\\u00a0")', _src("js", "views", "cgcard.js"))
 
+    def test_full_width_and_tab_bar_wraps(self):
+        # browser check 06.12. at 1024 px: CG sat in a narrow column, and the
+        # tab bar made the page wider than the tablet (last tab cut off)
+        self.assertIn("stat-grid scroll cg-grid", _src("js", "views", "cg.js"))
+        css = _src("css", "fis.css")
+        self.assertIn(".cg-grid { grid-template-columns: minmax(0, 1fr); }", css)
+        self.assertIn("#tabs { display: flex; flex-wrap: wrap;", css)
+        self.assertIn(".lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }", css)
+
 
 if __name__ == "__main__":
     unittest.main()
