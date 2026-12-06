@@ -1077,6 +1077,12 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 .cg-goal:first-of-type { border-top: 0; }
 .cg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cg-meter { display: inline-block; width: 120px; vertical-align: middle; }
+/* 5.3 Z2: colony candidates in STATISTICS */
+.col-ctl { flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.col-q { min-width: 180px; }
+.col-table th.col-sort { cursor: pointer; user-select: none; }
+.col-table th.col-sort.on { color: var(--cyan); }
+.col-why { display: flex; flex-wrap: wrap; gap: 3px; }
 .trade-table th { text-align: left; font-weight: normal; color: var(--dim, inherit); }
 .trade-table td.num { white-space: nowrap; }
 .trade-table th.num { text-align: right; }
