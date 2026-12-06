@@ -43,6 +43,7 @@ const SYS_LEVEL = { good: "c-green", warn: "c-amber", danger: "c-red", info: "" 
 import { buildScene, drawOverlay, groupBounds, pick } from "./scene.js";
 import { create2D } from "./render2d.js";
 import { handOver } from "./jumpplan.js";
+import { rememberButton } from "./returnpoints.js";
 
 let root, stage, overlay, side, ctxRef;
 let renderer = null;
@@ -343,6 +344,10 @@ function renderSide() {
   if (!sys.known_sources.length && lvl === "inhabited") head.push(el("div", { class: "c-dim", text: t("inhabited – known to the databases") }));
   else if (lvl === "unchecked") head.push(el("div", { class: "c-dim", text: t("not checked – outside our data frame") }));
   else head.push(el("div", {}, chip(t("in no database"), "first")));
+  // 5.3 RETURN POINTS: a system not in the plugin's database has its name only in the journal
+  const live = ctxRef.store.live && ctxRef.store.live.system;
+  const rpName = sys.name || (live && live.id64 && live.id64 === sys.id64 ? live.name : null);
+  if (rpName) head.push(el("div", { class: "row-btns rp-add" }, rememberButton(rpName, sys.id64)));
   const back = backToCurrent();
   if (back) side.append(back);
   side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { kind: noDb ? "disc" : "", appear: false }));

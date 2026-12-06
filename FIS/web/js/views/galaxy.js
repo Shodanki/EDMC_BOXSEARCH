@@ -18,6 +18,7 @@ import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
+import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
@@ -259,6 +260,7 @@ export async function update(ctx, reason) {
   try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
   try { way = await getJSON("/api/wayfinder"); } catch (e) { way = null; }      // WF3
   try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
+  await loadReturnPoints();                                                     // 5.3 RETURN POINTS
   if (data && g3) g3.setData(data, on);
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
@@ -750,6 +752,11 @@ function renderSide() {
   const st = data.stats;
   if (focus) side.append(focusFrame());
   if (way) side.append(wayFrame());                           // WF3 (5.2.0)
+  side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
+    here: data.you ? { name: data.you.name, id: data.you.id } : null,
+    focus: focus && !focusMe && focus.name ? { name: focus.name, id: focus.id } : null,
+    onShow: (p) => setFocus(Object.assign({ kind: "system", id: null }, p), false, { zoom: true }),
+    redraw: () => { loadReturnPoints().then(renderSide); } }));
   if (hop && on.nexthop) side.append(hopFrame());
   side.append(bioTargetFrame());                             // BZ1 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";

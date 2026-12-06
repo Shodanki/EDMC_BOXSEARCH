@@ -151,5 +151,39 @@ class TestEndpoint(_Base):
         self._pause("")
 
 
+class TestPage(unittest.TestCase):
+    """The page side: GALAXY, BRIEFING and SYSTEM use the one module; the
+    page only plans and posts with the settings header; texts in German."""
+    WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+    def _read(self, *parts):
+        with open(os.path.join(self.WEB, *parts), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_views_use_the_module(self):
+        js = self._read("js", "views", "returnpoints.js")
+        for sig in ("export async function loadReturnPoints(", "export function rememberButton(",
+                    "export function pausedHint(", "export function returnFrame("):
+            self.assertIn(sig, js)
+        self.assertIn('getJSON("/api/returnpoints")', js)
+        self.assertIn('postJSON("/api/returnpoints"', js)
+        self.assertIn('handOver({ id64: id64 || null, name }); ctx.show("carrier");', js,
+                      "the jump plan is the JUMP PLAN's own planning, nothing goes to the game")
+        self.assertIn("if (rp.carrier)", js, "no carrier: no jump plan button")
+        self.assertIn("returnFrame(gctx", self._read("js", "views", "galaxy.js"))
+        self.assertIn("returnRow(b, here, tg)", self._read("js", "views", "briefing.js"))
+        self.assertIn("rememberButton(rpName, sys.id64)", self._read("js", "views", "tactical.js"))
+
+    def test_posts_carry_the_settings_header(self):
+        api = self._read("js", "api.js")
+        self.assertRegex(api, r"export async function postJSON[\s\S]{0,400}X-FIS-Settings")
+
+    def test_german(self):
+        i18n = self._read("js", "i18n.js")
+        for en, de in (("RETURN POINTS", "RÜCKKEHRPUNKTE"), ("Carrier jump plan to here", "Träger-Sprungplan hierhin"),
+                       ("Remove", "Entfernen")):
+            self.assertIn('"%s": "%s"' % (en, de), i18n)
+
+
 if __name__ == "__main__":
     unittest.main()
