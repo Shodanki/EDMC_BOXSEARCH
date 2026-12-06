@@ -6,6 +6,7 @@
 """COMMUNITY GOALS (Z1): the joined goals from the journal - none, one
 expired, several, joined / rewarded / left, and the route."""
 
+import os
 import unittest
 
 from fis import cgoals
@@ -121,6 +122,34 @@ class CommunityGoalTest(unittest.TestCase):
         with urllib.request.urlopen("http://127.0.0.1:%d/api/cgoals" % srv.server_address[1], timeout=5) as r:
             js = json.loads(r.read())
         self.assertEqual(([g["title"] for g in js["goals"]], js["active"]), (["Far future"], 1))
+
+
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+
+
+def _src(*parts):
+    with open(os.path.join(WEB, *parts), encoding="utf-8") as fh:
+        return fh.read()
+
+
+class CgTabTest(unittest.TestCase):
+    """User 06.12.: a goal can be trade, combat, data ... - CG is its own tab, not part of TRADE."""
+
+    def test_own_tab_and_view(self):
+        html = _src("index.html")
+        self.assertIn('data-view="cg" data-i18n="CG"', html)
+        self.assertIn('<section id="view-cg" class="view" data-view="cg"', html)
+        app = _src("js", "app.js")
+        self.assertIn('import * as cg from "./views/cg.js";', app)
+        self.assertRegex(app, r"const VIEWS = \{[^}]*\bcg\b")
+
+    def test_trade_no_longer_shows_goals(self):
+        self.assertNotIn("cgcard", _src("js", "views", "trade.js"))
+        self.assertIn("cgFrame", _src("js", "views", "cg.js"))
+
+    def test_time_left_does_not_wrap(self):
+        # browser check 06.12.: "3 d 23 h left" broke after "23" on a phone
+        self.assertIn('.replace(/ /g, "\\u00a0")', _src("js", "views", "cgcard.js"))
 
 
 if __name__ == "__main__":

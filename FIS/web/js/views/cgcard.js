@@ -7,7 +7,7 @@
 // journal's CommunityGoal event (fis/cgoals.py): title, system and station,
 // expiry, your contribution, tier reached of the top tier, percentile band
 // and top rank. Active goals first; ended ones of the last 30 days after
-// them. Shown as a frame in TRADE; nothing is sent anywhere.
+// them. Shown in its own tab CG (cg.js); nothing is sent anywhere.
 
 import { getJSON } from "../api.js";
 import { el, frame, fmt, kv, meter, chip, copyText } from "../ui.js";
@@ -23,7 +23,8 @@ function leftText(s) {
   if (s === null || s === undefined) return t("expiry not known yet");
   if (s <= 0) return t("ended");
   const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600);
-  return d ? t("{d} d {h} h left", { d, h }) : t("{h} h left", { h: Math.max(1, h) });
+  // no-break spaces: "3 d 23 h left" stays on one line on a phone
+  return (d ? t("{d} d {h} h left", { d, h }) : t("{h} h left", { h: Math.max(1, h) })).replace(/ /g, "\u00a0");
 }
 
 const STATE = {
@@ -67,7 +68,7 @@ function goalCard(g) {
     ]));
 }
 
-/** The COMMUNITY GOALS frame for TRADE, or null while nothing was joined. */
+/** The COMMUNITY GOALS frame for the CG tab, or null while nothing was joined. */
 export function cgFrame(data) {
   const goals = (data && data.goals) || [];
   if (!goals.length) return null;

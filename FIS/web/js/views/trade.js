@@ -11,9 +11,8 @@
 import { getJSON } from "../api.js";
 import { el, frame, fmt, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { fetchGoals, cgFrame } from "./cgcard.js";
 
-let root = null, data = null, busy = false, goals = null;
+let root = null, data = null, busy = false;
 
 export function mount(r) { root = r; root.classList.add("stat-view"); }
 
@@ -22,7 +21,6 @@ export async function update(ctx, reason) {
   if (reason !== "show" && reason !== "data" && reason !== "status" && data) return;
   busy = true;
   try { data = await getJSON("/api/trade"); } catch (e) { data = null; }
-  goals = await fetchGoals();                       // 5.3 Z1
   busy = false;
   render();
 }
@@ -76,5 +74,5 @@ function render() {
     : el("div", { class: "empty", text: t("Nothing sold, mined or carried yet.") });
   const tag = rows.length ? t("{n} commodities · {e} Cr from {s} sales", { n: rows.length, e: cr(data.earned), s: fmt(data.sales || 0, 0) }) : "";
   root.append(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll trade-grid" },
-    withPopout(frame(t("TRADE"), tag, [table, ...notes], { appear: false }), "trade"), cgFrame(goals))));
+    withPopout(frame(t("TRADE"), tag, [table, ...notes], { appear: false }), "trade"))));
 }
