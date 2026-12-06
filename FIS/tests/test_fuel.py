@@ -151,5 +151,32 @@ class TestScoopableTarget(unittest.TestCase):
         self.assertTrue(g["scoop_at_target"])
 
 
+class TestDriveFormula(unittest.TestCase):
+    """5.3: the FIS prices jumps with the drive's own formula from the Loadout
+    live keeps - the developer's Panther Mk II of 06.12.2026 (SCO 7A,
+    engineered, guardian booster size 5)."""
+
+    def test_from_the_loadout(self):
+        cfg_tmp = tempfile.mkdtemp()
+        make_cfg(fx.make_db(os.path.join(cfg_tmp, "db.sqlite")), cfg_tmp)
+        from fis import model
+        fsd = {"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size7_class5",
+               "Engineering": {"Modifiers": [{"Label": "FSDOptimalMass", "Value": 4650.0},
+                                             {"Label": "MaxFuelPerJump", "Value": 14.410001}]}}
+        lt = LiveTracker(".")
+        lt.feed(_e("14:00:00", "Commander", FID="F1", Name="Main"))
+        lt.feed(_e("14:00:01", "Loadout", Ship="panthermkii", ShipID=30, MaxJumpRange=44.103043,
+                   UnladenMass=1756.699951, FuelCapacity={"Main": 128.0, "Reserve": 1.11},
+                   Modules=[fsd, {"Slot": "Slot06_Size5", "Item": "int_guardianfsdbooster_size5"}]))
+        lt.feed(_e("14:01:00", "Cargo", Vessel="Ship", Count=1105))
+        lt.feed(_jump("14:01:30", 23.609, 7.185818, 120.81))
+        live = lt.snapshot()
+        m = model.build_ship(live)["fuel"]["model"]
+        self.assertEqual((m["source"], m["n"], m["drive"]), ("drive", 1, "7A SCO, booster +10.5 ly"))
+        fs = model._fuel_state(live)
+        self.assertAlmostEqual(fs.cost_of(23.609, 2989.7), 7.185818, delta=0.01)
+        self.assertEqual(fs.jumps_left, 8)       # 120.81 t, 14.41 t at full range
+
+
 if __name__ == "__main__":
     unittest.main()

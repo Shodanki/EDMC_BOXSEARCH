@@ -1,0 +1,133 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+The drive's own fuel formula from the Loadout (fsdmodel, 5.3).
+
+fuel = l * (d_base * mass / optimal mass) ** p, and a guardian FSD booster
+adds B * (fuel / max fuel) ** (1/p) light years - its bonus shrinks with the
+fuel a jump burns. Checked on the developer's journals of 06.12.2026: the
+Panther Mk II's 21 jumps (laden 1,105 t and empty, booster size 5) to 0.0 %.
+
+    python tests/fsd_model.py      (from the plugin folder)
+"""
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import deepspace as ds  # noqa: E402
+import fsdmodel as fm  # noqa: E402
+
+SCO7A = "int_hyperdrive_overcharge_size7_class5"
+
+
+def panther(mods=(("FSDOptimalMass", 4650.0), ("MaxFuelPerJump", 14.410001)), booster=True, item=SCO7A):
+    """The Panther Mk II's Loadout of 06.12.2026, the fields the model reads."""
+    fsd = {"Slot": "FrameShiftDrive", "Item": item}
+    if mods:
+        fsd["Engineering"] = {"BlueprintName": "FSD_LongRange", "Level": 5,
+                              "Modifiers": [{"Label": k, "Value": v} for k, v in mods]}
+    modules = [fsd]
+    if booster:
+        modules.append({"Slot": "Slot06_Size5", "Item": "int_guardianfsdbooster_size5"})
+    return {"event": "Loadout", "Ship": "panthermkii", "ShipID": 30, "UnladenMass": 1756.699951,
+            "MaxJumpRange": 44.103043, "FuelCapacity": {"Main": 128.0, "Reserve": 1.11}, "Modules": modules}
+
+
+# (dist, fuel used, mass before the jump) - journal of 06.12.2026
+JUMPS = [(27.68, 11.129306, 2989.7), (29.787, 13.525872, 2978.571), (7.597, 0.312933, 2963.84),
+         (23.609, 7.185818, 2989.7), (42.069, 14.401953, 1884.7), (41.667, 13.805721, 1870.298),
+         (40.299, 12.211691, 1842.636), (37.315, 9.748174, 1830.424)]
+
+
+class Drive(unittest.TestCase):
+    def test_reads_the_loadout(self):
+        d = fm.from_loadout(panther())
+        self.assertEqual((d.size, d.rating, d.sco), (7, "A", True))
+        self.assertEqual((d.power, d.linear), (2.75, 0.013))
+        self.assertEqual((d.opt, d.boost), (4650.0, 10.5))
+        self.assertAlmostEqual(d.max_fuel, 14.41, places=3)
+
+    def test_every_jump_of_the_day(self):
+        """Laden and empty, short and long: within 0.1 %."""
+        d = fm.from_loadout(panther())
+        for dist, used, mass in JUMPS:
+            self.assertAlmostEqual(d.fuel(dist, mass), used, delta=used * 0.001, msg=(dist, mass))
+            self.assertAlmostEqual(d.reach(used, mass), dist, delta=0.05)
+
+    def test_max_fuel_from_the_range(self):
+        """Without MaxFuelPerJump in the Loadout: solved from MaxJumpRange."""
+        d = fm.from_loadout(panther(mods=(("FSDOptimalMass", 4650.0),)))
+        self.assertAlmostEqual(d.max_fuel, 14.41, delta=0.01)
+        self.assertAlmostEqual(d.fuel(42.069, 1884.7), 14.401953, delta=0.02)
+
+    def test_booster_bonus_shrinks_with_the_fuel(self):
+        d = fm.from_loadout(panther())
+        self.assertAlmostEqual(d.boost_ly(d.max_fuel), 10.5, places=6)
+        self.assertAlmostEqual(d.boost_ly(7.185818), 8.15, delta=0.05)
+        no = fm.from_loadout(panther(booster=False))
+        self.assertEqual(no.boost, 0.0)
+        self.assertGreater(no.fuel(23.609, 2989.7), d.fuel(23.609, 2989.7) * 3)
+
+    def test_unknown_drives_stay_with_the_curve(self):
+        """No optimal mass (not engineered), the SCO Mk II, other SCO ratings
+        and broken Loadouts give no drive model."""
+        self.assertIsNone(fm.from_loadout(panther(mods=())))
+        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii")))
+        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size7_class1")))
+        for junk in (None, {}, {"Modules": None}, {"Modules": [{"Slot": "FrameShiftDrive"}]},
+                     dict(panther(), UnladenMass="x"), dict(panther(), MaxJumpRange=None)):
+            self.assertIsNone(fm.from_loadout(junk))
+        self.assertIsNone(fm.from_loadout(dict(panther(mods=(("FSDOptimalMass", 4650.0),)), MaxJumpRange=None)))
+
+
+class InFuelState(unittest.TestCase):
+    def _fs(self, level, cargo, jumps=()):
+        fs = ds.FuelState()
+        fs.feed(panther(), "Cmdr")            # the Loadout switches to this ship's history ...
+        fs.jumps = [tuple(j) for j in jumps]  # ... which these jumps are
+        fs.level, fs.cargo = level, cargo
+        return fs
+
+    def test_the_model_prices_the_jumps(self):
+        fs = self._fs(120.81, 1105.0)
+        self.assertEqual(fs.learned()["source"], "drive")
+        self.assertAlmostEqual(fs.cost_of(23.609, 2989.7), 7.185818, delta=0.01)
+        self.assertAlmostEqual(fs.full_jump_cost, 14.41, places=2)
+        self.assertEqual(fs.jumps_left, 8)
+        self.assertTrue(29.5 < fs.full_jump < 31.0, fs.full_jump)      # laden: ~30 ly, as flown
+        self.assertIn("drive", fs.summary())
+
+    def test_right_from_the_first_jump(self):
+        """No jumps learnt: the Loadout alone prices them."""
+        fs = self._fs(113.6, 0.0)
+        self.assertEqual(fs.learned()["n"], 0)
+        self.assertAlmostEqual(fs.cost_of(42.069, 1884.7), 14.401953, delta=0.02)
+        self.assertEqual(fs.jumps_left, 7)
+
+    def test_a_model_that_misses_falls_back(self):
+        """Jumps the formula misses by more than 5 % (another drive, a wrong
+        constant): the learnt curve again."""
+        wrong = [(d, u * 1.3, m) for d, u, m in JUMPS] * 2
+        fs = self._fs(100.0, 0.0, wrong)
+        self.assertEqual(fs.learned()["source"], "fit")
+        right = [(d, u, m) for d, u, m in JUMPS]
+        fs = self._fs(100.0, 0.0, right)
+        lm = fs.learned()
+        # checked on the jumps over 0.5 t (the 7.6 ly hop of 0.31 t is too small to judge)
+        self.assertEqual((lm["source"], lm["n"]), ("drive", len(JUMPS) - 1))
+        self.assertLess(lm["spread_pct"], 0.1)
+
+    def test_another_ship_drops_the_model(self):
+        fs = self._fs(100.0, 0.0)
+        fs.feed({"event": "Loadout", "Ship": "type9", "ShipID": 6, "UnladenMass": 1152.3, "MaxJumpRange": 30.4,
+                 "FuelCapacity": {"Main": 80.0}, "Modules": [{"Slot": "FrameShiftDrive",
+                                                             "Item": "int_hyperdrive_size6_class5"}]}, "Cmdr")
+        self.assertIsNone(fs.drive)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

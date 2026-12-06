@@ -34,8 +34,13 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+if __package__:
+    from . import fsdmodel
+else:                                      # run on its own / from the FIS
+    import fsdmodel  # type: ignore
+
 __all__ = [
-    "SCOOPABLE", "RING_TRITIUM", "FuelState", "fsd_power", "mass_tier", "ring_summary",
+    "SCOOPABLE", "RING_TRITIUM", "FuelState", "fsd_power", "mass_tier", "ring_summary", "drive_from_loadout",
     "tritium_systems", "score_staging", "best_staging",
 ]
 
@@ -76,6 +81,12 @@ def fsd_power(item: Optional[str]) -> Optional[float]:
     return FSD_POWER.get(int(m.group(1))) if m else None
 
 
+def drive_from_loadout(e: Any) -> Any:
+    """5.3: the drive's own fuel formula from a Loadout (fsdmodel.Drive), or
+    None where it is not known - for the FIS, which keeps the Loadout."""
+    return fsdmodel.from_loadout(e)
+
+
 def mass_tier(unladen: Optional[float]) -> Optional[int]:
     """The unladen-mass step a ship's fuel history belongs to (50 t steps)."""
     try:
@@ -108,6 +119,7 @@ class FuelState:
 
     FALLBACK_POWER = 2.75
     MIN_FIT = 4
+    DRIVE_TOL = 0.05    # the drive's formula is dropped when it misses the ship's own jumps by more
 
     def __init__(self, capacity: float = 0.0, level: float = 0.0,
                  max_jump: float = 0.0,
@@ -127,6 +139,8 @@ class FuelState:
         self.fsd: Optional[str] = None     # the FSD module, for the prior power
         # SK2: a reset of the model, per ship: jumps before it are not learned
         self.since: Dict[Any, float] = {}
+        # 5.3: the drive's own formula from the Loadout (fsdmodel), None where unknown
+        self.drive: Any = None
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -147,6 +161,7 @@ class FuelState:
             return False
         if self.ship is not None:
             self._by_ship[self.ship] = self.jumps
+        self.drive = None                  # the next Loadout names this ship's drive
         self.ship = full
         self.jumps = list(self._by_ship.get(full, []))
         return True
@@ -184,6 +199,7 @@ class FuelState:
                 self.fsd = m.get("Item")
         if e.get("MaxJumpRange"):
             self.max_jump = float(e["MaxJumpRange"])
+        self.drive = fsdmodel.from_loadout(e)
         fc = e.get("FuelCapacity")
         cap = fc.get("Main") if isinstance(fc, dict) else fc
         if cap:
@@ -267,10 +283,35 @@ class FuelState:
         """The power without a fit: from the FSD, else FALLBACK_POWER."""
         return fsd_power(self.fsd) or self.FALLBACK_POWER
 
+    def _drive_fit(self) -> Tuple[float, int]:
+        """(median miss as a share, n) of the drive's formula on this ship's
+        last 20 jumps with a mass; (0.0, 0) without any."""
+        errs = []
+        for j in self.jumps[-20:]:
+            if len(j) > 2 and j[2] and j[1] > 0.5:
+                f = self.drive.fuel(j[0], j[2])
+                if f:
+                    errs.append(abs(f - j[1]) / j[1])
+        errs.sort()
+        return (errs[len(errs) // 2] if errs else 0.0), len(errs)
+
+    def drive_model(self) -> Any:
+        """5.3: the drive's own formula (fsdmodel.Drive) while it prices this
+        ship's jumps within DRIVE_TOL, else None (the learnt curve)."""
+        if self.drive is None:
+            return None
+        return self.drive if self._drive_fit()[0] <= self.DRIVE_TOL else None
+
     def learned(self) -> Dict[str, Any]:
         """What the model stands on, for the panel and the FIS: source
-        ("fit", "prior" or "none"), power, mass in the curve, scatter in %,
-        and n, the jumps it learnt from."""
+        ("drive", "fit", "prior" or "none"), power, mass in the curve,
+        scatter in %, and n, the jumps it learnt from (or was checked on)."""
+        dm = self.drive_model()
+        if dm is not None:
+            miss, n = self._drive_fit()
+            return {"source": "drive", "power": dm.power, "mass": True,
+                    "spread_pct": round(100.0 * miss, 1) if n else None, "n": n, "drive": dm.label(),
+                    "drive_class": dm.label(booster=False), "boost_ly": dm.boost}
         f = self._fit_full()
         if f is not None:
             return {"source": "fit", "power": round(f[1], 3), "mass": f[2],
@@ -281,8 +322,11 @@ class FuelState:
     def cost_of(self, dist_ly: float, mass_t: Optional[float] = None) -> Optional[float]:
         """Fuel for one jump of that length, in tonnes, at mass_t (default:
         the mass now)."""
-        f = self._fit_full()
         m = mass_t or self.mass_now
+        dm = self.drive_model()
+        if dm is not None and m:
+            return dm.fuel(dist_ly, m)
+        f = self._fit_full()
         if f is None:
             return self._cost_prior(dist_ly, m)
         a, b, massed = f[0], f[1], f[2]
@@ -326,6 +370,9 @@ class FuelState:
         the ship's dearest jump has used (a guardian FSD booster's fixed
         light years bend the curve: a Panther Mk II used 14.4 t where the
         fit said 9.5, 06.12.2026)."""
+        dm = self.drive_model()
+        if dm is not None:
+            return dm.max_fuel
         if self.unladen <= 0 or not self.max_jump:
             return None
         seen = max((j[1] for j in self.jumps if len(j) > 1 and j[1] > 0), default=0.0)
@@ -412,7 +459,11 @@ class FuelState:
             if jt is not None:
                 bits.append("%d at your usual %.0f ly" % (jt, typ))
         lm = self.learned()
-        if lm["source"] == "fit":
+        if lm["source"] == "drive":
+            bits.append("drive formula %s, %.1f t a jump at most (checked on %d jumps%s)"
+                        % (lm["drive"], self.drive.max_fuel, lm["n"],
+                           "" if lm["spread_pct"] is None else ", ±%.1f%%" % lm["spread_pct"]))
+        elif lm["source"] == "fit":
             bits.append("burn ~%s^%.2f, ±%.1f%% (learned from %d jumps)"
                         % ("(dist*mass)" if lm["mass"] else "dist", lm["power"], lm["spread_pct"], lm["n"]))
         else:

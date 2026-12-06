@@ -260,10 +260,18 @@ const FOCUS = { "NONE": N_("COCKPIT"), "GALAXY MAP": N_("GALAXY MAP"), "SYSTEM M
   "INTERNAL": N_("INTERNAL"), "EXTERNAL": N_("EXTERNAL"), "COMMS": N_("COMMS"), "ROLE": N_("ROLE"),
   "STATION": "STATION", "ORRERY": "ORRERY", "FSS": "FSS", "SAA": "DSS", "CODEX": N_("CODEX") };
 
+// 5.3: '7A SCO, booster +10.5 ly' in the FIS language
+function driveText(m) {
+  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "");
+}
+
 // SK2: what the fuel forecast stands on - the ship's own fit with its
 // scatter and the jumps it learnt from, or the FSD's power as a prior
 function fuelModelText(m) {
   if (!m || m.source === "none") return "";
+  if (m.source === "drive") return m.n
+    ? t("fuel model: the drive's formula ({d}) · checked on {n} jumps, ±{s} %", { d: driveText(m), n: m.n, s: fmt(m.spread_pct, 1) })
+    : t("fuel model: the drive's formula ({d}) · from the ship's modules", { d: driveText(m) });
   if (m.source === "fit") return t("fuel model: ~{x}^{b}, ±{s} % · learned from {n} jumps",
     { x: m.mass ? t("(distance × mass)") : t("distance"), b: fmt(m.power, 2), s: fmt(m.spread_pct, 1), n: m.n });
   return t("fuel model: ~distance^{b} from the FSD · {n} of 4 jumps to learn", { b: fmt(m.power, 2), n: m.n });

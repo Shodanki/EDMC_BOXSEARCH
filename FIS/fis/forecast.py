@@ -104,7 +104,7 @@ def jumps(fs: Any) -> Optional[Dict[str, Any]]:
     s = (learned.get("spread_pct") or 10.0) / 100.0      # no fit yet: a wide 10 %
     return {"mid": int(level / cost), "lo": int(level / (cost * (1.0 + s))),
             "hi": int(level / (cost * max(0.5, 1.0 - s))), "ly": round(dist, 1),
-            "n": int(learned.get("n") or 0), "thin": learned.get("source") != "fit"}
+            "n": int(learned.get("n") or 0), "thin": learned.get("source") not in ("fit", "drive")}
 
 
 def _group(rows: List[Dict[str, Any]], key: str) -> Optional[Dict[str, Any]]:

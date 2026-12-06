@@ -1897,6 +1897,10 @@ def _fuel_state(live: Dict[str, Any]):
     except (TypeError, ValueError):
         pass
     fs.fsd = ship.get("fsd")
+    # 5.3: the drive's own formula from the Loadout kept by live (older plugins: none)
+    mk = getattr(ds, "drive_from_loadout", None)
+    if mk is not None and isinstance(live.get("loadout"), dict):
+        fs.drive = mk(live["loadout"])
     return fs
 
 

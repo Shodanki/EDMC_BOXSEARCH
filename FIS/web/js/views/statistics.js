@@ -114,6 +114,11 @@ const PANES = [
 ];
 let sub = localStorage.getItem("fis.stat.sub") || "overview";
 
+// 5.3: '7A SCO, booster +10.5 ly' in the FIS language (as app.js fuelModelText)
+function driveText(m) {
+  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "");
+}
+
 export function mount(r) { root = r; root.classList.add("stat-view"); }
 
 export async function update(ctx, reason) {
@@ -367,7 +372,10 @@ function modelRows(M, line, head) {
   rows.push(line(t("Surface scan / bio sample"), t("~{d} s · ~{b} s · learned from {n} and {m}",
     { d: fmt(w.dss_s, 0), b: fmt(w.bio_s, 0), n: w.dss_n, m: w.bio_n }), w.dss_n < 3 || w.bio_n < 3), reset("work", w.since));
   const f = M.fuel;
-  if (f) rows.push(line(t("Fuel") + " · " + (f.ship || "?"), f.source === "fit"
+  if (f && f.source === "drive") rows.push(line(t("Fuel") + " · " + (f.ship || "?"), f.n
+    ? t("the drive's formula ({d}) · checked on {n} jumps, ±{s} %", { d: driveText(f), n: f.n, s: fmt(f.spread_pct, 1) })
+    : t("the drive's formula ({d}) · from the ship's modules", { d: driveText(f) }), false), reset("fuel", null));
+  else if (f) rows.push(line(t("Fuel") + " · " + (f.ship || "?"), f.source === "fit"
     ? t("~{x}^{b}, ±{s} % · learned from {n} jumps", { x: f.mass ? t("(distance × mass)") : t("distance"), b: fmt(f.power, 2), s: fmt(f.spread_pct, 1), n: f.n })
     : t("~distance^{b} from the FSD · {n} of 4 jumps", { b: fmt(f.power, 2), n: f.n }), f.source !== "fit"), reset("fuel", null));
   const v = M.value;      // B6
