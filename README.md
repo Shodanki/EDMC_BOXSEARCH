@@ -195,13 +195,13 @@ SHBOX FIS keeps running when EDMC is closed: after an update close its
 window (or end `python -m fis`) so it starts with the new files. Keep
 `FIS/fis.ini`, `FIS/favourites.json`, `FIS/lost_hidden.json`,
 `FIS/vehicle_tanks.json`, `FIS/learn_reset.json`, `FIS/market_means.json`,
-`FIS/jump_plan.json`, `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json` and
-`FIS/permit_marks.json` - your settings, favourites, hidden losses, the tank
-sizes the FIS learnt, when you reset a learnt model (STATISTICS > LEARNING
-STATUS), the galactic mean prices of the markets you opened (TRADE), your
-carrier's jump plan with your "target full" reports (CARRIER > JUMP PLAN),
-your last NAV panel sweep, the WAYFINDER switch and your own permit marks
-(GALAXY).
+`FIS/jump_plan.json`, `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`,
+`FIS/permit_marks.json` and `FIS/return_points.json` - your settings,
+favourites, hidden losses, the tank sizes the FIS learnt, when you reset a
+learnt model (STATISTICS > LEARNING STATUS), the galactic mean prices of the
+markets you opened (TRADE), your carrier's jump plan with your "target full"
+reports (CARRIER > JUMP PLAN), your last NAV panel sweep, the WAYFINDER
+switch, your own permit marks and your return points (GALAXY).
 
 ## Files
 

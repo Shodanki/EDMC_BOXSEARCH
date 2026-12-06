@@ -95,6 +95,9 @@ class App:
         self.wayfinder_path = os.path.join(os.path.dirname(cfg.ini_path), "wayfinder_mode.json")
         self._wayfinder_lock = threading.Lock()
         self.permit_path = os.path.join(os.path.dirname(cfg.ini_path), "permit_marks.json")   # WF4
+        from .returnpoints import ReturnPointStore
+        # 5.3 RETURN POINTS: systems to come back to (FIS-owned file next to fis.ini, per commander)
+        self.return_points = ReturnPointStore(os.path.join(os.path.dirname(cfg.ini_path), "return_points.json"))
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -1133,6 +1136,58 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(500, "could not write the marks")
         return self._get_permit_marks({})
 
+    def _get_return_points(self, qs: Dict[str, Any]) -> None:
+        """5.3 RETURN POINTS: the paused sphere (the plugin's, read only) and the
+        remembered systems, with the distance to you and to the carrier."""
+        from . import returnpoints
+        app = self.app
+        you = (app.live_state().get("system") or {}).get("pos")
+        return self._json(returnpoints.build(app.return_points.get(app.fid()), returnpoints.paused_sphere(app.db),
+                                             you, app.carrier_now()))
+
+    def _post_return_points(self, raw: bytes = b"") -> None:
+        """
+        5.3, POST /api/returnpoints {"action": "add", "name", "id64", "note"}
+        or {"action": "remove", "name", "id64"}: remember / forget a system to
+        come back to (FIS/return_points.json). The position comes from the
+        journals or the plugin database. The FIS page only; with LAN the token.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        body = self._body(raw)
+        if body is None:
+            return self._error(400, "bad request")
+        app = self.app
+        name = str(body.get("name") or "")[:80]
+        try:
+            id64 = int(body["id64"]) if body.get("id64") else None
+        except (TypeError, ValueError):
+            return self._error(400, "bad id64")
+        try:
+            if body.get("action") == "remove":
+                app.return_points.remove(app.fid(), name, id64)
+            elif body.get("action") == "add":
+                app.return_points.add(app.fid(), *self._return_place(name, id64), note=body.get("note"))
+            else:
+                return self._error(400, "action: add or remove")
+        except ValueError as e:
+            return self._error(400, str(e))
+        except OSError:
+            return self._error(500, "could not write the return points")
+        return self._get_return_points({})
+
+    def _return_place(self, name: str, id64: Optional[int]) -> Tuple[str, Optional[int], Any]:
+        """(name, id64, position) of a system to remember: the plugin database
+        first, else the journals' StarPos."""
+        from . import galaxy
+        db = self.app.db
+        row = (db.system_by_id64(id64) if id64 else None) or (db.system_by_name(name) if name else None)
+        if row is None:
+            return name, id64, galaxy._positions(self.app.archive, db)(name)
+        pos = [row["x"], row["y"], row["z"]] if row["x"] is not None else galaxy._positions(self.app.archive, db)(name)
+        return name or row["name"], id64 or row["id64"], pos
+
     def _post_hint_off(self, raw: bytes = b"") -> None:
         """
         E7, POST /api/display/hint_off {"cls": planet class}: "don't ask
@@ -1710,6 +1765,8 @@ class Handler(BaseHTTPRequestHandler):
         out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
+        from . import returnpoints
+        out["sphere_paused"] = returnpoints.paused_sphere(app.db)               # 5.3: the return hint
         return self._json(out)
 
     def _permit_briefing(self, b: Dict[str, Any], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -2293,6 +2350,7 @@ _POST_ROUTES = {
     "/api/wayfinder": Handler._post_wayfinder,
     "/api/display/hint_off": Handler._post_hint_off,
     "/api/permitmarks": Handler._post_permit_marks,
+    "/api/returnpoints": Handler._post_return_points,
     "/api/settings": Handler._post_settings,
 }
 
@@ -2347,6 +2405,7 @@ _GET_ROUTES = {
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
     "/api/permitmarks": Handler._get_permit_marks,
+    "/api/returnpoints": Handler._get_return_points,
     "/api/biotarget": Handler._get_biotarget,
     "/api/survey/export": Handler._get_survey_export,
     "/api/survey": Handler._get_survey,
