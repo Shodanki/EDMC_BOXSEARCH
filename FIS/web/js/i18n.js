@@ -54,6 +54,8 @@ export function applyStatic(root = document) {
 const DE = /*DE*/{
   "Kepler positions": "Kepler-Positionen",
   "Kepler: double moons": "Kepler: Doppelmonde",
+  "Orbit model hits": "Bahnmodell trifft",
+  "{p} % within 1 % of the orbit · {s} systems · median {d} days later": "{p} % innerhalb 1 % der Bahn · {s} Systeme · Median {d} Tage später",
   "Tonnes per rock (mining)": "Tonnen je Brocken (Mining)",
   "Collector lifetime": "Sammler-Lebensdauer",
   "Fuel scoop rate per star class": "Scoop-Rate je Sternklasse",

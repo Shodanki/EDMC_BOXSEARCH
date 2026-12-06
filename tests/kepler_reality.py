@@ -286,6 +286,52 @@ class KeplerReality(unittest.TestCase):
         self.assertNotIn(by[name + "CD 1"], turned)
         self.assertIn(by[name + "ABCD 1"], turned)
 
+    # -- Z3c (5.3): the model carried to another time ------------------------
+
+    def _earlier(self, rows, name, days):
+        """The rows with one body's stored scan moved `days` back along its
+        own orbit, and its real sighting (body_id, time, distance)."""
+        row = next(r for r in rows if r["name"] == name)
+        dt = days * 86400.0
+        moved = [dict(r) for r in rows]
+        for r in moved:
+            if r["body_id"] == row["body_id"]:
+                r["mean_anom"] = r["mean_anom"] - 360.0 * dt / r["period"]
+                r["scan_ts"] = r["scan_ts"] - dt
+        return moved, (row["body_id"], row["scan_ts"], row["arrival_ls"])
+
+    def test_recheck_carries_moons_and_planets_forward(self):
+        """A moon of a moon, the planets of a companion star and a planet of
+        a star pair, stored 40 days before their real scan: carried forward,
+        each lands within the bar of the game's distance then - their
+        parents stay at their own scan times and move too."""
+        for sa, name in ((EL_TIO, "El Tio 3 e a"), (EL_TIO, "El Tio 5 a a"),
+                         (OW_V, "Synuefe OW-V c18-2 B 5"), (MQ_M, "Synuefe MQ-M b40-0 ABCD 2")):
+            with self.subTest(body=name):
+                rows, seen = self._earlier(self.rows[sa], name, 40.0)
+                got = sr.orbit_recheck(rows, [seen])
+                self.assertEqual(len(got), 1)
+                self.assertAlmostEqual(got[0][1], 40.0 * 86400.0)
+                self.assertLess(got[0][2], BAR)
+
+    def test_recheck_sees_a_wrong_period(self):
+        """With a period off by 10 % the forward model misses after 40 days."""
+        rows, seen = self._earlier(self.rows[EL_TIO], "El Tio 3 a", 40.0)
+        for r in rows:
+            if r["body_id"] == seen[0]:
+                r["period"] *= 1.1
+        self.assertGreater(sr.orbit_recheck(rows, [seen])[0][2], BAR)
+
+    def test_recheck_skips_what_proves_nothing(self):
+        """The stored scan itself (under an hour away), an arrival star at
+        0 LS, an unknown body: no sighting."""
+        rows = self.rows[EL_TIO]
+        row = next(r for r in rows if r["name"] == "El Tio 3 a")
+        star = next(r for r in rows if r["name"] == "El Tio")
+        seen = [(row["body_id"], row["scan_ts"] + 600.0, row["arrival_ls"]),
+                (star["body_id"], star["scan_ts"] + 9e5, 0.0), (999, row["scan_ts"] + 9e5, 50.0)]
+        self.assertEqual(sr.orbit_recheck(rows, seen), [])
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

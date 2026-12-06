@@ -61,6 +61,8 @@ class App:
         self._cache_lock = threading.Lock()
         self._kepler_busy = False
         self._kepler_last: Optional[Dict[str, Any]] = None
+        self._orbit_busy = False
+        self._orbit_last: Optional[Dict[str, Any]] = None
         self._stop = threading.Event()
         from .fleet import Archive
         self.archive = Archive(cfg.journal_dir)
@@ -298,6 +300,44 @@ class App:
         self._kepler_last = val
         return val
 
+    def orbit_check(self, wait: bool = False) -> Optional[Dict[str, Any]]:
+        """Z3c (5.3): the orbit model carried to the time of every other
+        Scan of a body in your journals (orbitnow). Like the Kepler watch it
+        never computes in a request without `wait`: the last result (or
+        {"pending": True}) comes back and the check runs in the background,
+        kept until 25 more Scan events."""
+        from . import fleet, orbitnow
+        seen = self.cached("orbit_seen", (self.archive.rev, (self.archive.edd_state or {}).get("state")),
+                           lambda: orbitnow.sightings(self.archive.events(fleet.ALL_COMMANDERS)))
+        sig = sum(len(v) for v in seen.values()) // 25
+        with self._cache_lock:
+            hit = self._cache.get("orbit_check")
+        if hit and hit[0] == sig:
+            return hit[1]
+
+        def build() -> Optional[Dict[str, Any]]:
+            sr = self.model.plugin().sysroute
+            val = orbitnow.check(seen, self.db.bodies_of, sr.orbit_recheck, getattr(sr, "CHECK_BAR", 0.01))
+            self._orbit_last = val
+            return val
+        if wait:
+            return self.cached("orbit_check", sig, build)
+        with self._cache_lock:
+            busy, self._orbit_busy = self._orbit_busy, True
+        if not busy:
+            def run() -> None:
+                try:
+                    self.cached("orbit_check", sig, build)
+                    self.hub.publish("scan", {"source": "orbit", "ts": time.time()})
+                except Exception:
+                    with self._cache_lock:
+                        self._cache["orbit_check"] = (sig, None)
+                finally:
+                    with self._cache_lock:
+                        self._orbit_busy = False
+            threading.Thread(target=run, name="fis-orbit", daemon=True).start()
+        return self._orbit_last if self._orbit_last is not None else {"pending": True}
+
     def reality(self, stats_out: Dict[str, Any]) -> List[Dict[str, Any]]:
         """V0: one error value per learning model, from what the statistics
         payload already holds plus the fuel and Kepler checks."""
@@ -324,6 +364,10 @@ class App:
             parts["kepler"] = self.kepler_check()
         except Exception:
             parts["kepler"] = None
+        try:
+            parts["orbit"] = self.orbit_check()
+        except Exception:
+            parts["orbit"] = None
         parts.update(self.mining_reality())
         try:
             parts["scoop"] = self.scoop()["reality"]
@@ -2494,6 +2538,7 @@ def main(argv: Optional[list] = None) -> int:
     threading.Thread(target=app.calib.run_once, name="fis-calib", daemon=True).start()
     # R1: the Kepler reality check (seconds) ahead of the first STATISTICS visit
     threading.Thread(target=lambda: app.kepler_check(wait=True), name="fis-kepler0", daemon=True).start()
+    threading.Thread(target=lambda: app.orbit_check(wait=True), name="fis-orbit0", daemon=True).start()
     # ship / fleet / carrier history: one scan of all journals in the background
     threading.Thread(target=lambda: app.archive.refresh(force=True), name="fis-archive",
                      daemon=True).start()

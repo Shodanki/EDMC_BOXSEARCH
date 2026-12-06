@@ -307,7 +307,7 @@ function findRows(F, line, head) {
 }
 
 // V0: every learning model against your own journals - one error value each
-const REALITY = { kepler: N_("Kepler positions"), kepler_moons: N_("Kepler: double moons"), fuel: N_("Fuel per jump"), route: N_("Time per system vs. route estimate"),
+const REALITY = { kepler: N_("Kepler positions"), kepler_moons: N_("Kepler: double moons"), orbit: N_("Orbit model hits"), fuel: N_("Fuel per jump"), route: N_("Time per system vs. route estimate"),
   work: N_("Surface scan / bio sample"), value: N_("Exploration value vs. sales"), finds: N_("Chance of a find vs. scans"),
   bio: N_("Bio prediction (genera in top 3)"), rocks: N_("Tonnes per rock (mining)"), collectors: N_("Collector lifetime"),
   scoop: N_("Fuel scoop rate per star class"), fields: N_("Field odds before mining (good / poor)"),
@@ -323,10 +323,18 @@ function realityRows(R, head) {
     const mark = r.pending ? "…" : r.good === true ? "✓" : r.good === false ? "✗" : t("thin");
     rows.push(el("div", { class: "st-row" + (r.value ? "" : " c-dim") },
       el("span", { text: t(REALITY[r.key] || r.label) }),
-      el("span", { class: "num", text: (r.value || t(r.pending ? "computing …" : "no data yet")) + (r.n ? " · n " + fmt(r.n, 0) : "") }),
+      el("span", { class: "num", text: realityValue(r) + (r.n ? " · n " + fmt(r.n, 0) : "") }),
       el("span", { class: "num small " + (r.good === true ? "c-green" : r.good === false ? "c-amber" : "c-dim"), text: mark })));
   }
   return rows;
+}
+
+// Z3c: the orbit model's row is worded in the FIS language; the others come as sent
+function realityValue(r) {
+  if (r.key === "orbit" && r.value && r.pct !== undefined)
+    return t("{p} % within 1 % of the orbit · {s} systems · median {d} days later",
+      { p: fmt(r.pct, 1), s: fmt(r.systems, 0), d: fmt(r.days, 1) });
+  return r.value || t(r.pending ? "computing …" : "no data yet");
 }
 
 // B-24: what is still ahead, from your own data - each with "~", range and n
