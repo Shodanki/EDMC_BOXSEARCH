@@ -3275,6 +3275,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING Â
 * The tab bar wraps on a tablet instead of cutting off the last tab (one scrolling row on a phone).
 * Cockpit displays over the home network: the links carry the address with the token and show as a QR code; on the game PC a cockpit display opens in a window of its own on another screen.
 * GALAXY stacked on a phone or a tablet held upright: the side column was 0 px high.
+* SYSTEM says why its map is empty: no body scanned yet. The discovery scan only counts the bodies, and after a carrier jump not even the arrival star is scanned - resolve them in the FSS, or scan the nav beacon when the system has one (every body at once).
 
 **New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
 
