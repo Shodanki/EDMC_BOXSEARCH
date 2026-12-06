@@ -32,6 +32,7 @@ from . import permitmarks
 from . import oneway
 from . import miningstat
 from . import overlay
+from . import overlayscene
 from . import shipstate
 from . import suittemp
 from . import surfacenav
@@ -726,6 +727,7 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         except Exception:
             logger.debug("overlay focus failed", exc_info=True)
     try:
+        overlayscene.dashboard(entry)        # 5.3: which blocks the scene shows
         ST.mine.status(entry)                # target hotspot -> material
         ST.ground.status(entry)              # 4.12: the Rhino's load between events
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
@@ -823,18 +825,20 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
     if ov is None or ("Flags" not in entry and "Flags2" not in entry):
         return
     try:
+        use = overlayscene.state_allowed()           # 5.3: what the scene keeps (docked: warnings only)
         lines: List[Any] = _life_lines(entry, time.time()) if ov.enabled else []
-        if not lines and ov.enabled:
+        lines = lines if "life" in use else []
+        if not lines and ov.enabled and "fuel" in use:
             lines = fuelguard.lines(entry.get("Flags"))      # SG2: fuel low / critical
-        if not lines and ov.enabled and cfg_bool(CFG["overlay_suit"], True):
+        if not lines and ov.enabled and "suit" in use and cfg_bool(CFG["overlay_suit"], True):
             lines = _SUIT.feed(time.time(), entry.get("Flags2"), entry.get("Health"), entry.get("Temperature"))
-        if not lines and ov.enabled and cfg_bool(CFG["overlay_state"], True):
+        if not lines and ov.enabled and "ship" in use and cfg_bool(CFG["overlay_state"], True):
             lines = shipstate.reminder_lines(entry.get("Flags"), _VEHICLE.kind)
-        if not lines and ov.enabled:                 # WF3: WAYFINDER on / goal reached / hint
+        if not lines and ov.enabled and "wayfinder" in use:  # WF3: WAYFINDER on / goal reached / hint
             mark = permitmarks.here_or_target(ST.cur_system, ST.cur_id64)     # WF4
             lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked or mark, panelsweep.panel_ly(), marked=mark)
         rebuy = _REBUY.lines(entry)                  # always fed: Balance is live
-        if not lines and ov.enabled and cfg_bool(CFG["overlay_rebuy"], False):
+        if not lines and ov.enabled and "rebuy" in use and cfg_bool(CFG["overlay_rebuy"], False):
             lines = rebuy
         ov.show_state(lines)
     except Exception:

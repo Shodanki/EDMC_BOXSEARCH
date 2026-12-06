@@ -29,7 +29,7 @@ import tempfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
-from SHBOXSEARCH import overlay, overlayscene, state, systasks, uithread  # noqa: E402
+from SHBOXSEARCH import journal, overlay, overlayscene, state, systasks, taskstrip, uithread  # noqa: E402
 from SHBOXSEARCH.overlayscene import ABOARD_FOOT, DOCKED, FLIGHT, SURFACE  # noqa: E402
 from SHBOXSEARCH.sysdb import CMDR_READY, SystemDB  # noqa: E402
 
@@ -143,6 +143,22 @@ check([s["key"] for s in view["steps"]] == ["bodies"] and view["chips"] == [] an
 check(overlayscene.tasks_view(res, FLIGHT) is res and overlayscene.tasks_view(None, SURFACE) is None,
       "elsewhere unchanged")
 
+print("the hook: Status.json -> scene -> overlay, TASKS rebuilt")
+ov, c = fresh()
+cfg[state.CFG["flow_overlay"]] = True
+taskstrip.RESULT = res
+ST.active = False
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": IN_SHIP | SUPERCRUISE, "Flags2": 0})
+check(any("DSS" in t for t in c.shown("tasks")), "in flight the whole strip: %s" % c.shown("tasks"))
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": IN_SHIP | 2, "Flags2": 0})
+check(overlayscene.SCENE.scene == SURFACE, "landed: scene surface")
+t = " ".join(c.shown("tasks"))
+check("Bodies" in t and "DSS" not in t and "Hull" not in t, "landed: the body tasks only: %s" % c.shown("tasks"))
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": IN_SHIP | 1, "Flags2": 0})
+check(overlayscene.SCENE.scene == DOCKED and not c.shown("tasks"), "docked: TASKS gone")
+del cfg[state.CFG["flow_overlay"]]
+taskstrip.RESULT = None
+
 print("docked: starting or pausing a sphere moves the route (panel refresh)")
 ov, c = fresh()
 ov._last_targets = [("NEXT TARGETS", "#fff"), ("Test Sys 1", "#fff")]
@@ -178,6 +194,23 @@ ov.mute_route(True, "mining")
 ov.set_scene(overlayscene.blocked(DOCKED, False))
 ov.set_scene(overlayscene.blocked(FLIGHT, False))
 check(ov.mute_targets, "mining keeps its own reason too")
+
+print("the state line per scene (journal._state_overlay)")
+ov, c = fresh()
+real_fuel, real_suit = journal.fuelguard.lines, journal._SUIT.feed
+journal.fuelguard.lines = lambda flags: [("FUEL LOW", "#ff0000")]
+journal._SUIT.feed = lambda *a: [("SUIT COLD", "#00ffff")]
+try:
+    load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": IN_SHIP | SUPERCRUISE, "Flags2": 0})
+    check(c.shown("state") == ["FUEL LOW"], "flight: the fuel warning")
+    load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": IN_SHIP | 1, "Flags2": 0})
+    check(not c.shown("state"), "docked: no fuel or suit line")
+    load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 0, "Flags2": 1 | 1 << 13})
+    check(c.shown("state") == ["SUIT COLD"], "on foot in the hangar: the suit")
+    load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 1 << 26, "Flags2": 0})
+    check(c.shown("state") == ["FUEL LOW"], "in the SRV: fuel and vehicle lines")
+finally:
+    journal.fuelguard.lines, journal._SUIT.feed = real_fuel, real_suit
 
 print("notices and the column in every scene")
 for sc in (FLIGHT, DOCKED, ABOARD_FOOT, SURFACE):

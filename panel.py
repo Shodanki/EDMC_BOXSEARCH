@@ -30,6 +30,7 @@ from . import fislaunch
 from . import fuelguard
 from . import fuelsafe
 from . import miningwin
+from . import overlayscene
 from . import probewin
 from . import routewin
 from . import skin
@@ -246,6 +247,7 @@ def _refresh() -> None:
         _refresh_optional_lines()
         _refresh_buttons()
         spherepause.refresh_panel()
+        overlayscene.apply()             # 5.3: docked, the route follows the sphere
     except Exception:
         logger.exception("UI refresh failed")
 
