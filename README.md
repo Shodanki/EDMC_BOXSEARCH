@@ -76,7 +76,8 @@ failure that actually hurts.
 
 **Contents**
 
-0. [What you get](#what-you-get) - the plugin and the FIS in short
+0. [What you get](#what-you-get) - the plugin and the FIS in short, and
+   [what works well with it](#works-well-with)
 1. [Operation](#operation) - what you need, install, update, files, first
    start and maintenance, preferences, known limits
 2. [Third-party parts](#third-party-parts) - what is shipped with it, what
@@ -111,6 +112,22 @@ failure that actually hurts.
 - **STATISTICS:** trends, rates, forecasts, and a reality check of every learnt model.
 - **LEDGER and TRADE:** gain and loss like a company's books; your prices against the galactic mean.
 - Six themes, English and German, an OBS source, and it installs as an app.
+
+## Works well with
+
+SHBOXSEARCH stays with exploration, exobiology, mining and the carrier.
+For the rest, these community tools do it well - we link to them instead
+of building them again. They are separate projects with their own terms;
+SHBOXSEARCH sends them nothing.
+
+| For | Tool |
+|---|---|
+| Trade routes, market prices | [Spansh](https://spansh.co.uk/) · [Ardent Insight](https://ardent-insight.com/) |
+| Engineering, materials, Odyssey upgrades | [ED Odyssey Materials Helper](https://github.com/jixxed/ed-odyssey-materials-helper) |
+| BGS, Powerplay, colonisation reports | [BGS-Tally](https://github.com/aussig/BGS-Tally) (EDMC plugin) |
+| Voice announcements | [EDDI](https://github.com/EDCD/EDDI) |
+| A live orrery with planets where they are now | [GRAVITAS](https://gravitasmap.com/) · [ORRERY](https://github.com/TerjeRu/orrery) |
+| Galaxy maps and statistics | [EDAstro](https://edastro.com/mapcharts/) · [EDDiscovery](https://github.com/EDDiscovery/EDDiscovery) |
 
 ---
 

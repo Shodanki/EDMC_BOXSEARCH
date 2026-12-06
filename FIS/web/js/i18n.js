@@ -61,6 +61,7 @@ const DE = /*DE*/{
   "Orbit model: no later sightings yet.": "Bahnmodell: noch keine späteren Sichtungen.",
   "Default: now from 90 % hits, else scan time.": "Standard: jetzt ab 90 % Treffern, sonst Scan-Zeit.",
   "(default)": "(Standard)",
+  "Works well with:": "Passt gut dazu:",
   "{p} % within 1 % of the orbit · {s} systems · median {d} days later": "{p} % innerhalb 1 % der Bahn · {s} Systeme · Median {d} Tage später",
   "Tonnes per rock (mining)": "Tonnen je Brocken (Mining)",
   "Collector lifetime": "Sammler-Lebensdauer",

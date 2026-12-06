@@ -12,6 +12,7 @@
 import { getJSON } from "../api.js";
 import { el, frame, fmt, copyText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { toolLinks } from "../toollinks.js";
 
 let data = null, loading = false, failed = false;
 const st = { q: "", near: false, minScore: 0, need: "", sort: "score", dir: -1 };
@@ -118,6 +119,7 @@ export function colonyFrame(redraw) {
     el("div", { class: "c-dim small", text: t("Only your own scans. Points: Earth-like 30, water or ammonia world 15, terraformable 8, gas giant with life 4, ringed planet 5, belt 2, bio 3, geo 2, landable 1, per 3 bodies 1, scoopable star 5, near 15 - each counted only a few times.") }),
     el("div", { class: "c-dim small", text: t("Near: the game lets you claim a system within about {ly} ly of a populated system (the figure the guides give; check in game). The plugin knows {n} populated systems - those you visited. A larger distance is only an upper bound; a system colonised since your visit still shows as free; permit locks are not known.",
       { ly: data.rule_ly, n: fmt(data.populated_known, 0) }) }),
+    toolLinks("colony"),
   ];
   const tag = t("{a} of {b} systems", { a: fmt(rows.length, 0), b: fmt(data.total, 0) });
   return frame(t("COLONY CANDIDATES"), tag, [controls(keepFocus), body, ...notes], { cls: "st-card", appear: false });

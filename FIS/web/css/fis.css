@@ -393,6 +393,10 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
 .leg.sel { outline: 1px solid var(--line-dim); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; padding: 0 4px; }
 .legend span:last-child { flex-basis: 100%; }
+/* Z5 (5.3): the quiet "works well with" line at the foot of a view */
+.tool-links { padding: 6px 4px 2px; }
+.tool-links a { color: inherit; text-decoration: underline dotted; }
+.tool-links a:hover, .tool-links a:focus-visible { color: var(--cyan); }
 
 /* =====================================================================
    BRIEFING

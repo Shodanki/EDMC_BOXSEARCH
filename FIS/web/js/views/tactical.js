@@ -44,6 +44,7 @@ import { buildScene, drawOverlay, groupBounds, pick } from "./scene.js";
 import { create2D } from "./render2d.js";
 import { handOver } from "./jumpplan.js";
 import { rememberButton } from "./returnpoints.js";
+import { toolLinks } from "../toollinks.js";
 
 let root, stage, overlay, side, ctxRef;
 let renderer = null;
@@ -477,6 +478,7 @@ function renderSide() {
     el("span", { class: "c-violet", text: "○ " + t("first discovery") }), el("span", { class: "c-amber", text: "◌ Bio" }),
     el("span", { class: "c-green", text: "✓ " + t("mapped") }), el("span", { class: "c-violet", text: "FF " + t("first footfall") }),
     el("span", { class: "c-dim", text: t("Sizes not to scale · positions from Kepler orbits") })));
+  side.append(toolLinks("system"));
 }
 
 export function update(ctx, reason) {

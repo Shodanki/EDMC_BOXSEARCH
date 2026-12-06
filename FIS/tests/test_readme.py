@@ -37,8 +37,11 @@ class ReadmeTop(unittest.TestCase):
     def test_what_you_get_right_before_operation(self):
         wyg = self.md.index("\n## What you get\n")
         op = self.md.index("\n# Operation\n")
-        self.assertLess(wyg, op)
-        between = self.md[wyg:op]
+        works = self.md.index("\n## Works well with\n")       # Z5 (5.3): right after it
+        self.assertLess(wyg, works)
+        self.assertLess(works, op)
+        self.assertNotIn("\n## ", self.md[works + 1:op])
+        between = self.md[wyg:works]
         self.assertNotIn("\n# ", between)
         self.assertEqual(between.count("\n## "), 1)
         self.assertIn("[What you get](#what-you-get)", self.md[:wyg])
