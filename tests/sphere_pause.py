@@ -100,8 +100,9 @@ CENTRE = (100.0, 0.0, 100.0)
 
 def fresh():
     """A new database, no carrier, a running sphere of 50 ly at CENTRE."""
-    ST.db = SystemDB(os.path.join(tempfile.mkdtemp(), "t.sqlite"))
-    ST.db.set_meta(CMDR_READY, "test")
+    with ST.lock:                          # the plugin's own threads (fuel, odds) use the database too
+        ST.db = SystemDB(os.path.join(tempfile.mkdtemp(), "t.sqlite"))
+        ST.db.set_meta(CMDR_READY, "test")
     ST.carrier = None
     cockpitinfo.CARRIER = cockpitinfo.situation.CarrierWatch()
     spherepause._loaded_db = None
@@ -109,8 +110,9 @@ def fresh():
     spherepause._last_pos = None
     spherepause._dest_pos.clear()
     ST.active, ST.center, ST.radius, ST.start_system = True, CENTRE, 50.0, "Centre Sys"
-    ST.sphere_id = ST.db.record_sphere(CENTRE, 50.0, "Centre Sys", "free")
-    ST.db.save_survey(True, "Centre Sys", CENTRE, 50.0, [0, 1, 2, 3])
+    with ST.lock:
+        ST.sphere_id = ST.db.record_sphere(CENTRE, 50.0, "Centre Sys", "free")
+        ST.db.save_survey(True, "Centre Sys", CENTRE, 50.0, [0, 1, 2, 3])
     client.sent.clear()
     statuses.clear()
     jump("Centre Sys", 1, CENTRE)
@@ -131,10 +133,21 @@ def jump(name, id64, pos, event="FSDJump", **kw):
 
 def own_carrier(name, id64, pos):
     """The own carrier parked at name (as CarrierLocation would leave it)."""
-    ST.db.set_meta("carrier_market_id", "3700000001")
-    ST.db.set_carrier(name, id64, pos, "ABC-123")
-    ST.db.set_meta("carrier_updated", ts(-7200))      # seen there at the login, 2 h ago
-    ST.carrier = ST.db.get_carrier()
+    with ST.lock:
+        ST.db.set_meta("carrier_market_id", "3700000001")
+        ST.db.set_carrier(name, id64, pos, "ABC-123")
+        ST.db.set_meta("carrier_updated", ts(-7200))      # seen there at the login, 2 h ago
+        ST.carrier = ST.db.get_carrier()
+
+
+def meta(k):
+    with ST.lock:
+        return ST.db.get_meta(k)
+
+
+def survey_row():
+    with ST.lock:
+        return ST.db.load_survey()
 
 
 INSIDE2 = ("Inside Two", 2, (120.0, 0.0, 100.0))
@@ -145,12 +158,12 @@ print("Pause and Resume through the panel's button")
 fresh()
 cfg[state.CFG["masscodes"]] = "0,1,2,3"
 spherepause.on_button()
-p = json.loads(ST.db.get_meta("sphere_paused"))
+p = json.loads(meta("sphere_paused"))
 check(not ST.active and spherepause.paused() is not None, "paused: the survey stops")
 check(p["center"] == list(CENTRE) and p["radius"] == 50.0 and p["label"] == "Centre Sys"
       and p["masscodes"] == [0, 1, 2, 3] and p["sphere_id"] == ST.sphere_id and p["anchor"] == "ship",
       "centre, radius, label, mass codes and id kept (%s)" % p)
-check(not ST.db.load_survey()["active"], "the stored survey is no longer active (no restore at EDMC start)")
+check(not survey_row()["active"], "the stored survey is no longer active (no restore at EDMC start)")
 panel._refresh_buttons = lambda: None
 spherepause.refresh_panel()
 check(spherepause._btn.cfg.get("text") == "Resume", "the button reads Resume")
@@ -161,8 +174,8 @@ spherepause.on_button()
 check(ST.active and ST.center == CENTRE and ST.radius == 50.0 and ST.start_system == "Centre Sys",
       "resumed with the old values, not re-centred")
 check(cfg[state.CFG["masscodes"]] == "0,1,2,3", "the sphere's mass codes back")
-check(spherepause.paused() is None and not ST.db.get_meta("sphere_paused"), "the pause is gone")
-check(ST.db.load_survey()["active"] == 1, "the survey is stored as running again")
+check(spherepause.paused() is None and not meta("sphere_paused"), "the pause is gone")
+check(survey_row()["active"] == 1, "the survey is stored as running again")
 check(ST.sphere_id == p["sphere_id"], "the same sphere id")
 spherepause.refresh_panel()
 check(spherepause._btn.cfg.get("text") == "Pause" and not spherepause._lbl_line.shown, "button Pause, no line")
@@ -208,7 +221,8 @@ fresh()
 own_carrier("Centre Sys", 1, CENTRE)
 spherepause.pause()
 jump(*OUTSIDE, event="CarrierJump", MarketID=3700000001, StationName="ABC-123", StationType="FleetCarrier", Docked=True)
-ST.carrier = ST.db.get_carrier()
+with ST.lock:
+    ST.carrier = ST.db.get_carrier()
 check(ST.carrier["system"] == "Far Away", "the carrier went with you (%s)" % ST.carrier["system"])
 check(not client.notices(), "the carrier moved with you: no control hint")
 jump(*INSIDE2, event="CarrierJump", MarketID=3700000001, StationName="ABC-123", StationType="FleetCarrier", Docked=True)
@@ -224,7 +238,8 @@ ev({"event": "CarrierJumpRequest", "CarrierID": 3700000001, "SystemName": OUTSID
 jump(*OUTSIDE)                         # you went by ship; the carrier is out there too now
 check(spherepause.paused()["carrier_in"] is False, "the carrier counts as out (departure passed)")
 jump(*OUTSIDE2)
-ST.db.upsert(INSIDE2[0], *INSIDE2[2], id64=2)       # a system of the sphere, known to the plugin
+with ST.lock:
+    ST.db.upsert(INSIDE2[0], *INSIDE2[2], id64=2)   # a system of the sphere, known to the plugin
 ev({"event": "CarrierJumpRequest", "CarrierID": 3700000001, "SystemName": INSIDE2[0], "SystemAddress": 2,
     "DepartureTime": ts(-600), "timestamp": ts(-1500)})
 ev({"event": "Music", "MusicTrack": "Exploration"})
