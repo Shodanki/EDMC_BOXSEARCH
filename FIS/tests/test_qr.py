@@ -99,6 +99,26 @@ class TestQrEndpoint(_Base):
         with self._get("&i=99") as r:
             self.assertEqual(r.read().decode("utf-8"), qr.svg(urls[0]))
 
+    def test_display_link(self):
+        # 5.3.0: a cockpit display link - the LAN address with token plus the
+        # view's own parameters; anything else is left out of the code
+        import urllib.parse
+        q = urllib.parse.quote("solo=display&kiosk=1&pages=jump,fuel,nn&role=side&size=M"
+                               "&token=evil&next=http://x.example/&card=a b")
+        with self._get("&i=0&q=" + q) as r:
+            body = r.read().decode("utf-8")
+        urls = setup.lan_urls(self.cfg.port, self.cfg.token)
+        want = urls[0] + "&solo=display&kiosk=1&pages=jump,fuel,nn&role=side&size=M"
+        self.assertEqual(body, qr.svg(want))
+        self.assertEqual(want.count("token="), 1)
+
+    def test_link_query_filter(self):
+        from fis.server import _link_query
+        self.assertEqual(_link_query("size=L&pages=tasks&x=1"), "pages=tasks&size=L")
+        self.assertEqual(_link_query("role=<b>"), "")
+        self.assertEqual(_link_query("a" * 500), "")
+        self.assertEqual(_link_query(""), "")
+
     def test_needs_token(self):
         # 5.0.1: the game PC itself passes without a token - a wrong one is refused
         with urllib.request.urlopen(self.base + "/api/settings/qr", timeout=5) as r:

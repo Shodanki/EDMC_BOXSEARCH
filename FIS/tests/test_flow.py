@@ -444,5 +444,41 @@ class TestDisplayerParity(unittest.TestCase):
                          "the data risk calls TASKS up, is acknowledged, and a new arrival still calls TASKS")
 
 
+COCKPIT_RUN = r"""
+import fs from "node:fs";
+let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
+src = "const el = () => null; const t = (s) => s; const N_ = (s) => s;" + String.fromCharCode(10) + src;
+const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const out = {
+  keep: m.clampWin({ view: "display", preset: 1 }),
+  bad: m.clampWin({ view: "display", preset: 99 }),
+  old: m.clampWin({ view: "galaxy" }),
+  q0: m.presetQuery(0), q1: m.presetQuery(1), qx: m.presetQuery(-3),
+  n: m.DISPLAY_PRESETS.length,
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+class TestCockpitDisplay(unittest.TestCase):
+    """5.3.0: the COCKPIT window list offers the cockpit display with its pages."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_display_window(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views" / "cockpit.js"
+        r = subprocess.run(["node", "--input-type=module", "-e", COCKPIT_RUN % json.dumps(str(js))],
+                           capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual((got["keep"]["view"], got["keep"]["preset"]), ("display", 1))
+        self.assertEqual(got["bad"]["preset"], 0, "an unknown preset falls back to the main display")
+        self.assertEqual(got["old"]["preset"], 0, "windows stored before 5.3 still load")
+        self.assertEqual(got["q0"], "pages=tasks,jump,fuel,flightplan,debrief&role=main&size=M")
+        self.assertEqual(got["q1"], "pages=jump,fuel,nn&role=side&size=M")
+        self.assertEqual(got["qx"], got["q0"])
+        self.assertEqual(got["n"], 7)
+
+
 if __name__ == "__main__":
     unittest.main()

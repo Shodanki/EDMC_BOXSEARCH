@@ -2354,6 +2354,8 @@ const DE = /*DE*/{
   "FSS": "FSS",
   "DSS": "DSS",
   "Display links": "Links für Anzeigen",
+  "COCKPIT DISPLAY": "COCKPIT-ANZEIGE",
+  "For a tablet: switch on the home network in SETTINGS - the links then carry its address and a QR code.": "Für ein Tablet: Heimnetz unter EINSTELLUNGEN einschalten - die Links tragen dann seine Adresse und einen QR-Code.",
   "main display: tasks · next jump · fuel · plan · debrief (tablet)": "Hauptanzeige: Aufgaben · nächster Sprung · Treibstoff · Plan · Rückblick (Tablet)",
   "side display: next jump · fuel · emergency": "Nebenanzeige: nächster Sprung · Treibstoff · Notfall",
   "EMERGENCY": "NOTFALL",

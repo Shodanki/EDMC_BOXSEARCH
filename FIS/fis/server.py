@@ -26,7 +26,7 @@ import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import config as config_mod
 from . import __version__, setup
@@ -1591,6 +1591,11 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             i = 0
         text = urls[i] if 0 <= i < len(urls) else urls[0]
+        # 5.3.0: a cockpit display link - the view's own parameters behind the
+        # token, only the few a display link has
+        extra = _link_query((qs.get("q") or [""])[0])
+        if extra:
+            text += "&" + extra
         return self._send(200, qr_mod.svg(text).encode("utf-8"), "image/svg+xml; charset=utf-8")
 
     def _controls(self) -> Dict[str, Any]:
@@ -2294,6 +2299,21 @@ def _hint_off(cfg: Any, cls: Any) -> bool:
     c = cls.strip()[:60].replace("|", "")
     cfg.hint_off = sorted(set(cfg.hint_off) | {c})[:40]
     return True
+
+
+# 5.3.0: the parameters a display link may carry in its QR code - nothing
+# else gets into the code (the token comes from fis.ini, never from here)
+_LINK_KEYS = ("solo", "kiosk", "obs", "scale", "pages", "role", "size", "card")
+_LINK_VALUE = re.compile(r"^[A-Za-z0-9,._-]{1,80}$")
+
+
+def _link_query(raw: str) -> str:
+    """The query of a display link for its QR code: known keys, plain values."""
+    if not isinstance(raw, str) or len(raw) > 400:
+        return ""
+    got = parse_qs(raw, keep_blank_values=False)
+    pairs = [(k, got[k][0]) for k in _LINK_KEYS if k in got and _LINK_VALUE.match(got[k][0])]
+    return urlencode(pairs, safe=",")
 
 
 # bodies larger than 4 KiB: only a Spansh route to import

@@ -10,10 +10,10 @@
 import { getJSON, postJSON, withToken } from "../api.js";
 import { el, frame, fmt } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { cockpitRows } from "./cockpit.js";
+import { cockpitRows, DISPLAY_PRESETS, presetQuery } from "./cockpit.js";
 import { hintBox } from "./display.js";
 
-let root = null, data = null, msg = "", unsoldMsg = "", flowMsg = "", qrIndex = 0;
+let root = null, data = null, msg = "", unsoldMsg = "", flowMsg = "", qrIndex = 0, dispQr = -1;
 // E6/P7: display links - one view alone, for OBS, a wall screen or a tablet
 const LINK_VIEWS = [["briefing", "BRIEFING"], ["surface", "PLANET"], ["tactical", "SYSTEM"], ["galaxy", "GALAXY"],
   ["planet", "PLANET INFO"], ["atlas", "ATLAS"], ["ship", "SHIP"], ["vehicle", "VEHICLE"], ["carrier", "CARRIER"], ["mining", "MINING"],
@@ -111,7 +111,8 @@ function render() {
     frame(t("DISPLAY LINKS"), t("one view alone"), linkRows(), { appear: false }),
     frame(t("APP"), t("only on this PC"), appRows(), { appear: false }),
     frame(t("COCKPIT DISPLAYS"), t("add-on · off by default"), flowRows(), { appear: false }),
-    frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale }), render),
+    frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale })
+      + (w.view === "display" ? "&" + presetQuery(w.preset) : ""), render),
       { appear: false }),
     data.lan ? frame(t("HOME NETWORK"), "", lanRows.length ? lanRows : el("div", { class: "c-dim", text: t("Save to create the address.") }), { appear: false }) : null,
     el("div", { class: "c-dim small", text: t("Stored in {f}.", { f: data.ini }) })));
@@ -199,22 +200,32 @@ function flowRows() {
       render();
     }) : null,
     data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
-    ...(data.displays ? DISPLAY_LINKS.map(([pages, size, label, role]) => {
-      const u = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&pages=" + pages + "&role=" + role + "&size=" + size;
-      return el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: u }),
-        el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(u) }),
-        el("button", { text: t("open"), onclick: () => window.open(u, "fis-display", "popup,width=1024,height=600") }));
-    }) : []),
+    data.displays && !lanOn() ? el("div", { class: "c-dim small", text: t("For a tablet: switch on the home network in SETTINGS - the links then carry its address and a QR code.") }) : null,
+    ...(data.displays ? DISPLAY_PRESETS.map((p, i) => displayLinkRow(p, i)) : []),
   ];
 }
-// the cockpit displays' links: which pages, which size (S 480x320, M 800x480, L 1024x600), which role (E8:
-// main takes warnings, side cautions and advisories, fixed is never taken over). The device keeps its own
-// changes (⚙ on the display) in its browser.
-const DISPLAY_LINKS = [["tasks,jump,fuel,flightplan,debrief", "M", N_("main display: tasks · next jump · fuel · plan · debrief (tablet)"), "main"],
-  ["jump,fuel,nn", "M", N_("side display: next jump · fuel · emergency"), "side"],
-  ["tasks", "S", N_("tasks only (small screen)"), "fixed"], ["jump", "S", N_("next jump only"), "fixed"],
-  ["fuel", "S", N_("fuel only"), "fixed"], ["flightplan", "S", N_("flight plan of the sphere only"), "fixed"],
-  ["debrief", "M", N_("debrief: the last systems and the session"), "fixed"]];
+
+function lanOn() { return !!(data.lan && data.lan_urls && data.lan_urls.length); }
+
+// One cockpit display link. With the home network on, the shown link and its
+// QR code are the home-network address (with token) - the tablet's way in;
+// "open" stays the address of this PC.
+function displayLinkRow([, , label], i) {
+  const q = presetQuery(i);
+  const local = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&" + q;
+  const lan = lanOn();
+  const shown = lan ? data.lan_urls[Math.min(qrIndex, data.lan_urls.length - 1)] + "&solo=display&kiosk=1&" + q : local;
+  const row = el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: shown }),
+    el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(shown) }),
+    lan ? el("button", { text: "QR", title: t("Show this address as QR code"), onclick: () => { dispQr = dispQr === i ? -1 : i; render(); } }) : null,
+    el("button", { text: t("open"), onclick: () => window.open(local, "fis-display", "popup,width=1024,height=600") }));
+  if (!lan || dispQr !== i) return row;
+  const qr = el("img", { class: "st-qr", alt: t("QR code of the address"), width: "180", height: "180",
+    src: withToken("/api/settings/qr?i=" + Math.min(qrIndex, data.lan_urls.length - 1) + "&q=" + encodeURIComponent("solo=display&kiosk=1&" + q)) });
+  return el("div", {}, row, el("figure", { class: "st-qrbox" }, qr,
+    el("figcaption", { class: "c-dim small", text: t("Scan with the tablet camera") })));
+}
+
 const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
   mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 

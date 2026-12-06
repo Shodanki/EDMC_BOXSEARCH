@@ -245,7 +245,11 @@ gets worse. An advisory waits until the display was left alone for 10 s.
 Nothing blinks and nothing makes a sound.
 
 The settings page lists ready links (main display, side display, single
-pages). The **⚙** button on a display sets its own ring, its role (main,
+pages). For a tablet, switch on the home network first: the links then
+carry its address with the token, and **QR** shows each one as a code for
+the tablet camera. On the game PC, SETTINGS › COCKPIT can open a cockpit
+display in its own window on another screen (view COCKPIT DISPLAY, with
+the pages to show). The **⚙** button on a display sets its own ring, its role (main,
 side or fixed page - a fixed page is never taken over), whether advisories
 switch pages, page turning (off by default) and keeping the screen awake
 (only on this PC or over HTTPS). This is kept in the device's browser,
