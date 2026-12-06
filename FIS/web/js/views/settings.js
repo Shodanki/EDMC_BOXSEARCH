@@ -14,6 +14,8 @@ import { cockpitRows, DISPLAY_PRESETS, presetQuery } from "./cockpit.js";
 import { hintBox } from "./display.js";
 
 let root = null, data = null, msg = "", unsoldMsg = "", flowMsg = "", qrIndex = 0, dispQr = -1;
+const PAGES = [["general", N_("GENERAL")], ["devices", N_("DEVICES")], ["cockpit", N_("COCKPIT")]];
+let page = localStorage.getItem("fis.set.page") || "general";
 // E6/P7: display links - one view alone, for OBS, a wall screen or a tablet
 const LINK_VIEWS = [["briefing", "BRIEFING"], ["surface", "PLANET"], ["tactical", "SYSTEM"], ["galaxy", "GALAXY"],
   ["planet", "PLANET INFO"], ["atlas", "ATLAS"], ["ship", "SHIP"], ["vehicle", "VEHICLE"], ["carrier", "CARRIER"], ["mining", "MINING"],
@@ -105,17 +107,24 @@ function render() {
     if (data.firewall === "") lanRows.push(el("div", { class: "c-amber small", text: t("No firewall rule lets other devices in - fis_settings.bat can add one (Windows asks for permission).") }));
     else if (data.firewall) lanRows.push(el("div", { class: "c-green small", text: t("Firewall rule: {r}", { r: data.firewall }) }));
   }
-  root.append(el("div", { class: "st-grid scroll" },
-    frame(t("SETTINGS"), t("only on this PC"), rows, { appear: false }),
-    data.unsold ? frame(t("UNSOLD DATA"), t("your risk limits"), unsoldRows(), { appear: false }) : null,
+  // 5.3 (user 06.12.): three pages instead of one long page - general,
+  // devices (home network with QR, display links, app) and cockpit screens
+  const pages = {
+    general: [frame(t("SETTINGS"), t("only on this PC"), rows, { appear: false }),
+      data.unsold ? frame(t("UNSOLD DATA"), t("your risk limits"), unsoldRows(), { appear: false }) : null],
+    devices: [data.lan ? frame(t("HOME NETWORK"), "", lanRows.length ? lanRows : el("div", { class: "c-dim", text: t("Save to create the address.") }), { appear: false })
+      : frame(t("HOME NETWORK"), t("off"), [el("div", { class: "c-dim small", text: t("Switch on \"Home network\" under GENERAL for a tablet or a second PC - then the address, its token and the QR code show here.") })], { appear: false }),
     frame(t("DISPLAY LINKS"), t("one view alone"), linkRows(), { appear: false }),
-    frame(t("APP"), t("only on this PC"), appRows(), { appear: false }),
-    frame(t("COCKPIT DISPLAYS"), t("add-on · off by default"), flowRows(), { appear: false }),
-    frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale })
-      + (w.view === "display" ? "&" + presetQuery(w.preset) : ""), render),
-      { appear: false }),
-    data.lan ? frame(t("HOME NETWORK"), "", lanRows.length ? lanRows : el("div", { class: "c-dim", text: t("Save to create the address.") }), { appear: false }) : null,
-    el("div", { class: "c-dim small", text: t("Stored in {f}.", { f: data.ini }) })));
+    frame(t("APP"), t("only on this PC"), appRows(), { appear: false })],
+    cockpit: [frame(t("COCKPIT DISPLAYS"), t("add-on · off by default"), flowRows(), { appear: false }),
+      frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale })
+        + (w.view === "display" ? "&" + presetQuery(w.preset) : ""), render), { appear: false })],
+  };
+  if (!pages[page]) page = "general";
+  const tabs = el("div", { class: "kc-tabs st-pages" }, ...PAGES.map(([k, label]) => el("button", { class: page === k ? "on" : "",
+    text: t(label), onclick: () => { page = k; localStorage.setItem("fis.set.page", k); render(); } })));
+  root.append(el("div", { class: "st-grid scroll" }, tabs, ...pages[page],
+    el("div", { class: "c-dim small st-ini", text: t("Stored in {f}.", { f: data.ini }) })));
 }
 
 // 5.0: what the EDDiscovery archive delivered

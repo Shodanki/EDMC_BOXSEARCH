@@ -736,6 +736,8 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 /* 5.3 (user 06.12.): with COCKPIT DISPLAYS and COCKPIT the settings outgrew the
    window - the page itself never scrolls, so the grid scrolls inside the view */
 .settings-view .st-grid { max-height: 100%; }
+.st-pages, .st-ini { grid-column: 1 / -1; }   /* SETTINGS pages (5.3): tabs and the ini line span both columns */
+.st-pages { margin: 0; }
 .role-h { cursor: help; text-decoration: underline dotted rgba(var(--cyan-rgb), .4); }
 .sort-h { cursor: pointer; user-select: none; white-space: nowrap; }
 .sort-h:hover { color: var(--cyan); }
