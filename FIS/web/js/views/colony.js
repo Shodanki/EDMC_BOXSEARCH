@@ -77,7 +77,7 @@ function head(redraw) {
 }
 
 function controls(redraw) {
-  const search = el("input", { type: "search", class: "col-q", placeholder: t("filter system name"), value: st.q,
+  const search = el("input", { type: "search", class: "lay-pick col-q", placeholder: t("filter system name"), value: st.q,
     oninput: (e) => { st.q = e.target.value.trim().toLowerCase(); redraw(true); } });
   const near = el("label", { class: "small" }, el("input", { type: "checkbox", checked: st.near || null,
     onchange: (e) => { st.near = e.target.checked; redraw(); } }), " " + t("only within {ly} ly", { ly: data.rule_ly }));

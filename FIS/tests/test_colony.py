@@ -112,5 +112,14 @@ class ColonyTest(unittest.TestCase):
         self.assertIn("/api/colony", server._GET_ROUTES)
 
 
+class ColonyLookTest(unittest.TestCase):
+    """Browser check 06.12.: the name filter was a white browser field in every theme."""
+
+    def test_filter_field_uses_the_theme_style(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views", "colony.js")
+        with open(path, encoding="utf-8") as fh:
+            self.assertIn('type: "search", class: "lay-pick col-q"', fh.read())
+
+
 if __name__ == "__main__":
     unittest.main()
