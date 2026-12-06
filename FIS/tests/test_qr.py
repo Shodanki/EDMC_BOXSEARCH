@@ -244,5 +244,17 @@ class TestLanBrake(_Base):
         self.assertEqual(self._code()[0], 200)
 
 
+class SettingsScrollTest(unittest.TestCase):
+    """User 06.12.: SETTINGS outgrew the window and the page never scrolls, so
+    HOME NETWORK (address + QR) and the display QR links were cut off."""
+
+    def test_settings_grid_scrolls_inside_the_view(self):
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
+            self.assertIn('el("div", { class: "st-grid scroll" },', fh.read())
+        with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
+            self.assertIn(".settings-view .st-grid { max-height: 100%; }", fh.read())
+
+
 if __name__ == "__main__":
     unittest.main()

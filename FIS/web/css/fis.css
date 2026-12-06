@@ -733,6 +733,9 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 #foot-settings { color: var(--dim); text-decoration: none; margin-left: 8px; font-size: 14px; }
 #foot-settings:hover { color: var(--cyan); }
 .lay-phone .st-grid { grid-template-columns: 1fr; }
+/* 5.3 (user 06.12.): with COCKPIT DISPLAYS and COCKPIT the settings outgrew the
+   window - the page itself never scrolls, so the grid scrolls inside the view */
+.settings-view .st-grid { max-height: 100%; }
 .role-h { cursor: help; text-decoration: underline dotted rgba(var(--cyan-rgb), .4); }
 .sort-h { cursor: pointer; user-select: none; white-space: nowrap; }
 .sort-h:hover { color: var(--cyan); }

@@ -105,7 +105,7 @@ function render() {
     if (data.firewall === "") lanRows.push(el("div", { class: "c-amber small", text: t("No firewall rule lets other devices in - fis_settings.bat can add one (Windows asks for permission).") }));
     else if (data.firewall) lanRows.push(el("div", { class: "c-green small", text: t("Firewall rule: {r}", { r: data.firewall }) }));
   }
-  root.append(el("div", { class: "st-grid" },
+  root.append(el("div", { class: "st-grid scroll" },
     frame(t("SETTINGS"), t("only on this PC"), rows, { appear: false }),
     data.unsold ? frame(t("UNSOLD DATA"), t("your risk limits"), unsoldRows(), { appear: false }) : null,
     frame(t("DISPLAY LINKS"), t("one view alone"), linkRows(), { appear: false }),
