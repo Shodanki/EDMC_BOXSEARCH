@@ -48,7 +48,9 @@ blocked (WAYFINDER, experimental). See [What changed in 5.2](#what-changed-in-52
 **5.3** adds the task flow: what is left to do in this system, step by step, with what it is
 worth and what goes first in an emergency - as extra lines in the EDMC panel, an extra overlay
 block and cockpit pages for a tablet or an own screen, all off until you switch them on. The FIS
-tabs stay as they are. See [What changed in 5.3](#what-changed-in-53).
+tabs stay as they are. Besides: pause a survey sphere and come back to it, return points, a CG
+tab, colonisation candidates, and an overlay that shows only what fits the scene. See
+[What changed in 5.3](#what-changed-in-53).
 
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
@@ -220,6 +222,8 @@ on first run and is **your data** - never overwrite it on an update.
 | `cockpit.py` | 370 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 365 | The panel in EDMC's window | the plugin layer |
 | `taskstrip.py` | 498 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
+| `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 793 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `prefs.py` | 384 | The plugin's page in EDMC's settings | the plugin layer |
@@ -3221,7 +3225,26 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * **DEBRIEF:** one line per system ("FSS ✓ · DSS 2/3 (1 skipped) · Bio 3 · 6 min · 2 first · ~7.1M") and the session's tally - from the journals, no new table. After 20 or more planets of a class your profile counts, with at least 80 % skipped, it asks once whether to adjust the profile. It never changes the profile itself; "Don't ask again" is remembered.
 * **For devices we do not build:** `/api/display` (schema v1, read only) gives every page with its level, its causes, titles in English and German and plain text lines - for an e-ink panel or a button box with a screen. Described in [FIS/README.md](FIS/README.md); what we could not test is listed there.
 
-**New user files:** none. `FIS/fis.ini` gains `displays` (off) and `hint_off`.
+### Pause a sphere, come back to it
+* **Pause** (next to Start in the EDMC panel) keeps the running sphere - centre, radius, mass codes - and stops the survey; **Resume** takes it up again exactly there, without re-centring. Stop while paused discards the pause. For a trip to the bubble, a community goal, a carrier run.
+* **Coming back:** with a carrier, the carrier is the anchor - once it (or your ship with it) is back in the sphere, the panel and the overlay say *Paused sphere reached - continue exploring?*. Without a carrier the first system inside the sphere counts. Only your click resumes; nothing pauses or resumes by itself.
+* **Control hint:** you jump out of the sphere with the ship, the carrier stays behind and no carrier jump is announced - once, the overlay and the panel say so. No question, just the state.
+* **RETURN POINTS (FIS):** remember a system to come back to - in BRIEFING (here or the jump target), SYSTEM and GALAXY. GALAXY lists them with the paused sphere and its distance, and hands one to CARRIER › JUMP PLAN when you have a carrier. Kept per commander in `FIS/return_points.json`.
+
+### Community goals and colonies (FIS)
+* **CG** is a tab of its own - a goal can be trade, combat, data or anything else: the goals you joined from the journal, tier, your contribution and percentile, time left, the system to copy; ended goals stay a few days.
+* **COLONISATION** in STATISTICS: systems you scanned that would make good colonies, with the reasons and their points (Earth-like, water and ammonia worlds, terraformable bodies, rings, life in gas giants, signals, landable bodies, size) - from your own data only.
+
+### The overlay follows the scene
+* **In flight** everything as before. **Docked** (carrier or station): the route and the next jump only while a sphere is active - for trading or other work you use other tools; warnings stay; a briefing chosen while docked waits and shows on undock. **On foot aboard** (hangar, social area, taxi, multicrew): the suit line and notices. **On a planet** (landed, SRV, Nomad, on foot): compass, bio, ground mining and the TASKS of the body. Only the overlay hides blocks; the FIS shows everything.
+
+### Smaller things
+* FIS SETTINGS in three pages - GENERAL, DEVICES (home network with the QR codes, display links, the app), COCKPIT - and the page scrolls when it is taller than the screen.
+* The tab bar wraps on a tablet instead of cutting off the last tab (one scrolling row on a phone).
+* Cockpit displays over the home network: the links carry the address with the token and show as a QR code; on the game PC a cockpit display opens in a window of its own on another screen.
+* GALAXY stacked on a phone or a tablet held upright: the side column was 0 px high.
+
+**New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
 
 **Updating to 5.3.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay, nothing switches on by itself: the task flow and the cockpit displays stay off until you turn them on.
 
