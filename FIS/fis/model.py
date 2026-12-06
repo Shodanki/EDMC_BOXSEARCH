@@ -296,6 +296,24 @@ def nav_beacon(archive: Any, id64: int) -> Optional[Dict[str, Any]]:
     return {"ts": hit.get("timestamp"), "bodies": hit.get("NumBodies")}
 
 
+def map_note(bodies: List[Dict[str, Any]], body_count: Any, poi: Any,
+             beacon: Any) -> Optional[Dict[str, Any]]:
+    """5.3: why the SYSTEM map stays empty - no body of the system scanned yet.
+
+    The FSS discovery scan only counts the bodies; a body's place comes with
+    its Scan (resolved in the FSS, scanned close by, or every body at once
+    from a nav beacon). After a carrier jump not even the arrival star is
+    scanned. None as soon as one body is scanned."""
+    if any(b.get("kind") for b in bodies):
+        return None
+    try:
+        known = max(int(body_count or 0), len(bodies))
+    except (TypeError, ValueError):
+        known = len(bodies)
+    has_beacon = any(p.get("kind") == "beacon" for p in (poi or []))
+    return {"scanned": 0, "known": known, "beacon": bool(has_beacon and not beacon)}
+
+
 def system_poi(db: Database, id64: int, archive: Any = None) -> List[Dict[str, Any]]:
     """
     M10: points of interest of one system, from your own journals and the
@@ -466,6 +484,11 @@ def build_system(db: Database, id64: int, live: Optional[Dict[str, Any]] = None,
     name = out["name"]
     if not rows:
         out["fix"] = _fix(out, {}, live, now)
+        try:
+            poi = system_poi(db, id64, archive)
+        except Exception:
+            poi = []
+        out["map_note"] = map_note([], out["body_count"], poi, nav_beacon(archive, id64))
         return out
 
     hs_by_ring = _hotspots_by_ring(db, id64)
@@ -667,6 +690,7 @@ def _system_places(db: Database, id64: int, archive: Any, rows: Any, out: Dict[s
         for p in out["poi"]:
             p.pop("_dist", None)
     out["nav_beacon"] = nav_beacon(archive, id64)
+    out["map_note"] = map_note(out["bodies"], out.get("body_count"), out["poi"], out["nav_beacon"])
     by_body = {}
     for p in out["poi"]:
         if p["kind"] == "settlement":

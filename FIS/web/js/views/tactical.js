@@ -62,7 +62,8 @@ export function mount(r, ctx) {
   root.classList.add("tac-view");
   stage = el("div", { class: "tac-stage" });
   overlay = el("canvas", { class: "tac-overlay" });
-  stage.append(overlay);
+  // 5.3: why the map is empty - no body scanned yet (model.map_note)
+  stage.append(overlay, el("div", { id: "tac-note", class: "tac-note", hidden: true }));
   side = el("aside", { class: "tac-side" });
   const bar = el("div", { class: "tac-bar" },
     el("button", { id: "tac-mode", onclick: toggleMode, title: t("Distance scale") }),
@@ -306,9 +307,26 @@ function backToCurrent() {
     onclick: () => { q.delete("system"); const s = q.toString(); location.href = location.pathname + (s ? "?" + s : "") + "#tactical"; } });
 }
 
+// 5.3: the FSS discovery scan only counts bodies - their place comes with a scan
+function mapNoteText(n) {
+  if (!n.known) return t("No map yet: no body scanned. The FSS discovery scan finds the bodies, resolving them in the FSS places them.");
+  return t("No map yet: {s} of {k} bodies scanned. The discovery scan only counts them.", { s: n.scanned, k: n.known }) + " "
+    + (n.beacon ? t("Scan the nav beacon here (every body at once) or resolve them in the FSS.")
+      : t("Resolve them in the FSS (zoom in on each)."));
+}
+const MAP_NOTE_TIP = N_("A body's place comes with its scan. After a carrier jump the game scans not even the arrival star.");
+function syncNote(sys) {
+  const box = document.getElementById("tac-note"), n = sys && sys.map_note;
+  if (!box) return;
+  box.hidden = !n;
+  box.textContent = n ? mapNoteText(n) : "";
+  box.title = n ? t(MAP_NOTE_TIP) : "";
+}
+
 function renderSide() {
   const sys = ctxRef.store.system;
   syncPos();
+  syncNote(sys);
   side.replaceChildren();
   if (!sys) {
     side.append(frame("SYSTEM", "", el("div", { class: "empty", text: t("No system known yet – reading the journal …") })));
@@ -345,6 +363,7 @@ function renderSide() {
     head.push(el("div", { class: "c-amber", text: t("Your carrier {n} jumps here · {t}", { n: c.name || "",
       t: c.departure ? new Date(c.departure * 1000).toLocaleString() : "?" }) }));
   }
+  if (sys.map_note) head.push(el("div", { class: "c-amber", title: t(MAP_NOTE_TIP), text: "◌ " + mapNoteText(sys.map_note) }));
   if (sys.nav_beacon) head.push(el("div", { class: "c-cyan",
     title: t("The beacon hands over every body: data, but no discovery and no exploration data of your own – mapping and bio still count."),
     text: "◈ " + (sys.nav_beacon.bodies ? t("nav beacon scanned – all {n} bodies known", { n: sys.nav_beacon.bodies })
