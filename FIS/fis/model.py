@@ -450,8 +450,10 @@ def build_system(db: Database, id64: int, live: Optional[Dict[str, Any]] = None,
                  order_model: Any = None,
                  skip_arrival: bool = False,
                  archive: Any = None,
-                 fid: Optional[str] = None) -> Dict[str, Any]:
+                 fid: Optional[str] = None,
+                 at_scan: bool = False) -> Dict[str, Any]:
     """Everything TAKTIK needs: bodies at Kepler positions, orbits, route, fix.
+    at_scan (Z3a, 5.3): each body where its scan saw it, not moved on to now.
 
     fid (C1): the commander playing - scans, maps, first discoveries and
     species are their own, what is known about the bodies is shared."""
@@ -467,7 +469,7 @@ def build_system(db: Database, id64: int, live: Optional[Dict[str, Any]] = None,
         return out
 
     hs_by_ring = _hotspots_by_ring(db, id64)
-    bodies, by_row = _system_bodies(p, db, rows, name, now)
+    bodies, by_row = _system_bodies(p, db, rows, name, None if at_scan else now)
     out["scanned_ts"] = max((r["scan_ts"] or 0 for r in rows), default=0) or None   # SC1
     rt = _system_route(sr, db, bodies, name, filters, cost_model, order_model, skip_arrival, fid, id64)
     if not any(b.pos for b in bodies.values()):
@@ -544,7 +546,7 @@ def _hotspots_by_ring(db: Database, id64: int) -> Dict[str, List[Dict[str, Any]]
     return hs_by_ring
 
 
-def _system_bodies(p: Any, db: Database, rows: Any, name: Optional[str], now: float) -> Tuple[Any, Any]:
+def _system_bodies(p: Any, db: Database, rows: Any, name: Optional[str], now: Optional[float]) -> Tuple[Any, Any]:
     """The plugin's Body objects for the rows (short names, rings, bio
     hints as the plugin builds them) and the rows by body id."""
     sr = p.sysroute

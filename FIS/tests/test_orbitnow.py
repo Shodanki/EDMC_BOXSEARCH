@@ -57,6 +57,18 @@ class OrbitRowTest(unittest.TestCase):
         self.assertIsNone(row(None)["value"])
 
 
+class ModeTest(unittest.TestCase):
+    def test_choice_wins_else_the_check_decides(self):
+        good = {"ok_pct": 95.7, "n": 832}
+        self.assertEqual(orbitnow.mode("scan", good), ("scan", False))
+        self.assertEqual(orbitnow.mode("now", None), ("now", False))
+        self.assertEqual(orbitnow.mode(None, good), ("now", True))
+        self.assertEqual(orbitnow.mode("later", good), ("now", True))
+        for thin in (None, {"pending": True}, {"ok_pct": 89.9, "n": 832}, {"ok_pct": 100.0, "n": 9}):
+            with self.subTest(check=thin):
+                self.assertEqual(orbitnow.mode(None, thin), ("scan", True))
+
+
 class _Archive:
     rev, edd_state = 1, {"state": "off"}
 

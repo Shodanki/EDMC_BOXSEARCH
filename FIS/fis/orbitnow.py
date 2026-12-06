@@ -29,7 +29,11 @@ from __future__ import annotations
 import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
-__all__ = ["sightings", "check"]
+__all__ = ["sightings", "check", "mode", "AUTO_BAR", "MIN_N", "MODES"]
+
+AUTO_BAR = 90.0       # per cent of sightings within the bar before "now" is the default
+MIN_N = 10            # sightings needed before the check counts
+MODES = ("scan", "now")
 
 Seen = Tuple[int, float, float]
 
@@ -80,3 +84,13 @@ def check(seen: Dict[int, List[Seen]], rows_of: Callable[[int], List[Any]],
     ok = sum(1 for h in hits if h[2] <= bar)
     return {"ok_pct": round(100.0 * ok / len(hits), 1), "n": len(hits), "systems": systems,
             "days": round(gaps[len(gaps) // 2] / 86400.0, 1)}
+
+
+def mode(choice: Optional[str], result: Optional[Dict[str, Any]]) -> Tuple[str, bool]:
+    """(mode, auto): the browser's choice when it made one, else "now" only
+    when the check is solid (MIN_N sightings, AUTO_BAR per cent)."""
+    if choice in MODES:
+        return choice, False
+    solid = bool(result and not result.get("pending") and (result.get("n") or 0) >= MIN_N
+                 and (result.get("ok_pct") or 0.0) >= AUTO_BAR)
+    return ("now" if solid else "scan"), True

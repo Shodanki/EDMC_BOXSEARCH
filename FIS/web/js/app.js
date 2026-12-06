@@ -220,7 +220,9 @@ async function refresh(what) {
   try {
     if (what === "system" || what === "all") {
       // ?system=<id64> pins another system (review, second screen)
-      store.system = await getJSON(PINNED ? "/api/system/" + PINNED : "/api/system/current");
+      // Z3a: "Positions: scan time | now" as chosen on this device (none: the FIS decides)
+      const pos = localStorage.getItem("fis.sys.pos");
+      store.system = await getJSON((PINNED ? "/api/system/" + PINNED : "/api/system/current") + (pos ? "?pos=" + pos : ""));
       if (PINNED && store.system && store.system.name) document.title = store.system.name + " · " + t("DETAIL VIEW") + " · SHBOX FIS";
       if (store.system && (!store.selected || store.selected.id64 !== store.system.id64)) {
         store.selected = null;

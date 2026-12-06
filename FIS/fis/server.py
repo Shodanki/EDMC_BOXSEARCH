@@ -39,6 +39,12 @@ _RE_SYS = re.compile(r"^/api/system/(\d+)$")
 _RE_BODY = re.compile(r"^/api/body/(\d+)/(\d+)$")
 
 
+def _pos_choice(qs: Dict[str, Any]) -> Optional[str]:
+    """Z3a: the browser's "Positions: scan time | now" (?pos=scan|now), else None."""
+    v = (qs.get("pos") or [""])[0]
+    return v if v in ("scan", "now") else None
+
+
 class App:
     """Everything a request handler needs, shared across threads."""
 
@@ -467,10 +473,14 @@ class App:
         except Exception:
             return None
 
-    def system(self, id64: int) -> Dict[str, Any]:
+    def system(self, id64: int, pos: Optional[str] = None) -> Dict[str, Any]:
         """The SYSTEM record of a system: bodies with positions, signals,
         carriers and places; cached for 30 s while the database does not
-        change."""
+        change. pos (Z3a): "scan" or "now" as chosen in the browser; without
+        a choice "now" only once the orbit check holds (orbitnow.mode)."""
+        from . import orbitnow
+        orbit = self.orbit_check()
+        mode, auto = orbitnow.mode(pos, orbit)
         live = self.live_state()
         fx = live.get("last_fix") or {}
         cur = live.get("system") or {}
@@ -479,12 +489,14 @@ class App:
                fx.get("body_id"), fx.get("body"),
                int((fx.get("ts") or 0) // 60), id(self.calib.model),
                tuple(self.cfg.filters), self.cfg.skip_arrival, self.archive.rev,
-               self.fid())
+               self.fid(), mode)
         self.calib.maybe_refresh()
         cm, om = self.calib.model, self.calib.order_model
         out = self.cached("sys:%d" % id64, sig, lambda: self.model.build_system(
             self.db, id64, live, self.cfg.filters, cost_model=cm, order_model=om,
-            skip_arrival=self.cfg.skip_arrival, archive=self.archive, fid=self.fid()))
+            skip_arrival=self.cfg.skip_arrival, archive=self.archive, fid=self.fid(), at_scan=mode == "scan"))
+        out = dict(out, positions={"mode": mode, "auto": auto, "default": orbitnow.mode(None, orbit)[0],
+                                   "orbit": orbit if orbit and not orbit.get("pending") else None})
         out = self._with_places(self._with_favourites(self._with_carrier(out, id64)), id64)
         try:
             out = dict(out, time_here=self._time_here(id64))
@@ -1714,7 +1726,7 @@ class Handler(BaseHTTPRequestHandler):
         m = app.model
         mm = _RE_SYS.match(path)
         if mm:
-            return self._json(app.system(int(mm.group(1))))
+            return self._json(app.system(int(mm.group(1)), _pos_choice(qs)))
         mm = _RE_BODY.match(path)
         if mm:
             out = m.build_body(app.db, int(mm.group(1)), int(mm.group(2)), app.archive, fid=app.fid())
@@ -1798,7 +1810,7 @@ class Handler(BaseHTTPRequestHandler):
         id64 = app.current_id64()
         if not id64:
             return self._error(404, "no current system yet")
-        return self._json(app.system(id64))
+        return self._json(app.system(id64, _pos_choice(qs)))
 
     def _get_briefing(self, qs: Dict[str, Any]) -> None:
         """The BRIEFING of the jump target, with the carriers there."""

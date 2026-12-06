@@ -75,6 +75,7 @@ CFG = {
     "route_all": "%s_route_all" % PLUGIN_NAME,
     "route_done_tour": "%s_route_done_tour" % PLUGIN_NAME,   # 4.12: nothing left - the full tour?
     "route_arrival": "%s_route_arrival" % PLUGIN_NAME,
+    "route_now": "%s_route_now" % PLUGIN_NAME,         # Z3a (5.3): bodies where they are now
     "route_top": "%s_route_top" % PLUGIN_NAME,
     "route_map": "%s_route_map" % PLUGIN_NAME,
     "filters": "%s_filters" % PLUGIN_NAME,

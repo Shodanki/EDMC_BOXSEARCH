@@ -67,6 +67,7 @@ export function mount(r, ctx) {
     el("button", { id: "tac-mode", onclick: toggleMode, title: t("Distance scale") }),
     el("button", { id: "tac-auto", onclick: toggleAuto, title: t("Focus the planet group of the next stop automatically") }),
     el("button", { onclick: () => renderer && renderer.overview(false), text: t("Overview") }),
+    el("button", { id: "tac-pos", onclick: togglePos }),
     el("span", { id: "tac-engine", class: "c-dim" }),
     el("span", { id: "tac-fix", class: "tac-fix" }));
   root.append(el("div", { class: "tac-main" }, bar, stage), side);
@@ -124,11 +125,33 @@ function syncButtons() {
   if (m) m.textContent = prefs.mode === "log" ? t("Scale: LOG") : t("Scale: LINEAR");
   const a = document.getElementById("tac-auto");
   if (a) { a.textContent = t("Auto focus"); a.setAttribute("aria-pressed", prefs.autofocus ? "true" : "false"); }
+  syncPos();
 }
 function toggleMode() {
   prefs.mode = prefs.mode === "log" ? "lin" : "log";
   localStorage.setItem("fis.tac.mode", prefs.mode);
   syncButtons(); rebuild(false);
+}
+// Z3a: where the bodies stand - at their scan, or carried along their orbits to now
+function syncPos() {
+  const b = document.getElementById("tac-pos"), P = ctxRef && ctxRef.store.system && ctxRef.store.system.positions;
+  if (!b) return;
+  b.hidden = !P;
+  if (!P) return;
+  b.textContent = P.mode === "now" ? t("Positions: now") : t("Positions: scan time");
+  b.setAttribute("aria-pressed", P.mode === "now" ? "true" : "false");
+  const O = P.orbit;
+  b.title = (O ? t("Orbit model hits {p} % (n {n}).", { p: fmt(O.ok_pct, 1), n: fmt(O.n, 0) })
+    : t("Orbit model: no later sightings yet.")) + " "
+    + t("Default: now from 90 % hits, else scan time.") + (P.auto ? " " + t("(default)") : "");
+}
+function togglePos() {
+  const P = ctxRef.store.system && ctxRef.store.system.positions;
+  if (!P) return;
+  const next = P.mode === "now" ? "scan" : "now";
+  if (next === P.default) localStorage.removeItem("fis.sys.pos");
+  else localStorage.setItem("fis.sys.pos", next);
+  ctxRef.refresh("system");
 }
 function toggleAuto() {
   prefs.autofocus = !prefs.autofocus;
@@ -284,6 +307,7 @@ function backToCurrent() {
 
 function renderSide() {
   const sys = ctxRef.store.system;
+  syncPos();
   side.replaceChildren();
   if (!sys) {
     side.append(frame("SYSTEM", "", el("div", { class: "empty", text: t("No system known yet – reading the journal …") })));

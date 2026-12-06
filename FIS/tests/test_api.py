@@ -426,6 +426,31 @@ class TestServer(_Base):
         st, js = self.getj("/api/health")
         self.assertFalse(js["ai_at_runtime"])
 
+    def test_positions_switch(self):
+        """Z3a (5.3): ?pos=scan|now chooses where the bodies stand; without
+        a choice the FIS decides (scan time until the orbit check holds)."""
+        _s, auto = self.getj("/api/system/current")
+        self.assertEqual(sorted(auto["positions"]), ["auto", "default", "mode", "orbit"])
+        self.assertTrue(auto["positions"]["auto"])
+        _s, scan = self.getj("/api/system/current?pos=scan")
+        _s, now = self.getj("/api/system/%d?pos=now" % fx.SYS_ID)
+        self.assertEqual((scan["positions"]["mode"], scan["positions"]["auto"]), ("scan", False))
+        self.assertEqual((now["positions"]["mode"], now["positions"]["auto"]), ("now", False))
+        _s, odd = self.getj("/api/system/current?pos=later")
+        self.assertTrue(odd["positions"]["auto"])                # anything else: the FIS decides
+        m, seen = self.app.model, []
+        orig = m._system_bodies
+        m._system_bodies = lambda p, db, rows, name, now: seen.append(now) or orig(p, db, rows, name, now)
+        try:
+            for pos in ("scan", "now"):
+                with self.app._cache_lock:
+                    self.app._cache.clear()
+                self.getj("/api/system/current?pos=" + pos)
+        finally:
+            m._system_bodies = orig
+        self.assertIsNone(seen[0])                               # scan time: not moved on
+        self.assertIsInstance(seen[1], float)                    # now: moved to the present
+
     def test_json_gzip_when_asked(self):
         """R1: a JSON answer of 2 KB or more goes out gzip-compressed when the
         browser says it takes gzip; without that header it is plain."""
