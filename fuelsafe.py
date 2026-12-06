@@ -101,7 +101,8 @@ def safe_range(fs: Any) -> float:
     the range, or - with less than one full jump - the one shorter jump."""
     j = fs.jumps_left
     if j:
-        return j * float(fs.max_jump)
+        # laden, the longest jump is shorter than MaxJumpRange (06.12.2026)
+        return j * float(getattr(fs, "full_jump", None) or fs.max_jump)
     return one_jump_reach(fs)
 
 

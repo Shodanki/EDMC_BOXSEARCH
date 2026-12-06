@@ -2213,7 +2213,8 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
     fs = _fuel_state(live)
     f = {"level": _r(fs.level, 1), "capacity": _r(fs.capacity, 0),
          "jumps_left": fs.jumps_left, "warning": fs.warning()}
-    if dist and fs.max_jump and dist > fs.max_jump * 1.02:
+    reach = getattr(fs, "full_jump", None) or fs.max_jump    # laden: shorter (06.12.2026)
+    if dist and reach and dist > reach * 1.02:
         # beyond one jump: the game will route it, a per-jump forecast lies
         f["beyond_range"] = True
     elif dist:

@@ -319,16 +319,70 @@ class FuelState:
         pts = [j[0] for j in self.jumps[-15:]]
         return (sum(pts) / len(pts)) if pts else (self.max_jump or 0.0)
 
+    def _drive_max(self) -> Optional[float]:
+        """The most fuel one jump burns, in tonnes, or None without the
+        unladen mass. MaxJumpRange is quoted for the ship without cargo and
+        with just the fuel of that jump: the curve there - and at least what
+        the ship's dearest jump has used (a guardian FSD booster's fixed
+        light years bend the curve: a Panther Mk II used 14.4 t where the
+        fit said 9.5, 06.12.2026)."""
+        if self.unladen <= 0 or not self.max_jump:
+            return None
+        seen = max((j[1] for j in self.jumps if len(j) > 1 and j[1] > 0), default=0.0)
+        c = seen
+        for _ in range(4):           # the fuel is part of the mass: a few rounds settle it
+            nxt = self.cost_of(self.max_jump, self.unladen + c)
+            if not nxt:
+                break
+            c = nxt
+        top = max(seen, c)
+        return top if top > 0 else None
+
+    @property
+    def full_jump_cost(self) -> Optional[float]:
+        """Fuel of the longest jump the ship can make now, in tonnes, or None.
+        The curve at MaxJumpRange with the mass now, but never more than the
+        drive burns in one jump: with a full hold MaxJumpRange is out of
+        reach, the longest jump is shorter and costs the drive's maximum
+        (06.12.2026: 120 of 128 t after a trade hop read '3 jumps left')."""
+        c = self.cost_of(self.max_jump) if self.max_jump else None
+        if not c:
+            return c
+        cap = self._drive_max()
+        return min(c, cap) if cap else c
+
+    @property
+    def full_jump(self) -> float:
+        """The longest jump now, in light years: MaxJumpRange, or shorter
+        where the mass makes that jump dearer than the drive's maximum."""
+        top = float(self.max_jump or 0.0)
+        c = self.cost_of(top) if top > 0 else None
+        full = self.full_jump_cost
+        if not c or not full or c <= full:
+            return top
+        lo, hi = 0.0, top
+        for _ in range(30):
+            mid = (lo + hi) / 2.0
+            cm = self.cost_of(mid)
+            if cm is not None and cm <= full:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
     @property
     def jumps_left(self) -> Optional[int]:
-        """Worst case: jumping at maximum range."""
-        return self.jumps_at(self.max_jump) if self.max_jump else None
+        """Worst case: jumping at the longest range the ship has now."""
+        c = self.full_jump_cost
+        if not c or c <= 0 or self.level <= 0:
+            return None
+        return int(self.level / c)
 
     @property
     def range_left(self) -> Optional[float]:
         """Light years the tank lasts at the longest jump, or None."""
         j = self.jumps_left
-        return (j * self.max_jump) if (j is not None and self.max_jump) else None
+        return (j * self.full_jump) if (j is not None and self.max_jump) else None
 
     @property
     def pct(self) -> float:
@@ -349,9 +403,10 @@ class FuelState:
         if jmax is None:
             bits.append("no jump data yet")
             return " | ".join(bits)
-        bits.append("%d jumps at max %.0f ly" % (jmax, self.max_jump))
+        full = self.full_jump
+        bits.append("%d jumps at max %.0f ly" % (jmax, full))
         typ = self.typical_jump
-        if typ > 0.5 and abs(typ - self.max_jump) > 2.0:
+        if typ > 0.5 and abs(typ - full) > 2.0:
             jt = self.jumps_at(typ)
             if jt is not None:
                 bits.append("%d at your usual %.0f ly" % (jt, typ))
