@@ -176,6 +176,13 @@ class TestDriveFormula(unittest.TestCase):
         fs = model._fuel_state(live)
         self.assertAlmostEqual(fs.cost_of(23.609, 2989.7), 7.185818, delta=0.01)
         self.assertEqual(fs.jumps_left, 8)       # 120.81 t, 14.41 t at full range
+        # the booster removed: another drive, judged only on the jumps made with it
+        lt.feed(_e("14:02:00", "Loadout", Ship="panthermkii", ShipID=30, MaxJumpRange=33.6,
+                   UnladenMass=1756.699951, FuelCapacity={"Main": 128.0, "Reserve": 1.11}, Modules=[fsd]))
+        live = lt.snapshot()
+        self.assertEqual(live["drive_jumps"], 0)
+        m = model.build_ship(live)["fuel"]["model"]
+        self.assertEqual((m["source"], m["n"], m["drive"]), ("drive", 0, "7A SCO"))
 
 
 if __name__ == "__main__":

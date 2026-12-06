@@ -159,6 +159,7 @@ def empty_state() -> Dict[str, Any]:
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
         "jumping": None,        # StartJump hyperspace until FSDJump
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
+        "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
@@ -195,6 +196,20 @@ def suit_from(e: Dict[str, Any]) -> Dict[str, Any]:
             "loadout": e.get("LoadoutName"), "weapons": weapons}
 
 
+def _drive_sig(e: Dict[str, Any]) -> str:
+    """What makes the drive burn as it does: the FSD with its engineering and
+    the guardian booster, from a Loadout (5.3)."""
+    out = []
+    for m in e.get("Modules") or []:
+        it = str((m or {}).get("Item") or "").lower() if isinstance(m, dict) else ""
+        if it and (m.get("Slot") == "FrameShiftDrive" or "guardianfsdbooster" in it):
+            eng = m.get("Engineering") if isinstance(m.get("Engineering"), dict) else {}
+            mods = sorted((str(x.get("Label")), str(x.get("Value"))) for x in eng.get("Modifiers") or []
+                          if isinstance(x, dict))
+            out.append(repr((it, mods)))
+    return "|".join(sorted(out))
+
+
 def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> List[float]:
     """One jump for the fuel model: [ly, t] and, with the Loadout's unladen
     mass, the ship's mass before the jump (unladen + fuel before + cargo, SK2)."""
@@ -227,6 +242,7 @@ class LiveTracker:
         self._replaying = False
         self.errors = 0
         self._jumps_by_ship: Dict[Any, List[Any]] = {}     # fuel model per ship
+        self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since]
         self._jump_ship: Any = None
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
         # before prime(); jumps before a ship's reset are not learnt
@@ -261,6 +277,26 @@ class LiveTracker:
         self.state["fuel_ship"] = list(key)
         self.state["jumps"] = list(self._jumps_by_ship.get(key, []))
 
+    def _drive_count(self, e: Dict[str, Any]) -> None:
+        """5.3: the jumps made since the ship's drive (the FSD, its engineering,
+        the guardian booster) last changed - the window the drive's formula is
+        judged on, as the plugin's deepspace.FuelState does; older jumps of
+        the same ship would condemn a new drive (caller holds the lock)."""
+        key = tuple(self._jump_ship or ())
+        seen = self._drive_by_ship.get(key)
+        if e.get("event") == "Loadout":
+            sig = _drive_sig(e)
+            if seen is None or seen[0] != sig:
+                seen = self._drive_by_ship[key] = [sig, 0]
+        self.state["drive_jumps"] = seen[1] if seen else 0
+
+    def _drive_jump(self) -> None:
+        """One more jump with the ship's current drive (caller holds the lock)."""
+        seen = self._drive_by_ship.get(tuple(self._jump_ship or ()))
+        if seen is not None:
+            seen[1] += 1
+            self.state["drive_jumps"] = seen[1]
+
     def reset_fuel(self, ts: float) -> Optional[List[Any]]:
         """SK3: forget the fuel jumps of the current ship; returns its key
         (None without a ship)."""
@@ -292,6 +328,7 @@ class LiveTracker:
             s["last_event"], s["last_event_ts"] = ev, ts
             if ev in ("LoadGame", "Loadout") and e.get("ShipID") is not None:
                 self._fuel_ship(e)
+                self._drive_count(e)
             elif ev == "Cargo" and e.get("Vessel", "Ship") == "Ship" and e.get("Count") is not None:
                 s["ship"]["cargo_t"] = e.get("Count")        # SK2: the mass of a jump
             handler = _FEED.get(ev)
@@ -377,6 +414,7 @@ class LiveTracker:
             if d and u and not (cut is not None and ts is not None and ts < cut):
                 s["jumps"].append(_jump_point(s["ship"], float(d), float(u), e.get("FuelLevel")))
                 del s["jumps"][:-60]
+                self._drive_jump()
         s["jumping"] = None
         s["ship_target"] = None      # a lock never survives a jump
         if s["target"] and s["target"].get("id64") == new_id:

@@ -88,7 +88,8 @@ class InFuelState(unittest.TestCase):
     def _fs(self, level, cargo, jumps=()):
         fs = ds.FuelState()
         fs.feed(panther(), "Cmdr")            # the Loadout switches to this ship's history ...
-        fs.jumps = [tuple(j) for j in jumps]  # ... which these jumps are
+        for d, u, m in jumps:                 # ... and these jumps are made with its drive
+            fs.add_jump(d, u, m)
         fs.level, fs.cargo = level, cargo
         return fs
 
@@ -120,6 +121,20 @@ class InFuelState(unittest.TestCase):
         # checked on the jumps over 0.5 t (the 7.6 ly hop of 0.31 t is too small to judge)
         self.assertEqual((lm["source"], lm["n"]), ("drive", len(JUMPS) - 1))
         self.assertLess(lm["spread_pct"], 0.1)
+
+    def test_a_new_drive_is_judged_on_its_own_jumps(self):
+        """Jumps with another drive of the same ship (here 30 % off) do not
+        condemn the new one; the Loadout of the same drive keeps the count."""
+        fs = ds.FuelState()
+        fs.feed(panther(booster=False), "Cmdr")
+        for d, u, m in JUMPS:
+            fs.add_jump(d, u * 1.3, m)
+        self.assertEqual(fs.learned()["source"], "fit")      # this drive misses them
+        fs.feed(panther(), "Cmdr")                           # the booster fitted
+        self.assertEqual((fs.learned()["source"], fs.learned()["n"]), ("drive", 0))
+        fs.add_jump(*JUMPS[0])
+        fs.feed(panther(), "Cmdr")                           # next login, same drive
+        self.assertEqual((fs.learned()["source"], fs.learned()["n"]), ("drive", 1))
 
     def test_another_ship_drops_the_model(self):
         fs = self._fs(100.0, 0.0)

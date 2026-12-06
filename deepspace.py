@@ -139,8 +139,10 @@ class FuelState:
         self.fsd: Optional[str] = None     # the FSD module, for the prior power
         # SK2: a reset of the model, per ship: jumps before it are not learned
         self.since: Dict[Any, float] = {}
-        # 5.3: the drive's own formula from the Loadout (fsdmodel), None where unknown
+        # 5.3: the drive's own formula from the Loadout (fsdmodel), None where unknown;
+        # per ship the drive last seen and the jumps learnt since (its check window)
         self.drive: Any = None
+        self._drive_seen: Dict[Any, List[Any]] = {}
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -199,7 +201,7 @@ class FuelState:
                 self.fsd = m.get("Item")
         if e.get("MaxJumpRange"):
             self.max_jump = float(e["MaxJumpRange"])
-        self.drive = fsdmodel.from_loadout(e)
+        self._set_drive(fsdmodel.from_loadout(e))
         fc = e.get("FuelCapacity")
         cap = fc.get("Main") if isinstance(fc, dict) else fc
         if cap:
@@ -235,6 +237,9 @@ class FuelState:
             return False
         if d > 0.1 and u > 0.0:
             self.jumps.append((d, u, m) if m else (d, u))
+            seen = self._drive_seen.get(self.ship)
+            if seen is not None:
+                seen[1] += 1
             del self.jumps[:-60]
             return True
         return False
@@ -283,11 +288,30 @@ class FuelState:
         """The power without a fit: from the FSD, else FALLBACK_POWER."""
         return fsd_power(self.fsd) or self.FALLBACK_POWER
 
+    def _set_drive(self, drive: Any) -> None:
+        """The Loadout's drive; another drive (a swap, a new booster, other
+        engineering) is judged only on the jumps made with it - the older
+        ones of the same ship would condemn it (06.12.2026 replay)."""
+        self.drive = drive
+        sig = drive.signature() if drive is not None else None
+        seen = self._drive_seen.get(self.ship)
+        if seen is None or seen[0] != sig:
+            self._drive_seen[self.ship] = [sig, 0]
+
+    def set_drive(self, drive: Any, jumps_since: Optional[int] = None) -> None:
+        """The drive's formula from outside (the FIS, which keeps the Loadout
+        and counts the jumps made with this drive)."""
+        self._set_drive(drive)
+        if jumps_since is not None:
+            self._drive_seen[self.ship][1] = max(0, int(jumps_since))
+
     def _drive_fit(self) -> Tuple[float, int]:
         """(median miss as a share, n) of the drive's formula on this ship's
-        last 20 jumps with a mass; (0.0, 0) without any."""
+        jumps since it got this drive (the last 20 at most) with a mass;
+        (0.0, 0) without any."""
         errs = []
-        for j in self.jumps[-20:]:
+        k = min(20, (self._drive_seen.get(self.ship) or [None, 0])[1])
+        for j in (self.jumps[-k:] if k else []):
             if len(j) > 2 and j[2] and j[1] > 0.5:
                 f = self.drive.fuel(j[0], j[2])
                 if f:

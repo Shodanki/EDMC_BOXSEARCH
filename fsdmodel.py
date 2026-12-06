@@ -99,6 +99,10 @@ class Drive:
             return 0.0
         return self.boost * (min(float(fuel_t), self.max_fuel) / self.max_fuel) ** (1.0 / self.power)
 
+    def signature(self) -> tuple:
+        """What makes two drives burn alike - a swap or a refit changes it."""
+        return (self.size, self.rating, self.sco, round(self.opt, 1), round(self.max_fuel, 2), self.boost)
+
     def label(self, booster: bool = True) -> str:
         """'7A SCO, booster +10.5 ly' (or '7A SCO') - for the panel and the FIS."""
         s = "%d%s%s" % (self.size, self.rating, " SCO" if self.sco else "")
