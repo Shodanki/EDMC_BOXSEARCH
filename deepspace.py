@@ -341,15 +341,16 @@ class FuelState:
     @property
     def full_jump_cost(self) -> Optional[float]:
         """Fuel of the longest jump the ship can make now, in tonnes, or None.
-        The curve at MaxJumpRange with the mass now, but never more than the
-        drive burns in one jump: with a full hold MaxJumpRange is out of
-        reach, the longest jump is shorter and costs the drive's maximum
-        (06.12.2026: 120 of 128 t after a trade hop read '3 jumps left')."""
-        c = self.cost_of(self.max_jump) if self.max_jump else None
-        if not c:
-            return c
+        The longest jump is the one that burns the drive's maximum, laden or
+        empty - laden it is shorter than MaxJumpRange (06.12.2026: 120 of
+        128 t after a trade hop read '3 jumps left'). The curve alone is not
+        trusted for it: after a laden run it put an empty 42 ly jump at
+        10.1 t, 14.4 real, and read 10 jumps for 7 (LOGCHECK 06.12.). Without
+        an unladen mass (old data) the curve at MaxJumpRange, as up to 5.3."""
         cap = self._drive_max()
-        return min(c, cap) if cap else c
+        if cap:
+            return cap
+        return self.cost_of(self.max_jump) if self.max_jump else None
 
     @property
     def full_jump(self) -> float:

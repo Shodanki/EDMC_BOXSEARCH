@@ -178,14 +178,27 @@ class FullHold(unittest.TestCase):
         self.assertAlmostEqual(fsm.safe_range(fs), fs.range_left, places=6)
         self.assertIsNone(fsm.level_of(fs.jumps_left))       # no SCOOP HERE in the overlay
 
-    def test_full_jump_costs_no_more_than_seen(self):
-        """At most the fuel the ship's longest jump has used (14.4 t), laden or not."""
+    def test_full_jump_costs_the_drive_maximum(self):
+        """The longest jump costs the drive's maximum, laden or not: 14.4 t,
+        the dearest jump the Panther used (42.1 ly empty)."""
         fs = self._panther(120.81, 1105.0)
         self.assertAlmostEqual(fs.full_jump_cost, 14.4, places=6)
         fs = self._panther(64.0, 0.0)
-        self.assertLessEqual(fs.full_jump_cost, 14.4)
-        self.assertEqual(fs.jumps_left, 5)           # empty: as before
+        self.assertAlmostEqual(fs.full_jump_cost, 14.4, places=6)
+        self.assertEqual(fs.jumps_left, 4)           # 64 / 14.4
         self.assertAlmostEqual(fs.full_jump, 44.103, places=3)
+
+    def test_empty_after_a_laden_run(self):
+        """LOGCHECK 06.12.: after the trade loop the curve put an empty 42 ly
+        jump at 10.1 t (14.4 real), and 113.6 t read 10 full jumps. The
+        curve must not undercut the drive's maximum: 7 jumps."""
+        fs = self._panther(113.6, 0.0)
+        self.assertLess(fs.cost_of(42.07), 12.0)     # the bent curve, as flown
+        self.assertEqual(fs.jumps_left, 7)
+        self.assertIsNone(fs.warning())
+        fs = self._panther(73.7, 0.0)                # ICZ LX-T b3-1: 5 jumps, low
+        self.assertEqual(fs.jumps_left, 5)
+        self.assertTrue(fs.warning().startswith("fuel low"))
 
     def test_still_warns_when_it_is_low(self):
         fs = self._panther(40.0, 1105.0)
