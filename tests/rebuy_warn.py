@@ -41,7 +41,7 @@ def main():
     # wiring: fed on every event, shown last, switch off by default
     j = read("journal.py")
     assert "_REBUY.feed(ev, entry)" in j
-    assert 'if not lines and ov.enabled and cfg_bool(CFG["overlay_rebuy"], False):' in j
+    assert 'if not lines and ov.enabled and "rebuy" in use and cfg_bool(CFG["overlay_rebuy"], False):' in j   # 5.3: per scene
     assert 'r.check("overlay_rebuy", "overlay_rebuy", False,' in read("prefs.py")
     assert '"overlay_rebuy": "%s_overlay_rebuy" % PLUGIN_NAME' in read("state.py")
     print("rebuy warning: ok")

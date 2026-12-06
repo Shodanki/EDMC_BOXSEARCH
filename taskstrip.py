@@ -33,6 +33,7 @@ except ImportError:  # pragma: no cover - EDMC always has Tk
 
 from . import bodyvalue
 from . import overlay
+from . import overlayscene
 from . import systasks
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, logger
 from .sysdb import CURRENT, VALUABLE_CLASSES
@@ -476,7 +477,7 @@ def apply() -> None:
     """Main thread: the panel lines and the overlay block from the last list."""
     ov = getattr(ST, "overlay", None)
     if ov is not None and ov.enabled:
-        ov.show_tasks(overlay_lines(RESULT) if overlay_on() else [])
+        ov.show_tasks(overlay_lines(overlayscene.tasks_view(RESULT)) if overlay_on() else [])
     if _lbl_tasks is None:
         return
     tasks, nxt = panel_lines(RESULT) if panel_on() else ("", "")

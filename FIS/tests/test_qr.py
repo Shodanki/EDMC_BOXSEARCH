@@ -244,5 +244,27 @@ class TestLanBrake(_Base):
         self.assertEqual(self._code()[0], 200)
 
 
+class SettingsScrollTest(unittest.TestCase):
+    """User 06.12.: SETTINGS outgrew the window and the page never scrolls, so
+    HOME NETWORK (address + QR) and the display QR links were cut off."""
+
+    def test_settings_grid_scrolls_inside_the_view(self):
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
+            self.assertIn('el("div", { class: "st-grid scroll" },', fh.read())
+        with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
+            self.assertIn(".settings-view .st-grid { max-height: 100%; }", fh.read())
+
+    def test_settings_in_three_pages(self):
+        # user 06.12.: GENERAL, DEVICES (home network with QR first), COCKPIT
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('const PAGES = [["general", N_("GENERAL")], ["devices", N_("DEVICES")], ["cockpit", N_("COCKPIT")]];', src)
+        dev = src[src.index("    devices: ["):src.index("    cockpit: [")]
+        self.assertLess(dev.index('t("HOME NETWORK")'), dev.index('t("DISPLAY LINKS")'))
+        self.assertIn('localStorage.setItem("fis.set.page", k)', src)
+
+
 if __name__ == "__main__":
     unittest.main()

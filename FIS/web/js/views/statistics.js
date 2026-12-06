@@ -12,6 +12,7 @@ import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, hbar, meter, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
+import { colonyFrame, forget as forgetColony } from "./colony.js";
 
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
 const RANK_LABEL = { Explore: N_("Exploration"), Exobiologist: N_("Exobiology"), Trade: N_("Trade"),
@@ -108,6 +109,8 @@ const PANES = [
   ["craft", N_("ENGINEERING"), [[["engineering"], ["materialsFlow"]]]],
   // ST14 (5.1.0, user 25.11.): a span you pick, on one printable page
   ["trip", N_("TRIP REPORT"), [[["trip"]]]],
+  // Z2 (5.3): scanned systems that would make good colonies (colony.js)
+  ["colony", N_("COLONISATION"), [[["colony"]]]],
 ];
 let sub = localStorage.getItem("fis.stat.sub") || "overview";
 
@@ -116,6 +119,7 @@ export function mount(r) { root = r; root.classList.add("stat-view"); }
 export async function update(ctx, reason) {
   if (!root || busy) return;
   if (reason !== "show" && reason !== "data" && data) return;
+  if (reason === "show") forgetColony();          // Z2: read the scans again
   busy = true;
   try { data = await getJSON("/api/statistics" + (days ? "?days=" + days : "")); } catch (e) { data = null; }
   busy = false;
@@ -166,7 +170,7 @@ const BUILD = { ranks: () => ranks(), overTime: () => overTime(), firstFinds: ()
   carrierMoney: () => carrierMoney(), records: () => records(), regions: () => regions(),
   starsWorlds: () => starsWorlds(), journey: () => journey(), travel: () => travel(), ships: () => shipsFlown(),
   bioCatalogue: () => bioCatalogue(), bioTop: () => bioTop(), playPatterns: () => playPatterns(), engineering: () => engineering(),
-  materialsFlow: () => materialsFlow(), trip: () => tripReport() };
+  materialsFlow: () => materialsFlow(), trip: () => tripReport(), colony: () => colonyFrame(render) };
 for (const c of CARDS) BUILD[c[0]] = () => card(c);
 
 /** One sub-tab: its rows of columns; empty frames and columns drop out. */

@@ -250,6 +250,8 @@ class CockpitOverlay:
         self._state_logged: Dict[str, float] = {}   # line -> when it was last logged
         self._last_tasks: List[Line] = []    # 5.3.0 (FL): the add-on TASKS block
         self._tasks_t = 0.0
+        self._pending_notice: Optional[Tuple[List[Line], int, float]] = None   # 5.3: spherepause
+        self._scene_off: frozenset = frozenset()   # 5.3: groups the scene leaves out (overlayscene)
 
     # -- game screens ------------------------------------------------------
     def set_focus(self, focus: Optional[int]) -> None:
@@ -274,10 +276,43 @@ class CockpitOverlay:
             self.draw("targets", self._last_targets, ttl=self.TARGETS_TTL)
         if self._last_tasks:
             self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
+        self._flush_brief()
+        pn = self._pending_notice
+        self._pending_notice = None
+        if pn and time.time() - pn[2] <= self.BRIEF_KEEP:
+            self.draw("notice", pn[0], ttl=pn[1])
+
+    def _flush_brief(self) -> None:
+        """Draw a held-back briefing (newest, at most BRIEF_KEEP old) - kept
+        while the scene still leaves the briefing out."""
         pb = self._pending_brief
+        if not pb or "brief" in self._scene_off:
+            return
         self._pending_brief = None
-        if pb and time.time() - pb[2] <= self.BRIEF_KEEP:
+        if time.time() - pb[2] <= self.BRIEF_KEEP:
             self.draw("brief", pb[0], ttl=pb[1])
+
+    # -- scenes (5.3, overlayscene) ----------------------------------------
+    def set_scene(self, off: Iterable[str]) -> None:
+        """The groups the scene leaves out: blanked now and not drawn until
+        the scene lets them back (docked, aboard on foot, on the surface).
+        The route block goes through mute_route (reason "scene") so mining
+        and the surface keep their own reasons; coming back, the route, the
+        TASKS and a held-back briefing are drawn again at once."""
+        off = frozenset(off)
+        if off == self._scene_off:
+            return
+        gone, back = off - self._scene_off, self._scene_off - off
+        self._scene_off = off
+        self.mute_route("targets" in off, "scene")
+        for g in gone - {"targets"}:
+            self.clear(g)
+        if self.hidden:
+            return
+        if "tasks" in back and self._last_tasks:
+            self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
+        if "brief" in back:
+            self._flush_brief()
 
     # -- connection --------------------------------------------------------
     def _get(self):
@@ -329,6 +364,9 @@ class CockpitOverlay:
             # 5.0 (own-3): left middle (user 18.11.) - the bottom-left corner
             # sat on the cockpit's own orange panels and went unseen
             return STATE_ANCHOR
+        if group == "notice":
+            # 5.3 (spherepause): two lines above the state block, left middle
+            return STATE_ANCHOR[0], STATE_ANCHOR[1] - 2 * LINE_H.get(self.size, 16)
         if group in ("brief", "bio", "nav", "mine"):
             lh = LINE_H.get(self.size, 16)
             down = (self._drawn.get("targets", 0) + 1) * lh
@@ -363,8 +401,9 @@ class CockpitOverlay:
 
     def draw(self, group: str, lines: Sequence[Line], ttl: int) -> bool:
         """Draw one block of lines at its place; lines left over from a longer
-        block before are blanked. True when sent."""
-        if not self.enabled:
+        block before are blanked. True when sent. A group the scene leaves
+        out (set_scene) is not drawn."""
+        if not self.enabled or group in self._scene_off:
             return False
         c = self._get()
         if c is None:
@@ -525,11 +564,21 @@ class CockpitOverlay:
         self._tasks_t = now
         return self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
 
+    def show_notice(self, lines: Sequence[Line], seconds: int = 20) -> bool:
+        """5.3 (spherepause): a short notice - at most two lines for a while,
+        no answer expected; held back like a briefing while a game screen is
+        in front, and drawn when it closes."""
+        lines = list(lines)[:2]
+        if self.hidden:
+            self._pending_notice = (lines, seconds, time.time())
+            return False
+        return self.draw("notice", lines, ttl=seconds)
+
     def show_briefing(self, info: Dict[str, Any], seconds: int = 10) -> bool:
         """The briefing of a jump target; while a game screen hides the overlay
         only the newest is kept and drawn afterwards."""
         lines = briefing_lines(info)
-        if self.hidden:
+        if self.hidden or "brief" in self._scene_off:    # 5.3: docked / aboard: shown after undocking
             # newest wins: picking several targets in the map shows only
             # the last one once you are back in the cockpit
             self._pending_brief = (lines, seconds, time.time())

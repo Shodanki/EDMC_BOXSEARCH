@@ -8,6 +8,7 @@
 import { blinkFor, el, frame, fmt, chip, countUp, hbar } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { postJSON } from "../api.js";
+import { pausedHint, rememberButton } from "./returnpoints.js";
 
 let root = null;
 
@@ -74,12 +75,15 @@ export function update(ctx, reason) {
   root.replaceChildren();
   const ap = approach(b && b.approach, appear);
   if (ap) root.append(ap);
+  const here = ctx.store.live && ctx.store.live.system;      // 5.3 RETURN POINTS
   if (!tg) {
     root.append(frame("BRIEFING", t("no target"),
       el("div", { class: "empty" },
         t("NO JUMP TARGET SET"), el("br"),
         el("span", { class: "c-dim", text: t("Pick a target in the galaxy map – the briefing appears by itself.") })),
       { cls: "br-main", appear }));
+    const ret = returnRow(b, here, null);
+    if (ret) root.append(frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }));
     const ch0 = carriersTile(b && b.carriers_here, appear, "here");
     if (ch0) root.append(ch0);
     if (b && b.navroute && b.navroute.length) root.append(navList(b.navroute, null, appear, b.fuel_route));
@@ -122,6 +126,8 @@ export function update(ctx, reason) {
   if (bt) rows.push(bt);
   const pmr = permitRow(b.permit_mark, ctx);              // WF4b (5.2.0)
   if (pmr) rows.push(pmr);
+  const ret = returnRow(b, here, tg);                     // 5.3 RETURN POINTS
+  if (ret) rows.push(ret);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
@@ -195,6 +201,21 @@ export function update(ctx, reason) {
   const sv = surveyTile(ctx.store.survey, appear);
   if (sv) root.append(sv);
   if (appear) countUp(root);
+}
+
+// 5.3 RETURN POINTS: the paused sphere's hint, and "remember" for the
+// system you are in and the jump target
+function returnRow(b, here, tg) {
+  const btns = [];
+  if (here && here.name) btns.push(rememberButton(here.name, here.id64));
+  if (tg && tg.name && !(here && here.name === tg.name)) btns.push(rememberButton(tg.name, tg.id64));
+  if (btns.length === 2) {
+    btns[0].textContent = "⚑ " + t("here: {n}", { n: here.name });
+    btns[1].textContent = "⚑ " + t("target: {n}", { n: tg.name });
+  }
+  const hint = pausedHint(b && b.sphere_paused);
+  if (!hint && !btns.length) return null;
+  return row(t("RETURN"), hint, btns.length ? el("div", { class: "row-btns rp-add" }, ...btns) : null);
 }
 
 // B1: your own and favourite carriers known in this system - with where that

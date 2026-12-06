@@ -30,9 +30,11 @@ from . import fislaunch
 from . import fuelguard
 from . import fuelsafe
 from . import miningwin
+from . import overlayscene
 from . import probewin
 from . import routewin
 from . import skin
+from . import spherepause
 from . import statswin
 from . import survey
 from . import taskstrip
@@ -141,6 +143,7 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
     bar.grid(row=4, column=0, columnspan=2, sticky=tk.EW, pady=(3, 0))
     _btn_start = tk.Button(bar, text="Start", width=6, command=_on_start)
     _btn_start.pack(side=tk.LEFT)
+    spherepause.build_button(bar)               # 5.3: Pause / Resume, right of Start
     radius_pick = ttk.OptionMenu(bar, _radius_var, _radius_var.get(),
                                  *RADIUS_CHOICES)
     radius_pick.pack(side=tk.LEFT, padx=(3, 4))
@@ -200,6 +203,7 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
 
     # 5.3.0 (FL): the task flow's add-on lines, below everything (off by default)
     taskstrip.build_panel(_frame, 13)
+    spherepause.build_panel(_frame, 15)         # 5.3: the paused sphere, only while paused
 
     _refresh()
     theme.update(_frame)
@@ -224,6 +228,8 @@ def _copy_flight_click() -> None:
 def _on_start() -> None:
     if ST.active:
         survey._stop_survey()
+    elif spherepause.paused():
+        spherepause.discard()                   # 5.3: Stop while paused drops the pause
     else:
         survey._start_survey()
 
@@ -240,6 +246,8 @@ def _refresh() -> None:
         _refresh_route_line()
         _refresh_optional_lines()
         _refresh_buttons()
+        spherepause.refresh_panel()
+        overlayscene.apply()             # 5.3: docked, the route follows the sphere
     except Exception:
         logger.exception("UI refresh failed")
 
@@ -253,7 +261,8 @@ def _refresh_targets() -> None:
                                t.detail or LABEL.get(t.kind, "")))
     else:
         _v_target.set("-")
-        _v_kind.set("no flight targets left" if ST.active else "survey inactive")
+        _v_kind.set("no flight targets left" if ST.active
+                    else "survey paused" if spherepause.paused() else "survey inactive")
 
     probewin._probe_window_refresh()
 
@@ -390,7 +399,7 @@ def _refresh_optional_lines() -> None:
 def _refresh_buttons() -> None:
     """Button labels and states."""
     if _btn_start:
-        _btn_start.config(text="Stop" if ST.active else "Start")
+        _btn_start.config(text="Stop" if (ST.active or spherepause.paused()) else "Start")
     if _btn_fc:
         _btn_fc.config(state=tk.NORMAL if ST.carrier else tk.DISABLED)
     # These live in the probe window and vanish when it closes.

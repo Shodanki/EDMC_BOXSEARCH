@@ -27,7 +27,7 @@ from tests.test_api import fed_tracker, make_cfg
 # the tabs stay as they are (Grundsatz 05.12.): their payloads keep these keys
 BRIEFING_KEYS = ['approach', 'bio_target', 'boxel', 'carriers_here', 'carriers_where', 'dead_end', 'expectation',
                  'fuel', 'fuel_route', 'generated', 'materials_found', 'navroute', 'panel_sweep', 'permit_mark',
-                 'signals', 'sphere', 'status', 'target', 'wayfinder']
+                 'signals', 'sphere', 'sphere_paused', 'status', 'target', 'wayfinder']   # 5.3: + the return hint
 SYSTEM_KEYS = ['also_by', 'bio', 'bio_multi', 'bodies', 'body_count', 'fav_here', 'fix', 'fss_complete', 'generated',
                'id64', 'info_level', 'kepler', 'known', 'known_sources', 'known_updated', 'name', 'nav_beacon', 'poi',
                'pos', 'report', 'route', 'scanned_ts', 'star_class', 'time_here', 'visited']
