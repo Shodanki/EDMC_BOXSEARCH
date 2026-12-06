@@ -2034,6 +2034,11 @@ class Handler(BaseHTTPRequestHandler):
                                             os.path.join(os.path.dirname(app.cfg.ini_path), "market_means.json"),
                                             edd_path=app.archive.edd_source()))
 
+    def _get_cgoals(self, qs: Dict[str, Any]) -> None:
+        """COMMUNITY GOALS (Z1): the goals you joined, from the journal."""
+        from . import cgoals
+        return self._json(cgoals.build(self.app.archive.events()))
+
     def _get_statistics(self, qs: Dict[str, Any]) -> None:
         """STATISTICS, with what the FIS has learnt so far."""
         app = self.app
@@ -2331,6 +2336,7 @@ _GET_ROUTES = {
     "/api/regions": Handler._get_regions,
     "/api/ledger/statement": Handler._get_statement,
     "/api/trade": Handler._get_trade,
+    "/api/cgoals": Handler._get_cgoals,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,

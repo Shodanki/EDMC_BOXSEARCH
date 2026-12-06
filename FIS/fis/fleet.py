@@ -93,7 +93,9 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # ST13 (5.1.0): vouchers earned, not redeemed yet (the plugin's vouchers.py)
           "Bounty", "FactionKillBond", "CapShipBond",
           # first footfall (unsold data: the x5 bonus is paid only there)
-          "Disembark")
+          "Disembark",
+          # 5.3 Z1: the community goals you joined (fis/cgoals.py)
+          "CommunityGoal", "CommunityGoalDiscard")
 _NEEDLES = tuple(('"event":"%s"' % e).encode() for e in EVENTS)
 
 # carrier tritium per jump: 5 + ly * (load + tritium + BASE) / DIV, rounded.

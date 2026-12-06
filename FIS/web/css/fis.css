@@ -1072,6 +1072,11 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 }
 /* HD1: TRADE - one wide table */
 .trade-grid { grid-template-columns: 1fr; }
+/* 5.3 Z1: community goals in TRADE, one block per goal */
+.cg-goal { padding: 6px 0 8px; border-top: 1px solid var(--faint); display: grid; gap: 4px; }
+.cg-goal:first-of-type { border-top: 0; }
+.cg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cg-meter { display: inline-block; width: 120px; vertical-align: middle; }
 .trade-table th { text-align: left; font-weight: normal; color: var(--dim, inherit); }
 .trade-table td.num { white-space: nowrap; }
 .trade-table th.num { text-align: right; }
