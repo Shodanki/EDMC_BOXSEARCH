@@ -221,7 +221,17 @@ class TestRealJournal(unittest.TestCase):
         lt.prime()
         s = lt.snapshot()
         self.assertTrue(s["system"].get("name"))
-        self.assertEqual(lt.errors, 0)
+        # every text line reads; only binary rubbish a game crash left (NUL
+        # bytes, the developer's journal of 07.12.2026) may count as an error
+        self.assertLessEqual(lt.errors, self._crash_lines(lt.journals()[-4:]))
+
+    @staticmethod
+    def _crash_lines(paths):
+        n = 0
+        for path in paths:
+            with open(path, "rb") as f:
+                n += sum(1 for ln in f.read().split(b"\n") if b"\x00" in ln)
+        return n
 
 
 if __name__ == "__main__":
