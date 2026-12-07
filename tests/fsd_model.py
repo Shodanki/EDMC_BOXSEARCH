@@ -144,5 +144,57 @@ class InFuelState(unittest.TestCase):
         self.assertIsNone(fs.drive)
 
 
+def jump(dist, used, level, boost=None):
+    """An FSDJump with the fields the fuel model reads."""
+    e = {"event": "FSDJump", "JumpDist": dist, "FuelUsed": used, "FuelLevel": level}
+    if boost:
+        e["BoostUsed"] = boost
+    return e
+
+
+class ForeignJumps(unittest.TestCase):
+    """S3 (07.12.2026): EDMC lost four Loadouts; the plugin learnt an Eagle's,
+    an Asp's and a Type-9's jumps as the Panther's. A jump the ship's drive
+    cannot have made is not learnt and says why."""
+
+    def _panther(self):
+        fs = ds.FuelState()
+        fs.feed(panther(), "Cmdr")
+        return fs
+
+    def test_the_ships_own_jump_is_learnt(self):
+        fs = self._panther()
+        self.assertTrue(fs.feed(jump(42.069, 14.401953, 1884.7 - 1756.699951 - 14.401953)))
+        self.assertIsNone(fs.suspect)
+        self.assertEqual(len(fs.jumps), 1)
+
+    def test_an_eagle_jump_is_not_the_panthers(self):
+        """07.12. 07:13: 14.016 ly for 0.939 t with 4.5 t left - the Eagle's
+        drive to 0.01 %, the Panther's would burn 0.61 t."""
+        fs = self._panther()
+        self.assertFalse(fs.feed(jump(14.016, 0.939311, 4.545458)))
+        self.assertEqual(fs.jumps, [])
+        self.assertIn("burns 0.6", fs.suspect)
+        self.assertEqual(fs.level, 4.545458)            # the level is still taken
+
+    def test_more_fuel_than_the_tank_holds(self):
+        fs = self._panther()
+        fs.feed(jump(20.0, 4.0, 127.0))
+        self.assertIn("tank holds 128", fs.suspect)
+        self.assertEqual(fs.jumps, [])
+
+    def test_supercharged_and_small_jumps_are_not_judged(self):
+        fs = self._panther()
+        self.assertTrue(fs.feed(jump(160.0, 14.0, 100.0, boost=4)))     # neutron: 4x the range
+        self.assertTrue(fs.feed(jump(3.0, 0.15, 99.0)))                  # 0.15 t: too small to judge
+        self.assertIsNone(fs.suspect)
+
+    def test_without_a_drive_model_only_the_tank_counts(self):
+        fs = ds.FuelState()
+        fs.feed(panther(mods=()), "Cmdr")                 # not engineered: no formula
+        self.assertTrue(fs.feed(jump(14.016, 0.939311, 4.545458)))
+        self.assertIsNone(fs.suspect)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

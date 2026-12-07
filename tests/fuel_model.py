@@ -119,8 +119,8 @@ class FuelModel(unittest.TestCase):
         """Reset forgets the ship's jumps; read again, the older ones stay out."""
         fs = ds.FuelState()
         fs.feed(loadout(), "Cmdr")
-        for i, d in enumerate([20.0, 22.0, 24.0, 26.0]):
-            fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": burn(d, 1921.0), "FuelLevel": 60.0},
+        for i, d in enumerate([20.0, 22.0, 24.0, 26.0]):       # 50 t left: what a 64 t tank can hold (S3)
+            fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": burn(d, 1921.0), "FuelLevel": 50.0},
                     ts=1000.0 + i)
         self.assertEqual(fs.learned()["n"], 4)
         fs.reset(2000.0)

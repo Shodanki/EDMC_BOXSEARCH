@@ -120,6 +120,10 @@ class FuelState:
     FALLBACK_POWER = 2.75
     MIN_FIT = 4
     DRIVE_TOL = 0.05    # the drive's formula is dropped when it misses the ship's own jumps by more
+    # S3 (07.12.2026): a jump the drive misses by more than this was made by another
+    # ship (EDMC lost its Loadout) - it is not learnt; smaller burns are not judged
+    FOREIGN_MISS = 0.30
+    FOREIGN_MIN_T = 0.2
 
     def __init__(self, capacity: float = 0.0, level: float = 0.0,
                  max_jump: float = 0.0,
@@ -143,6 +147,8 @@ class FuelState:
         # per ship the drive last seen and the jumps learnt since (its check window)
         self.drive: Any = None
         self._drive_seen: Dict[Any, List[Any]] = {}
+        # S3: why the last jump was not learnt (it fits not this ship), until read
+        self.suspect: Optional[str] = None
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -185,12 +191,38 @@ class FuelState:
         elif v == "FSDJump":
             learnt = False
             if e.get("FuelUsed") is not None:
-                learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"),
-                                       self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel")), ts)
+                mass = self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel"))
+                self.suspect = self.foreign_jump(e, mass)          # S3: only the last jump's
+                if not self.suspect:
+                    learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"), mass, ts)
             if e.get("FuelLevel") is not None:
                 self.level = float(e["FuelLevel"])
             return learnt
         return False
+
+    def foreign_jump(self, e: Dict[str, Any], mass: Optional[float]) -> Optional[str]:
+        """S3 (07.12.2026): why this FSDJump cannot be this ship's, or None.
+        EDMC had lost four Loadouts and the plugin learnt the jumps of an
+        Eagle, an Asp and a Type-9 as the Panther's. A jump that leaves more
+        fuel than the tank holds, or that the ship's own drive formula misses
+        by more than FOREIGN_MISS, was made by another ship. Supercharged
+        jumps and small burns are not judged."""
+        if e.get("BoostUsed"):
+            return None
+        try:
+            used, level = float(e.get("FuelUsed") or 0.0), float(e.get("FuelLevel") or 0.0)
+            dist = float(e.get("JumpDist") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if self.capacity and level + used > self.capacity + 0.5:
+            return "%.1f t before the jump, the tank holds %.0f t" % (level + used, self.capacity)
+        dm = self.drive_model()
+        if dm is None or not mass or used < self.FOREIGN_MIN_T:
+            return None
+        want = dm.fuel(dist, mass)
+        if want and abs(want / used - 1.0) > self.FOREIGN_MISS:
+            return "%.2f t used, the drive (%s) burns %.2f t for %.1f ly" % (used, dm.label(), want, dist)
+        return None
 
     def _loadout(self, e: Dict[str, Any], cmdr: Any) -> None:
         """Loadout: ship and mass step, FSD, tank size, jump range."""
