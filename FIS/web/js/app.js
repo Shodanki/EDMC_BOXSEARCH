@@ -277,7 +277,8 @@ const FOCUS = { "NONE": N_("COCKPIT"), "GALAXY MAP": N_("GALAXY MAP"), "SYSTEM M
 
 // 5.3: '7A SCO, booster +10.5 ly' in the FIS language
 function driveText(m) {
-  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "");
+  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "")
+    + (m.calibrated ? ", " + t("from its own jumps") : "");      // no engineering: calibrated
 }
 
 // SK2: what the fuel forecast stands on - the ship's own fit with its

@@ -35,11 +35,17 @@ The size-8 SCO Mk II (..._overchargebooster_mkii) has its own constants,
 p 2.5 and l 11.07, not those of size 8: checked on 98 jumps of two Explorer
 NX, with and without a size-5 booster, to within 0.3 % (the median 0.0 %).
 
-Not modelled - the learnt curve stays (deepspace.FuelState): drives without
-engineering (no optimal mass in the journal), SCO drives below A, other
-sizes of the Mk II. Ratings B, D, E and booster sizes 1-4 are not checked
-on own jumps; deepspace checks every model against the ship's own jumps and
-drops it beyond 5 %.
+Drives without engineering (no optimal mass in the journal) and ratings
+whose l is not known (SCO below A) burn by the same form, with p by size:
+fuel = c * (d_base * mass) ** p, one constant c per drive. Calibrated
+(Calibrated, 07.12.2026) from the ship's own jumps, the max fuel from
+MaxJumpRange: a Type-8 SCO 5C (6 jumps, within 0.01 %, max fuel 5.00 t), a
+Panther SCO 7E (2) and SCO 7A (6, within 0.4 %) of the developer.
+
+Not modelled - the learnt curve stays (deepspace.FuelState): other sizes of
+the Mk II, unknown booster sizes. Ratings B, D, E and booster sizes 1-4 are
+not checked on own jumps; deepspace checks every model against the ship's
+own jumps and drops it beyond 5 %.
 
 Standard library only.
 """
@@ -47,9 +53,10 @@ Standard library only.
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-__all__ = ["Drive", "from_loadout", "POWER", "LINEAR", "LINEAR_SCO", "POWER_MK2", "LINEAR_MK2", "BOOST_LY"]
+__all__ = ["Drive", "Calibrated", "from_loadout", "POWER", "LINEAR", "LINEAR_SCO", "POWER_MK2", "LINEAR_MK2",
+           "BOOST_LY"]
 
 # p by the drive's size
 POWER = {2: 2.0, 3: 2.15, 4: 2.3, 5: 2.45, 6: 2.6, 7: 2.75, 8: 2.9}
@@ -70,12 +77,14 @@ _BOOSTER = re.compile(r"int_guardianfsdbooster_size(\d)", re.I)
 class Drive:
     """One ship's drive: p, l (t), optimal mass, max fuel per jump, booster ly."""
 
+    calibrated = False      # True: c (as linear, opt 1) from the ship's own jumps
+
     def __init__(self, size: int, cls: int, sco: bool, opt: float, max_fuel: float, boost: float,
-                 mk2: bool = False) -> None:
+                 mk2: bool = False, linear: Optional[float] = None) -> None:
         self.size, self.sco, self.mk2 = size, sco or mk2, mk2
         self.rating = RATING.get(cls, "?")
         self.power = (POWER_MK2 if mk2 else POWER)[size]
-        self.linear = _linear_table(sco, mk2)[cls] / 1000.0
+        self.linear = linear if linear is not None else _linear_table(sco, mk2)[cls] / 1000.0
         self.opt, self.max_fuel, self.boost = float(opt), float(max_fuel), float(boost)
 
     def _per_fuel(self, mass: float) -> float:
@@ -116,6 +125,67 @@ class Drive:
         """'7A SCO, booster +10.5 ly' (or '7A SCO', '8A SCO Mk II') - for the panel and the FIS."""
         s = "%d%s%s" % (self.size, self.rating, " SCO Mk II" if self.mk2 else " SCO" if self.sco else "")
         return s + (", booster +%.1f ly" % self.boost if self.boost and booster else "")
+
+
+class Calibrated:
+    """A drive whose form is known (p by size, the booster) but not its
+    constant: no optimal mass in the journal (not engineered) or a rating
+    without a known l. calibrate() reads it from the ship's own jumps."""
+
+    MIN_JUMPS = 2           # one jump fits any constant; the second checks the form
+    MIN_T = 0.5             # smaller burns are rounded too coarsely to calibrate on
+
+    def __init__(self, size: int, cls: int, sco: bool, mk2: bool, boost: float,
+                 unladen: float, max_jump: float) -> None:
+        self.size, self.cls, self.sco, self.mk2, self.boost = size, cls, sco, mk2, float(boost)
+        self.power = (POWER_MK2 if mk2 else POWER)[size]
+        self.unladen, self.max_jump = float(unladen), float(max_jump)
+
+    def signature(self) -> tuple:
+        """Like Drive.signature: a refit (another unladen mass or range) starts a new calibration."""
+        return ("calibrated", self.size, self.cls, self.sco, self.mk2, round(self.unladen, 1),
+                round(self.max_jump, 3), self.boost)
+
+    def _solve(self, dist: float, used: float, mass: float) -> Optional[Tuple[float, float]]:
+        """(A, max fuel) from one jump and MaxJumpRange: a jump reaches
+        used ** (1/p) * (A / mass + B / mf ** (1/p)) light years, and the max
+        jump (no cargo, mf of fuel) mf ** (1/p) * A / (unladen + mf) + B."""
+        p, b, mj = self.power, self.boost, self.max_jump
+        if mj <= b or used <= 0 or mass <= 0:
+            return None
+        k = dist / used ** (1.0 / p)
+
+        def per_fuel(mf: float) -> float:
+            return ((mj - b) * (self.unladen + mf) / mass + b) / mf ** (1.0 / p)
+
+        lo, hi = 0.05, 100.0
+        if not per_fuel(hi) <= k <= per_fuel(lo):
+            return None
+        for _ in range(60):
+            mid = (lo + hi) / 2.0
+            if per_fuel(mid) > k:
+                lo = mid
+            else:
+                hi = mid
+        mf = (lo + hi) / 2.0
+        return (mj - b) * (self.unladen + mf) / mf ** (1.0 / p), mf
+
+    def calibrate(self, jumps: List[Any]) -> Optional[Drive]:
+        """The Drive from jumps made with it ((ly, t, mass before) each):
+        the median of each jump's solution, None with fewer than MIN_JUMPS."""
+        got = []
+        for j in jumps:
+            if len(j) > 2 and j[2] and j[1] >= self.MIN_T and j[0] > 0:
+                r = self._solve(float(j[0]), float(j[1]), float(j[2]))
+                if r:
+                    got.append(r)
+        if len(got) < self.MIN_JUMPS:
+            return None
+        a = sorted(x[0] for x in got)[len(got) // 2]
+        mf = sorted(x[1] for x in got)[len(got) // 2]
+        d = Drive(self.size, self.cls, self.sco, 1.0, mf, self.boost, self.mk2, linear=a ** -self.power)
+        d.calibrated = True
+        return d
 
 
 def _linear_table(sco: bool, mk2: bool) -> Dict[int, float]:
@@ -162,25 +232,30 @@ def _max_fuel_from_range(d: Drive, unladen: float, max_jump: float) -> Optional[
     return (lo + hi) / 2.0 if 0.05 < lo < 99.0 else None
 
 
-def from_loadout(e: Any) -> Optional[Drive]:
-    """The ship's Drive from a Loadout event, or None where the formula is
-    not known for it (see the module docstring). Never raises."""
+def from_loadout(e: Any) -> Any:
+    """The ship's Drive from a Loadout event; a Calibrated drive where the
+    form is known but not the constant; None where neither (see the module
+    docstring). Never raises."""
     try:
         return _from_loadout(e)
     except (TypeError, ValueError, KeyError, ZeroDivisionError, OverflowError):
         return None
 
 
-def _from_loadout(e: Any) -> Optional[Drive]:
+def _from_loadout(e: Any) -> Any:
     fsd = _fsd_of(e) if isinstance(e, dict) else None
     if fsd is None:
         return None
     size, cls, sco, mk2, mods = fsd
     boost = _booster_ly(e)
-    opt = mods.get("FSDOptimalMass")
-    if size not in (POWER_MK2 if mk2 else POWER) or cls not in _linear_table(sco, mk2) or boost is None or not opt:
+    if size not in (POWER_MK2 if mk2 else POWER) or cls not in RATING or boost is None:
         return None
     unladen, max_jump = float(e.get("UnladenMass")), float(e.get("MaxJumpRange"))
+    if not (unladen > 0 and max_jump > 0):
+        return None
+    opt = mods.get("FSDOptimalMass")
+    if not opt or cls not in _linear_table(sco, mk2):
+        return Calibrated(size, cls, sco, mk2, boost, unladen, max_jump)
     given = mods.get("MaxFuelPerJump")
     d = Drive(size, cls, sco, float(opt), float(given or 1.0), boost, mk2)
     if not given:

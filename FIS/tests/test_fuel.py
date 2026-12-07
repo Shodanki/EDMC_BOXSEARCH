@@ -106,7 +106,8 @@ class TestFuelMass(unittest.TestCase):
         from fis import model
         live = self._tracker().snapshot()
         m = model.build_ship(live)["fuel"]["model"]
-        self.assertEqual((m["source"], m["mass"], m["n"]), ("fit", True, 5))
+        # 5.3: a drive without engineering is calibrated on these jumps (fsdmodel.Calibrated)
+        self.assertEqual((m["source"], m["mass"], m["n"], m["calibrated"]), ("drive", True, 5, True))
         self.assertAlmostEqual(m["power"], 2.75, places=3)
         fs = model._fuel_state(live)
         self.assertAlmostEqual(fs.cost_of(20.0), _burn(20.0, 1857.0 + fs.level + 1200.0),

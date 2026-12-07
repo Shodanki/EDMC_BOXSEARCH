@@ -63,9 +63,10 @@ class FuelModel(unittest.TestCase):
 
     def test_mass_in_the_fit(self):
         """Empty and with 1,200 t in the hold: one curve over dist * mass
-        fits both, a curve over the distance alone does not."""
+        fits both, a curve over the distance alone does not. (A drive with
+        no formula at all - since 5.3 a known one is calibrated, fsd_model.py.)"""
         fs = ds.FuelState()
-        fs.feed(loadout(), "Cmdr")
+        fs.feed(loadout(item="int_hyperdrive_size9_class5"), "Cmdr")
         fly(fs, [20.0, 24.0, 28.0])
         fly(fs, [14.0, 16.0, 18.0], cargo=1200.0)
         lm = fs.learned()

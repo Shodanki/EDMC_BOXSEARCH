@@ -75,13 +75,14 @@ class Drive(unittest.TestCase):
         self.assertGreater(no.fuel(23.609, 2989.7), d.fuel(23.609, 2989.7) * 3)
 
     def test_unknown_drives_stay_with_the_curve(self):
-        """No optimal mass (not engineered), other sizes of the SCO Mk II,
-        other SCO ratings and broken Loadouts give no drive model."""
-        self.assertIsNone(fm.from_loadout(panther(mods=())))
+        """Other sizes of the SCO Mk II, unknown sizes and broken Loadouts
+        give no drive model; no optimal mass (not engineered) and SCO
+        ratings without a known l give one to calibrate."""
+        self.assertIsInstance(fm.from_loadout(panther(mods=())), fm.Calibrated)
+        self.assertIsInstance(fm.from_loadout(nx(1554.599976, 48.757774, None, False)), fm.Calibrated)
+        self.assertIsInstance(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size7_class1")), fm.Calibrated)
         self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size7_class5_overchargebooster_mkii")))
-        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size8_class4_overchargebooster_mkii")))
-        self.assertIsNone(fm.from_loadout(nx(1554.599976, 48.757774, None, False)))
-        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size7_class1")))
+        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_size9_class5")))
         for junk in (None, {}, {"Modules": None}, {"Modules": [{"Slot": "FrameShiftDrive"}]},
                      dict(panther(), UnladenMass="x"), dict(panther(), MaxJumpRange=None)):
             self.assertIsNone(fm.from_loadout(junk))
@@ -126,6 +127,73 @@ class SCOMk2(unittest.TestCase):
         sco = fm.from_loadout(panther())
         mk2 = fm.from_loadout(nx(1542.109985, 68.301498, 6864.899902, True))
         self.assertNotEqual(sco.signature(), mk2.signature())
+
+
+def type8(boost=False):
+    """The developer's Type-8 of 07.12.2026: SCO 5C, no engineering."""
+    modules = [{"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size5_class3"}]
+    if boost:
+        modules.append({"Slot": "Slot04_Size3", "Item": "int_guardianfsdbooster_size3"})
+    return {"event": "Loadout", "Ship": "type8", "ShipID": 32, "UnladenMass": 535.799988, "MaxJumpRange": 22.774776,
+            "FuelCapacity": {"Main": 32.0, "Reserve": 0.52}, "Modules": modules}
+
+
+# (dist, fuel used, mass before the jump) - its six jumps of 07.12.2026, 0 t cargo
+TYPE8 = [(19.686, 3.941951, 567.8), (20.767, 4.417708, 563.9), (19.141, 3.551327, 559.6),
+         (21.655, 4.730814, 556.1), (19.899, 3.823367, 554.8), (15.693, 2.118501, 552.8)]
+
+
+class CalibratedDrive(unittest.TestCase):
+    """No engineering: the form by size, the constant from the ship's jumps."""
+
+    def test_type8_from_two_jumps(self):
+        cal = fm.from_loadout(type8())
+        self.assertIsNone(cal.calibrate(TYPE8[:1]))                   # one jump fits any constant
+        d = cal.calibrate(TYPE8[:2])
+        self.assertTrue(d.calibrated)
+        self.assertEqual(d.label(), "5C SCO")
+        self.assertAlmostEqual(d.max_fuel, 5.00, delta=0.01)          # the 5C's max fuel, from MaxJumpRange
+        for dist, used, mass in TYPE8:
+            self.assertAlmostEqual(d.fuel(dist, mass), used, delta=used * 0.001, msg=dist)
+
+    def test_same_as_the_known_formula(self):
+        """The engineered Panther's jumps, calibrated without its engineering
+        data: the same max fuel and fuel as from the Loadout - booster included."""
+        known = fm.from_loadout(panther())
+        cal = fm.from_loadout(panther(mods=())).calibrate(JUMPS)
+        self.assertAlmostEqual(cal.max_fuel, known.max_fuel, delta=0.02)
+        for dist, used, mass in JUMPS:
+            self.assertAlmostEqual(cal.fuel(dist, mass), known.fuel(dist, mass), delta=0.02)
+
+    def test_small_and_massless_jumps_do_not_calibrate(self):
+        cal = fm.from_loadout(type8())
+        self.assertIsNone(cal.calibrate([(7.6, 0.31, 560.0), (19.686, 3.941951), (20.0, 4.0, None)]))
+        self.assertIsNone(cal.calibrate([(1.0, 3.9, 560.0), (1.0, 4.4, 560.0)]))     # no solution
+
+    def test_in_fuel_state(self):
+        fs = ds.FuelState()
+        fs.feed(type8(), "Cmdr")
+        for d, u, m in TYPE8:
+            fs.add_jump(d, u, m)
+        lm = fs.learned()
+        self.assertEqual((lm["source"], lm["calibrated"], lm["n"]), ("drive", True, 6))
+        self.assertAlmostEqual(fs.full_jump_cost, 5.0, delta=0.01)
+        fs.level = 30.0
+        self.assertIn("drive formula 5C SCO from its own jumps, 5.0 t", fs.summary())
+        fs.feed(type8(boost=True), "Cmdr")                            # a booster fitted: calibrated anew
+        self.assertEqual(fs.learned()["source"], "fit")
+
+    def test_a_calibrated_formula_does_not_call_jumps_foreign(self):
+        """S3 judges only with the Loadout's formula: one calibrated on two
+        odd jumps must not lock the right ones out."""
+        fs = ds.FuelState()
+        fs.feed(type8(), "Cmdr")
+        for d, u, m in TYPE8[:2]:
+            fs.add_jump(d, u * 1.3, m)                       # a bad start
+        self.assertTrue(fs.drive_model().calibrated)
+        d, u, m = TYPE8[2]
+        self.assertTrue(fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": u, "FuelLevel": m - 535.799988 - u}))
+        self.assertIsNone(fs.suspect)
 
 
 class InFuelState(unittest.TestCase):
@@ -185,7 +253,8 @@ class InFuelState(unittest.TestCase):
         fs.feed({"event": "Loadout", "Ship": "type9", "ShipID": 6, "UnladenMass": 1152.3, "MaxJumpRange": 30.4,
                  "FuelCapacity": {"Main": 80.0}, "Modules": [{"Slot": "FrameShiftDrive",
                                                              "Item": "int_hyperdrive_size6_class5"}]}, "Cmdr")
-        self.assertIsNone(fs.drive)
+        self.assertIsInstance(fs.drive, fm.Calibrated)        # the Type-9's own, not engineered ...
+        self.assertIsNone(fs.drive_model())                   # ... and no jumps to calibrate on yet
 
 
 def jump(dist, used, level, boost=None):

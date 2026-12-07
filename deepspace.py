@@ -82,8 +82,9 @@ def fsd_power(item: Optional[str]) -> Optional[float]:
 
 
 def drive_from_loadout(e: Any) -> Any:
-    """5.3: the drive's own fuel formula from a Loadout (fsdmodel.Drive), or
-    None where it is not known - for the FIS, which keeps the Loadout."""
+    """5.3: the drive's own fuel formula from a Loadout (fsdmodel.Drive), a
+    drive to calibrate on the ship's jumps (fsdmodel.Calibrated), or None
+    where it is not known - for the FIS, which keeps the Loadout."""
     return fsdmodel.from_loadout(e)
 
 
@@ -146,6 +147,7 @@ class FuelState:
         # 5.3: the drive's own formula from the Loadout (fsdmodel), None where unknown;
         # per ship the drive last seen and the jumps learnt since (its check window)
         self.drive: Any = None
+        self._cal: Tuple[Any, Any] = (None, None)      # (calibration key, its fsdmodel.Drive)
         self._drive_seen: Dict[Any, List[Any]] = {}
         # S3: why the last jump was not learnt (it fits not this ship), until read
         self.suspect: Optional[str] = None
@@ -219,7 +221,9 @@ class FuelState:
         if self.capacity and level + used > self.capacity + 0.5:
             return "%.1f t before the jump, the tank holds %.0f t" % (level + used, self.capacity)
         dm = self.drive_model()
-        if dm is None or not mass or used < self.FOREIGN_MIN_T:
+        # a formula calibrated on these very jumps does not judge them: a bad
+        # start would lock every later jump out (only the Loadout's formula does)
+        if dm is None or dm.calibrated or not mass or used < self.FOREIGN_MIN_T:
             return None
         want = dm.fuel(dist, mass)
         if want and abs(want / used - 1.0) > self.FOREIGN_MISS:
@@ -339,15 +343,32 @@ class FuelState:
         if jumps_since is not None:
             self._drive_seen[self.ship][1] = max(0, int(jumps_since))
 
+    def _drive_jumps(self) -> List[Any]:
+        """This ship's jumps since it got this drive (the last 20 at most)."""
+        k = min(20, (self._drive_seen.get(self.ship) or [None, 0])[1])
+        return self.jumps[-k:] if k else []
+
+    def _formula(self) -> Any:
+        """The drive's fsdmodel.Drive: the Loadout's, or for a drive without
+        engineering the one calibrated on its own jumps (None before two)."""
+        d = self.drive
+        if d is None or not hasattr(d, "calibrate"):
+            return d
+        js = self._drive_jumps()
+        key = (d.signature(), len(js), tuple(js[-1]) if js else None)
+        if self._cal[0] != key:
+            self._cal = (key, d.calibrate(js))
+        return self._cal[1]
+
     def _drive_fit(self) -> Tuple[float, int]:
         """(median miss as a share, n) of the drive's formula on this ship's
         jumps since it got this drive (the last 20 at most) with a mass;
         (0.0, 0) without any."""
         errs = []
-        k = min(20, (self._drive_seen.get(self.ship) or [None, 0])[1])
-        for j in (self.jumps[-k:] if k else []):
+        dm = self._formula()
+        for j in (self._drive_jumps() if dm is not None else []):
             if len(j) > 2 and j[2] and j[1] > 0.5:
-                f = self.drive.fuel(j[0], j[2])
+                f = dm.fuel(j[0], j[2])
                 if f:
                     errs.append(abs(f - j[1]) / j[1])
         errs.sort()
@@ -356,9 +377,10 @@ class FuelState:
     def drive_model(self) -> Any:
         """5.3: the drive's own formula (fsdmodel.Drive) while it prices this
         ship's jumps within DRIVE_TOL, else None (the learnt curve)."""
-        if self.drive is None:
+        dm = self._formula()
+        if dm is None:
             return None
-        return self.drive if self._drive_fit()[0] <= self.DRIVE_TOL else None
+        return dm if self._drive_fit()[0] <= self.DRIVE_TOL else None
 
     def learned(self) -> Dict[str, Any]:
         """What the model stands on, for the panel and the FIS: source
@@ -369,7 +391,8 @@ class FuelState:
             miss, n = self._drive_fit()
             return {"source": "drive", "power": dm.power, "mass": True,
                     "spread_pct": round(100.0 * miss, 1) if n else None, "n": n, "drive": dm.label(),
-                    "drive_class": dm.label(booster=False), "boost_ly": dm.boost}
+                    "drive_class": dm.label(booster=False), "boost_ly": dm.boost,
+                    "calibrated": dm.calibrated}
         f = self._fit_full()
         if f is not None:
             return {"source": "fit", "power": round(f[1], 3), "mass": f[2],
@@ -518,8 +541,9 @@ class FuelState:
                 bits.append("%d at your usual %.0f ly" % (jt, typ))
         lm = self.learned()
         if lm["source"] == "drive":
-            bits.append("drive formula %s, %.1f t a jump at most (checked on %d jumps%s)"
-                        % (lm["drive"], self.drive.max_fuel, lm["n"],
+            bits.append("drive formula %s%s, %.1f t a jump at most (checked on %d jumps%s)"
+                        % (lm["drive"], " from its own jumps" if lm["calibrated"] else "",
+                           self.drive_model().max_fuel, lm["n"],
                            "" if lm["spread_pct"] is None else ", ±%.1f%%" % lm["spread_pct"]))
         elif lm["source"] == "fit":
             bits.append("burn ~%s^%.2f, ±%.1f%% (learned from %d jumps)"

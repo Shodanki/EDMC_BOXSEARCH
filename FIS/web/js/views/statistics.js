@@ -116,7 +116,8 @@ let sub = localStorage.getItem("fis.stat.sub") || "overview";
 
 // 5.3: '7A SCO, booster +10.5 ly' in the FIS language (as app.js fuelModelText)
 function driveText(m) {
-  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "");
+  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "")
+    + (m.calibrated ? ", " + t("from its own jumps") : "");      // no engineering: calibrated
 }
 
 export function mount(r) { root = r; root.classList.add("stat-view"); }

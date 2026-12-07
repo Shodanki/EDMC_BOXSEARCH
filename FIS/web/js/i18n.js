@@ -591,6 +591,7 @@ const DE = /*DE*/{
   "fuel model: the drive's formula ({d}) · from the ship's modules": "Treibstoffmodell: Formel des Antriebs ({d}) · aus den Modulen des Schiffs",
   "(distance × mass)": "(Weite × Masse)",
   "booster +{b} ly": "Booster +{b} ly",
+  "from its own jumps": "aus den eigenen Sprüngen",
   "route minutes": "Routenminuten",
   "scan and sample times": "Scan- und Probenzeiten",
   "fuel model of this ship": "Treibstoffmodell dieses Schiffs",
