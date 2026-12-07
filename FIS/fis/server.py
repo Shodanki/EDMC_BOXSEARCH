@@ -1765,6 +1765,12 @@ class Handler(BaseHTTPRequestHandler):
                            # 4.12: missing or damaged files (relative names only)
                            "files": files.for_browser()})
 
+    def _get_notes(self, qs: Dict[str, Any]) -> None:
+        """5.3 (H1): notes the plugin leaves for a banner - EDMC loses the
+        ship's Loadouts (edmcnote). Read only."""
+        from . import edmcnote
+        return self._json({"loadout": edmcnote.loadout_note(self.app.db)})
+
     def _get_events(self, qs: Dict[str, Any]) -> None:
         """The live event stream (server-sent events)."""
         return self._sse()
@@ -2450,6 +2456,7 @@ _GET_ROUTES = {
     "/api/settings/qr": Handler._get_settings_qr,
     "/api/controls": Handler._get_controls,
     "/api/config": Handler._get_config,
+    "/api/notes": Handler._get_notes,
     "/api/events": Handler._get_events,
     "/api/live": Handler._get_live,
     "/api/system/current": Handler._get_system_current,

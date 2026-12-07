@@ -134,6 +134,21 @@ function filesBanner(f) {
   document.body.prepend(b);
 }
 
+// 5.3 (H1): EDMC loses the ship's Loadouts - the plugin read them from the
+// journal, its overlay is right again; the fix is an EDMC setting. The note
+// goes when EDMC passes a Loadout on again (the plugin clears it).
+function notesBanner(n) {
+  const old = document.getElementById("edmc-banner");
+  const lo = n && n.loadout;
+  if (!lo) { if (old) old.remove(); return; }
+  const b = el("div", { id: "edmc-banner", class: "files-banner", role: "alert" });
+  b.append(el("strong", {}, t("EDMC did not pass on the ship's loadout ({n}x, last: {ship}).", { n: lo.n, ship: lo.ship }) + " "),
+    t("SHBOXSEARCH read it from the journal. Fix in EDMC: Settings > Output - switch off 'Ship Loadout' or set an output folder, then restart EDMC."));
+  if (old) old.replaceWith(b); else document.body.prepend(b);
+}
+const loadNotes = () => getJSON("/api/notes").then(notesBanner).catch(() => {});
+loadNotes();
+
 // home network: show where other devices find the page (never the token)
 getJSON("/api/config").then((c) => {
   if (c) filesBanner(c.files);
@@ -425,6 +440,7 @@ subscribe({
   },
   scan() {
     later("scan", 1200, () => { refresh("system"); refresh("planet"); });
+    later("notes", 3000, loadNotes);          // H1: the plugin's note comes with its database
     if (mounted.has("display")) later("display", 1500, () => display.update(ctx, "data"));
   },
   status(data) {
