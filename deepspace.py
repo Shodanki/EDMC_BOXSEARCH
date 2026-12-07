@@ -180,6 +180,8 @@ class FuelState:
         step, FSD, tank, range), LoadGame (ship), Cargo of the ship (hold)
         and FSDJump (the jump with its mass, the level after). True when a
         jump was learnt. The plugin and the journal replay use the same.
+        A supercharged jump (BoostUsed: FSD injection or a neutron star) is
+        not learnt: it went up to four times as far for the same fuel.
         """
         v = e.get("event")
         if v == "Loadout":
@@ -193,7 +195,7 @@ class FuelState:
             if e.get("FuelUsed") is not None:
                 mass = self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel"))
                 self.suspect = self.foreign_jump(e, mass)          # S3: only the last jump's
-                if not self.suspect:
+                if not self.suspect and not e.get("BoostUsed"):
                     learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"), mass, ts)
             if e.get("FuelLevel") is not None:
                 self.level = float(e["FuelLevel"])

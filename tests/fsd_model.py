@@ -229,7 +229,9 @@ class ForeignJumps(unittest.TestCase):
 
     def test_supercharged_and_small_jumps_are_not_judged(self):
         fs = self._panther()
-        self.assertTrue(fs.feed(jump(160.0, 14.0, 100.0, boost=4)))     # neutron: 4x the range
+        self.assertFalse(fs.feed(jump(160.0, 14.0, 100.0, boost=4)))    # neutron: 4x the range, not learnt
+        self.assertIsNone(fs.suspect)                                    # ... and not called foreign
+        self.assertEqual(fs.level, 100.0)
         self.assertTrue(fs.feed(jump(3.0, 0.15, 99.0)))                  # 0.15 t: too small to judge
         self.assertIsNone(fs.suspect)
 

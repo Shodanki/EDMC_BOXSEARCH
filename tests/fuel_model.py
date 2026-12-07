@@ -131,6 +131,19 @@ class FuelModel(unittest.TestCase):
         self.assertTrue(fs.feed({"event": "FSDJump", "JumpDist": 20.0, "FuelUsed": 1.0, "FuelLevel": 60.0},
                                 ts=2500.0))
 
+    def test_supercharged_jumps_are_not_learnt(self):
+        """FSD injection and neutron jumps go further on the same fuel (the
+        developer's Explorer NX, BoostUsed 3: +466 % against the drive)."""
+        fs = ds.FuelState()
+        fs.feed(loadout(), "Cmdr")
+        for boost in (1, 2, 3, 4):
+            self.assertFalse(fs.feed({"event": "FSDJump", "JumpDist": 80.0, "FuelUsed": burn(20.0, 1921.0),
+                                      "FuelLevel": 50.0, "BoostUsed": boost}))
+        self.assertEqual(fs.learned()["n"], 0)
+        self.assertTrue(fs.feed({"event": "FSDJump", "JumpDist": 20.0, "FuelUsed": burn(20.0, 1921.0),
+                                 "FuelLevel": 50.0, "BoostUsed": 0}))
+        self.assertEqual(fs.level, 50.0)
+
     def test_old_data_without_mass(self):
         """Jumps without a Loadout mass: the curve over the distance, as up to 4.12."""
         jumps = [(d, 0.01 * d ** 2.6) for d in (10.0, 20.0, 30.0, 40.0, 50.0)]

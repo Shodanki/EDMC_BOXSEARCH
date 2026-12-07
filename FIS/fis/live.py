@@ -411,7 +411,8 @@ class LiveTracker:
                 s["fuel"]["main"] = e.get("FuelLevel")
             d, u = e.get("JumpDist"), e.get("FuelUsed")
             cut = self.fuel_since.get(tuple(self._jump_ship or ()))
-            if d and u and not (cut is not None and ts is not None and ts < cut):
+            # a supercharged jump (FSD injection, neutron star) is not the drive's own burn
+            if d and u and not e.get("BoostUsed") and not (cut is not None and ts is not None and ts < cut):
                 s["jumps"].append(_jump_point(s["ship"], float(d), float(u), e.get("FuelLevel")))
                 del s["jumps"][:-60]
                 self._drive_jump()

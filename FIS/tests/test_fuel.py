@@ -112,6 +112,16 @@ class TestFuelMass(unittest.TestCase):
         self.assertAlmostEqual(fs.cost_of(20.0), _burn(20.0, 1857.0 + fs.level + 1200.0),
                                delta=0.01 * _burn(20.0, 3121.0))
 
+    def test_supercharged_jump_not_learnt(self):
+        """FSD injection / neutron star: four times the distance for the same fuel."""
+        lt = self._tracker()
+        e = _jump("14:30:30", 80.0, _burn(20.0, 1921.0), 60.0)
+        e["BoostUsed"] = 4
+        lt.feed(e)
+        s = lt.snapshot()
+        self.assertEqual(len(s["jumps"]), 5)
+        self.assertEqual(s["fuel"]["main"], 60.0)          # the level is still taken
+
     def test_refit_is_another_history(self):
         lt = self._tracker()
         lt.feed(_panther(unladen=1757.0))          # 100 t lighter: another mass step
