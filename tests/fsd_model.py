@@ -9,7 +9,8 @@ The drive's own fuel formula from the Loadout (fsdmodel, 5.3).
 fuel = l * (d_base * mass / optimal mass) ** p, and a guardian FSD booster
 adds B * (fuel / max fuel) ** (1/p) light years - its bonus shrinks with the
 fuel a jump burns. Checked on the developer's journals of 06.12.2026: the
-Panther Mk II's 21 jumps (laden 1,105 t and empty, booster size 5) to 0.0 %.
+Panther Mk II's 21 jumps (laden 1,105 t and empty, booster size 5) to 0.0 %,
+and on 07.12.2026 the size-8 SCO Mk II of two Explorer NX: p 2.5, l 11.07.
 
     python tests/fsd_model.py      (from the plugin folder)
 """
@@ -22,6 +23,7 @@ import deepspace as ds  # noqa: E402
 import fsdmodel as fm  # noqa: E402
 
 SCO7A = "int_hyperdrive_overcharge_size7_class5"
+MK2 = "int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii"
 
 
 def panther(mods=(("FSDOptimalMass", 4650.0), ("MaxFuelPerJump", 14.410001)), booster=True, item=SCO7A):
@@ -73,15 +75,57 @@ class Drive(unittest.TestCase):
         self.assertGreater(no.fuel(23.609, 2989.7), d.fuel(23.609, 2989.7) * 3)
 
     def test_unknown_drives_stay_with_the_curve(self):
-        """No optimal mass (not engineered), the SCO Mk II, other SCO ratings
-        and broken Loadouts give no drive model."""
+        """No optimal mass (not engineered), other sizes of the SCO Mk II,
+        other SCO ratings and broken Loadouts give no drive model."""
         self.assertIsNone(fm.from_loadout(panther(mods=())))
-        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size8_class5_overchargebooster_mkii")))
+        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size7_class5_overchargebooster_mkii")))
+        self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size8_class4_overchargebooster_mkii")))
+        self.assertIsNone(fm.from_loadout(nx(1554.599976, 48.757774, None, False)))
         self.assertIsNone(fm.from_loadout(panther(item="int_hyperdrive_overcharge_size7_class1")))
         for junk in (None, {}, {"Modules": None}, {"Modules": [{"Slot": "FrameShiftDrive"}]},
                      dict(panther(), UnladenMass="x"), dict(panther(), MaxJumpRange=None)):
             self.assertIsNone(fm.from_loadout(junk))
         self.assertIsNone(fm.from_loadout(dict(panther(mods=(("FSDOptimalMass", 4650.0),)), MaxJumpRange=None)))
+
+
+def nx(unladen, max_jump, opt, booster):
+    """An Explorer NX's Loadout with the size-8 SCO Mk II (the developer's of 11.11. and 07.12.2026)."""
+    fsd = {"Slot": "FrameShiftDrive", "Item": MK2}
+    if opt:
+        fsd["Engineering"] = {"Modifiers": [{"Label": "FSDOptimalMass", "Value": opt}]}
+    modules = [fsd] + ([{"Slot": "Slot05_Size5", "Item": "int_guardianfsdbooster_size5"}] if booster else [])
+    return {"event": "Loadout", "Ship": "explorer_nx", "ShipID": 44, "UnladenMass": unladen, "MaxJumpRange": max_jump,
+            "FuelCapacity": {"Main": 176.0, "Reserve": 1.14}, "Modules": modules}
+
+
+# (dist, fuel used, mass before the jump) - journals of 11.11.2026 (no booster) and of the booster ship
+NX_PLAIN = [(42.13, 6.535326, 1778.6), (42.682, 6.699818, 1773.135), (40.186, 5.614503, 1754.915),
+            (32.351, 3.262602, 1754.783)]
+NX_BOOST = [(56.192, 5.204064, 1720.704), (32.223, 1.302108, 1725.83), (38.13, 1.936009, 1705.555),
+            (47.957, 3.281519, 1668.298)]
+
+
+class SCOMk2(unittest.TestCase):
+    """The SCO Mk II has its own constants - not those of size 8 (2.9)."""
+
+    def test_its_own_constants(self):
+        d = fm.from_loadout(nx(1554.599976, 48.757774, 5837.5, False))
+        self.assertEqual((d.power, d.linear, d.mk2, d.sco), (2.5, 0.01107, True, True))
+        self.assertEqual(d.label(), "8A SCO Mk II")
+        self.assertAlmostEqual(d.max_fuel, 6.80, delta=0.01)       # from MaxJumpRange; 6.70 t burnt at most
+
+    def test_jumps_with_and_without_the_booster(self):
+        plain = fm.from_loadout(nx(1554.599976, 48.757774, 5837.5, False))
+        boost = fm.from_loadout(nx(1542.109985, 68.301498, 6864.899902, True))
+        self.assertEqual(boost.label(), "8A SCO Mk II, booster +10.5 ly")
+        for d, jumps in ((plain, NX_PLAIN), (boost, NX_BOOST)):
+            for dist, used, mass in jumps:
+                self.assertAlmostEqual(d.fuel(dist, mass), used, delta=used * 0.005, msg=(dist, mass))
+
+    def test_another_drive_signature(self):
+        sco = fm.from_loadout(panther())
+        mk2 = fm.from_loadout(nx(1542.109985, 68.301498, 6864.899902, True))
+        self.assertNotEqual(sco.signature(), mk2.signature())
 
 
 class InFuelState(unittest.TestCase):

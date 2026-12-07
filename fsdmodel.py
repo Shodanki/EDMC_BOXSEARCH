@@ -24,17 +24,22 @@ and, when changed, the max fuel per jump (MaxFuelPerJump). Without that the
 max fuel is solved from MaxJumpRange, quoted for no cargo and just the fuel
 of that jump.
 
-Checked on the developer's journals of 06.12.2026: exact (0.0 %) for a
+Checked on the developer's journals of 06./07.12.2026: exact (0.0 %) for a
 Panther Mk II with an SCO 7A drive, with and without a size-5 booster (214
 jumps, laden 1,105 t and empty), a Panther with SCO 7A (131), a Type-9
-Military 7A (20) and a Type-7 5A (2). The constants are those measured
+Military 7A (20), a Type-9 6A (9), a Type-7, an Asp and a Diamondback
+Explorer with 5A (24), an Eagle 3C (7). The constants are those measured
 there; the community formula (ED_LRR, fsd_eq.py) has the same form.
 
+The size-8 SCO Mk II (..._overchargebooster_mkii) has its own constants,
+p 2.5 and l 11.07, not those of size 8: checked on 98 jumps of two Explorer
+NX, with and without a size-5 booster, to within 0.3 % (the median 0.0 %).
+
 Not modelled - the learnt curve stays (deepspace.FuelState): drives without
-engineering (no optimal mass in the journal), the SCO Mk II (its booster
-jumps do not fit this form, up to +320 %), SCO drives below A. Booster
-sizes 1-4 are not checked on own jumps; deepspace checks every model
-against the ship's own jumps and drops it beyond 5 %.
+engineering (no optimal mass in the journal), SCO drives below A, other
+sizes of the Mk II. Ratings B, D, E and booster sizes 1-4 are not checked
+on own jumps; deepspace checks every model against the ship's own jumps and
+drops it beyond 5 %.
 
 Standard library only.
 """
@@ -44,29 +49,33 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, Optional
 
-__all__ = ["Drive", "from_loadout", "POWER", "LINEAR", "LINEAR_SCO", "BOOST_LY"]
+__all__ = ["Drive", "from_loadout", "POWER", "LINEAR", "LINEAR_SCO", "POWER_MK2", "LINEAR_MK2", "BOOST_LY"]
 
 # p by the drive's size
 POWER = {2: 2.0, 3: 2.15, 4: 2.3, 5: 2.45, 6: 2.6, 7: 2.75, 8: 2.9}
 # l in kg per t-ly unit (x 0.001 t) by the class digit: 5 = A ... 1 = E
 LINEAR = {5: 12.0, 4: 10.0, 3: 8.0, 2: 10.0, 1: 11.0}
 LINEAR_SCO = {5: 13.0}          # SCO: only A checked
+# the SCO Mk II: its own p (by size) and l (by class) - only 8A checked
+POWER_MK2 = {8: 2.5}
+LINEAR_MK2 = {5: 11.07}
 # light years a guardian FSD booster adds at the drive's max fuel, by size
 BOOST_LY = {1: 4.0, 2: 6.0, 3: 7.75, 4: 9.25, 5: 10.5}
 RATING = {5: "A", 4: "B", 3: "C", 2: "D", 1: "E"}
 
-_FSD = re.compile(r"int_hyperdrive(_overcharge)?_size(\d)_class(\d)$", re.I)
+_FSD = re.compile(r"int_hyperdrive(_overcharge)?_size(\d)_class(\d)(_overchargebooster_mkii)?$", re.I)
 _BOOSTER = re.compile(r"int_guardianfsdbooster_size(\d)", re.I)
 
 
 class Drive:
     """One ship's drive: p, l (t), optimal mass, max fuel per jump, booster ly."""
 
-    def __init__(self, size: int, cls: int, sco: bool, opt: float, max_fuel: float, boost: float) -> None:
-        self.size, self.sco = size, sco
+    def __init__(self, size: int, cls: int, sco: bool, opt: float, max_fuel: float, boost: float,
+                 mk2: bool = False) -> None:
+        self.size, self.sco, self.mk2 = size, sco or mk2, mk2
         self.rating = RATING.get(cls, "?")
-        self.power = POWER[size]
-        self.linear = ((LINEAR_SCO if sco else LINEAR)[cls]) / 1000.0
+        self.power = (POWER_MK2 if mk2 else POWER)[size]
+        self.linear = _linear_table(sco, mk2)[cls] / 1000.0
         self.opt, self.max_fuel, self.boost = float(opt), float(max_fuel), float(boost)
 
     def _per_fuel(self, mass: float) -> float:
@@ -101,12 +110,16 @@ class Drive:
 
     def signature(self) -> tuple:
         """What makes two drives burn alike - a swap or a refit changes it."""
-        return (self.size, self.rating, self.sco, round(self.opt, 1), round(self.max_fuel, 2), self.boost)
+        return (self.size, self.rating, self.sco, self.mk2, round(self.opt, 1), round(self.max_fuel, 2), self.boost)
 
     def label(self, booster: bool = True) -> str:
-        """'7A SCO, booster +10.5 ly' (or '7A SCO') - for the panel and the FIS."""
-        s = "%d%s%s" % (self.size, self.rating, " SCO" if self.sco else "")
+        """'7A SCO, booster +10.5 ly' (or '7A SCO', '8A SCO Mk II') - for the panel and the FIS."""
+        s = "%d%s%s" % (self.size, self.rating, " SCO Mk II" if self.mk2 else " SCO" if self.sco else "")
         return s + (", booster +%.1f ly" % self.boost if self.boost and booster else "")
+
+
+def _linear_table(sco: bool, mk2: bool) -> Dict[int, float]:
+    return LINEAR_MK2 if mk2 else LINEAR_SCO if sco else LINEAR
 
 
 def _modules(e: Any):
@@ -115,7 +128,7 @@ def _modules(e: Any):
 
 
 def _fsd_of(e: Dict[str, Any]):
-    """(size, class digit, sco, engineering modifiers) of the Loadout's drive, or None."""
+    """(size, class digit, sco, mk2, engineering modifiers) of the Loadout's drive, or None."""
     for m in _modules(e):
         if isinstance(m, dict) and m.get("Slot") == "FrameShiftDrive":
             hit = _FSD.match(str(m.get("Item") or ""))
@@ -123,7 +136,7 @@ def _fsd_of(e: Dict[str, Any]):
                 return None
             eng = m.get("Engineering") if isinstance(m.get("Engineering"), dict) else {}
             mods = {x.get("Label"): x.get("Value") for x in eng.get("Modifiers") or [] if isinstance(x, dict)}
-            return int(hit.group(2)), int(hit.group(3)), bool(hit.group(1)), mods
+            return int(hit.group(2)), int(hit.group(3)), bool(hit.group(1)), bool(hit.group(4)), mods
     return None
 
 
@@ -162,15 +175,14 @@ def _from_loadout(e: Any) -> Optional[Drive]:
     fsd = _fsd_of(e) if isinstance(e, dict) else None
     if fsd is None:
         return None
-    size, cls, sco, mods = fsd
-    table = LINEAR_SCO if sco else LINEAR
+    size, cls, sco, mk2, mods = fsd
     boost = _booster_ly(e)
     opt = mods.get("FSDOptimalMass")
-    if size not in POWER or cls not in table or boost is None or not opt:
+    if size not in (POWER_MK2 if mk2 else POWER) or cls not in _linear_table(sco, mk2) or boost is None or not opt:
         return None
     unladen, max_jump = float(e.get("UnladenMass")), float(e.get("MaxJumpRange"))
     given = mods.get("MaxFuelPerJump")
-    d = Drive(size, cls, sco, float(opt), float(given or 1.0), boost)
+    d = Drive(size, cls, sco, float(opt), float(given or 1.0), boost, mk2)
     if not given:
         mf = _max_fuel_from_range(d, unladen, max_jump)
         if mf is None:
