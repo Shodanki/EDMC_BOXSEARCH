@@ -237,6 +237,7 @@ class State:
         self.update_version: Optional[str] = None
         self.files_problem: str = ""        # 4.12: integrity.summary() when files are missing / damaged
         self.journal_gap: str = ""          # 4.12.1: EDMC passes on no journal events (journalgap)
+        self.ship_note: str = ""            # 5.3 (H1): EDMC loses the ship's Loadouts (shipsync)
         self.update_notes: str = ""
         self.last_body_id: Optional[int] = None
         self.last_body_name: str = ""

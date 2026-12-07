@@ -34,6 +34,7 @@ from . import miningstat
 from . import overlay
 from . import overlayscene
 from . import shipstate
+from . import shipsync
 from . import suittemp
 from . import surfacenav
 from .biopredict import COLONY_RANGE_M, surface_distance_m
@@ -72,6 +73,19 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         entry = dict(entry, event="Shutdown")
     ev = entry.get("event")
     _track_commander(cmdr, state)
+    shipsync.journal(ev, entry, state, _resynced_loadout)   # 5.3 (S1): a Loadout EDMC lost
+    _dispatch(ev, entry, cmdr, state)
+
+
+def _resynced_loadout(lo: Dict[str, Any]) -> None:
+    """5.3 (S1): a Loadout EDMC did not pass on, read from the journal by
+    shipsync - fed through the plugin like one EDMC passed on (main thread)."""
+    _dispatch("Loadout", dict(lo), ST.cmdr or "", {})
+
+
+def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
+    """Store the event, then hand it to the one handler for its name
+    (_HANDLERS) and the add-ons. Never raises - errors are logged."""
     try:
         if not _before_ingest(ev, entry, state):
             return
@@ -83,7 +97,7 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         survey._measure_work(ev, entry)
         _supercruise_timing(ev, entry)
         _system_time(ev)
-        _fuel_on_jump(ev, entry)
+        _fuel_on_jump(ev, entry, state)
         wayfinderlive.note_event(ev, entry)     # WAYFINDER: panel selections without a route
         _wayfinder_goal(ev, entry)              # WF3: the goal reached switches WAYFINDER off
         handler = _HANDLERS.get(ev)
@@ -229,9 +243,10 @@ def _system_time(ev: str) -> None:
         ST._sys_enter = time.time()
 
 
-def _fuel_on_jump(ev: str, entry: Dict[str, Any]) -> None:
+def _fuel_on_jump(ev: str, entry: Dict[str, Any], state: Any = None) -> None:
     """Fuel used per jump with the ship's mass (SK2), the level after it,
-    the hold (Cargo), and a warning when low."""
+    the hold (Cargo), and a warning when low. 5.3 (S3): a jump that fits
+    not this ship is not learnt, and shipsync looks for the right one."""
     if ev == "Cargo":
         try:
             ST.fuel.feed(entry)
@@ -240,6 +255,9 @@ def _fuel_on_jump(ev: str, entry: Dict[str, Any]) -> None:
     if ev == "FSDJump" and entry.get("FuelUsed") is not None:
         try:
             ST.fuel.feed(entry, ts=journalscan.event_time(entry))
+            why, ST.fuel.suspect = ST.fuel.suspect, None
+            if why:
+                shipsync.foreign_jump(why, entry, state, _resynced_loadout)
             w = ST.fuel.warning()
             if w:
                 logger.info("fuel | %s", w)

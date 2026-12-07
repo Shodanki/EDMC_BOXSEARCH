@@ -194,7 +194,8 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
     _lbl_files.bind("<Button-1>", lambda e: updater._open_release_page())
     _lbl_files.grid_remove()
 
-    # 4.12.1: only while EDMC passes on no journal events (journalgap)
+    # 4.12.1: only while EDMC passes on no journal events (journalgap); 5.3 (H1):
+    # or while EDMC loses the ship's Loadouts (shipsync)
     _v_gap = tk.StringVar(value="")
     _lbl_gap = tk.Label(_frame, textvariable=_v_gap, anchor=tk.W, justify=tk.LEFT,
                         wraplength=360)
@@ -365,6 +366,14 @@ def _refresh_route_line() -> None:
             _lbl_route.grid_remove()
 
 
+def _edmc_warnings() -> str:
+    """The panel's warning line: EDMC passes on no journal events (4.12.1),
+    EDMC loses the ship's Loadouts (5.3, H1) - "" when neither."""
+    parts = (("JOURNAL: " + ST.journal_gap) if ST.journal_gap else "",
+             ("SHIP: " + ST.ship_note) if ST.ship_note else "")
+    return "\n".join(t for t in parts if t)
+
+
 def _refresh_optional_lines() -> None:
     """The update notice, the queue line (if switched on), and the old
     statistics block, which is gone from the panel - it was 12 lines in a
@@ -383,8 +392,9 @@ def _refresh_optional_lines() -> None:
         (_lbl_files.grid() if ST.files_problem else _lbl_files.grid_remove())
 
     if _v_gap is not None and _lbl_gap is not None:
-        _v_gap.set(("JOURNAL: " + ST.journal_gap) if ST.journal_gap else "")
-        (_lbl_gap.grid() if ST.journal_gap else _lbl_gap.grid_remove())
+        warn = _edmc_warnings()
+        _v_gap.set(warn)
+        (_lbl_gap.grid() if warn else _lbl_gap.grid_remove())
 
     if _lbl_queue is not None:
         (_lbl_queue.grid() if cfg_bool(CFG["panel_queue"], False)

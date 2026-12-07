@@ -95,6 +95,8 @@ jobs:
         run: python tests/realitycheck.py
       - name: EDMC passes on no journal events (warning, missed events stored, track positions)
         run: python tests/journal_gap.py
+      - name: EDMC loses the ship's Loadout (taken from the journal, foreign jumps not learnt, warning)
+        run: python tests/ship_sync.py
       - name: chance of a find (FX3, kept at the first arrival, set against the scans)
         run: python tests/findodds.py
       - name: never looked-up systems asked in EDD's file by id64 (FX4, local)
