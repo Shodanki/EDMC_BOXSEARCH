@@ -197,7 +197,7 @@ def _tab_overlay(r: _Rows) -> None:
     r.check("overlay_info_place", "overlay_info_place", True,
             "places: landing card, system value, ring, boxel, route fuel, carrier")
     r.check("overlay_info_session", "overlay_info_session", True, "session tally after a sale or on docking")
-    r.check("pad_hint", "pad_hint", True, "landing pad: where it lies, once docking is granted")
+    r.check("pad_hint", "pad_hint", True, "landing pad (experimental): where it lies, once docking is granted")
     # 5.3.0 (FL): the task flow - add-on lines and block, off by default
     r.head("Task flow (add-on, off by default)")
     r.check("flow_overlay", "flow_overlay", False, "TASKS block: the steps of this system and the next action")

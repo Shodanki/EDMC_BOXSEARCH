@@ -4,7 +4,9 @@
 # file, You can obtain one at https://mozilla.org/MPL/2.0/.
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
-"""Where the landing pad lies (B3, phase 2): one overlay line on approach.
+"""Where the landing pad lies (B3, phase 2) - EXPERIMENTAL: one overlay line
+on approach. Experimental until it is tried in the game (user 09.12.2026):
+said in the settings, the FIS and the log.
 
 When the game grants docking (``DockingGranted``), the overlay and the
 panel say once where the pad lies - the moment it helps, in the cockpit:
@@ -87,7 +89,7 @@ def journal(ev: str, entry: Dict[str, Any]) -> None:
         text = hint_text(entry)
         if not text:
             return
-        logger.info("pad | %s", text)
+        logger.info("pad (experimental) | %s", text)
         panel._set_status(text)
         ov = getattr(ST, "overlay", None)
         if ov is not None:

@@ -2176,7 +2176,7 @@ const DE = /*DE*/{
   "THE MONEY": "DAS GELD",
   "THE WAY": "DER WEG",
   "TRIP REPORT": "EINSATZBERICHT",
-  "LANDING PAD": "LANDEPLATZ",
+  "LANDING PAD (experimental)": "LANDEPLATZ (experimentell)",
   "{c} o'clock, {d}": "{c} Uhr, {d}",
   "front": "vorn",
   "middle": "Mitte",

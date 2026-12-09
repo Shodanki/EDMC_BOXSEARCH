@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """
-B3, phase 2 - where the granted landing pad lies, once, in the overlay and
+B3, phase 2 (experimental) - where the granted landing pad lies, once, in the overlay and
 the panel: starports by clock and row, carriers by size, side and row;
 outposts and damaged lines stay quiet, and so does the switch when off. A
 docking approach is also played through the EDMC hook (journal_replay).
@@ -111,6 +111,24 @@ with jr.Trouble() as trouble:
 check(not trouble.found, "nothing went wrong on the way %s" % (trouble.found[:3] or ""))
 check("Pad 23 · 11 o'clock, back" in status, "the pad, said through the hook")
 check(sum(1 for n in ST.overlay.notes if "Pad 23" in n[0][0][0]) == 1, "once")
+
+print("marked experimental (user 09.12.2026)")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def read(*parts):
+    with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+check('"landing pad (experimental): ' in read("prefs.py"), "the setting says experimental")
+check('"pad (experimental) | %s"' in read("padhint.py"), "the log line says experimental")
+check("**landing pad (experimental)**" in read("README.md") and "**Experimental:**" in read("README.md"),
+      "the README says experimental")
+check('t("LANDING PAD (experimental)")' in read("FIS", "web", "js", "views", "ship.js")
+      and '"LANDING PAD (experimental)": "LANDEPLATZ (experimentell)"' in read("FIS", "web", "js", "i18n.js"),
+      "the FIS frame says experimental, in English and German")
+check("**LANDING PAD (experimental)**" in read("FIS", "README.md"), "the FIS README says experimental")
 
 print("pad hint: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

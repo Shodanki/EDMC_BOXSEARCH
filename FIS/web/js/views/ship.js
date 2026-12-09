@@ -581,7 +581,8 @@ function padFrame() {
     rows.push(el("div", { class: "c-dim small", text: t("{type} - pad position not known for this station type", { type: P.type || "?" }) }));
   }
   if (W) rows.push(el("div", { class: "c-dim small", text: t("Pad positions from LandingPad by bgol (GPL)") }));
-  return frame(t("LANDING PAD"), P.station || "", rows, { cls: "sh-pad", appear: false });
+  // user 09.12.: an experimental feature until it is tried in the game - said in the title
+  return frame(t("LANDING PAD (experimental)"), P.station || "", rows, { cls: "sh-pad", appear: false });
 }
 
 function target() {

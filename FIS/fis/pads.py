@@ -4,8 +4,9 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """
-B3: the landing pad you were given and where it lies, from the moment
-docking is granted until you are down (or the permission ends).
+B3 (experimental until tried in the game): the landing pad you were given
+and where it lies, from the moment docking is granted until you are down
+(or the permission ends).
 
 ``DockingGranted`` names the pad number, the station type, its name and
 market id. Where the pad lies comes from the plugin's ``landingpad`` folder
