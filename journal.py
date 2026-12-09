@@ -51,6 +51,7 @@ from . import panel
 from . import planning
 from . import routewin
 from . import spherepause
+from . import padhint
 from . import survey
 from . import uithread
 
@@ -108,6 +109,7 @@ def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) 
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
         taskstrip.journal(ev, entry)         # 5.3.0 (FL): the task flow add-on lines / block
         spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
+        padhint.journal(ev, entry)           # B3: where the granted landing pad lies
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
 
