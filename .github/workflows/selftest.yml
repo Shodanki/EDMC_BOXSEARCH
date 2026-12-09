@@ -167,6 +167,8 @@ jobs:
         run: python tests/leave_check.py
       - name: PoC A4 - the habitable zones of the arrival star
         run: python tests/habzone_check.py
+      - name: PoC B1 - genera new in this region, from the commander's own analyses
+        run: python tests/codex_new.py
       - name: the FIS starts from an argument list, no shell (M11)
         run: python tests/fis_launch.py
       - name: only the plugin's own settings in EDMC's config, journal folder its own setting (E-01, 5.2.0)

@@ -2088,6 +2088,22 @@ class SystemDB:
         return self.cx.execute("SELECT * FROM cmdr_systems WHERE fid=? AND sys_id64=?",
                                (fid, id64)).fetchone()
 
+    def logged_genera_rows(self, fid: Optional[str]) -> List[Tuple[int, str]]:
+        """PoC B1: (system id64, genus) of every species this commander
+        analysed - each was logged in the codex of its region."""
+        out: List[Tuple[int, str]] = []
+        for r in self.cx.execute("SELECT sys_id64, bio_species FROM cmdr_bodies WHERE fid=? "
+                                 "AND bio_species IS NOT NULL", (fid,)):
+            try:
+                species = json.loads(r["bio_species"])
+            except ValueError:
+                continue
+            if not isinstance(species, list):
+                continue
+            out.extend((r["sys_id64"], sp.get("genus") or sp.get("species") or "")
+                       for sp in species if isinstance(sp, dict))
+        return out
+
     def codex_species(self, sys_id64: int) -> Dict[int, List[str]]:
         """body id -> the organics its codex entries named (Brain Trees are
         kept per body as signals "codex:<species>")."""
