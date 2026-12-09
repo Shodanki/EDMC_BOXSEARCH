@@ -756,6 +756,23 @@ function materialsFlow() {
 
 // ST14 (5.1.0, user 25.11.): the trip report - a span you pick, on one printable page
 let tripFrom = null, tripTo = null, tripData = null, tripBusy = false;
+// PoC A5: trips from sale to sale, offered as one-click spans
+let tripSpans = null;
+async function loadSpans() {
+  tripSpans = [];
+  try { tripSpans = (await getJSON("/api/trip/spans")).spans || []; } catch (e) { tripSpans = []; }
+  if (root && root.isConnected && sub === "trip") render();
+}
+function spanRow() {
+  if (tripSpans === null) { loadSpans(); return null; }
+  if (!tripSpans.length) return null;
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString();
+  return el("div", { class: "gal-row trip-spans" }, el("span", { class: "c-dim", text: t("Trips from sale to sale:") }),
+    ...tripSpans.slice(0, 6).map(S => el("button", { class: "linkish" + (S.from === tripFrom && S.to === tripTo ? " c-cyan" : ""),
+      text: t("{a} – {b} · {cr}", { a: day(S.start), b: day(S.end), cr: value(S.paid, "cr") }),
+      title: t("{d} days, the sale at the end paid {cr}", { d: fmt(S.days, 1), cr: value(S.paid, "cr") }),
+      onclick: () => { tripFrom = S.from; tripTo = S.to; tripData = null; loadTrip(); render(); } })));
+}
 const isoDay = (d) => d.toISOString().slice(0, 10);
 
 async function loadTrip() {
@@ -818,7 +835,7 @@ function tripReport() {
     tripMap(W.route),
     el("div", { class: "c-dim small", text: t("From the journals: the way from your jumps, the finds from your scans, the money as GAIN / LOSS books it (sales, not data still unsold). The map looks down on the galaxy, north (towards the core) up; green the start, amber the end.") }),
   ];
-  return frame(t("TRIP REPORT"), day(D.first) + " – " + day(D.last), [head, ...body.filter(Boolean)], { cls: "st-card trip-report", appear: false });
+  return frame(t("TRIP REPORT"), day(D.first) + " – " + day(D.last), [spanRow(), head, ...body.filter(Boolean)], { cls: "st-card trip-report", appear: false });
 }
 
 // own-4 (17.11.): how long each system took and on what, against the route's

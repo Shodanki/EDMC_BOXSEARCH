@@ -2133,6 +2133,12 @@ class Handler(BaseHTTPRequestHandler):
         app.archive.refresh()
         return self._json(trip.build(app.archive.events(), start, end, rm.find_region if rm else None))
 
+    def _get_trip_spans(self, qs: Dict[str, Any]) -> None:
+        """PoC A5: trips from sale to sale, newest first, for the trip report's picker."""
+        from . import trip
+        self.app.archive.refresh()
+        return self._json({"spans": trip.sale_spans(self.app.archive.events())})
+
     def _get_statement(self, qs: Dict[str, Any]) -> None:
         """5.0 GV1: GAIN / LOSS as an annual statement - income statement per
         week, month and year, balance sheet, segments, outlook."""
@@ -2485,6 +2491,7 @@ _GET_ROUTES = {
     "/api/statistics": Handler._get_statistics,
     "/api/ledger": Handler._get_ledger,
     "/api/trip": Handler._get_trip,
+    "/api/trip/spans": Handler._get_trip_spans,
     "/api/regions": Handler._get_regions,
     "/api/ledger/statement": Handler._get_statement,
     "/api/trade": Handler._get_trade,
