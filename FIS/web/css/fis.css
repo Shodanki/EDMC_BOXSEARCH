@@ -562,6 +562,22 @@ body.solo #views { padding-top: 30px; }   /* room for the solo control */
 .sh-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; }
 .sh-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sh-cut { width: 100%; max-height: 470px; }
+/* B3: the landing pad - clock face of a starport, deck of a carrier */
+.sh-pad .pad-no { font-size: 3em; line-height: 1.1; color: var(--cyan); }
+.sh-pad .pad-where { color: var(--text); margin-bottom: 4px; }
+.sh-pad svg { width: 100%; max-height: 260px; display: block; margin: 4px 0; }
+.sh-pad .ring { fill: none; stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
+.sh-pad .spoke { stroke: rgba(var(--cyan-rgb), .14); stroke-width: 1; }
+.sh-pad .hour { fill: var(--dim); font-size: 10px; text-anchor: middle; }
+.sh-pad .slot { fill: none; stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; }
+.sh-pad .green { stroke: var(--green); stroke-width: 2; }
+.sh-pad .red { stroke: var(--red); stroke-width: 2; }
+.sh-pad .pad { fill: var(--amber); stroke: var(--amber); }
+.sh-pad .pad-deck .hull { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .35); stroke-width: .4; }
+.sh-pad .pad-deck .p { fill: none; stroke: rgba(var(--cyan-rgb), .45); stroke-width: .4; }
+.sh-pad .pad-deck .p.pad { fill: var(--amber); stroke: var(--amber); }
+.sh-pad .pad-deck .no { fill: var(--dim); font-size: 4px; text-anchor: middle; }
+.sh-pad .pad-deck .no.on { fill: var(--ink); }
 .sh-cut .hull-line { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .45); stroke-width: 1.2; }
 .sh-cut .hull-axis { stroke: rgba(var(--cyan-rgb), .12); stroke-dasharray: 3 5; }
 .sh-cut .mod rect { fill: rgba(var(--green-rgb), .18); stroke: var(--green); stroke-width: 1; }
