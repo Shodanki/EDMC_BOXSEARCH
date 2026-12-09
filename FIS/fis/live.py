@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from . import combat
+from . import pads
 
 
 def star_pos(v: Any) -> Optional[List[float]]:
@@ -158,6 +159,7 @@ def empty_state() -> Dict[str, Any]:
         "status": {},           # Status.json, decoded
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
         "jumping": None,        # StartJump hyperspace until FSDJump
+        "pad": None,            # PoC B3: DockingGranted until down (fis/pads.py)
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
         "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
@@ -334,6 +336,8 @@ class LiveTracker:
             handler = _FEED.get(ev)
             if handler is not None:
                 out = handler(self, s, e, ev, ts)
+            if pads.feed(s, ev, e, ts) and out is None:
+                out = "status"
             out = self._after_event(s, e, ev, ts, out)
         if out:
             self._emit(out, {"event": ev, "ts": ts,

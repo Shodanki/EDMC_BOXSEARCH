@@ -170,7 +170,7 @@ function render() {
   // list, which needs the room (user, 05.11.2026)
   root.append(el("div", { class: "sh-grid" },
     el("div", { class: "sh-col sh-left" }, cutaway(), logistics(), jumponium(), controlsFrame()),
-    el("div", { class: "sh-col sh-right" }, target(), unsold(), report(), hazards(), engineer())));
+    el("div", { class: "sh-col sh-right" }, padFrame(), target(), unsold(), report(), hazards(), engineer())));
 }
 
 // ------------------------------------------------------------ QRH (SG4, 5.2.0)
@@ -519,6 +519,18 @@ function lostData() {
 // What is selected in the game right now: destination (Status.json), FSD
 // target (galaxy map) and the locked ship as far as it is scanned.
 const LEGAL_BAD = new Set(["Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid"]);
+// PoC B3: the landing pad granted, large, until you are down
+function padFrame() {
+  const P = data && data.pad;
+  if (!P) return null;
+  const DEPTH = { front: N_("front"), middle: N_("middle"), back: N_("back") };
+  const CLOCK = (w) => t("{c} o'clock, {d}", { c: w[0], d: t(DEPTH[w[1]] || w[1]) });
+  return frame(t("LANDING PAD"), P.station || "", [
+    el("div", { class: "c-cyan", style: "font-size:3em;line-height:1.1", text: String(P.pad) }),
+    el("div", { class: "c-dim small", text: P.where ? CLOCK(P.where) : t("{type} - where the pad lies is not in the FIS yet.", { type: P.type || "?" }) })],
+    { cls: "sh-pad", appear: false });
+}
+
 function target() {
   const T = data.target || {};
   const rows = [];
