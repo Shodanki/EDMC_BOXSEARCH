@@ -42,6 +42,7 @@ const PROFILE = (() => {
   const q = new URLSearchParams(location.search);
   const sc = Number(q.get("scale"));
   return { obs: q.get("obs") === "1", kiosk: q.get("kiosk") === "1" || q.get("obs") === "1",
+    follow: q.get("follow") === "1",      // PoC B4: the view follows the activity
     scale: sc >= 0.5 && sc <= 3 ? sc : null };
 })();
 if (PROFILE.obs) document.body.classList.add("obs");
@@ -476,3 +477,15 @@ setInterval(() => {
 }, 60000);
 
 show(SOLO || ALIAS[location.hash.slice(1)] || (location.hash || "#tactical").slice(1));
+// PoC B4: ?follow=1 (with obs=1 for a stream) - the view follows what you do:
+// exploring BRIEFING, mining MINING, trading TRADE, a fight SHIP
+if (PROFILE.follow && !SOLO) {
+  const follow = async () => {
+    try {
+      const A = (await getJSON("/api/live")).activity;
+      if (A && A.view && VIEWS[A.view] && A.view !== store.view) show(A.view);
+    } catch (e) { /* the next round */ }
+  };
+  follow();
+  setInterval(follow, 10000);
+}

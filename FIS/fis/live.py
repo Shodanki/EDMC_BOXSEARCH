@@ -25,6 +25,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from . import activity
 from . import combat
 from . import pads
 
@@ -160,6 +161,7 @@ def empty_state() -> Dict[str, Any]:
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
         "jumping": None,        # StartJump hyperspace until FSDJump
         "pad": None,            # PoC B3: DockingGranted until down (fis/pads.py)
+        "activity": None,       # PoC B4: exploration / mining / trade / combat (fis/activity.py)
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
         "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
@@ -234,6 +236,7 @@ class LiveTracker:
         self.poll_s = poll_s
         self._lock = threading.RLock()
         self.state = empty_state()
+        self.activity = activity.Activity()     # PoC B4
         self._file: Optional[str] = None
         self._offset = 0
         self._partial = b""
@@ -338,6 +341,9 @@ class LiveTracker:
                 out = handler(self, s, e, ev, ts)
             if pads.feed(s, ev, e, ts) and out is None:
                 out = "status"
+            if self.activity.feed(ev, e, ts):
+                s["activity"] = self.activity.state(ts or time.time())
+                out = out or "status"
             out = self._after_event(s, e, ev, ts, out)
         if out:
             self._emit(out, {"event": ev, "ts": ts,
