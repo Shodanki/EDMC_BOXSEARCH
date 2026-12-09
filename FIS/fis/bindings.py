@@ -138,3 +138,65 @@ def read(folder: str = BINDINGS_DIR) -> Dict[str, Any]:
         parts.setdefault(part, []).append({"action": action, "label": label, "keys": keys})
     return {"presets": by_part, "files": sorted({os.path.basename(f) for f in files.values() if f}),
             "builtin": sorted(p for p, f in files.items() if not f), "parts": parts}
+
+
+# ------------------------------------------------- PoC B2: conflicts
+# The game reads one key in several places at once only where the contexts
+# overlap: a key bound twice in the galaxy map and in flight is fine, twice
+# in flight is not. The context of an action, by its name (first match wins).
+_CONTEXTS: List[Tuple[str, str]] = [
+    (r"^(ExplorationFSS|FSS)", "fss"),
+    (r"^ExplorationSAA|^SAA", "dss"),
+    (r"^(Galaxy|CamPitch|CamYaw|CamTranslate|CamZoom|CamTranslateZ)", "map"),
+    (r"^(UI_|CycleNextPanel|CyclePreviousPanel|FocusLeftPanel|FocusRightPanel|FocusCommsPanel|"
+     r"FocusRadarPanel|QuickCommsPanel)", "ui"),
+    (r"^Humanoid", "foot"),
+    (r"Buggy|^BuggyRoll|^Steering|^IncreaseSpeedButtonMax|^DecreaseSpeedButtonMax|^AutoBreak", "srv"),
+    (r"^(MultiCrew|OrderAggressive|OrderDefensive|OrderFocus|OrderFollow|OrderHold|OrderRequestDock)", "crew"),
+    (r"^(Store|FreeCam|Vanity|ToggleFreeCam|PhotoCamera|MoveFreeCam|ToggleReverseThrottleInputFreeCam)", "camera"),
+    (r"^(HeadLook|Headlook)", "headlook"),
+]
+_CTX_RE = [(re.compile(p), c) for p, c in _CONTEXTS]
+
+
+def context_of(action: str) -> str:
+    """The game context an action belongs to ('ship' when nothing else fits)."""
+    for rx, c in _CTX_RE:
+        if rx.search(action):
+            return c
+    return "ship"
+
+
+def conflicts(root: Optional[ET.Element]) -> List[Dict[str, Any]]:
+    """[{"keys", "context", "actions"}]: one key combination bound to two or
+    more actions of the same context. Axes are left out (they share sticks
+    by design), so is the hold-to-modify device of a combination."""
+    if root is None:
+        return []
+    by: Dict[Tuple[str, str], List[str]] = {}
+    for node in root:
+        if node.find("Primary") is None and node.find("Secondary") is None:
+            continue                     # axes and plain settings
+        for slot in ("Primary", "Secondary"):
+            k = key_text(node.find(slot))
+            if k:
+                lst = by.setdefault((context_of(node.tag), k), [])
+                if node.tag not in lst:
+                    lst.append(node.tag)
+    out = [{"keys": k, "context": c, "actions": sorted(a)} for (c, k), a in by.items() if len(a) > 1]
+    out.sort(key=lambda x: (x["context"], x["keys"]))
+    return out
+
+
+def read_with_conflicts(folder: str = BINDINGS_DIR) -> Dict[str, Any]:
+    """read(), plus the conflicts of every custom preset in use."""
+    res = read(folder)
+    if "error" in res:
+        return res
+    found: List[Dict[str, Any]] = []
+    for preset in dict.fromkeys(res["presets"].values()):
+        f = preset_file(preset, folder)
+        for c in conflicts(_parse(f) if f else None):
+            found.append(dict(c, preset=preset))
+    res["conflicts"] = found
+    return res

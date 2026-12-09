@@ -1715,7 +1715,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"enabled": False}
         from . import bindings
         st = (self.app.live_state() or {}).get("status") or {}
-        return dict(bindings.read(), enabled=True, fire_group=st.get("fire_group"))
+        return dict(bindings.read_with_conflicts(), enabled=True, fire_group=st.get("fire_group"))
 
     def _api(self, path: str, qs: Dict[str, Any]) -> None:
         """One GET of the JSON API: a fixed path from _GET_ROUTES, a system or a body."""

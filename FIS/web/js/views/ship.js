@@ -107,6 +107,11 @@ function controlsFrame() {
         el("span", { class: "k", text: ACTION[a.action] ? t(ACTION[a.action]) : a.label }),
         el("span", { class: "v", text: a.keys.length ? a.keys.join(" · ") : t("not bound") })))));
   }
+  // PoC B2: one key, two actions in the same context
+  if (c.conflicts && c.conflicts.length) rows.push(el("details", { class: "sh-ctl" },
+    el("summary", { class: "c-amber", text: t("{n} key conflicts", { n: c.conflicts.length }) }),
+    ...c.conflicts.map(k => el("div", { class: "kv" }, el("span", { class: "k c-amber", text: k.keys }),
+      el("span", { class: "v", text: k.actions.join(" · ") + " (" + k.context + ")" })))));
   if (c.builtin && c.builtin.length) rows.push(el("div", { class: "c-dim small", text: t("Preset {p} comes with the game - its bindings are in the game folder, which the FIS does not read.", { p: c.builtin.join(", ") }) }));
   rows.push(el("div", { class: "c-dim small", text: t("From {f} - read only. What is in a fire group is in no game file the FIS reads.", { f: (c.files || []).join(", ") || "-" }) }));
   return frame(t("CONTROLS"), fg, rows, { appear: false });
