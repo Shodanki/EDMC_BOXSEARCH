@@ -60,8 +60,11 @@ CMDR = None                      # "no ship": the commander's own
 class _Ledger:
     """The replay: books every money event to a ship or the commander."""
 
-    def __init__(self, since: Optional[float]) -> None:
+    def __init__(self, since: Optional[float], items: bool = False) -> None:
         self.since = since
+        # DAILY P&L: every booking as an item, only when asked for (memory)
+        self.items: Optional[List[Dict[str, Any]]] = [] if items else None
+        self.balance_ts: Optional[float] = None
         self.ship: Optional[int] = None
         self.ships: Dict[int, Dict[str, Any]] = {}
         self.cmdr = _account()
@@ -84,7 +87,8 @@ class _Ledger:
         self.ship_costs: Dict[Tuple[Optional[float], int, str], Dict[str, float]] = {}
 
     # ---------------------------------------------------------------- booking
-    def book(self, ts: Optional[float], kind: str, key: str, cr: float, ship: Any = "current") -> None:
+    def book(self, ts: Optional[float], kind: str, key: str, cr: float, ship: Any = "current",
+             text: str = "") -> None:
         """One amount: cash flow (always, for the balance check) and, inside
         the period, the sums of the ship or the commander."""
         cr = float(cr or 0)
@@ -94,6 +98,7 @@ class _Ledger:
         if ts is None or (self.since is not None and ts < self.since) or not cr:
             return
         sid = self.ship if ship == "current" else ship
+        self._item(ts, kind, key, cr, sid, text)
         if kind == COSTS and sid is not None and key != "cogs":
             self._ship_cost(ts, sid, key, cr)
         acc = self.cmdr if sid is None else self._ship(sid)["acc"]
@@ -105,6 +110,22 @@ class _Ledger:
             y, w, _d = datetime.fromtimestamp(ts, timezone.utc).isocalendar()
             wk = self.weeks.setdefault("%d-W%02d" % (y, w), {INCOME: 0.0, COSTS: 0.0})
             wk[kind] += cr
+
+    def _item(self, ts: float, side: str, key: str, cr: float, ship: Optional[int], text: str) -> None:
+        """DAILY P&L: one booking as an item (cr >= 0, the side gives the
+        direction; a negative investment is a sale)."""
+        if self.items is None:
+            return
+        sold = side == INVEST and cr < 0
+        amount = round(abs(cr)) if (cr > 0 or sold) else 0
+        if not amount:
+            return
+        item: Dict[str, Any] = {"ts": ts, "day": datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d"),
+                                "side": side, "key": key, "cr": amount, "ship": ship, "session": self.session,
+                                "text": text or key}
+        if sold:
+            item["sold"] = True
+        self.items.append(item)
 
     def _period(self, ts: float, kind: str, key: str, cr: float) -> None:
         d = datetime.fromtimestamp(ts, timezone.utc)
@@ -119,9 +140,14 @@ class _Ledger:
         acc = self.ship_costs.setdefault((self.session, sid, "%d-W%02d" % (y, w)), {})
         acc[key] = acc.get(key, 0.0) + cr
 
-    def cash(self, cr: float) -> None:
-        """Money that moves without gain or loss (goods bought, carrier transfers)."""
+    def cash(self, cr: float, ts: Optional[float] = None, side: Optional[str] = None, key: str = "",
+             text: str = "") -> None:
+        """Money that moves without gain or loss (goods bought, carrier
+        transfers). With a ``side`` it is also an item (DAILY P&L), inside
+        the period."""
         self.flow += float(cr or 0)
+        if side and ts is not None and (self.since is None or ts >= self.since):
+            self._item(ts, side, key, abs(float(cr or 0)), None if side.startswith("carrier") else self.ship, text)
 
     def known_balance(self, ts: Optional[float], bal: Any) -> None:
         """A balance the game states: what the booked events do not explain
@@ -137,14 +163,23 @@ class _Ledger:
             if abs(rest) >= 1:
                 self.flow = 0.0
                 if rest > 0:
-                    self.book(ts, INCOME, "from_balance", rest, CMDR)
+                    self.book(ts, INCOME, "from_balance", rest, CMDR, "balance")
                     self._rest(ts, "plus", rest)
                     if ts is not None:
                         self.rises.append((ts, rest))
                 else:
-                    self.book(ts, COSTS, "from_balance", -rest, CMDR)
+                    self.book(ts, COSTS, "from_balance", -rest, CMDR, "balance")
                     self._rest(ts, "minus", -rest)
+                self._since(ts)
         self.balance, self.flow = bal, 0.0
+        self.balance_ts = ts if ts is not None else self.balance_ts
+
+    def _since(self, ts: Optional[float]) -> None:
+        """The rest item names the span it covers: since the last known balance."""
+        if self.items and ts is not None and self.balance_ts is not None:
+            last = self.items[-1]
+            if last["key"] == "from_balance" and last["ts"] == ts and "since" not in last:
+                last["since"] = self.balance_ts
 
     def _rest(self, ts: Optional[float], sign: str, cr: float) -> None:
         if ts is not None and (self.since is None or ts >= self.since):
@@ -245,21 +280,22 @@ def _market_sell(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     sale, paid = _num(e, "TotalSale"), _num(e, "AvgPricePaid") * _num(e, "Count")
     if paid and _tritium(e):
         # GV1: bought tritium was booked as material - its sale is all income
-        L.book(ts, INCOME, "trade", sale)
+        L.book(ts, INCOME, "trade", sale, text=_goods(e))
     elif paid:
         # GV2 trade gross (cost of sales method): the full sale is revenue,
         # what was paid for these goods their cost - booked now, at the sale;
         # the money went out with MarketBuy, so the cash flow is the sale alone
         L.cash(paid)
-        L.book(ts, INCOME, "trade", sale)
-        L.book(ts, COSTS, "cogs", paid)
+        L.book(ts, INCOME, "trade", sale, text=_goods(e))
+        L.book(ts, COSTS, "cogs", paid, text=_goods(e))
     else:
-        L.book(ts, INCOME, "mining", sale)
+        L.book(ts, INCOME, "mining", sale, text=_goods(e))
 
 
 def _bank(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     dep, wd = _num(e, "Deposit"), _num(e, "Withdraw")
-    L.cash(wd - dep)
+    L.cash(-dep, ts, "carrier_out", "carrier_transfer", "carrier")
+    L.cash(wd, ts, "carrier_in", "carrier_transfer", "carrier")
     if ts is not None and (L.since is None or ts >= L.since):
         L.carrier["deposit"] += dep
         L.carrier["withdraw"] += wd
@@ -277,17 +313,31 @@ def _bio(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     L.book(ts, INCOME, "exobiology", sum(_num(b, "Value") + _num(b, "Bonus") for b in e.get("BioData") or []))
 
 
-def _simple(kind: str, key: str, fields: Tuple[str, ...], ship: Any = "current"
+def _simple(kind: str, key: str, fields: Tuple[str, ...], ship: Any = "current",
+            text: Optional[Callable[[Dict[str, Any]], str]] = None
             ) -> Callable[[_Ledger, Dict[str, Any], Optional[float]], None]:
-    """A handler that books one amount field."""
+    """A handler that books one amount field (``text`` names it in the item)."""
     def h(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
-        L.book(ts, kind, key, _num(e, *fields), ship)
+        L.book(ts, kind, key, _num(e, *fields), ship, text(e) if text else "")
     return h
 
 
+def _goods(e: Dict[str, Any]) -> str:
+    """Count and name of the goods of a market event."""
+    name = str(e.get("Type_Localised") or e.get("Type") or "")
+    count = int(_num(e, "Count"))
+    return ("%d %s" % (count, name[:1].upper() + name[1:])).strip() if count else name
+
+
+def _systems(e: Dict[str, Any]) -> str:
+    n = len(e.get("Discovered") or [])
+    return "%d systems" % n if n else "exploration"
+
+
 def _mission(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
-    L.book(ts, INCOME, "missions", _num(e, "Reward"))
-    L.book(ts, COSTS, "other", _num(e, "Donated"))
+    name = str(e.get("LocalisedName") or e.get("Name") or "")
+    L.book(ts, INCOME, "missions", _num(e, "Reward"), text=name)
+    L.book(ts, COSTS, "other", _num(e, "Donated"), text=name)
 
 
 def _tritium(e: Dict[str, Any]) -> bool:
@@ -297,9 +347,9 @@ def _tritium(e: Dict[str, Any]) -> bool:
 def _buy_goods(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     # GV1: tritium is the carrier's fuel - material used up, not goods to sell
     if _tritium(e):
-        L.book(ts, COSTS, "tritium", _num(e, "TotalCost"), CMDR)
+        L.book(ts, COSTS, "tritium", _num(e, "TotalCost"), CMDR, _goods(e))
     else:
-        L.cash(-_num(e, "TotalCost"))
+        L.cash(-_num(e, "TotalCost"), ts, "cash_out", "trade_buy", _goods(e))
 
 
 HANDLERS: Dict[str, Callable[[_Ledger, Dict[str, Any], Optional[float]], None]] = {
@@ -331,7 +381,7 @@ HANDLERS: Dict[str, Callable[[_Ledger, Dict[str, Any], Optional[float]], None]] 
     "CrewHire": _simple(COSTS, "crew", ("Cost",), CMDR),
     "BuyExplorationData": _simple(COSTS, "other", ("Cost",)),
     "BuyTradeData": _simple(COSTS, "other", ("Cost",)),
-    "MultiSellExplorationData": _simple(INCOME, "exploration", ("TotalEarnings",)),
+    "MultiSellExplorationData": _simple(INCOME, "exploration", ("TotalEarnings",), text=_systems),
     "SellExplorationData": _simple(INCOME, "exploration", ("TotalEarnings",)),
     "SellOrganicData": _bio,
     "RedeemVoucher": _voucher,
@@ -347,13 +397,14 @@ EVENTS = tuple(HANDLERS)
 
 
 def build_ledger(events: Iterable[Dict[str, Any]], days: Optional[float] = None,
-                 now: Optional[float] = None, balance_now: Any = None) -> Dict[str, Any]:
+                 now: Optional[float] = None, balance_now: Any = None, items: bool = False) -> Dict[str, Any]:
     """GAIN / LOSS of the commander whose events these are, over the last
     ``days`` (None: all). ``balance_now`` (Status.json) closes the last
-    stretch of the balance check."""
+    stretch of the balance check. ``items`` (DAILY P&L) adds every booking
+    as an item under "items"."""
     now = time.time() if now is None else now
     since = now - days * 86400 if days else None
-    L = _Ledger(since)
+    L = _Ledger(since, items)
     first = last = None
     for e in events:
         h = HANDLERS.get(e.get("event"))
@@ -365,7 +416,10 @@ def build_ledger(events: Iterable[Dict[str, Any]], days: Optional[float] = None,
         h(L, e, ts)
     if balance_now is not None:
         L.known_balance(now, balance_now)
-    return _result(L, since, first, last)
+    res = _result(L, since, first, last)
+    if L.items is not None:
+        res["items"] = L.items
+    return res
 
 
 def unexplained_income(events: Iterable[Dict[str, Any]]) -> List[Tuple[float, float]]:
