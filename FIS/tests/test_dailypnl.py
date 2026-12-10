@@ -4,12 +4,13 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """5.4 DAILY P&L: the carrier's upkeep per day - Frontier first, then the week's balance drift (PL2),
-then the overall estimate, else unknown; it ends at a pending decommission's ScrapTime."""
+then the overall estimate, else unknown; it ends at a pending decommission's ScrapTime. And the books of
+a day, a month (a calendar of days, a bridge to the income statement) and a year."""
 
 import unittest
 from datetime import datetime, timezone
 
-from fis import dailypnl
+from fis import dailypnl, ledger, statement
 
 
 def ts(s):
@@ -64,6 +65,214 @@ class CarrierDaily(unittest.TestCase):
     def test_day_key_utc(self):
         self.assertEqual(dailypnl.day_key(ts("2026-12-05T23:59:59")), "2026-12-05")
         self.assertEqual(dailypnl.day_key(ts("2026-12-06T00:00:00")), "2026-12-06")
+
+
+def jev(when, name, **kw):
+    return dict({"timestamp": when + "Z", "event": name}, **kw)
+
+
+DAY5 = [
+    jev("2026-12-05T08:00:00", "LoadGame", ShipID=1, Ship="mandalay", Credits=10_000_000),
+    jev("2026-12-05T09:00:00", "MarketBuy", Type="gold", Count=100, TotalCost=1_000_000),
+    jev("2026-12-05T09:10:00", "RepairAll", Cost=50_000),
+    jev("2026-12-05T09:12:00", "RefuelAll", Cost=20_000),
+    jev("2026-12-05T09:30:00", "MarketSell", Type="gold", Count=100, TotalSale=1_300_000, AvgPricePaid=10_000),
+    jev("2026-12-05T09:40:00", "SellOrganicData", BioData=[{"Value": 2_000_000, "Bonus": 0}]),
+    jev("2026-12-05T10:10:00", "ModuleBuy", BuyPrice=500_000, SellPrice=0, ShipID=1),
+    jev("2026-12-05T10:20:00", "CarrierBankTransfer", Deposit=5_000_000),
+]
+CARR5 = {"2026-12-05": {"cr": 669_000, "source": "frontier"}}
+
+
+def books(events, now=NOW):
+    led = ledger.build_ledger(events, now=now, items=True)
+    return led, led["items"], dailypnl.activity_by_day(events), statement.main_segments(events)
+
+
+class DayTest(unittest.TestCase):
+    def test_day_lists_and_net(self):
+        _led, its, secs, mains = books(DAY5)
+        d = dailypnl.day(its, "2026-12-05", CARR5, secs, mains)
+        self.assertEqual(sorted(i["key"] for i in d["income"]), ["exobiology", "trade"])
+        self.assertEqual([i["key"] for i in d["costs"]],
+                         ["trade_buy", "repairs", "fuel", "carrier_upkeep"])
+        self.assertNotIn("cogs", [i["key"] for i in d["costs"]])
+        self.assertEqual(d["income_sum"], 3_300_000)
+        self.assertEqual(d["costs_sum"], 1_000_000 + 50_000 + 20_000 + 669_000)
+        self.assertEqual(d["net"], d["income_sum"] - d["costs_sum"])
+        self.assertEqual([i["key"] for i in d["invest"]], ["modules"])
+        self.assertEqual([i["key"] for i in d["carrier_moves"]], ["carrier_transfer"])
+        up = d["costs"][-1]
+        self.assertTrue(up["est"] is True and up["cr"] == 669_000 and up["side"] == "costs")
+        self.assertTrue(d["flown"])
+        self.assertGreater(d["active_s"], 0)
+
+    def test_day_without_flying_has_carrier_only(self):
+        d = dailypnl.day([], "2026-12-05", CARR5, {}, {})
+        self.assertFalse(d["flown"])
+        self.assertEqual([i["key"] for i in d["costs"]], ["carrier_upkeep"])
+        self.assertEqual(d["net"], -669_000)
+        self.assertEqual(d["income"], [])
+
+    def test_unknown_carrier_cost_shows_but_does_not_sum(self):
+        d = dailypnl.day([], "2026-12-05", {"2026-12-05": {"cr": None, "source": "unknown"}}, {}, {})
+        self.assertEqual(len(d["costs"]), 1)
+        self.assertIsNone(d["costs"][0]["cr"])
+        self.assertEqual((d["costs_sum"], d["net"]), (0, 0))
+
+    def test_empty_day(self):
+        d = dailypnl.day([], "2030-01-01", {}, {}, {})
+        self.assertEqual((d["income"], d["costs"], d["invest"], d["carrier_moves"], d["activities"]),
+                         ([], [], [], [], []))
+        self.assertEqual((d["income_sum"], d["costs_sum"], d["net"], d["active_s"]), (0, 0, 0, 0))
+        self.assertFalse(d["flown"])
+
+    def test_balance_rest_last_in_its_list(self):
+        evs = [jev("2026-12-05T08:00:00", "LoadGame", ShipID=1, Credits=1_000),
+               jev("2026-12-05T09:00:00", "CarrierBankTransfer", PlayerBalance=9_000),
+               jev("2026-12-05T10:00:00", "SellOrganicData", BioData=[{"Value": 100, "Bonus": 0}])]
+        _led, its, secs, mains = books(evs)
+        d = dailypnl.day(its, "2026-12-05", {}, secs, mains)
+        self.assertEqual([i["key"] for i in d["income"]], ["exobiology", "from_balance"])
+
+    def test_trade_activity_columns(self):
+        _led, its, secs, mains = books(DAY5)
+        d = dailypnl.day(its, "2026-12-05", CARR5, secs, mains)
+        rows = {r["seg"]: r for r in d["activities"]}
+        t = rows["trade"]
+        self.assertEqual((t["buy"], t["sell"]), (1_000_000, 1_300_000))
+        self.assertGreater(t["fuel"], 0)
+        self.assertGreater(t["repairs"], 0)
+        self.assertEqual(t["income"], 1_300_000)
+        self.assertEqual(t["costs"], 1_000_000 + 20_000 + 50_000)      # cost of sales plus the allocated costs
+        self.assertEqual(t["net"], t["income"] - t["costs"])
+        self.assertEqual(rows["carrier"]["costs"], 669_000)
+        self.assertEqual(rows["exobiology"]["income"], 2_000_000)
+        self.assertIsNone(t["per_hour"])                               # under half an hour of time
+
+    def test_per_hour_over_half_an_hour(self):
+        evs = [jev("2026-12-05T08:00:00", "LoadGame", ShipID=1)]
+        evs += [jev("2026-12-05T08:%02d:00" % m, "FSDJump") for m in range(0, 50, 10)]
+        evs.append(jev("2026-12-05T08:50:00", "SellExplorationData", TotalEarnings=1_000_000))
+        _led, its, secs, mains = books(evs)
+        d = dailypnl.day(its, "2026-12-05", {}, secs, mains)
+        r = [r for r in d["activities"] if r["seg"] == "exploration"][0]
+        self.assertEqual(r["seconds"], 3000)
+        self.assertEqual(r["per_hour"], 1_200_000)
+
+
+class MidnightTest(unittest.TestCase):
+    def test_midnight_split(self):
+        evs = [jev("2026-12-05T23:50:00", "MarketBuy", Type="gold", Count=10, TotalCost=1_000),
+               jev("2026-12-06T00:10:00", "RepairAll", Cost=10)]
+        out = dailypnl.activity_by_day(evs, gap=1800)
+        self.assertEqual(out, {"2026-12-05": {"trade": 600.0}, "2026-12-06": {"trade": 600.0}})
+
+    def test_one_second_before_and_at_midnight_are_two_days(self):
+        evs = [jev("2026-12-05T23:59:59", "FSDJump"), jev("2026-12-06T00:00:00", "FSDJump"),
+               jev("2026-12-06T00:00:30", "FSDJump")]
+        out = dailypnl.activity_by_day(evs)
+        self.assertEqual(out["2026-12-05"]["exploration"], 1.0)
+        self.assertEqual(out["2026-12-06"]["exploration"], 30.0)
+
+
+def _sale_events(day, count=100, paid=10_000, total=1_300_000, hour=9):
+    return [jev("2026-%s" % day + "T%02d:00:00" % hour, "MarketSell", Type="gold", Count=count,
+                TotalSale=total, AvgPricePaid=paid)]
+
+
+# a buy in November, its sale in December, a December buy lost with the ship
+BRIDGE = ([jev("2026-11-20T08:00:00", "LoadGame", ShipID=1, Ship="mandalay", Credits=10_000_000),
+           jev("2026-11-25T09:00:00", "MarketBuy", Type="gold", Count=100, TotalCost=1_000_000)]
+          + _sale_events("12-02")
+          + [jev("2026-12-03T09:00:00", "RepairAll", Cost=30_000),
+             jev("2026-12-10T09:00:00", "MarketBuy", Type="gold", Count=50, TotalCost=500_000),
+             jev("2026-12-10T09:30:00", "Died"),
+             jev("2026-12-10T09:40:00", "Resurrect", Option="rebuy", Cost=100_000),
+             jev("2026-12-11T09:00:00", "NpcCrewPaidWage", Amount=7_000)])
+NOW2 = ts("2026-12-20T12:00:00")
+
+
+class MonthTest(unittest.TestCase):
+    def month(self, events, label, carrier=None, statement_carrier=None):
+        _led, its, secs, mains = books(events, NOW2)
+        return dailypnl.month(its, label, carrier or {}, secs, mains, statement_carrier)
+
+    def test_month_is_sum_of_days(self):
+        carr = {"2026-12-%02d" % d: {"cr": 100_000, "source": "estimate"} for d in range(1, 21)}
+        m = self.month(BRIDGE, "2026-12", carr)
+        self.assertEqual(m["days_in_month"], 31)
+        self.assertEqual(len(m["days"]), 31)
+        for k in ("income_sum", "costs_sum", "net"):
+            self.assertEqual(m[k], sum(d[k] for d in m["days"]))
+        self.assertEqual(m["net"], m["income_sum"] - m["costs_sum"])
+        self.assertEqual(m["flown_days"], sum(1 for d in m["days"] if d["flown"]))
+        self.assertEqual(m["flown_days"], 4)
+        self.assertEqual(m["days"][0]["label"], "2026-12-01")
+        carrier_only = [d for d in m["days"] if d["carrier_only"]]
+        self.assertTrue(carrier_only and all(d["level"] == -1 for d in carrier_only))
+
+    def test_levels(self):
+        evs = [jev("2026-12-01T08:00:00", "LoadGame", ShipID=1)]
+        for day, cr in ((1, 1_000_000), (2, 1_000_000), (3, 1_000_000), (4, 100_000), (5, 5_000_000)):
+            evs.append(jev("2026-12-%02dT09:00:00" % day, "SellExplorationData", TotalEarnings=cr))
+        evs.append(jev("2026-12-06T09:00:00", "Repair", Cost=3_000_000))
+        m = self.month(evs, "2026-12")
+        lv = {d["label"][-2:]: d["level"] for d in m["days"] if d["flown"]}
+        self.assertEqual(lv, {"01": 2, "02": 2, "03": 2, "04": 1, "05": 3, "06": -3})
+        self.assertEqual(self.month(evs, "2026-12")["days"][10]["level"], 0)
+
+    def test_bridge_to_statement(self):
+        led, _its, _s, _m = books(BRIDGE, NOW2)
+        for lab, goods, cos in (("2026-11", 1_000_000, 0), ("2026-12", 500_000, 1_000_000)):
+            m = self.month(BRIDGE, lab)
+            entry = {e["label"]: e for e in led["periods"]["month"]}.get(lab) or {"label": lab}
+            result = statement.statement(entry)["result"]
+            b = m["bridge"]
+            self.assertEqual((b["goods_bought"], b["cost_of_sales"], b["carrier_vs_statement"]), (goods, cos, 0))
+            self.assertEqual(m["net"] + b["goods_bought"] - b["cost_of_sales"] + b["carrier_vs_statement"], result)
+
+    def test_bridge_with_carrier_and_statement_estimate(self):
+        carr = {"2026-12-01": {"cr": 100, "source": "pl2"}, "2026-12-02": {"cr": None, "source": "unknown"},
+                "2026-12-03": {"cr": 250, "source": "pl2"}}
+        led, _its, _s, _m = books(BRIDGE, NOW2)
+        entry = {e["label"]: e for e in led["periods"]["month"]}["2026-12"]
+        up = {"cost": 400}
+        result = statement.statement(entry, up)["result"]
+        m = self.month(BRIDGE, "2026-12", carr, statement_carrier=400)
+        b = m["bridge"]
+        self.assertEqual(b["carrier_vs_statement"], 350 - 400)
+        self.assertEqual(m["net"] + b["goods_bought"] - b["cost_of_sales"] + b["carrier_vs_statement"], result)
+
+    def test_invest_separate_and_month_activities(self):
+        m = self.month(DAY5, "2026-12")
+        self.assertEqual(m["invest_sum"], 500_000)
+        self.assertEqual(m["income_sum"], 3_300_000)
+        self.assertIn("trade", [r["seg"] for r in m["activities"]])
+
+
+class YearTest(unittest.TestCase):
+    def test_year_best_worst(self):
+        evs = [jev("2026-11-20T08:00:00", "LoadGame", ShipID=1),
+               jev("2026-11-21T09:00:00", "SellExplorationData", TotalEarnings=2_000_000),
+               jev("2026-11-22T09:00:00", "RepairAll", Cost=400_000),
+               jev("2026-12-02T09:00:00", "SellExplorationData", TotalEarnings=9_000_000),
+               jev("2026-12-03T09:00:00", "SellExplorationData", TotalEarnings=1_000_000)]
+        _led, its, secs, mains = books(evs, NOW2)
+        y = dailypnl.year(its, "2026", {}, secs, mains)
+        self.assertEqual([m["label"] for m in y["months"]], ["2026-11", "2026-12"])
+        nov, dec = y["months"]
+        self.assertEqual((nov["best"]["label"], nov["best"]["net"]), ("2026-11-21", 2_000_000))
+        self.assertEqual((nov["worst"]["label"], nov["worst"]["net"]), ("2026-11-22", -400_000))
+        self.assertEqual((dec["best"]["label"], dec["worst"]["label"]), ("2026-12-02", "2026-12-03"))
+        self.assertEqual(nov["flown_days"], 2)
+        self.assertEqual(y["net"], sum(m["net"] for m in y["months"]))
+        self.assertEqual(y["income_sum"], 12_000_000)
+        self.assertEqual(y["flown_days"], 4)
+
+    def test_year_without_data(self):
+        y = dailypnl.year([], "2026", {})
+        self.assertEqual((y["months"], y["net"]), ([], 0))
 
 
 if __name__ == "__main__":

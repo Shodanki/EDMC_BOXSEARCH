@@ -19,13 +19,14 @@ The upkeep runs until the ScrapTime of a pending decommission.
 
 from __future__ import annotations
 
+import calendar
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .fleet import upkeep_between, weekly_cost
 from .live import parse_ts
-from .statement import _label, bounds, decommission
+from .statement import (GAP_S, SEGMENTS, UNALLOCATED, _label, _timed_spans, bounds, decommission)
 
 DAY_S = 86400
 
@@ -113,3 +114,272 @@ def carrier_daily(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, 
         out[day_key(day)] = {"cr": cr, "source": src}
         day = (datetime.fromtimestamp(day, timezone.utc) + timedelta(days=1)).timestamp()
     return out
+
+
+# ------------------------------------------------------------------ activity time per day
+def activity_by_day(events: Iterable[Dict[str, Any]], gap: float = GAP_S) -> Dict[str, Dict[str, float]]:
+    """Seconds per activity and UTC day: {"YYYY-MM-DD": {segment: seconds}}.
+    A stretch over midnight is split at 00:00Z."""
+    out: Dict[str, Dict[str, float]] = {}
+    for seg, a, b, _session, _ship in _timed_spans(events, None, gap):
+        while a < b:
+            cut = min(b, _day_start(a) + DAY_S)
+            acc = out.setdefault(day_key(a), {})
+            acc[seg] = acc.get(seg, 0.0) + (cut - a)
+            a = cut
+    return out
+
+
+# ------------------------------------------------------------------ the day
+def _by_day(items: Iterable[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for it in items:
+        out.setdefault(it["day"], []).append(it)
+    return out
+
+
+def _order(it: Dict[str, Any]) -> Tuple[bool, bool, float]:
+    """Time order; an item without a time (the carrier) after the timed ones, the balance rest last."""
+    return it["key"] == "from_balance", it.get("ts") is None, it.get("ts") or 0.0
+
+
+def _carrier_item(label: str, entry: Dict[str, Any]) -> Dict[str, Any]:
+    return {"ts": None, "day": label, "side": "costs", "key": "carrier_upkeep", "cr": entry.get("cr"),
+            "ship": None, "session": None, "text": "carrier", "est": True, "source": entry.get("source")}
+
+
+def _lists(its: List[Dict[str, Any]], extra: Optional[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """The day's items sorted into its lists; cogs stays out of the expenses (cash view)."""
+    out: Dict[str, List[Dict[str, Any]]] = {"income": [], "costs": [], "invest": [], "carrier_moves": []}
+    for it in its:
+        side, key = it["side"], it["key"]
+        if side == "income":
+            out["income"].append(it)
+        elif (side == "costs" and key != "cogs") or (side == "cash_out" and key == "trade_buy"):
+            out["costs"].append(it)
+        elif side == "invest":
+            out["invest"].append(it)
+        elif side in ("carrier_out", "carrier_in"):
+            out["carrier_moves"].append(it)
+    if extra is not None:
+        out["costs"].append(extra)
+    for lst in out.values():
+        lst.sort(key=_order)
+    return out
+
+
+def _sum(its: Iterable[Dict[str, Any]]) -> int:
+    return sum(i["cr"] or 0 for i in its)
+
+
+def _cost_segment(it: Dict[str, Any], mains: Dict[Any, str]) -> Optional[str]:
+    """R4: the activity a running cost belongs to - tritium and the upkeep to the carrier, a ship's
+    costs to its session's main activity (else unallocated); the commander's own costs to none."""
+    key = it["key"]
+    if key == "cogs":
+        return "trade"
+    if key in ("tritium", "carrier_upkeep"):
+        return "carrier"
+    if it.get("ship") is None:
+        return None
+    return mains.get((it.get("session"), it["ship"]), UNALLOCATED)
+
+
+def _tally(its: Iterable[Dict[str, Any]], mains: Dict[Any, str]) -> Tuple[Dict[str, int], Dict[str, Dict[str, int]]]:
+    """Revenue per activity, and the costs per activity per key."""
+    rev: Dict[str, int] = {}
+    cost: Dict[str, Dict[str, int]] = {}
+    keys = {k: seg for seg, ks, _c in SEGMENTS for k in ks}
+    for it in its:
+        if it["side"] == "income" and it["key"] in keys:
+            rev[keys[it["key"]]] = rev.get(keys[it["key"]], 0) + it["cr"]
+        elif it["side"] == "costs" and it["cr"]:
+            seg = _cost_segment(it, mains)
+            if seg is not None:
+                acc = cost.setdefault(seg, {})
+                acc[it["key"]] = acc.get(it["key"], 0) + it["cr"]
+    return rev, cost
+
+
+def _row(seg: str, seconds: float, income: int, costs: int) -> Dict[str, Any]:
+    net = income - costs
+    h = seconds / 3600.0
+    return {"seg": seg, "seconds": round(seconds), "income": income, "costs": costs, "net": net,
+            "per_hour": round(net / h) if h >= 0.5 else None}
+
+
+def _trade_columns(row: Dict[str, Any], its: List[Dict[str, Any]], cost: Dict[str, int]) -> None:
+    row["buy"] = sum(i["cr"] for i in its if i["key"] == "trade_buy")
+    row["sell"] = row["income"]
+    row["fuel"] = cost.get("fuel", 0)
+    row["repairs"] = cost.get("repairs", 0)
+
+
+def activities(its: List[Dict[str, Any]], seconds: Dict[str, float], mains: Dict[Any, str]) -> List[Dict[str, Any]]:
+    """The balance per activity (2a): time, income, costs allocated to it, result, per hour (from half an
+    hour on); trade also buy, sell, fuel and repairs. What no activity got is the row "unallocated", last."""
+    rev, cost = _tally(its, mains)
+    rows = []
+    for seg, _keys, _c in SEGMENTS:
+        c = cost.get(seg) or {}
+        r, h = rev.get(seg, 0), seconds.get(seg, 0.0)
+        if not (r or sum(c.values()) or h):
+            continue
+        row = _row(seg, h, r, sum(c.values()))
+        if seg == "trade":
+            _trade_columns(row, its, c)
+        rows.append(row)
+    rows.sort(key=lambda r: -r["net"])
+    rest = sum((cost.get(UNALLOCATED) or {}).values())
+    if rest:
+        rows.append(_row(UNALLOCATED, 0.0, 0, rest))
+    return rows
+
+
+def _day_entry(label: str, its: List[Dict[str, Any]], entry: Optional[Dict[str, Any]],
+               secs: Optional[Dict[str, float]], mains: Dict[Any, str]) -> Dict[str, Any]:
+    upkeep = _carrier_item(label, entry) if entry is not None else None
+    lists = _lists(its, upkeep)
+    secs = secs or {}
+    income_sum, costs_sum = _sum(lists["income"]), _sum(lists["costs"])
+    return {"label": label, "income": lists["income"], "costs": lists["costs"],
+            "income_sum": income_sum, "costs_sum": costs_sum, "net": income_sum - costs_sum,
+            "active_s": round(sum(secs.values())), "flown": bool(its) or bool(secs),
+            "invest": lists["invest"], "carrier_moves": lists["carrier_moves"],
+            "activities": activities(its + ([upkeep] if upkeep else []), secs, mains)}
+
+
+def day(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str, Dict[str, Any]]],
+        seconds: Optional[Dict[str, Dict[str, float]]], mains: Optional[Dict[Any, str]]) -> Dict[str, Any]:
+    """The books of one UTC day "YYYY-MM-DD" (cash view): income and expenses as lists (by time, the balance
+    rest last; the carrier's upkeep as an estimated expense, cr None when unknown), their sums, the net, the
+    active time, whether the day was flown, the investments and carrier transfers (listed, never summed),
+    and the balance per activity. `items`: ledger items (any days), `carrier`: carrier_daily(),
+    `seconds`: activity_by_day(), `mains`: statement.main_segments()."""
+    its = [i for i in items if i["day"] == label]
+    return _day_entry(label, its, (carrier or {}).get(label), (seconds or {}).get(label), mains or {})
+
+
+# ------------------------------------------------------------------ the month
+def _median(xs: List[int]) -> float:
+    xs = sorted(xs)
+    n = len(xs)
+    if not n:
+        return 0.0
+    return float(xs[n // 2]) if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
+
+
+def _level(net: int, med: float) -> int:
+    """The colour step -3..3 of a flown day against the month's median |net|."""
+    if not net:
+        return 0
+    a = abs(net)
+    step = 1 if a < 0.5 * med else 2 if a < 2 * med else 3
+    return step if net > 0 else -step
+
+
+def _cell(e: Dict[str, Any], has_carrier: bool) -> Dict[str, Any]:
+    return {"label": e["label"], "income_sum": e["income_sum"], "costs_sum": e["costs_sum"], "net": e["net"],
+            "flown": e["flown"], "carrier_only": has_carrier and not e["flown"], "level": 0}
+
+
+def _month_days(by_day: Dict[str, List[Dict[str, Any]]], label: str, carrier: Dict[str, Dict[str, Any]],
+                seconds: Dict[str, Dict[str, float]], mains: Dict[Any, str]) -> List[Dict[str, Any]]:
+    """Every day of the month as a calendar cell with its colour level."""
+    y, m = (int(x) for x in label.split("-"))
+    cells = []
+    for d in range(1, calendar.monthrange(y, m)[1] + 1):
+        key = "%s-%02d" % (label, d)
+        entry = carrier.get(key)
+        e = _day_entry(key, by_day.get(key, []), entry, seconds.get(key), mains)
+        cells.append(_cell(e, entry is not None))
+    med = _median([abs(c["net"]) for c in cells if c["flown"]])
+    for c in cells:
+        c["level"] = _level(c["net"], med) if c["flown"] else (-1 if c["carrier_only"] else 0)
+    return cells
+
+
+def _month_items(by_day: Dict[str, List[Dict[str, Any]]], label: str) -> List[Dict[str, Any]]:
+    return [i for k in sorted(by_day) if k.startswith(label + "-") for i in by_day[k]]
+
+
+def _bridge(its: List[Dict[str, Any]], carrier: Dict[str, Dict[str, Any]], label: str,
+            statement_carrier: Optional[int]) -> Dict[str, int]:
+    """R6: what separates the cash view from the income statement - goods bought, their cost when sold,
+    the carrier's daily shares against the statement's estimate."""
+    shares = sum(v.get("cr") or 0 for k, v in carrier.items() if k.startswith(label + "-"))
+    return {"goods_bought": sum(i["cr"] for i in its if i["key"] == "trade_buy"),
+            "cost_of_sales": sum(i["cr"] for i in its if i["key"] == "cogs"),
+            "carrier_vs_statement": shares - (statement_carrier or 0)}
+
+
+def _month_seconds(seconds: Dict[str, Dict[str, float]], label: str) -> Dict[str, float]:
+    out: Dict[str, float] = {}
+    for k, acc in seconds.items():
+        if k.startswith(label + "-"):
+            for seg, s in acc.items():
+                out[seg] = out.get(seg, 0.0) + s
+    return out
+
+
+def _invest_net(its: Iterable[Dict[str, Any]]) -> int:
+    """Investments of the items, bought minus sold."""
+    return sum(-i["cr"] if i.get("sold") else i["cr"] for i in its if i["side"] == "invest")
+
+
+def month(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str, Dict[str, Any]]],
+          seconds: Optional[Dict[str, Dict[str, float]]], mains: Optional[Dict[Any, str]],
+          statement_carrier: Optional[int] = None) -> Dict[str, Any]:
+    """The month "YYYY-MM" as a calendar: per day {label, income_sum, costs_sum, net, flown, carrier_only,
+    level (-3..3; pale red -1: only the carrier)}, the sums of the days, flown days, the investments (bought
+    minus sold, not in the net), the balance per activity and the bridge to the income statement (net +
+    goods_bought - cost_of_sales + carrier_vs_statement = its result). `statement_carrier`: the statement's
+    carrier estimate for the month (None: it has none)."""
+    carrier, seconds, mains = carrier or {}, seconds or {}, mains or {}
+    by_day = _by_day(items)
+    days = _month_days(by_day, label, carrier, seconds, mains)
+    its = _month_items(by_day, label)
+    inc, cost = sum(d["income_sum"] for d in days), sum(d["costs_sum"] for d in days)
+    carrier_cost = sum(v.get("cr") or 0 for k, v in carrier.items() if k.startswith(label + "-"))
+    acts = activities(its + [{"side": "costs", "key": "carrier_upkeep", "cr": carrier_cost, "ship": None}],
+                      _month_seconds(seconds, label), mains)
+    return {"label": label, "days": days, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
+            "flown_days": sum(1 for d in days if d["flown"]), "days_in_month": len(days),
+            "invest_sum": _invest_net(its), "activities": acts,
+            "bridge": _bridge(its, carrier, label, statement_carrier)}
+
+
+# ------------------------------------------------------------------ the year
+def _best_worst(days: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    flown = [d for d in days if d["flown"]]
+    if not flown:
+        return None, None
+    best, worst = max(flown, key=lambda d: d["net"]), min(flown, key=lambda d: d["net"])
+    return ({"label": best["label"], "net": best["net"]}, {"label": worst["label"], "net": worst["net"]})
+
+
+def _month_labels(by_day: Dict[str, List[Dict[str, Any]]], carrier: Dict[str, Dict[str, Any]],
+                  seconds: Dict[str, Dict[str, float]], label: str) -> List[str]:
+    """The months of the year that have any day with a booking, activity or upkeep."""
+    keys = set(by_day) | set(carrier) | set(seconds)
+    return sorted({k[:7] for k in keys if k.startswith(label + "-")})
+
+
+def year(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str, Dict[str, Any]]],
+         seconds: Optional[Dict[str, Dict[str, float]]] = None, mains: Optional[Dict[Any, str]] = None
+         ) -> Dict[str, Any]:
+    """The year "YYYY" as a table: per month with data {label, income_sum, costs_sum, net, flown_days,
+    best, worst (a flown day {label, net}, or None)} and the sums. Without `seconds` a day counts as flown
+    only by its bookings."""
+    carrier, seconds, mains = carrier or {}, seconds or {}, mains or {}
+    items = list(items)
+    by_day = _by_day(items)
+    rows = []
+    for lab in _month_labels(by_day, carrier, seconds, label):
+        m = month(items, lab, carrier, seconds, mains)
+        best, worst = _best_worst(m["days"])
+        rows.append({"label": lab, "income_sum": m["income_sum"], "costs_sum": m["costs_sum"], "net": m["net"],
+                     "flown_days": m["flown_days"], "best": best, "worst": worst, "invest_sum": m["invest_sum"]})
+    inc, cost = sum(r["income_sum"] for r in rows), sum(r["costs_sum"] for r in rows)
+    return {"label": label, "months": rows, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
+            "flown_days": sum(r["flown_days"] for r in rows), "invest_sum": sum(r["invest_sum"] for r in rows)}
