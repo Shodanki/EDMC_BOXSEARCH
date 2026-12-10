@@ -389,3 +389,59 @@ def year(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str
     inc, cost = sum(r["income_sum"] for r in rows), sum(r["costs_sum"] for r in rows)
     return {"label": label, "months": rows, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
             "flown_days": sum(r["flown_days"] for r in rows), "invest_sum": sum(r["invest_sum"] for r in rows)}
+
+
+# ------------------------------------------------------------------ the endpoint
+_FORMATS = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}
+
+
+def parse_at(view: str, at: Optional[str], now: float) -> Optional[Tuple[str, str]]:
+    """(view, label) for ?view=day|month|year&at=...; without `at` today, this month or this year (UTC).
+    None for another view or a value that is no such date ("2026-13-40", "abc", "2026-W50")."""
+    fmt = _FORMATS.get(view)
+    if fmt is None:
+        return None
+    if not at:
+        return view, datetime.fromtimestamp(now, timezone.utc).strftime(fmt)
+    try:
+        when = datetime.strptime(at, fmt)
+    except ValueError:
+        return None
+    return (view, at) if when.strftime(fmt) == at else None     # "2026-1-5" is no day key
+
+
+def build_parts(events: Iterable[Dict[str, Any]], balance: Any, carrier: Optional[Dict[str, Any]],
+                frontier: Optional[Dict[str, Any]], now: float) -> Dict[str, Any]:
+    """The heavy parts of every view, built once per archive revision: {items, seconds, mains, carrier
+    (carrier_daily), carrier_raw, first_day (earliest day with an item or a carrier day, else None)}."""
+    from .ledger import build_ledger
+    from .statement import main_segments
+    evs = list(events)
+    items = build_ledger(evs, None, now=now, balance_now=balance, items=True).get("items") or []
+    daily = carrier_daily(carrier, evs, frontier, now)
+    days = {i["day"] for i in items} | set(daily)
+    return {"items": items, "seconds": activity_by_day(evs), "mains": main_segments(evs), "carrier": daily,
+            "carrier_raw": carrier or {}, "first_day": min(days) if days else None}
+
+
+def _statement_carrier(carrier: Dict[str, Any], label: str) -> Optional[int]:
+    """The income statement's carrier estimate for the month, as statement.statements makes it."""
+    bals = carrier.get("balances") or []
+    if not bals:
+        return None
+    a, b = bounds("month", label)
+    up = upkeep_between(bals, carrier.get("transfers") or [], a, min_days=3.0, until=b)
+    return up.get("cost") if up else None
+
+
+def respond(view: str, label: str, parts: Dict[str, Any]) -> Dict[str, Any]:
+    """The answer of /api/dailypnl: day(), month() or year() cut from the parts, plus {view, label, first_day}."""
+    items, seconds, mains, daily = parts["items"], parts["seconds"], parts["mains"], parts["carrier"]
+    if view == "day":
+        out = day(items, label, daily, seconds, mains)
+    elif view == "month":
+        out = month(items, label, daily, seconds, mains, _statement_carrier(parts["carrier_raw"], label))
+    else:
+        out = year(items, label, daily, seconds, mains)
+    out.update(view=view, label=label, first_day=parts["first_day"])
+    return out

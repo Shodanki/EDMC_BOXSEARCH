@@ -295,5 +295,113 @@ class YearTest(unittest.TestCase):
         self.assertEqual((y["months"], y["net"]), ([], 0))
 
 
+class EndpointTest(unittest.TestCase):
+    """Task 5: /api/dailypnl - the address check, the cut views and the handler."""
+
+    def test_route_registered(self):
+        from fis import server
+        self.assertIn("/api/dailypnl", server._GET_ROUTES)
+
+    def test_parse_at(self):
+        now = ts("2026-12-10T12:00:00")
+        self.assertEqual(dailypnl.parse_at("day", "2026-12-09", now), ("day", "2026-12-09"))
+        self.assertIsNone(dailypnl.parse_at("day", "2026-13-40", now))
+        self.assertIsNone(dailypnl.parse_at("day", "abc", now))
+        self.assertIsNone(dailypnl.parse_at("day", "2026-1-5", now))
+        self.assertIsNone(dailypnl.parse_at("month", "2026-W50", now))
+        self.assertIsNone(dailypnl.parse_at("week", "2026-12", now))
+        self.assertEqual(dailypnl.parse_at("month", "2026-12", now), ("month", "2026-12"))
+        self.assertEqual(dailypnl.parse_at("year", None, now), ("year", "2026"))
+        self.assertEqual(dailypnl.parse_at("month", None, now), ("month", "2026-12"))
+        self.assertEqual(dailypnl.parse_at("day", None, now), ("day", "2026-12-10"))
+        self.assertIsNone(dailypnl.parse_at("year", "26", now))
+
+    def _parts(self):
+        return dailypnl.build_parts(DAY5, None, None, None, NOW)
+
+    def test_views_cut_from_the_parts(self):
+        parts = self._parts()
+        self.assertEqual(parts["first_day"], "2026-12-05")
+        d = dailypnl.respond("day", "2026-12-05", parts)
+        self.assertEqual((d["view"], d["label"], d["first_day"]), ("day", "2026-12-05", "2026-12-05"))
+        self.assertEqual(d["income_sum"], 3_300_000)
+        m = dailypnl.respond("month", "2026-12", parts)
+        self.assertEqual((m["view"], len(m["days"])), ("month", 31))
+        y = dailypnl.respond("year", "2026", parts)
+        self.assertEqual((y["view"], y["flown_days"]), ("year", 1))
+
+    def test_future_day_and_no_data(self):
+        parts = self._parts()
+        d = dailypnl.respond("day", "2030-01-01", parts)
+        self.assertEqual((d["net"], d["income"], d["costs"], d["flown"]), (0, [], [], False))
+        empty = dailypnl.build_parts([], None, None, None, NOW)
+        self.assertIsNone(empty["first_day"])
+        self.assertEqual(dailypnl.respond("month", "2026-12", empty)["net"], 0)
+
+    def test_month_gets_the_statement_carrier(self):
+        carrier = {"balances": [(ts("2026-12-01T00:00:00"), 100_000_000), (ts("2026-12-08T00:00:00"), 93_000_000)],
+                   "transfers": []}
+        parts = dailypnl.build_parts(DAY5 + [BUY], None, carrier, None, NOW)
+        m = dailypnl.respond("month", "2026-12", parts)
+        up = dailypnl.upkeep_between(carrier["balances"], [], *statement.bounds("month", "2026-12")[:1],
+                                     min_days=3.0, until=statement.bounds("month", "2026-12")[1])
+        shares = sum(v["cr"] or 0 for k, v in parts["carrier"].items() if k.startswith("2026-12-"))
+        self.assertEqual(m["bridge"]["carrier_vs_statement"], shares - up["cost"])
+
+    def _handler(self, evs):
+        import tempfile
+        from fis import server
+
+        class Arch:
+            rev = 3
+
+            def refresh(self):
+                pass
+
+            def events(self):
+                return evs
+
+            def carrier(self):
+                return None
+
+        class App:
+            archive = Arch()
+            cfg = type("C", (), {"plugin_dir": tempfile.gettempdir() + "/no-such-plugin-dir"})()
+            calls = 0
+
+            def __init__(self):
+                self._c = {}
+
+            def live_state(self):
+                return {"status": {}}
+
+            def cached(self, key, sig, build):
+                if key not in self._c or self._c[key][0] != sig:
+                    self.calls += 1
+                    self._c[key] = (sig, build())
+                return self._c[key][1]
+
+        h = server.Handler.__new__(server.Handler)
+        h.app = App()
+        h.out = []
+        h._json = lambda obj, code=200: h.out.append((code, obj))
+        return h
+
+    def test_handler_400_and_200(self):
+        h = self._handler(DAY5)
+        h._get_dailypnl({"view": ["day"], "at": ["2026-13-40"]})
+        h._get_dailypnl({"view": ["week"]})
+        self.assertEqual(h.out, [(400, {"error": "bad view or date"})] * 2)
+        h.out.clear()
+        h._get_dailypnl({"view": ["day"], "at": ["2026-12-05"]})
+        h._get_dailypnl({"view": ["month"], "at": ["2026-12"]})
+        h._get_dailypnl({"view": ["year"], "at": ["2026"]})
+        h._get_dailypnl({"view": ["day"], "at": ["2030-01-01"]})
+        self.assertEqual([c for c, _ in h.out], [200] * 4)
+        self.assertEqual([o["view"] for _, o in h.out], ["day", "month", "year", "day"])
+        self.assertEqual(h.out[0][1]["label"], "2026-12-05")
+        self.assertEqual(h.app.calls, 1)                 # the heavy parts were built once
+
+
 if __name__ == "__main__":
     unittest.main()

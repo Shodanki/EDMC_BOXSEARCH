@@ -2154,6 +2154,23 @@ class Handler(BaseHTTPRequestHandler):
                                           carriermoney.frontier(capi.path_for(app.cfg.plugin_dir)),
                                           app.archive.fleet()["ships"], evs, bal, open_))
 
+    def _get_dailypnl(self, qs: Dict[str, Any]) -> None:
+        """5.4 DAILY P&L: the books of one UTC day, month or year (?view=day|month|year&at=...), cut from
+        parts built once per archive revision; read only."""
+        app = self.app
+        from . import capi, carriermoney, dailypnl
+        now = time.time()
+        want = dailypnl.parse_at((qs.get("view") or ["day"])[0], (qs.get("at") or [""])[0] or None, now)
+        if want is None:
+            return self._json({"error": "bad view or date"}, 400)
+        app.archive.refresh()
+        evs = app.archive.events()
+        bal = ((app.live_state() or {}).get("status") or {}).get("balance")
+        fr = carriermoney.frontier(capi.path_for(app.cfg.plugin_dir))
+        sig = (app.archive.rev, bal, dailypnl.day_key(now), (fr or {}).get("saved"))
+        parts = app.cached("dailypnl", sig, lambda: dailypnl.build_parts(evs, bal, app.archive.carrier(), fr, now))
+        return self._json(dailypnl.respond(want[0], want[1], parts))
+
     def _get_trade(self, qs: Dict[str, Any]) -> None:
         """TRADE (HD1): your sale prices per commodity, the galactic mean and
         - docked - what this market pays."""
@@ -2494,6 +2511,7 @@ _GET_ROUTES = {
     "/api/trip/spans": Handler._get_trip_spans,
     "/api/regions": Handler._get_regions,
     "/api/ledger/statement": Handler._get_statement,
+    "/api/dailypnl": Handler._get_dailypnl,
     "/api/trade": Handler._get_trade,
     "/api/cgoals": Handler._get_cgoals,
     "/api/colony": Handler._get_colony,
