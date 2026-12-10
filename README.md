@@ -3239,6 +3239,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING Â
 ## What changed in 5.4
 
 * **SEGMENTS** now assigns travel to the activity it serves: jumps with goods in the hold count as trade, with mined rock as mining, with an open mission as missions, and a fight gets its own short time of two minutes.
+* **DAILY P&L** is a new sub-tab of LEDGER: per UTC day every income and every expense stands in two separate lists with their sums and the day's balance. Goods count as an expense on the day they are bought (cash view); investments and transfers to or from the carrier are listed apart and stay out of the balance, and carrier upkeep shows every day, also on days not flown, marked "~" as an estimate. Each day also carries an activity balance (time, result, per hour) and a trade balance (time, bought, sold, fuel, repairs), with running costs going to the activity flown at the time. A month calendar coloured by the day's balance opens a day with a click, a year table shows the best and worst day, and the month shows how it reconciles with the INCOME STATEMENT.
 
 ## What changed in 5.3
 
