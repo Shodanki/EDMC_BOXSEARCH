@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import calendar
 import time
+from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -172,9 +173,41 @@ def _sum(its: Iterable[Dict[str, Any]]) -> int:
     return sum(i["cr"] or 0 for i in its)
 
 
+class Mains(Dict[Any, str]):
+    """statement.main_segments() (session, ship -> segment) plus, optionally, the timed spans of every
+    (session, ship), so a running cost can follow the activity at its time (R10)."""
+
+    spans: Dict[Any, Tuple[List[float], List[str]]]
+
+    def __init__(self, mains: Optional[Dict[Any, str]] = None) -> None:
+        super().__init__(mains if mains is not None else {})
+        self.spans = {}
+
+    def at(self, session: Any, ship: Any, ts: Optional[float]) -> Optional[str]:
+        """The segment of the span holding ts, else of the last span of that session and ship that
+        started before ts; None when there is none."""
+        starts, segs = self.spans.get((session, ship), ([], []))
+        i = bisect_right(starts, ts) - 1 if ts is not None else -1
+        return segs[i] if i >= 0 else None
+
+
+def activity_locator(events: Iterable[Dict[str, Any]], mains: Dict[Any, str], gap: float = GAP_S) -> Mains:
+    """R10: the main segments with the spans per (session, ship) built once, in time order.
+    A running cost goes to the activity it happened in - on purpose unlike the SEGMENTS tab (GV2),
+    which gives a whole session's costs to its main segment, and to UNALLOCATED when there is none."""
+    out = Mains(mains)
+    for seg, a, _b, session, ship in _timed_spans(events, None, gap):
+        if ship is not None:
+            starts, segs = out.spans.setdefault((session, ship), ([], []))
+            starts.append(a)
+            segs.append(seg)
+    return out
+
+
 def _cost_segment(it: Dict[str, Any], mains: Dict[Any, str]) -> Optional[str]:
-    """R4: the activity a running cost belongs to - tritium and the upkeep to the carrier, a ship's
-    costs to its session's main activity (else unallocated); the commander's own costs to none."""
+    """R4/R10: the activity a running cost belongs to - tritium and the upkeep to the carrier, a ship's
+    costs to the activity of its time (see activity_locator), else its session's main activity, else
+    unallocated; the commander's own costs to none."""
     key = it["key"]
     if key == "cogs":
         return "trade"
@@ -182,6 +215,10 @@ def _cost_segment(it: Dict[str, Any], mains: Dict[Any, str]) -> Optional[str]:
         return "carrier"
     if it.get("ship") is None:
         return None
+    if isinstance(mains, Mains):
+        seg = mains.at(it.get("session"), it["ship"], it.get("ts"))
+        if seg is not None:
+            return seg
     return mains.get((it.get("session"), it["ship"]), UNALLOCATED)
 
 
@@ -263,7 +300,8 @@ def day(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str,
     and the balance per activity. `items`: ledger items (any days), `carrier`: carrier_daily(),
     `seconds`: activity_by_day(), `mains`: statement.main_segments()."""
     its = [i for i in items if i["day"] == label]
-    return _day_entry(label, its, (carrier or {}).get(label), (seconds or {}).get(label), mains or {})
+    mains = mains if mains is not None else {}
+    return _day_entry(label, its, (carrier or {}).get(label), (seconds or {}).get(label), mains)
 
 
 # ------------------------------------------------------------------ the month
@@ -341,7 +379,7 @@ def month(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[st
     minus sold, not in the net), the balance per activity and the bridge to the income statement (net +
     goods_bought - cost_of_sales + carrier_vs_statement = its result). `statement_carrier`: the statement's
     carrier estimate for the month (None: it has none)."""
-    carrier, seconds, mains = carrier or {}, seconds or {}, mains or {}
+    carrier, seconds, mains = carrier or {}, seconds or {}, mains if mains is not None else {}
     by_day = _by_day(items)
     days = _month_days(by_day, label, carrier, seconds, mains)
     its = _month_items(by_day, label)
@@ -377,7 +415,7 @@ def year(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str
     """The year "YYYY" as a table: per month with data {label, income_sum, costs_sum, net, flown_days,
     best, worst (a flown day {label, net}, or None)} and the sums. Without `seconds` a day counts as flown
     only by its bookings."""
-    carrier, seconds, mains = carrier or {}, seconds or {}, mains or {}
+    carrier, seconds, mains = carrier or {}, seconds or {}, mains if mains is not None else {}
     items = list(items)
     by_day = _by_day(items)
     rows = []
@@ -420,7 +458,8 @@ def build_parts(events: Iterable[Dict[str, Any]], balance: Any, carrier: Optiona
     items = build_ledger(evs, None, now=now, balance_now=balance, items=True).get("items") or []
     daily = carrier_daily(carrier, evs, frontier, now)
     days = {i["day"] for i in items} | set(daily)
-    return {"items": items, "seconds": activity_by_day(evs), "mains": main_segments(evs), "carrier": daily,
+    mains = activity_locator(evs, main_segments(evs))
+    return {"items": items, "seconds": activity_by_day(evs), "mains": mains, "carrier": daily,
             "carrier_raw": carrier or {}, "first_day": min(days) if days else None}
 
 

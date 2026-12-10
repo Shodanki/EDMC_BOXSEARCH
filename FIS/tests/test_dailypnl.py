@@ -162,6 +162,25 @@ class DayTest(unittest.TestCase):
         self.assertEqual(rows["exobiology"]["income"], 2_000_000)
         self.assertIsNone(t["per_hour"])                               # under half an hour of time
 
+    def test_cost_follows_the_activity_at_its_time(self):
+        """R10: no main segment (trade and exploration almost equal), yet the trade row gets its fuel and repairs."""
+        evs = [jev("2026-12-05T08:00:00", "LoadGame", ShipID=1, Ship="mandalay", Credits=10_000_000)]
+        evs += [jev("2026-12-05T09:%02d:00" % m, "MarketBuy", Type="gold", Count=1, TotalCost=1_000) for m in range(0, 50, 3)]
+        evs += [jev("2026-12-05T09:10:00", "RepairAll", Cost=50_000), jev("2026-12-05T09:12:30", "RefuelAll", Cost=20_000)]
+        evs += [jev("2026-12-05T09:%02d:00" % m, "Scan") for m in range(51, 60, 3)]
+        evs += [jev("2026-12-05T10:%02d:00" % m, "Scan") for m in range(0, 40, 3)]
+        evs.append(jev("2026-12-05T10:42:00", "RefuelAll", Cost=7_000))
+        evs.sort(key=lambda e: e["timestamp"])
+        _led, its, secs, mains = books(evs)
+        self.assertEqual(mains, {})                                    # the SEGMENTS rule finds no main segment
+        d = dailypnl.day(its, "2026-12-05", {}, secs, dailypnl.activity_locator(evs, mains))
+        rows = {r["seg"]: r for r in d["activities"]}
+        self.assertEqual((rows["trade"]["fuel"], rows["trade"]["repairs"]), (20_000, 50_000))
+        self.assertEqual(rows["exploration"]["costs"], 7_000)           # a cost after the last span: that last span
+        self.assertNotIn(statement.UNALLOCATED, rows)
+        old = dailypnl.day(its, "2026-12-05", {}, secs, mains)
+        self.assertEqual({r["seg"]: r for r in old["activities"]}["trade"]["fuel"], 0)
+
     def test_per_hour_over_half_an_hour(self):
         evs = [jev("2026-12-05T08:00:00", "LoadGame", ShipID=1)]
         evs += [jev("2026-12-05T08:%02d:00" % m, "FSDJump") for m in range(0, 50, 10)]

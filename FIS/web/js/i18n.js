@@ -2592,5 +2592,6 @@ const DE = /*DE*/{
   "next": "weiter",
   "DAILY P&L": "DAILY P&L",
   "Cash view, per UTC day (00:00-24:00). Goods bought are expenses here; ~ marks an estimate.": "Kassensicht, je UTC-Tag (00:00-24:00). Gekaufte Waren sind hier Ausgaben; ~ kennzeichnet eine Schätzung.",
-  "No bookings in the journal yet.": "Noch keine Buchungen im Journal."
+  "No bookings in the journal yet.": "Noch keine Buchungen im Journal.",
+  "%d systems": "%d Systeme"
 }/*END*/;

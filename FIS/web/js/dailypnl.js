@@ -79,12 +79,19 @@ function itemText(it) {
   }
   if (it.key === "carrier_upkeep") return t("Carrier upkeep");
   if (it.key === "carrier_transfer") return it.side === "carrier_in" ? t("from carrier") : t("to carrier");
+  if (it.key === "exploration") {
+    const m = /^(\d+) systems$/.exec(it.text || "");
+    return m ? t("%d systems").replace("%d", m[1]) : t("Exploration data");
+  }
   if (!it.text || it.text === it.key) return KEY[it.key] ? t(KEY[it.key]) : it.key;
   return it.text;
 }
 
+/** Money leaving: expenses, goods bought (cash_out), an investment not sold, a transfer to the carrier. */
+const isOut = (it) => ["costs", "cash_out", "carrier_out"].includes(it.side) || (it.side === "invest" && !it.sold);
+
 function itemRow(it) {
-  const costs = it.side === "costs" || (it.side === "invest" && !it.sold) || it.side === "carrier_out";
+  const costs = isOut(it);
   const v = it.cr === null || it.cr === undefined ? null : (costs ? -it.cr : it.cr);
   const tip = it.key === "carrier_upkeep" ? t(SOURCE[it.source] || "unknown") : null;
   const dim = it.key === "from_balance" || it.key === "carrier_upkeep";
@@ -133,7 +140,7 @@ function tradeBox(rows) {
 function movesLine(d) {
   const inv = d.invest || [], mv = d.carrier_moves || [];
   if (!inv.length && !mv.length) return null;
-  const part = (it) => itemText(it) + " " + money(it.side === "carrier_out" || (it.side === "invest" && !it.sold) ? -it.cr : it.cr, true);
+  const part = (it) => itemText(it) + " " + money(isOut(it) ? -it.cr : it.cr, true);
   const kids = [];
   if (inv.length) kids.push(el("span", { text: t("Investments (not in the balance)") + ": " }), el("b", { text: inv.map(part).join(" · ") }));
   if (inv.length && mv.length) kids.push(el("span", { text: "  ·  " }));
