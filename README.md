@@ -3236,6 +3236,10 @@ Every second release now gets an audit before its release commit (CONTRIBUTING Â
 
 **Updating to 5.2.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay: the new tables are added on the first start, and the learnt model is built from what the database already holds. If you used EDMCModernOverlay without choosing it in the settings, the plugin's own window now draws instead; choose ModernOverlay in the settings to keep it.
 
+## What changed in 5.4
+
+* **SEGMENTS** now assigns travel to the activity it serves: jumps with goods in the hold count as trade, with mined rock as mining, with an open mission as missions, and a fight gets its own short time of two minutes.
+
 ## What changed in 5.3
 
 **The focus of 5.3:** what is left to do in this system, in the order it pays. The task flow is an add-on: extra lines in the EDMC panel, an extra overlay block and cockpit pages for a tablet or an own screen. **Every part is off** until you switch it on, and the FIS tabs stay exactly as they were.

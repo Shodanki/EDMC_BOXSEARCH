@@ -196,12 +196,94 @@ def _ship_id(v: Any, cur: Optional[int]) -> Optional[int]:
         return cur
 
 
-def _spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
-           ) -> Iterable[Tuple[str, float, Optional[float], Optional[int]]]:
-    """(segment, seconds, session, ship) for each counted stretch: the time
-    after an event goes to the segment that event puts you in, until the
-    next one. Session: the LoadGame's time; ship: as the ledger flies it."""
+# 5.4: what the way on served. Travel counts for the activity it serves; a fight is its own, short time.
+COMBAT_EVENTS: Tuple[str, ...] = ("UnderAttack", "Interdicted", "Interdiction", "PVPKill", "Bounty",
+                                  "FactionKillBond")
+COMBAT_WINDOW_S = 120              # a fight's time after its last event
+TRAVEL_EVENTS: Tuple[str, ...] = ("FSDJump", "SupercruiseEntry", "SupercruiseExit", "StartJump", "Docked",
+                                  "Undocked", "RefuelAll", "RefuelPartial", "Repair", "RepairAll")
+_MISSION_END = ("MissionCompleted", "MissionFailed", "MissionAbandoned")
+
+
+class _Context:
+    """What the commander is on the way for: goods bought and not yet sold
+    (tritium is fuel, not goods), mined rock not yet sold, open missions,
+    a fight in the last COMBAT_WINDOW_S. Died and LoadGame end all of it."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        """Forget everything."""
+        self.tons_bought = 0.0
+        self.mining = False
+        self.missions: set = set()
+        self.combat_until: Optional[float] = None
+
+    def note(self, e: Dict[str, Any], ts: float) -> None:
+        """Take one event into account."""
+        ev = e.get("event")
+        if ev in ("Died", "LoadGame"):
+            self.reset()
+        elif ev in COMBAT_EVENTS and (ev != "UnderAttack" or e.get("Target") == "You"):
+            self.combat_until = ts + COMBAT_WINDOW_S
+        elif ev in ("MarketBuy", "MarketSell", "EjectCargo"):
+            self._cargo(ev, e)
+        elif ev in ("ProspectedAsteroid", "MiningRefined"):
+            self.mining = True
+        elif ev == "MissionAccepted":
+            self.missions.add(e.get("MissionID"))
+        elif ev in _MISSION_END:
+            self.missions.discard(e.get("MissionID"))
+
+    def _cargo(self, ev: str, e: Dict[str, Any]) -> None:
+        try:
+            n = float(e.get("Count") or 0)
+        except (TypeError, ValueError):
+            n = 0.0
+        if ev == "MarketBuy":
+            if str(e.get("Type") or "").lower() != "tritium":
+                self.tons_bought += n
+            return
+        self.tons_bought = max(0.0, self.tons_bought - n)
+        if ev == "MarketSell":
+            self.mining = False                            # the rock is sold: the run is over
+
+    def segment(self, ts: float) -> Optional[str]:
+        """The segment the way on serves at `ts`: combat, trade, mining,
+        missions - or None (then the segment of the last event holds)."""
+        if self.combat_until is not None and ts < self.combat_until:
+            return "combat"
+        if self.tons_bought > 0:
+            return "trade"
+        if self.mining:
+            return "mining"
+        return "missions" if self.missions else None
+
+
+def _pieces(ctx: _Context, seg: str, travelling: bool, last: float, ts: float
+            ) -> Iterable[Tuple[str, float, float]]:
+    """The stretch last..ts as (segment, start, end), cut where a fight's
+    window ends. Travel serves the context; anything else keeps its segment,
+    except that a fight goes first."""
+    cuts = [last]
+    if ctx.combat_until is not None and last < ctx.combat_until < ts:
+        cuts.append(ctx.combat_until)
+    cuts.append(ts)
+    for a, b in zip(cuts, cuts[1:]):
+        c = ctx.segment(a)
+        yield (c if travelling or c == "combat" else None) or seg, a, b
+
+
+def _timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
+                 ) -> Iterable[Tuple[str, float, float, Optional[float], Optional[int]]]:
+    """(segment, start, end, session, ship) for each counted stretch: the
+    time after an event goes to the segment that event puts you in, until the
+    next one - travel to the activity it serves (see _Context). Session: the
+    LoadGame's time; ship: as the ledger flies it."""
     seg: Optional[str] = None
+    travelling = False
+    ctx = _Context()
     last: Optional[float] = None
     session: Optional[float] = None
     ship: Optional[int] = None
@@ -211,18 +293,30 @@ def _spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
             continue
         ev = e.get("event")
         if last is not None and seg and 0 < ts - last <= gap and (since is None or ts > since):
-            yield seg, ts - last, session, ship
+            for name, a, b in _pieces(ctx, seg, travelling, last, ts):
+                yield name, a, b, session, ship
         if last is not None and ts - last > gap:
             seg = None                    # after a pause: in no segment until the next such event
+        if ev in ("LoadGame", "Died"):
+            seg = None
         if ev == "LoadGame":
-            seg, session = None, ts
+            session = ts
         if ev in SHIP_ID:
             ship = _ship_id(e.get(SHIP_ID[ev]), ship)
         if ev == "MarketSell":
-            seg = "trade" if e.get("AvgPricePaid") else "mining"
-        elif ev in ACTIVITY:
-            seg = ACTIVITY[ev]
+            seg, travelling = ("trade" if e.get("AvgPricePaid") else "mining"), False
+        elif ev in ACTIVITY or ev in TRAVEL_EVENTS:
+            seg = ACTIVITY.get(ev, seg)
+            travelling = ev in TRAVEL_EVENTS
+        ctx.note(e, ts)
         last = ts
+
+
+def _spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
+           ) -> Iterable[Tuple[str, float, Optional[float], Optional[int]]]:
+    """(segment, seconds, session, ship) for each counted stretch (see _timed_spans)."""
+    for seg, a, b, session, ship in _timed_spans(events, since, gap):
+        yield seg, b - a, session, ship
 
 
 def activity_time(events: Iterable[Dict[str, Any]], since: Optional[float] = None,

@@ -95,7 +95,9 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # first footfall (unsold data: the x5 bonus is paid only there)
           "Disembark",
           # 5.3 Z1: the community goals you joined (fis/cgoals.py)
-          "CommunityGoal", "CommunityGoalDiscard")
+          "CommunityGoal", "CommunityGoalDiscard",
+          # 5.4: what the time on the way served (fis/statement.py: trade, mining, missions, combat)
+          "MissionFailed", "MissionAbandoned", "PVPKill", "Interdiction", "EjectCargo")
 _NEEDLES = tuple(('"event":"%s"' % e).encode() for e in EVENTS)
 
 # carrier tritium per jump: 5 + ly * (load + tritium + BASE) / DIV, rounded.

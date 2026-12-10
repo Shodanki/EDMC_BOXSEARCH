@@ -217,5 +217,69 @@ class StatementTest(unittest.TestCase):
         self.assertTrue(rule and "flex-wrap: wrap" in rule.group(1))
 
 
+def at(hm, name, **kw):
+    """An event on 2026-12-01 at hh:mm:00Z."""
+    return ev("2026-12-01T%s:00Z" % hm, name, **kw)
+
+
+class TestActivityContext(unittest.TestCase):
+    """5.4: travel counts for the activity it serves, combat has its own time."""
+
+    BUY = dict(Type="gold", Count=100, TotalCost=4_000_000)
+
+    def test_trade_run_jumps_are_trade(self):
+        evs = [at("10:00", "MarketBuy", **self.BUY), at("10:05", "FSDJump"), at("10:10", "FSDJump"),
+               at("10:20", "MarketSell", Type="gold", Count=100, TotalSale=5_000_000, AvgPricePaid=40_000)]
+        self.assertEqual(statement.activity_time(evs), {"trade": 1200.0})
+
+    def test_attack_on_trade_run_is_short_combat(self):
+        evs = [at("10:00", "MarketBuy", **self.BUY), at("10:05", "FSDJump"),
+               at("10:06", "UnderAttack", Target="You"), at("10:10", "FSDJump"),
+               at("10:20", "MarketSell", Type="gold", Count=100, TotalSale=5_000_000, AvgPricePaid=40_000)]
+        sec = statement.activity_time(evs)
+        self.assertEqual(sec, {"trade": 1080.0, "combat": 120.0})      # the window ends inside 10:06-10:10
+        self.assertEqual(sum(sec.values()), 1200.0)
+        # an attack on someone else is not ours
+        other = [at("10:00", "MarketBuy", **self.BUY), at("10:06", "UnderAttack", Target="Fighter"),
+                 at("10:10", "FSDJump")]
+        self.assertNotIn("combat", statement.activity_time(other))
+
+    def test_mission_travel_is_missions(self):
+        evs = [at("10:00", "MissionAccepted", MissionID=7), at("10:05", "FSDJump"),
+               at("10:15", "MissionCompleted", MissionID=7)]
+        self.assertEqual(statement.activity_time(evs), {"missions": 900.0})
+
+    def test_lost_ship_ends_trade(self):
+        evs = [at("10:00", "MarketBuy", **self.BUY), at("10:05", "Died"), at("10:06", "FSDJump"),
+               at("10:10", "FSDJump")]
+        self.assertEqual(statement.activity_time(evs), {"trade": 300.0, "exploration": 240.0})
+
+    def test_plain_jumps_stay_exploration(self):
+        evs = [at("10:00", "FSDJump"), at("10:05", "FSDJump"), at("10:10", "FSDJump")]
+        self.assertEqual(statement.activity_time(evs), {"exploration": 600.0})
+
+    def test_tritium_is_not_trade_and_sales_end_it(self):
+        evs = [at("10:00", "MarketBuy", Type="tritium", Count=100, TotalCost=1), at("10:05", "FSDJump"),
+               at("10:10", "FSDJump")]
+        # the buy itself is still a trade stretch (as before), but the jumps after it are not
+        self.assertEqual(statement.activity_time(evs), {"trade": 300.0, "exploration": 300.0})
+        sold = [at("10:00", "MarketBuy", **self.BUY), at("10:05", "EjectCargo", Type="gold", Count=100),
+                at("10:06", "FSDJump"), at("10:10", "FSDJump")]
+        self.assertEqual(statement.activity_time(sold), {"trade": 360.0, "exploration": 240.0})
+
+    def test_timed_spans_carry_start_and_end(self):
+        evs = [at("10:00", "LoadGame", ShipID=4), at("10:01", "FSDJump"), at("10:05", "FSDJump")]
+        got = list(statement._timed_spans(evs, None, statement.GAP_S))
+        self.assertEqual(got, [("exploration", ts("2026-12-01T10:01:00Z"), ts("2026-12-01T10:05:00Z"),
+                                ts("2026-12-01T10:00:00Z"), 4)])
+
+    def test_every_context_event_is_archived(self):
+        from fis import fleet
+        names = set(statement.COMBAT_EVENTS) | set(statement.TRAVEL_EVENTS) | {
+            "MarketBuy", "MarketSell", "EjectCargo", "MiningRefined", "ProspectedAsteroid", "MissionAccepted",
+            "MissionCompleted", "MissionFailed", "MissionAbandoned", "Died"}
+        self.assertEqual(names - set(fleet.EVENTS), set())
+
+
 if __name__ == "__main__":
     unittest.main()
