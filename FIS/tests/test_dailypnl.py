@@ -120,6 +120,18 @@ class DayTest(unittest.TestCase):
         self.assertIsNone(d["costs"][0]["cr"])
         self.assertEqual((d["costs_sum"], d["net"]), (0, 0))
 
+    def test_invest_or_transfer_only_day_is_not_flown(self):
+        for evs in ([jev("2026-12-05T09:00:00", "ModuleBuy", BuyPrice=500, SellPrice=0, ShipID=1)],
+                    [jev("2026-12-05T09:00:00", "CarrierBankTransfer", Deposit=500)]):
+            _led, its, secs, mains = books(evs)
+            self.assertTrue(its)
+            d = dailypnl.day(its, "2026-12-05", CARR5, secs, mains)
+            self.assertFalse(d["flown"])
+            m = dailypnl.month(its, "2026-12", CARR5, secs, mains)
+            cell = m["days"][4]
+            self.assertTrue(cell["carrier_only"] and not cell["flown"])
+            self.assertEqual((cell["level"], m["flown_days"]), (-1, 0))
+
     def test_empty_day(self):
         d = dailypnl.day([], "2030-01-01", {}, {}, {})
         self.assertEqual((d["income"], d["costs"], d["invest"], d["carrier_moves"], d["activities"]),
@@ -186,6 +198,10 @@ BRIDGE = ([jev("2026-11-20T08:00:00", "LoadGame", ShipID=1, Ship="mandalay", Cre
            jev("2026-11-25T09:00:00", "MarketBuy", Type="gold", Count=100, TotalCost=1_000_000)]
           + _sale_events("12-02")
           + [jev("2026-12-03T09:00:00", "RepairAll", Cost=30_000),
+             jev("2026-12-04T08:00:00", "LoadGame", ShipID=1, Ship="mandalay", Credits=50_000_000),   # a rise
+             jev("2026-12-05T09:00:00", "ModuleBuy", BuyPrice=700_000, SellPrice=0, ShipID=1),
+             jev("2026-12-06T09:00:00", "CarrierBankTransfer", Deposit=2_000_000),
+             jev("2026-12-09T08:00:00", "LoadGame", ShipID=1, Ship="mandalay", Credits=1_000),        # a drop
              jev("2026-12-10T09:00:00", "MarketBuy", Type="gold", Count=50, TotalCost=500_000),
              jev("2026-12-10T09:30:00", "Died"),
              jev("2026-12-10T09:40:00", "Resurrect", Option="rebuy", Cost=100_000),
@@ -207,7 +223,7 @@ class MonthTest(unittest.TestCase):
             self.assertEqual(m[k], sum(d[k] for d in m["days"]))
         self.assertEqual(m["net"], m["income_sum"] - m["costs_sum"])
         self.assertEqual(m["flown_days"], sum(1 for d in m["days"] if d["flown"]))
-        self.assertEqual(m["flown_days"], 4)
+        self.assertEqual(m["flown_days"], 4)       # the investment and transfer days are not flown
         self.assertEqual(m["days"][0]["label"], "2026-12-01")
         carrier_only = [d for d in m["days"] if d["carrier_only"]]
         self.assertTrue(carrier_only and all(d["level"] == -1 for d in carrier_only))
@@ -226,6 +242,10 @@ class MonthTest(unittest.TestCase):
         led, _its, _s, _m = books(BRIDGE, NOW2)
         for lab, goods, cos in (("2026-11", 1_000_000, 0), ("2026-12", 500_000, 1_000_000)):
             m = self.month(BRIDGE, lab)
+            if lab == "2026-12":
+                kinds = {i["side"] for i in books(BRIDGE, NOW2)[1] if i["key"] == "from_balance"}
+                self.assertEqual(kinds, {"income", "costs"})
+                self.assertEqual(m["invest_sum"], 700_000)
             entry = {e["label"]: e for e in led["periods"]["month"]}.get(lab) or {"label": lab}
             result = statement.statement(entry)["result"]
             b = m["bridge"]

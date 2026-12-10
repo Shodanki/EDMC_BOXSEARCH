@@ -236,6 +236,12 @@ def activities(its: List[Dict[str, Any]], seconds: Dict[str, float], mains: Dict
     return rows
 
 
+def _flown(its: List[Dict[str, Any]], secs: Dict[str, float]) -> bool:
+    """Flown: any activity time, or a booking that is not an investment, a carrier transfer or the balance rest."""
+    return bool(secs) or any(i["side"] not in ("invest", "carrier_out", "carrier_in") and i["key"] != "from_balance"
+                             for i in its)
+
+
 def _day_entry(label: str, its: List[Dict[str, Any]], entry: Optional[Dict[str, Any]],
                secs: Optional[Dict[str, float]], mains: Dict[Any, str]) -> Dict[str, Any]:
     upkeep = _carrier_item(label, entry) if entry is not None else None
@@ -244,7 +250,7 @@ def _day_entry(label: str, its: List[Dict[str, Any]], entry: Optional[Dict[str, 
     income_sum, costs_sum = _sum(lists["income"]), _sum(lists["costs"])
     return {"label": label, "income": lists["income"], "costs": lists["costs"],
             "income_sum": income_sum, "costs_sum": costs_sum, "net": income_sum - costs_sum,
-            "active_s": round(sum(secs.values())), "flown": bool(its) or bool(secs),
+            "active_s": round(sum(secs.values())), "flown": _flown(its, secs),
             "invest": lists["invest"], "carrier_moves": lists["carrier_moves"],
             "activities": activities(its + ([upkeep] if upkeep else []), secs, mains)}
 
