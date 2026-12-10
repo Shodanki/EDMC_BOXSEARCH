@@ -2445,7 +2445,7 @@ def _hint_off(cfg: Any, cls: Any) -> bool:
 
 # 5.3.0: the parameters a display link may carry in its QR code - nothing
 # else gets into the code (the token comes from fis.ini, never from here)
-_LINK_KEYS = ("solo", "kiosk", "obs", "scale", "pages", "role", "size", "card")
+_LINK_KEYS = ("solo", "kiosk", "obs", "scale", "pages", "role", "size", "card", "follow")
 _LINK_VALUE = re.compile(r"^[A-Za-z0-9,._-]{1,80}$")
 
 

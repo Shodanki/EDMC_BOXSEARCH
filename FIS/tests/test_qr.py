@@ -117,6 +117,8 @@ class TestQrEndpoint(_Base):
         self.assertEqual(_link_query("size=L&pages=tasks&x=1"), "pages=tasks&size=L")
         self.assertEqual(_link_query("role=<b>"), "")
         self.assertEqual(_link_query("a" * 500), "")
+        # B4: the OBS source that follows the activity keeps follow=1 in its QR code
+        self.assertEqual(_link_query("obs=1&follow=1"), "obs=1&follow=1")
         self.assertEqual(_link_query(""), "")
 
     def test_needs_token(self):
