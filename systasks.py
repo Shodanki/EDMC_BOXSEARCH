@@ -125,6 +125,7 @@ MSG = {
     "fuel_below_one": "Less fuel than one full jump",
     "fuel_scoop_at": "Scoop star: {name} · {ly} ly",
     "fuel_scoop_any": "Scoop at a KGBFOAM star",
+    "fuel_no_scoop": "No fuel scoop: refuel at a station or carrier",
     "heat_damage": "Heat damage taken",
     "heat_warning": "The ship is overheating",
     "heat_distance": "More distance to the star cools the ship",
@@ -387,7 +388,7 @@ def pre_checks(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
         out.append(_check("fuel", have >= need, ok_text if have >= need
                           else msg("pj_fuel_short", have=max(0, have), n=need), warn=True))
     sc = pj.get("scoop") if isinstance(pj.get("scoop"), dict) else {}
-    if sc and not sc.get("full"):
+    if sc and not sc.get("full") and sc.get("fitted") is not False:      # NS1: no scoop, no scoop check
         n = max(1, _n(sc.get("n")) or 1)
         ok = bool(sc.get("target")) or bool(sc.get("route"))
         out.append(_check("scoop", ok, msg("pj_scoop_target") if sc.get("target") else
@@ -601,12 +602,14 @@ class Alerts:
             return True
         return False
 
-    def facts(self, jumps_left: Any = None) -> Dict[str, Any]:
-        """The facts["alerts"] of build()."""
+    def facts(self, jumps_left: Any = None, scoop: Any = None) -> Dict[str, Any]:
+        """The facts["alerts"] of build(); scoop False: no fuel scoop fitted (NS1)."""
         out: Dict[str, Any] = {}
         n = _n(jumps_left)
         if self.low_fuel or (n is not None and n < 1):
             out["fuel"] = {"low": True, "jumps_left": n, "at": self.fuel_t if self.low_fuel else None}
+            if scoop is False:
+                out["fuel"]["no_scoop"] = True
         if self.heat_t is not None:
             out["heat"] = {"at": self.heat_t, "damage": self.heat_damage, "scooping": self.scooping}
         if self.hull is not None:
@@ -620,6 +623,12 @@ class Alerts:
 
 def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     n = _n(a.get("jumps_left"))
+    if a.get("no_scoop"):          # NS1: a scoop star is no help without a scoop
+        items = [msg("fuel_below_one") if n is not None and n < 1 else msg("fuel_jumps", n=n) if n is not None
+                 else msg("fuel_no_scoop")]
+        if n is not None:
+            items.append(msg("fuel_no_scoop"))
+        return ("danger" if n is not None and n < 1 else "warn"), items
     items = [msg("fuel_below_one") if n is not None and n < 1 else
              msg("fuel_jumps", n=n) if n is not None else msg("fuel_scoop_any")]
     sc = a.get("scoop") if isinstance(a.get("scoop"), dict) else None

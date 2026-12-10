@@ -361,6 +361,10 @@ function oneWayRow(d) {
 
 function fuelLine(fr) {
   if (!fr) return null;
+  // NS1 (10.12.2026): without a fuel scoop only a station or carrier refuels
+  if (fr.stranded && fr.scoop === false) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard
+    ? "Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before"
+    : "Fuel runs low at jump {n} – no fuel scoop: refuel at a station or carrier before", { n: fr.stranded.n }) });
   if (fr.stranded) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard ? "Fuel runs out at jump {n} – plot via scoopable stars"
     : "Fuel runs low at jump {n} – plot via scoopable stars", { n: fr.stranded.n }) });
   if (fr.gaps && fr.gaps.length) {

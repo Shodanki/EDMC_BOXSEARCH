@@ -76,6 +76,54 @@ class FuelSafetyTest(unittest.TestCase):
         self.assertIsNotNone(fs["est"])                 # learnt from the arrival stars we know
         self.assertGreater(fs["est"]["n"], 0)
 
+    def test_no_scoop_fitted(self):
+        """NS1 (10.12.2026): a Panther Mk II without a fuel scoop is never
+        sent to a scoop star - not in NEXT HOP, the checklist, the flight plan
+        check or the task flow; it is told to dock."""
+        from fis import emergency, flowdisplay, flowfacts, model
+        lo = {"event": "Loadout", "Ship": "panthermkii", "Modules": [
+            {"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size7_class5"}]}
+        live = dict(_live(9.0), loadout=lo)
+        self.assertIs(model._fuel_state(live).scoop, False)
+        fs = fuel_safety(self.db, live)
+        self.assertIs(fs["scoop"], False)
+        self.assertIsNone(fs["near"])
+        self.assertIsNone(fs["stop"])
+        self.assertEqual(fs["level"], "critical")
+        out = nexthop.build_nexthop(self.db, live)
+        self.assertNotIn("fuel_stop", out)
+        self.assertIs(out["fuel"]["scoop"], False)
+        chk = emergency._fuel_checks(fs)["scoop"]
+        self.assertEqual((chk["state"], chk["text"]), ("bad", emergency.NO_SCOOP))
+        pj = flowfacts.prejump({"name": "Next", "remaining": 2, "star_class": "G"},
+                               {"jumps_left": 1, "capacity": 32.0, "pct": 30.0, "scoop": False}, [], None,
+                               lambda c: True)
+        self.assertIs(pj["scoop"]["fitted"], False)
+        self.assertEqual(flowdisplay.page_fuel({"fuel": {"jumps_left": 1, "scoop": False}})["fuel"]["scoop"], False)
+        # with the scoop fitted, everything as before
+        lo2 = dict(lo, Modules=lo["Modules"] + [{"Slot": "Slot01_Size5", "Item": "int_fuelscoop_size5_class5"}])
+        fs2 = fuel_safety(self.db, dict(_live(9.0), loadout=lo2))
+        self.assertIs(fs2["scoop"], True)
+        self.assertEqual(fs2["near"]["name"], "Kay Station")
+
+    def test_no_scoop_texts_in_both_languages(self):
+        """NS1: the new texts are in the German dictionary and the views."""
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "i18n.js"), encoding="utf-8") as fh:
+            de = fh.read()
+        views = ""
+        for v in ("briefing.js", "display.js", "galaxy.js", "ship.js"):
+            with open(os.path.join(web, "views", v), encoding="utf-8") as fh:
+                views += fh.read()
+        for key in ("Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before",
+                    "Fuel runs low at jump {n} – no fuel scoop: refuel at a station or carrier before",
+                    "FUEL CRITICAL - no fuel scoop: dock now",
+                    "Fuel low - no fuel scoop: refuel at a station or carrier",
+                    "No fuel scoop: refuel at a station or carrier",
+                    "no fuel scoop fitted - refuel at a station or carrier"):
+            self.assertIn('"%s":' % key, de, key)
+            self.assertIn('"%s"' % key, views, key)
+
 
 if __name__ == "__main__":
     unittest.main()

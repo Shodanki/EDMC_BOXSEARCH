@@ -1901,6 +1901,10 @@ def _fuel_state(live: Dict[str, Any]):
     mk = getattr(ds, "drive_from_loadout", None)
     if mk is not None and isinstance(live.get("loadout"), dict):
         fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0)
+    # NS1 (10.12.2026): a fuel scoop fitted or not - no scoop advice without one
+    sf = getattr(ds, "scoop_fitted", None)
+    if sf is not None and isinstance(live.get("loadout"), dict):
+        fs.scoop = sf(live["loadout"])
     return fs
 
 
@@ -2232,7 +2236,7 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
             f["jumps_after"] = fs2.jumps_left
     # a scoopable target: you refuel where you arrive - no fuel warning
     # as long as the jump itself is covered (11.11.: a G star, 5+ jumps)
-    if f.get("warning") and scoopable and not f.get("beyond_range") \
+    if f.get("warning") and scoopable and not f.get("beyond_range") and getattr(fs, "scoop", None) is not False \
             and (f.get("cost_t") is None or fs.level > f["cost_t"]):
         f["warning"] = None
         f["scoop_at_target"] = True
@@ -2376,7 +2380,7 @@ def build_ship(live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         fs = _fuel_state(live)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
                            range_ly=_r(fs.range_left, 0), warning=fs.warning(),
-                           summary=fs.summary(), samples=fs.samples,
+                           summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
                            model=fs.learned() if hasattr(fs, "learned") else None)
     return out
 

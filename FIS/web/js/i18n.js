@@ -2533,5 +2533,11 @@ const DE = /*DE*/{
   "No engineer in the journal yet.": "Noch kein Ingenieur im Journal.",
   "experimental": "experimentell",
   "One blueprint per engineer can be pinned at the workshop; its grades are then crafted at any station with a Remote Workshop. Experimental effects, a new pin and rank need the workshop itself.": "Je Ingenieur lässt sich in der Werkstatt ein Blueprint anpinnen; seine Stufen fertigt dann jede Station mit Remote Workshop. Experimentaleffekte, ein neuer Pin und Rang gehen nur in der Werkstatt selbst.",
-  "Only your own journals: an engineer shows what they did for you, the pin is the blueprint crafted away from the workshop, the workshop is where an experimental effect was applied or the engineer was unlocked.": "Nur deine eigenen Journale: Ein Ingenieur zeigt, was er für dich gemacht hat; der Pin ist der Blueprint, der fern der Werkstatt gefertigt wurde; die Werkstatt ist dort, wo ein Experimentaleffekt aufgebracht oder der Ingenieur freigeschaltet wurde."
+  "Only your own journals: an engineer shows what they did for you, the pin is the blueprint crafted away from the workshop, the workshop is where an experimental effect was applied or the engineer was unlocked.": "Nur deine eigenen Journale: Ein Ingenieur zeigt, was er für dich gemacht hat; der Pin ist der Blueprint, der fern der Werkstatt gefertigt wurde; die Werkstatt ist dort, wo ein Experimentaleffekt aufgebracht oder der Ingenieur freigeschaltet wurde.",
+  "Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before": "Treibstoff reicht nicht für Sprung {n} – kein Fuel Scoop: vorher an einer Station oder einem Carrier tanken",
+  "Fuel runs low at jump {n} – no fuel scoop: refuel at a station or carrier before": "Treibstoff wird knapp bei Sprung {n} – kein Fuel Scoop: vorher an einer Station oder einem Carrier tanken",
+  "FUEL CRITICAL - no fuel scoop: dock now": "TREIBSTOFF KRITISCH – kein Fuel Scoop: jetzt andocken",
+  "Fuel low - no fuel scoop: refuel at a station or carrier": "Treibstoff knapp – kein Fuel Scoop: an einer Station oder einem Carrier tanken",
+  "No fuel scoop: refuel at a station or carrier": "Kein Fuel Scoop: an einer Station oder einem Carrier tanken",
+  "no fuel scoop fitted - refuel at a station or carrier": "kein Fuel Scoop eingebaut – an einer Station oder einem Carrier tanken"
 }/*END*/;

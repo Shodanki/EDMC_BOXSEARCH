@@ -292,6 +292,8 @@ def prejump_facts(jump: Dict[str, Any], fuel: Any, navroute: List[Any], carrier:
         ahead = [h[1] for h in (navroute or [])[1:n + 1] if h and h[1]]
         out["scoop"] = {"full": level >= cap * 0.99, "target": is_scoopable(sc) if sc else None,
                         "route": any(is_scoopable(c) for c in ahead), "n": n}
+        if getattr(fuel, "scoop", None) is not None:
+            out["scoop"]["fitted"] = fuel.scoop           # NS1: False - no scoop check
     reach = getattr(fuel, "range_left", None)
     coords = (carrier or {}).get("coords")
     if coords and jump.get("pos") and reach is not None:
@@ -331,7 +333,7 @@ def gather() -> Dict[str, Any]:
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
-    facts["alerts"] = ALERTS.facts(_jumps_left())
+    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None))
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:

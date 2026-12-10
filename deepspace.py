@@ -41,6 +41,7 @@ else:                                      # run on its own / from the FIS
 
 __all__ = [
     "SCOOPABLE", "RING_TRITIUM", "FuelState", "fsd_power", "mass_tier", "ring_summary", "drive_from_loadout",
+    "scoop_fitted",
     "tritium_systems", "score_staging", "best_staging",
 ]
 
@@ -151,6 +152,9 @@ class FuelState:
         self._drive_seen: Dict[Any, List[Any]] = {}
         # S3: why the last jump was not learnt (it fits not this ship), until read
         self.suspect: Optional[str] = None
+        # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
+        # Without one, no scoop star is ever advised (a Panther Mk II was sent to KGBFOAM stars)
+        self.scoop: Optional[bool] = None
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -189,7 +193,10 @@ class FuelState:
         if v == "Loadout":
             self._loadout(e, cmdr)
         elif v == "LoadGame" and e.get("ShipID") is not None:
-            self.set_ship((cmdr, e.get("ShipID")))
+            if self.set_ship((cmdr, e.get("ShipID"))):
+                self.scoop = None                  # the next Loadout tells
+            if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
+                self.level = float(e["FuelLevel"])     # NS7: the tank at login
         elif v == "Cargo" and e.get("Vessel", "Ship") == "Ship" and e.get("Count") is not None:
             self.cargo = float(e["Count"])
         elif v == "FSDJump":
@@ -231,9 +238,17 @@ class FuelState:
         return None
 
     def _loadout(self, e: Dict[str, Any], cmdr: Any) -> None:
-        """Loadout: ship and mass step, FSD, tank size, jump range."""
+        """Loadout: ship and mass step, FSD, tank size, jump range, fuel scoop.
+        NS7: another ship than before (a swap at the shipyard) has a tank of
+        its own - the level is unknown (0) until Status.json or a jump says."""
         if e.get("ShipID") is not None:
+            before = tuple(self.ship[:2]) if self.ship is not None else None
             self.set_ship((cmdr, e.get("ShipID")), e.get("UnladenMass"))
+            if before is not None and before != (cmdr, e.get("ShipID")):
+                self.level = 0.0
+        fitted = scoop_fitted(e)
+        if fitted is not None:
+            self.scoop = fitted
         for m in e.get("Modules") or []:
             if m.get("Slot") == "FrameShiftDrive":
                 self.fsd = m.get("Item")
@@ -527,7 +542,12 @@ class FuelState:
         """One line for the panel: fuel, jumps and range left."""
         if self.capacity <= 0:
             return "fuel: unknown"
-        bits = ["fuel %.0f/%.0ft (%.0f%%)" % (self.level, self.capacity, self.pct)]
+        if self.level <= 0:
+            bits = ["fuel ?/%.0ft (level not read yet)" % self.capacity]      # NS7: after a ship swap
+        else:
+            bits = ["fuel %.0f/%.0ft (%.0f%%)" % (self.level, self.capacity, self.pct)]
+        if self.scoop is False:
+            bits.append("no fuel scoop")
         jmax = self.jumps_left
         if jmax is None:
             bits.append("no jump data yet")
@@ -559,10 +579,23 @@ class FuelState:
         if j is None:
             return None
         if j <= 2:
+            if self.scoop is False:
+                return "FUEL CRITICAL - %d full-range jumps left, no fuel scoop: dock now" % j
             return "FUEL CRITICAL - %d full-range jumps left, scoop now" % j
         if j <= 5:
+            if self.scoop is False:
+                return "fuel low - %d full-range jumps left, no fuel scoop: refuel at a station or carrier" % j
             return "fuel low - %d full-range jumps left, find a KGBFOAM star" % j
         return None
+
+
+def scoop_fitted(loadout: Any) -> Optional[bool]:
+    """NS1: whether a Loadout carries a fuel scoop (int_fuelscoop_*), None
+    when it lists no modules."""
+    mods = loadout.get("Modules") if isinstance(loadout, dict) else None
+    if not isinstance(mods, list) or not mods:
+        return None
+    return any(str(m.get("Item") or "").lower().startswith("int_fuelscoop") for m in mods if isinstance(m, dict))
 
 
 def is_scoopable(star_type: Optional[str]) -> bool:
@@ -630,7 +663,9 @@ def scoop_plan(fs: FuelState, hops: Sequence[Tuple[str, Optional[str], float]],
     reserve = min(cap * reserve_frac, max(costs))
     names = [here[0] if here else None] + [h[0] for h in hops]
     classes = [here[1] if here else None] + [h[1] for h in hops]
-    point = [is_scoopable(c) for c in classes]      # refuel possible at position p
+    scoop = getattr(fs, "scoop", None) is not False
+    # refuel possible at position p (NS1: never without a scoop)
+    point = [scoop and is_scoopable(c) for c in classes]
 
     latest: List[Dict[str, Any]] = []
     stranded = None
@@ -661,7 +696,7 @@ def scoop_plan(fs: FuelState, hops: Sequence[Tuple[str, Optional[str], float]],
             gaps.append({"from": a + 1, "to": b, "need": round(need, 1), "cap": round(cap, 1)})
     return {"jumps": n, "latest": latest, "gaps": gaps, "stranded": stranded,
             "arrive": None if stranded else round(max(0.0, lvl), 1),
-            "ok": not latest and stranded is None, "reserve": round(reserve, 1)}
+            "ok": not latest and stranded is None, "reserve": round(reserve, 1), "scoop": scoop}
 
 
 def scoop_line(plan: Optional[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
@@ -670,8 +705,8 @@ def scoop_line(plan: Optional[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
         return None
     if plan["stranded"]:
         s = plan["stranded"]
-        return ("FUEL %s by jump %d - plot via scoop stars"
-                % ("OUT" if s.get("hard") else "LOW", s["n"]), "alert")
+        how = "plot via scoop stars" if plan.get("scoop", True) else "no scoop: dock to refuel first"
+        return ("FUEL %s by jump %d - %s" % ("OUT" if s.get("hard") else "LOW", s["n"], how), "alert")
     if plan["gaps"]:
         g = plan["gaps"][0]
         return ("NO SCOOP STAR jumps %d-%d: %.0f t > tank" % (g["from"], g["to"], g["need"]), "alert")

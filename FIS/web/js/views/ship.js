@@ -214,6 +214,7 @@ const QRH_PAT = [
   [/^station in (.+) (\d+) ly \((.+)\)$/, (m) => t("station in {s} {d} ly ({w})", { s: m[1], d: m[2], w: m[3] })],
 ];
 const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
+  N_("no fuel scoop fitted - refuel at a station or carrier"),
   N_("no recipe for this made yet"), N_("nothing known nearby - ask online")];
 
 function qrhAnswer(text) {

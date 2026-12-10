@@ -189,6 +189,10 @@ def estimate_here(share: Dict[int, Tuple[int, int]], mc: Optional[int]) -> Optio
     return {"p": k / float(n), "n": n, "mc": mc}
 
 
+NO_SCOOP_LOW = "NO SCOOP: DOCK TO REFUEL"      # NS1: the ship has no fuel scoop
+NO_SCOOP_CRIT = "NO SCOOP: DOCK NOW"
+
+
 def fuel_stop(jumps_left: Optional[int], near: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     """Step 2: at STOP_JUMPS or fewer, the nearest reachable scoop star as
     the fuel stop {name, dist, star_class, reason}; None otherwise or when
@@ -214,10 +218,12 @@ def _where(near: Optional[Dict[str, Any]], est: Optional[Dict[str, Any]]) -> str
 
 
 def overlay_lines(level: Optional[str], jumps_left: Optional[int], near: Optional[Dict[str, Any]],
-                  est: Optional[Dict[str, Any]], flags: Any, onset_age: float) -> List[Line]:
+                  est: Optional[Dict[str, Any]], flags: Any, onset_age: float,
+                  scoop: Optional[bool] = None) -> List[Line]:
     """The overlay's fuel line: amber when low, red when critical; in the
     ship and away from a pad only. In the first ONSET_S seconds the colour
-    alternates every second (the only blinking), then it stays."""
+    alternates every second (the only blinking), then it stays. NS1: a ship
+    without a fuel scoop (scoop False) is told to dock, never to scoop."""
     try:
         flags = int(flags or 0)
     except (TypeError, ValueError):
@@ -229,7 +235,8 @@ def overlay_lines(level: Optional[str], jumps_left: Optional[int], near: Optiona
     col = RED if level == "critical" else AMBER
     if 0 <= onset_age < ONSET_S and int(onset_age) % 2 == 1:
         col = DIM
-    return [(("%s - %s" % (head, _where(near, est)))[:44], col)]
+    where = (NO_SCOOP_CRIT if level == "critical" else NO_SCOOP_LOW) if scoop is False else _where(near, est)
+    return [(("%s - %s" % (head, where))[:44], col)]
 
 
 class FuelWatch:
@@ -242,6 +249,7 @@ class FuelWatch:
         self.near: Optional[Dict[str, Any]] = None
         self.est: Optional[Dict[str, Any]] = None
         self.pos: Optional[Tuple[float, float, float]] = None
+        self.scoop: Optional[bool] = None       # NS1: fuel scoop fitted (FuelState.scoop)
 
     def update(self, jumps_left: Optional[int], now: float) -> bool:
         """Note the level; True when it just got worse (the onset)."""
@@ -256,8 +264,10 @@ class FuelWatch:
     def lines(self, jumps_left: Optional[int], flags: Any, now: float) -> List[Line]:
         """The overlay line for this moment."""
         self.update(jumps_left, now)
-        return overlay_lines(self.level, jumps_left, self.near, self.est, flags, now - self.since)
+        return overlay_lines(self.level, jumps_left, self.near, self.est, flags, now - self.since, self.scoop)
 
     def stop(self, jumps_left: Optional[int]) -> Optional[Dict[str, Any]]:
-        """The fuel stop now, if any."""
+        """The fuel stop now, if any - never a scoop star without a scoop (NS1)."""
+        if self.scoop is False:
+            return None
         return fuel_stop(jumps_left, self.near)
