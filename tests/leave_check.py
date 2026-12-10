@@ -120,5 +120,11 @@ from SHBOXSEARCH import journal  # noqa: E402
 journal.journal_entry("Cmdr", False, SYS, None, dict(start_hs), {})
 check(len(ST.overlay.notes) == before + 1, "journal_entry(StartJump) reaches leavecheck")
 
+print("the switch is on the settings page and is saved")
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prefs.py"), encoding="utf-8") as fh:
+    prefs_src = fh.read()
+check('r.check("leave_hint", "leave_hint", True,' in prefs_src, "the overlay tab offers the switch, on by default")
+check('"pad_hint", "leave_hint",' in prefs_src, "prefs_changed saves it")
+
 print("leave check: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

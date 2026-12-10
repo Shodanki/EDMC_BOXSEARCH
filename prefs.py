@@ -198,6 +198,7 @@ def _tab_overlay(r: _Rows) -> None:
             "places: landing card, system value, ring, boxel, route fuel, carrier")
     r.check("overlay_info_session", "overlay_info_session", True, "session tally after a sale or on docking")
     r.check("pad_hint", "pad_hint", True, "landing pad (experimental): where it lies, once docking is granted")
+    r.check("leave_hint", "leave_hint", True, "work left behind: open surface scans and bio, when a jump starts")
     # 5.3.0 (FL): the task flow - add-on lines and block, off by default
     r.head("Task flow (add-on, off by default)")
     r.check("flow_overlay", "flow_overlay", False, "TASKS block: the steps of this system and the next action")
@@ -349,7 +350,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["overlay_state"], bool(_p["overlay_state"].get()))
         cfg_set(CFG["overlay_suit"], bool(_p["overlay_suit"].get()))
         cfg_set(CFG["overlay_rebuy"], bool(_p["overlay_rebuy"].get()))
-        for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session", "pad_hint",
+        for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session", "pad_hint", "leave_hint",
                     "flow_overlay", "flow_panel"):
             cfg_set(CFG[key], bool(_p[key].get()))
         cfg_set(CFG["flow_profile"], _p["flow_profile"].get())
