@@ -53,6 +53,29 @@ class CarrierDaily(unittest.TestCase):
         out = dailypnl.carrier_daily({}, [ev("CarrierStats", "2026-12-01T05:00:00")], None, now=NOW)
         self.assertEqual(min(out), "2026-12-01")
 
+    def test_foreign_carrier_invents_no_upkeep(self):
+        """I1: riding someone else's carrier writes a CarrierJump (and donating tritium a CarrierDepositFuel);
+        neither makes a commander without a carrier pay upkeep."""
+        ride = [jev("2026-12-05T08:00:00", "LoadGame", ShipID=1, Credits=1_000),
+                jev("2026-12-05T08:10:00", "Docked", StationType="FleetCarrier", StationName="X1X-1X1", MarketID=99),
+                jev("2026-12-05T08:20:00", "CarrierJump", StationType="FleetCarrier", StationName="X1X-1X1",
+                    MarketID=99, Docked=True, StarSystem="Sol"),
+                jev("2026-12-05T08:30:00", "CarrierDepositFuel", CarrierID=99, Amount=100, Total=500),
+                jev("2026-12-05T08:40:00", "SellExplorationData", TotalEarnings=1_000)]
+        self.assertEqual(dailypnl.carrier_daily({}, ride, None, now=NOW), {})
+        self.assertEqual(dailypnl.carrier_daily(None, ride, {"per_week": 7_000, "saved": NOW}, now=NOW), {})
+        parts = dailypnl.build_parts(ride, None, None, None, NOW)
+        self.assertEqual(parts["carrier"], {})
+        d = dailypnl.respond("day", "2026-12-05", parts)
+        self.assertNotIn("carrier_upkeep", [i["key"] for i in d["costs"]])
+        self.assertEqual(d["costs_sum"], 0)
+
+    def test_own_carrier_events_start_the_upkeep(self):
+        for name in ("CarrierBankTransfer", "CarrierJumpRequest", "CarrierFinance", "CarrierCrewServices",
+                     "CarrierTradeOrder", "CarrierNameChange"):
+            out = dailypnl.carrier_daily({}, [ev(name, "2026-12-03T05:00:00")], None, now=NOW)
+            self.assertEqual(min(out), "2026-12-03", name)
+
     def test_upkeep_ends_at_scrap_time(self):
         dec = ev("CarrierDecommission", "2026-12-01T10:00:00", CarrierID=7, ScrapRefund=1,
                  ScrapTime=int(ts("2026-12-05T08:00:00")))

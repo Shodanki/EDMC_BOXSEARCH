@@ -41,12 +41,22 @@ def _day_start(ts: float) -> float:
     return ts - ts % DAY_S
 
 
+# I1: events only the carrier's owner writes. Not CarrierJump (riding someone else's carrier writes it too)
+# and not CarrierDepositFuel (anyone may donate tritium to a carrier).
+OWN_CARRIER_EVENTS = frozenset((
+    "CarrierBuy", "CarrierStats", "CarrierBankTransfer", "CarrierCrewServices", "CarrierJumpRequest",
+    "CarrierJumpCancelled", "CarrierFinance", "CarrierTradeOrder", "CarrierNameChange", "CarrierDockingPermission",
+    "CarrierDecommission", "CarrierCancelDecommission"))
+
+
 def _carrier_events(events: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    return [e for e in events if str(e.get("event") or "").startswith("Carrier")]
+    """The events that prove an own fleet carrier (a squadron carrier is not the commander's)."""
+    return [e for e in events if e.get("event") in OWN_CARRIER_EVENTS
+            and e.get("CarrierType", "FleetCarrier") == "FleetCarrier"]
 
 
 def _start(carrier: Dict[str, Any], events: List[Dict[str, Any]]) -> Optional[float]:
-    """The carrier's purchase (CarrierBuy), else its first event, else its first balance."""
+    """The carrier's purchase (CarrierBuy), else its first own-carrier event, else its first balance."""
     first = None
     for e in events:
         ts = parse_ts(e.get("timestamp"))
