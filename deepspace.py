@@ -190,6 +190,8 @@ class FuelState:
             self._loadout(e, cmdr)
         elif v == "LoadGame" and e.get("ShipID") is not None:
             self.set_ship((cmdr, e.get("ShipID")))
+            if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
+                self.level = float(e["FuelLevel"])     # NS7: the tank at login
         elif v == "Cargo" and e.get("Vessel", "Ship") == "Ship" and e.get("Count") is not None:
             self.cargo = float(e["Count"])
         elif v == "FSDJump":
@@ -231,9 +233,14 @@ class FuelState:
         return None
 
     def _loadout(self, e: Dict[str, Any], cmdr: Any) -> None:
-        """Loadout: ship and mass step, FSD, tank size, jump range."""
+        """Loadout: ship and mass step, FSD, tank size, jump range.
+        NS7: another ship than before (a swap at the shipyard) has a tank of
+        its own - the level is unknown (0) until Status.json or a jump says."""
         if e.get("ShipID") is not None:
+            before = tuple(self.ship[:2]) if self.ship is not None else None
             self.set_ship((cmdr, e.get("ShipID")), e.get("UnladenMass"))
+            if before is not None and before != (cmdr, e.get("ShipID")):
+                self.level = 0.0
         for m in e.get("Modules") or []:
             if m.get("Slot") == "FrameShiftDrive":
                 self.fsd = m.get("Item")
@@ -527,7 +534,10 @@ class FuelState:
         """One line for the panel: fuel, jumps and range left."""
         if self.capacity <= 0:
             return "fuel: unknown"
-        bits = ["fuel %.0f/%.0ft (%.0f%%)" % (self.level, self.capacity, self.pct)]
+        if self.level <= 0:
+            bits = ["fuel ?/%.0ft (level not read yet)" % self.capacity]      # NS7: after a ship swap
+        else:
+            bits = ["fuel %.0f/%.0ft (%.0f%%)" % (self.level, self.capacity, self.pct)]
         jmax = self.jumps_left
         if jmax is None:
             bits.append("no jump data yet")
