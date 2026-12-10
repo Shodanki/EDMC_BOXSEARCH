@@ -11,6 +11,7 @@ import { getJSON } from "../api.js";
 import { el, frame, fmt, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
+import { pnlPane } from "../dailypnl.js";
 import { balancePane, outlookPane, segmentsPane, statementPane } from "../ledgerbook.js";
 
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
@@ -26,13 +27,14 @@ const LABEL = {
     carrier: N_("Carrier") },
 };
 
-let root = null, data = null, busy = false, book = null;
+let root = null, data = null, busy = false, book = null, pnl = null;
 let days = Number(localStorage.getItem("fis.ledger.days") || "0");
 // GV1 (18.11.): the books of a company in sub-tabs - the overview stays first
 const SUBS = [["overview", N_("OVERVIEW")], ["statement", N_("INCOME STATEMENT")], ["balance", N_("BALANCE SHEET")],
-  ["segments", N_("SEGMENTS")], ["outlook", N_("OUTLOOK")]];
+  ["segments", N_("SEGMENTS")], ["outlook", N_("OUTLOOK")], ["dailypnl", N_("DAILY P&L")]];
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private window */ } return null; };
 let sub = store("fis.ledger.sub") || "overview";
+const pnlState = { view: store("fis.ledger.pnl.view") || "day", at: store("fis.ledger.pnl.at") || "" };
 const bookState = { gran: store("fis.ledger.gran") || "month", idx: 0, seg: "all" };
 
 export function mount(r) { root = r; root.classList.add("stat-view"); }
@@ -42,10 +44,15 @@ export async function update(ctx, reason) {
   if (reason !== "show" && reason !== "data" && data) return;
   busy = true;
   try { data = await getJSON("/api/ledger" + (days ? "?days=" + days : "")); } catch (e) { data = null; }
-  if (sub !== "overview") await loadBook();
+  if (sub === "dailypnl") await loadPnl();
+  else if (sub !== "overview") await loadBook();
   else book = null;           // fetched again when a book tab is opened
   busy = false;
   render();
+}
+
+async function loadPnl() {
+  pnl = await pnlPane(pnlState, async () => { await loadPnl(); render(); });
 }
 
 async function loadBook() {
@@ -55,12 +62,18 @@ async function loadBook() {
 function tabs() {
   return el("div", { class: "kc-tabs st-tabs" }, ...SUBS.map(([k, label]) => el("button", { class: sub === k ? "on" : "",
     "aria-pressed": sub === k ? "true" : "false", "data-sub": k, text: t(label),
-    onclick: async () => { sub = k; store("fis.ledger.sub", k); if (k !== "overview" && !book) await loadBook(); render(); } })));
+    onclick: async () => {
+      sub = k; store("fis.ledger.sub", k);
+      if (k === "dailypnl") await loadPnl();
+      else if (k !== "overview" && !book) await loadBook();
+      render();
+    } })));
 }
 
 function rerender() { store("fis.ledger.gran", bookState.gran); render(); }
 
 function bookPane() {
+  if (sub === "dailypnl") return pnl || frame(t("DAILY P&L"), "", el("div", { class: "empty" }, t("Nothing booked in this period.")));
   if (!book) return frame(t("GAIN / LOSS"), "", el("div", { class: "empty" }, t("Nothing booked in this period.")));
   if (sub === "statement") return statementPane(book, bookState, rerender);
   if (sub === "balance") return balancePane(book);
