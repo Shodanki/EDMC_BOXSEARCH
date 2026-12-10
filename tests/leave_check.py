@@ -123,7 +123,8 @@ check(len(ST.overlay.notes) == before + 1, "journal_entry(StartJump) reaches lea
 print("the switch is on the settings page and is saved")
 with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "prefs.py"), encoding="utf-8") as fh:
     prefs_src = fh.read()
-check('r.check("leave_hint", "leave_hint", True,' in prefs_src, "the overlay tab offers the switch, on by default")
+check('("leave_hint", "work left behind at a jump' in prefs_src and 'cfg_bool(CFG[key], True)' in prefs_src,
+      "the overlay tab offers the switch, on by default")
 check('"pad_hint", "leave_hint",' in prefs_src, "prefs_changed saves it")
 
 print("leave check: %s" % ("all OK" if not fails else "%d FAILED" % fails))

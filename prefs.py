@@ -197,8 +197,13 @@ def _tab_overlay(r: _Rows) -> None:
     r.check("overlay_info_place", "overlay_info_place", True,
             "places: landing card, system value, ring, boxel, route fuel, carrier")
     r.check("overlay_info_session", "overlay_info_session", True, "session tally after a sale or on docking")
-    r.check("pad_hint", "pad_hint", True, "landing pad (experimental): where it lies, once docking is granted")
-    r.check("leave_hint", "leave_hint", True, "work left behind: open surface scans and bio, when a jump starts")
+    # B3 + A2 (5.4): one row for both, so the tab stays within 700 px (tests/prefs_layout.py)
+    hints = tk.Frame(r.f)
+    for key, text in (("pad_hint", "landing pad (experimental): where it lies, on docking granted"),
+                      ("leave_hint", "work left behind at a jump: open scans, bio")):
+        _p[key] = tk.IntVar(value=1 if cfg_bool(CFG[key], True) else 0)
+        nb.Checkbutton(hints, text=text, variable=_p[key]).pack(side=tk.LEFT, padx=(0, 12))
+    r.field("", hints)
     # 5.3.0 (FL): the task flow - add-on lines and block, off by default
     r.head("Task flow (add-on, off by default)")
     r.check("flow_overlay", "flow_overlay", False, "TASKS block: the steps of this system and the next action")
