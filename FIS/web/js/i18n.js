@@ -2491,5 +2491,11 @@ const DE = /*DE*/{
   "The paused sphere comes from the EDMC panel (Pause / Resume / Stop). Remember systems here, in the BRIEFING or in SYSTEM.": "Die pausierte Sphäre kommt aus dem EDMC-Panel (Pause / Resume / Stop). Systeme merkst du hier, im BRIEFING oder in SYSTEM.",
   "here: {n}": "hier: {n}",
   "target: {n}": "Ziel: {n}",
-  "RETURN": "RÜCKKEHR"
+  "RETURN": "RÜCKKEHR",
+  "Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before": "Treibstoff reicht nicht für Sprung {n} – kein Fuel Scoop: vorher an einer Station oder einem Carrier tanken",
+  "Fuel runs low at jump {n} – no fuel scoop: refuel at a station or carrier before": "Treibstoff wird knapp bei Sprung {n} – kein Fuel Scoop: vorher an einer Station oder einem Carrier tanken",
+  "FUEL CRITICAL - no fuel scoop: dock now": "TREIBSTOFF KRITISCH – kein Fuel Scoop: jetzt andocken",
+  "Fuel low - no fuel scoop: refuel at a station or carrier": "Treibstoff knapp – kein Fuel Scoop: an einer Station oder einem Carrier tanken",
+  "No fuel scoop: refuel at a station or carrier": "Kein Fuel Scoop: an einer Station oder einem Carrier tanken",
+  "no fuel scoop fitted - refuel at a station or carrier": "kein Fuel Scoop eingebaut – an einer Station oder einem Carrier tanken"
 }/*END*/;

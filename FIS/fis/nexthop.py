@@ -173,7 +173,7 @@ def _fuel_stop(db: Any, live: Dict[str, Any], out: Dict[str, Any]) -> None:
     if fs.get("stop"):
         out["fuel_stop"] = fs["stop"]
     if fs.get("level"):
-        out["fuel"] = {k: fs.get(k) for k in ("level", "jumps_left", "reach_ly", "near", "est")}
+        out["fuel"] = {k: fs.get(k) for k in ("level", "jumps_left", "reach_ly", "near", "est", "scoop")}
 
 
 def _boxels(db: Any, pos: List[float], rng: float, near: List[Dict[str, Any]], done: set

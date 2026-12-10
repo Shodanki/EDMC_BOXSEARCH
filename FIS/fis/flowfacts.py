@@ -158,6 +158,8 @@ def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]
         ahead = [h.get("star_class") for h in (hops or [])[1:n + 1] if h.get("star_class")]
         out["scoop"] = {"full": float(fuel.get("pct") or 0) >= 99.0, "target": scoopable(sc) if sc else None,
                         "route": any(scoopable(c) for c in ahead), "n": n}
+        if fuel.get("scoop") is not None:
+            out["scoop"]["fitted"] = fuel["scoop"]         # NS1: False - no scoop check
     reach, after = fuel.get("range_ly"), _dist(jmp.get("pos"), carrier_pos)
     if after is not None and reach is not None:
         out["carrier"] = {"after_ly": after, "reach_ly": max(0.0, float(reach) - float(jmp.get("ly") or 0))}

@@ -56,6 +56,16 @@ def refresh() -> None:
     """Background: the nearest reachable scoop star from the plugin database."""
     if ST.db is None or not ST.cur_pos or ST.fuel is None:
         return
+    WATCH.scoop = getattr(ST.fuel, "scoop", None)
+    if WATCH.scoop is False:
+        # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does
+        WATCH.near, WATCH.pos = None, ST.cur_pos
+        lvl = fuelsafe.level_of(ST.fuel.jumps_left)
+        if lvl:
+            logger.info("fuel | %s, %s jumps left, no fuel scoop fitted - refuel at a station or carrier",
+                        lvl, ST.fuel.jumps_left)
+        uithread._ui(panel._refresh)
+        return
     with _LOCK:
         reach = fuelsafe.safe_range(ST.fuel)
         if wayfinderlive.WAY.active:
@@ -125,6 +135,7 @@ def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
     """The overlay's fuel line for a Status.json entry; [] when fine."""
     if ST.fuel is None:
         return []
+    WATCH.scoop = getattr(ST.fuel, "scoop", None)
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
 
 
@@ -133,6 +144,7 @@ def stop_target() -> Optional[Target]:
     Gone once you arrive (distance 0) or have scooped."""
     if ST.fuel is None or WATCH.pos != ST.cur_pos:
         return None
+    WATCH.scoop = getattr(ST.fuel, "scoop", None)
     stop = WATCH.stop(ST.fuel.jumps_left)
     if not stop:
         return None
@@ -146,6 +158,9 @@ def stop_target() -> Optional[Target]:
 def copy_scoop() -> None:
     """Button: the nearest scoop star the fuel reaches, to the clipboard."""
     from . import survey
+    if ST.fuel is not None and getattr(ST.fuel, "scoop", None) is False:
+        panel._set_status("no fuel scoop fitted - refuel at a station or carrier")
+        return
     n = WATCH.near if WATCH.pos == ST.cur_pos else None
     if n and n["dist"] >= 0.05:
         survey._copy(n["name"])

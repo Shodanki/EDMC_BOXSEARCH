@@ -53,7 +53,7 @@ export const TEMPLATES = [
   // E1: the emergency lists
   N_("FUEL LOW"), N_("HEAT"), N_("HULL DAMAGED"), N_("FSD DAMAGED"), N_("SHIP LOST"),
   N_("{n} full-range jumps left"), N_("Less fuel than one full jump"), N_("Scoop star: {name} · {ly} ly"),
-  N_("Scoop at a KGBFOAM star"), N_("Heat damage taken"), N_("The ship is overheating"),
+  N_("Scoop at a KGBFOAM star"), N_("No fuel scoop: refuel at a station or carrier"), N_("Heat damage taken"), N_("The ship is overheating"),
   N_("More distance to the star cools the ship"), N_("Scooping: throttle back or stop"), N_("Hull {pct} %"),
   N_("AFMU on board: it repairs modules, not the hull"), N_("No AFMU on board"), N_("Own carrier {ly} ly away"),
   N_("A station or carrier repairs the hull"), N_("The jet cone damaged the FSD"),
@@ -377,7 +377,9 @@ function fuelPage(f) {
       el("span", { text: f.jumps_left === null || f.jumps_left === undefined ? "" : f.jumps_left === 1 ? t("1 full jump") : t("{n} full jumps", { n: f.jumps_left }) }),
       el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
     f.state ? el("div", { class: f.state === "critical" ? "c-red" : "c-amber",
-      text: (f.state === "critical" ? t("FUEL CRITICAL - scoop now") : t("Fuel low - find a KGBFOAM star")) }) : null);
+      text: f.scoop === false      // NS1: no fuel scoop fitted
+        ? (f.state === "critical" ? t("FUEL CRITICAL - no fuel scoop: dock now") : t("Fuel low - no fuel scoop: refuel at a station or carrier"))
+        : (f.state === "critical" ? t("FUEL CRITICAL - scoop now") : t("Fuel low - find a KGBFOAM star")) }) : null);
 }
 
 // E6: each system folded into one log line, newest first; the session above

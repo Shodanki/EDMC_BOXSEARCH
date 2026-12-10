@@ -111,6 +111,8 @@ jobs:
         run: python tests/fuel_safety.py
       - name: NS7 - the tank after a ship swap is unknown until Status.json, LoadGame gives the level
         run: python tests/ship_swap_fuel.py
+      - name: NS1 - no scoop advice for a ship without a fuel scoop (overlay, route, panel, task flow)
+        run: python tests/no_scoop.py
       - name: main star types from EDDiscovery's file - scoop stars, nearest neutron star (NS1, 5.2.0)
         run: python tests/edd_stars.py
       - name: WAYFINDER - hops through the NAVIGATION panel <= 20 ly, rating a selection (NH2, 5.2.0)

@@ -689,7 +689,8 @@ function hopFrame() {
     const f = hop.fuel;
     fuel.push(el("div", { class: f.level === "critical" ? "c-red" : "c-amber",
       text: (f.level === "critical" ? t("FUEL CRITICAL") : t("FUEL LOW")) + " · " + t("full-range jumps left: {n}", { n: f.jumps_left }) + " · "
-        + (f.near ? t("scoop star {s} in {d} ly", { s: f.near.name, d: fmt(f.near.dist, 1) })
+        + (f.scoop === false ? t("no fuel scoop fitted - refuel at a station or carrier")
+          : f.near ? t("scoop star {s} in {d} ly", { s: f.near.name, d: fmt(f.near.dist, 1) })
           : f.est ? t("no known scoop star - ~{p} % scoopable here (seen {n})", { p: Math.round(100 * f.est.p), n: f.est.n })
             : t("no known scoop star")) }));
   }

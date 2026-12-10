@@ -47,7 +47,7 @@ def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[st
 def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
     """FUEL & SAFETY: the tank, full-range jumps left, the plugin's fuel warning."""
     f = (ship or {}).get("fuel") or {}
-    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning")
+    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning", "scoop")
     out = {k: f.get(k) for k in keep}
     out["state"] = fuel_state(out.get("jumps_left"))
     return {"id": "fuel", "level": 0, "fuel": out}
@@ -190,8 +190,9 @@ def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> 
     st = app.model.plugin().systasks
     now = time.time()
     al = flowfacts.alerts_from(st, evs, (live.get("status") or {}).get("flags"), now, parse_ts)
-    out = al.facts(((ship or {}).get("fuel") or {}).get("jumps_left"))
-    if "fuel" in out:
+    fuel = (ship or {}).get("fuel") or {}
+    out = al.facts(fuel.get("jumps_left"), fuel.get("scoop"))
+    if "fuel" in out and not out["fuel"].get("no_scoop"):
         out["fuel"]["scoop"] = _scoop(app, live)
     if "hull" in out:
         out["hull"].update(_hull_help(app, live))
