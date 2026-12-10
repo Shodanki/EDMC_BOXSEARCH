@@ -1890,6 +1890,11 @@ body.solo .disp-view { min-height: 100vh; }
 @media (orientation: portrait) { .disp-osb { flex-basis: 30%; } }
 @media (prefers-reduced-motion: reduce) { .disp-page { transition: none; } }
 
+/* ENGINEERS (5.4, experimental) */
+.eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
+  border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }
+.eng-row .eng-state { text-align: right; }
+
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay
