@@ -273,6 +273,31 @@ class TestActivityContext(unittest.TestCase):
         self.assertEqual(got, [("exploration", ts("2026-12-01T10:01:00Z"), ts("2026-12-01T10:05:00Z"),
                                 ts("2026-12-01T10:00:00Z"), 4)])
 
+    def test_shields_down_on_trade_run_is_combat(self):
+        evs = [at("10:00", "MarketBuy", **self.BUY), at("10:05", "FSDJump"),
+               at("10:06", "ShieldState", ShieldsUp=True), at("10:08", "ShieldState", ShieldsUp=False),
+               at("10:20", "FSDJump")]
+        self.assertEqual(statement.activity_time(evs), {"trade": 1080.0, "combat": 120.0})
+        hull = [at("10:00", "MarketBuy", **self.BUY), at("10:05", "HullDamage", PlayerPilot=True, Fighter=True),
+                at("10:06", "HullDamage", PlayerPilot=False), at("10:10", "FSDJump")]
+        self.assertNotIn("combat", statement.activity_time(hull))
+        hit = hull[:1] + [at("10:05", "HullDamage", PlayerPilot=True), at("10:10", "FSDJump")]
+        self.assertEqual(statement.activity_time(hit)["combat"], 120.0)
+
+    def test_mission_ends_at_its_expiry(self):
+        evs = [at("10:00", "MissionAccepted", MissionID=7, Expiry="2026-12-01T10:10:00Z"),
+               at("10:05", "FSDJump"), at("10:12", "FSDJump"), at("10:20", "FSDJump")]
+        self.assertEqual(statement.activity_time(evs), {"missions": 600.0, "exploration": 600.0})
+
+    def test_mining_ends_only_at_a_sale_without_price_paid(self):
+        sale = dict(Type="gold", Count=1, TotalSale=1)
+        evs = [at("10:00", "ProspectedAsteroid"), at("10:05", "FSDJump"),
+               at("10:10", "MarketSell", AvgPricePaid=500, **sale), at("10:15", "FSDJump"), at("10:20", "FSDJump")]
+        self.assertEqual(statement.activity_time(evs), {"mining": 900.0, "trade": 300.0})
+        sold = [at("10:00", "ProspectedAsteroid"), at("10:05", "MarketSell", AvgPricePaid=0, **sale),
+                at("10:06", "FSDJump"), at("10:10", "FSDJump")]
+        self.assertEqual(statement.activity_time(sold), {"mining": 360.0, "exploration": 240.0})
+
     def test_every_context_event_is_archived(self):
         from fis import fleet
         names = set(statement.COMBAT_EVENTS) | set(statement.TRAVEL_EVENTS) | {

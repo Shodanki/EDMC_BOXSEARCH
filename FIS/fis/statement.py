@@ -197,18 +197,31 @@ def _ship_id(v: Any, cur: Optional[int]) -> Optional[int]:
 
 
 # 5.4: what the way on served. Travel counts for the activity it serves; a fight is its own, short time.
-COMBAT_EVENTS: Tuple[str, ...] = ("UnderAttack", "Interdicted", "Interdiction", "PVPKill", "Bounty",
-                                  "FactionKillBond")
+COMBAT_EVENTS: Tuple[str, ...] = ("UnderAttack", "Interdicted", "EscapeInterdiction", "Interdiction", "PVPKill",
+                                  "Bounty", "FactionKillBond", "CapShipBond", "HullDamage", "ShieldState")
 COMBAT_WINDOW_S = 120              # a fight's time after its last event
 TRAVEL_EVENTS: Tuple[str, ...] = ("FSDJump", "SupercruiseEntry", "SupercruiseExit", "StartJump", "Docked",
                                   "Undocked", "RefuelAll", "RefuelPartial", "Repair", "RepairAll")
 _MISSION_END = ("MissionCompleted", "MissionFailed", "MissionAbandoned")
 
 
+def _is_combat(e: Dict[str, Any]) -> bool:
+    """Is this event part of a fight? (as combat.note_event: our own hull, our shields down)"""
+    ev = e.get("event")
+    if ev == "UnderAttack":
+        return e.get("Target") == "You"
+    if ev == "HullDamage":
+        return bool(e.get("PlayerPilot")) and not e.get("Fighter")
+    if ev == "ShieldState":
+        return not e.get("ShieldsUp", True)
+    return ev in COMBAT_EVENTS
+
+
 class _Context:
     """What the commander is on the way for: goods bought and not yet sold
-    (tritium is fuel, not goods), mined rock not yet sold, open missions,
-    a fight in the last COMBAT_WINDOW_S. Died and LoadGame end all of it."""
+    (tritium is fuel, not goods), mined rock not yet sold (a sale at price
+    paid 0), open missions (until done, failed, abandoned or expired), a
+    fight in the last COMBAT_WINDOW_S. Died and LoadGame end all of it."""
 
     def __init__(self) -> None:
         self.reset()
@@ -217,7 +230,7 @@ class _Context:
         """Forget everything."""
         self.tons_bought = 0.0
         self.mining = False
-        self.missions: set = set()
+        self.missions: Dict[Any, Optional[float]] = {}     # id -> its expiry
         self.combat_until: Optional[float] = None
 
     def note(self, e: Dict[str, Any], ts: float) -> None:
@@ -225,16 +238,16 @@ class _Context:
         ev = e.get("event")
         if ev in ("Died", "LoadGame"):
             self.reset()
-        elif ev in COMBAT_EVENTS and (ev != "UnderAttack" or e.get("Target") == "You"):
+        elif _is_combat(e):
             self.combat_until = ts + COMBAT_WINDOW_S
         elif ev in ("MarketBuy", "MarketSell", "EjectCargo"):
             self._cargo(ev, e)
         elif ev in ("ProspectedAsteroid", "MiningRefined"):
             self.mining = True
         elif ev == "MissionAccepted":
-            self.missions.add(e.get("MissionID"))
+            self.missions[e.get("MissionID")] = parse_ts(e.get("Expiry"))
         elif ev in _MISSION_END:
-            self.missions.discard(e.get("MissionID"))
+            self.missions.pop(e.get("MissionID"), None)
 
     def _cargo(self, ev: str, e: Dict[str, Any]) -> None:
         try:
@@ -246,7 +259,7 @@ class _Context:
                 self.tons_bought += n
             return
         self.tons_bought = max(0.0, self.tons_bought - n)
-        if ev == "MarketSell":
+        if ev == "MarketSell" and not e.get("AvgPricePaid"):
             self.mining = False                            # the rock is sold: the run is over
 
     def segment(self, ts: float) -> Optional[str]:
@@ -258,18 +271,20 @@ class _Context:
             return "trade"
         if self.mining:
             return "mining"
-        return "missions" if self.missions else None
+        return "missions" if any(x is None or ts < x for x in self.missions.values()) else None
+
+    def cuts(self, last: float, ts: float) -> List[float]:
+        """The moments inside last..ts where the segment can change on its own."""
+        cuts = [self.combat_until] + list(self.missions.values())
+        return sorted({c for c in cuts if c is not None and last < c < ts})
 
 
 def _pieces(ctx: _Context, seg: str, travelling: bool, last: float, ts: float
             ) -> Iterable[Tuple[str, float, float]]:
     """The stretch last..ts as (segment, start, end), cut where a fight's
-    window ends. Travel serves the context; anything else keeps its segment,
+    window or a mission ends. Travel serves the context; anything else keeps its segment,
     except that a fight goes first."""
-    cuts = [last]
-    if ctx.combat_until is not None and last < ctx.combat_until < ts:
-        cuts.append(ctx.combat_until)
-    cuts.append(ts)
+    cuts = [last] + ctx.cuts(last, ts) + [ts]
     for a, b in zip(cuts, cuts[1:]):
         c = ctx.segment(a)
         yield (c if travelling or c == "combat" else None) or seg, a, b
