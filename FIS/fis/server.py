@@ -2163,6 +2163,12 @@ class Handler(BaseHTTPRequestHandler):
         from . import cgoals
         return self._json(cgoals.build(self.app.archive.events()))
 
+    def _get_engineers(self, qs: Dict[str, Any]) -> None:
+        """ENGINEERS (5.4, experimental): what is left on the ship, what the
+        Remote Workshop can do, the trip to the workshops - journal only."""
+        from . import engineers
+        return self._json(engineers.build(self.app.archive.events()))
+
     def _get_colony(self, qs: Dict[str, Any]) -> None:
         """COLONY CANDIDATES (Z2): scanned systems scored for colonisation."""
         from . import colony
@@ -2484,6 +2490,7 @@ _GET_ROUTES = {
     "/api/trade": Handler._get_trade,
     "/api/cgoals": Handler._get_cgoals,
     "/api/colony": Handler._get_colony,
+    "/api/engineers": Handler._get_engineers,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
