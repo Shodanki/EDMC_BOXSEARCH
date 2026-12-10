@@ -258,9 +258,14 @@ async function load(state) {
   try { return await getJSON("/api/dailypnl?view=" + state.view + "&at=" + state.at); } catch (e) { return null; }
 }
 
-/** The DAILY P&L sub-tab. state = {view, at}, kept in localStorage; rerender() draws again after a click. */
+let asked = 0;          // I4: the newest request wins; an answer to an older one (a quick ◀ ▶) is dropped
+
+/** The DAILY P&L sub-tab. state = {view, at}, kept in localStorage; rerender() draws again after a click.
+ * null when a newer call was made meanwhile - the caller keeps what it shows. */
 export async function pnlPane(state, rerender) {
+  const mine = ++asked;
   const data = await load(state);
+  if (mine !== asked) return null;
   save(state);
   const go = (label) => { state.view = label.length > 7 ? "day" : "month"; state.at = label; rerender(); };
   const title = t("DAILY P&L"), note = el("div", { class: "c-dim small", text: t("Cash view, per UTC day (00:00-24:00). Goods bought are expenses here; ~ marks an estimate.") });

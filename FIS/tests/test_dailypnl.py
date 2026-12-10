@@ -7,8 +7,11 @@
 then the overall estimate, else unknown; it ends at a pending decommission's ScrapTime. And the books of
 a day, a month (a calendar of days, a bridge to the income statement) and a year."""
 
+import threading
+import time
 import unittest
 from datetime import datetime, timezone
+from unittest import mock
 
 from fis import dailypnl, ledger, statement
 
@@ -486,6 +489,66 @@ class EndpointTest(unittest.TestCase):
         self.assertEqual([o["view"] for _, o in h.out], ["day", "month", "year", "day"])
         self.assertEqual(h.out[0][1]["label"], "2026-12-05")
         self.assertEqual(h.app.calls, 1)                 # the heavy parts were built once
+
+
+class SpeedTest(unittest.TestCase):
+    """I4: a year of journals - the timed spans are walked once per build, and parallel requests build once."""
+
+    def test_spans_walked_once_per_build(self):
+        real, calls = statement._timed_spans, []
+
+        def counting(*a, **kw):
+            calls.append(1)
+            return real(*a, **kw)
+        with mock.patch.object(statement, "_timed_spans", counting), \
+                mock.patch.object(dailypnl, "_timed_spans", counting):
+            dailypnl.build_parts(DAY5, None, None, None, NOW)
+        self.assertEqual(len(calls), 1)
+
+    def test_precomputed_spans_give_the_same(self):
+        evs = sorted(DAY5 + BRIDGE, key=lambda e: e["timestamp"])
+        spans = list(statement._timed_spans(evs, None, statement.GAP_S))
+        mains = statement.main_segments(evs)
+        self.assertEqual(statement.main_segments(evs, spans=spans), mains)
+        self.assertEqual(dailypnl.activity_by_day(evs, spans=spans), dailypnl.activity_by_day(evs))
+        self.assertEqual(dailypnl.activity_locator(evs, mains, spans=spans).spans,
+                         dailypnl.activity_locator(evs, mains).spans)
+
+    def _app(self):
+        from fis import server
+        a = server.App.__new__(server.App)
+        a._cache, a._cache_lock = {}, threading.Lock()
+        return a
+
+    def test_parallel_requests_build_once(self):
+        app, calls, go = self._app(), [], threading.Barrier(2)
+
+        def build():
+            calls.append(1)
+            time.sleep(0.3)
+            return {"parts": len(calls)}
+        out = []
+
+        def request():
+            go.wait(5)
+            out.append(app.cached("dailypnl", ("rev", 1), build))
+        ths = [threading.Thread(target=request) for _ in range(2)]
+        for th in ths:
+            th.start()
+        for th in ths:
+            th.join(5)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(out, [{"parts": 1}] * 2)
+
+    def test_other_keys_do_not_wait(self):
+        app, other_done = self._app(), threading.Event()
+        th = threading.Thread(target=app.cached, args=("slow", 1, lambda: other_done.wait(5)))
+        th.start()
+        time.sleep(0.05)
+        t0 = time.monotonic()
+        self.assertEqual(app.cached("quick", 1, lambda: other_done.set() or 7), 7)
+        self.assertLess(time.monotonic() - t0, 2.0)
+        th.join(5)
 
 
 if __name__ == "__main__":

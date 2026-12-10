@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .fleet import upkeep_between, weekly_cost
 from .live import parse_ts
-from .statement import (GAP_S, SEGMENTS, UNALLOCATED, _label, _timed_spans, bounds, decommission, statement)
+from .statement import (GAP_S, SEGMENTS, UNALLOCATED, Span, _label, _timed_spans, bounds, decommission, statement)
 
 DAY_S = 86400
 
@@ -128,14 +128,21 @@ def carrier_daily(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, 
 
 
 # ------------------------------------------------------------------ activity time per day
-def activity_by_day(events: Iterable[Dict[str, Any]], gap: float = GAP_S) -> Dict[str, Dict[str, float]]:
+def activity_by_day(events: Iterable[Dict[str, Any]], gap: float = GAP_S,
+                    spans: Optional[Iterable[Span]] = None) -> Dict[str, Dict[str, float]]:
     """Seconds per activity and UTC day: {"YYYY-MM-DD": {segment: seconds}}.
-    A stretch over midnight is split at 00:00Z."""
+    A stretch over midnight is split at 00:00Z. `spans`: statement._timed_spans(events, None, gap), when
+    the caller has them already."""
     out: Dict[str, Dict[str, float]] = {}
-    for seg, a, b, _session, _ship in _timed_spans(events, None, gap):
+    keys: Dict[int, str] = {}                      # I4: one strftime per UTC day, not per stretch
+    for seg, a, b, _session, _ship in (_timed_spans(events, None, gap) if spans is None else spans):
         while a < b:
-            cut = min(b, _day_start(a) + DAY_S)
-            acc = out.setdefault(day_key(a), {})
+            n = int(a // DAY_S)
+            cut = min(b, (n + 1) * DAY_S)
+            label = keys.get(n)
+            if label is None:
+                label = keys[n] = day_key(n * DAY_S)
+            acc = out.setdefault(label, {})
             acc[seg] = acc.get(seg, 0.0) + (cut - a)
             a = cut
     return out
@@ -201,12 +208,14 @@ class Mains(Dict[Any, str]):
         return segs[i] if i >= 0 else None
 
 
-def activity_locator(events: Iterable[Dict[str, Any]], mains: Dict[Any, str], gap: float = GAP_S) -> Mains:
+def activity_locator(events: Iterable[Dict[str, Any]], mains: Dict[Any, str], gap: float = GAP_S,
+                     spans: Optional[Iterable[Span]] = None) -> Mains:
     """R10: the main segments with the spans per (session, ship) built once, in time order.
     A running cost goes to the activity it happened in - on purpose unlike the SEGMENTS tab (GV2),
-    which gives a whole session's costs to its main segment, and to UNALLOCATED when there is none."""
+    which gives a whole session's costs to its main segment, and to UNALLOCATED when there is none.
+    `spans`: statement._timed_spans(events, None, gap), when the caller has them already."""
     out = Mains(mains)
-    for seg, a, _b, session, ship in _timed_spans(events, None, gap):
+    for seg, a, _b, session, ship in (_timed_spans(events, None, gap) if spans is None else spans):
         if ship is not None:
             starts, segs = out.spans.setdefault((session, ship), ([], []))
             starts.append(a)
@@ -494,8 +503,9 @@ def build_parts(events: Iterable[Dict[str, Any]], balance: Any, carrier: Optiona
     items = led.get("items") or []
     daily = carrier_daily(carrier, evs, frontier, now)
     days = {i["day"] for i in items} | set(daily)
-    mains = activity_locator(evs, main_segments(evs))
-    return {"items": items, "seconds": activity_by_day(evs), "mains": mains, "carrier": daily,
+    spans = list(_timed_spans(evs, None, GAP_S))           # I4: walked once for all three
+    mains = activity_locator(evs, main_segments(evs, spans=spans), spans=spans)
+    return {"items": items, "seconds": activity_by_day(evs, spans=spans), "mains": mains, "carrier": daily,
             "carrier_raw": carrier or {}, "first_day": min(days) if days else None,
             "months": {e["label"]: e for e in (led.get("periods") or {}).get("month") or []}}
 

@@ -65,6 +65,7 @@ class App:
         self.started = time.time()
         self._cache: Dict[str, Tuple[Any, Any]] = {}
         self._cache_lock = threading.Lock()
+        self._build_locks: Dict[str, threading.Lock] = {}     # I4: one build per cache key at a time
         self._kepler_busy = False
         self._kepler_last: Optional[Dict[str, Any]] = None
         self._orbit_busy = False
@@ -423,16 +424,24 @@ class App:
         return self.cached("mining_reality", sig, build)
 
     def cached(self, key: str, sig: Any, build) -> Any:
-        """Rebuild only when the database or the relevant live data moved."""
+        """Rebuild only when the database or the relevant live data moved.
+        One build per key at a time (I4): a parallel request for the same key
+        waits for it and takes its result; other keys do not wait."""
         with self._cache_lock:
             hit = self._cache.get(key)
             if hit and hit[0] == sig:
                 return hit[1]
-        val = build()
-        with self._cache_lock:
-            self._cache[key] = (sig, val)
-            if len(self._cache) > 64:
-                self._cache.pop(next(iter(self._cache)))
+            lock = self.__dict__.setdefault("_build_locks", {}).setdefault(key, threading.Lock())
+        with lock:
+            with self._cache_lock:
+                hit = self._cache.get(key)
+                if hit and hit[0] == sig:
+                    return hit[1]
+            val = build()
+            with self._cache_lock:
+                self._cache[key] = (sig, val)
+                if len(self._cache) > 64:
+                    self._cache.pop(next(iter(self._cache)))
         return val
 
     def _calls_today(self) -> Dict[str, int]:

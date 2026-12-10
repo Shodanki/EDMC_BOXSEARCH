@@ -203,18 +203,21 @@ COMBAT_WINDOW_S = 120              # a fight's time after its last event
 TRAVEL_EVENTS: Tuple[str, ...] = ("FSDJump", "SupercruiseEntry", "SupercruiseExit", "StartJump", "Docked",
                                   "Undocked", "RefuelAll", "RefuelPartial", "Repair", "RepairAll")
 _MISSION_END = ("MissionCompleted", "MissionFailed", "MissionAbandoned")
+_COMBAT, _TRAVEL = frozenset(COMBAT_EVENTS), frozenset(TRAVEL_EVENTS)      # I4: set lookups on every event
 
 
 def _is_combat(e: Dict[str, Any]) -> bool:
     """Is this event part of a fight? (as combat.note_event: our own hull, our shields down)"""
     ev = e.get("event")
+    if ev not in _COMBAT:
+        return False
     if ev == "UnderAttack":
         return e.get("Target") == "You"
     if ev == "HullDamage":
         return bool(e.get("PlayerPilot")) and not e.get("Fighter")
     if ev == "ShieldState":
         return not e.get("ShieldsUp", True)
-    return ev in COMBAT_EVENTS
+    return True
 
 
 class _Context:
@@ -275,6 +278,8 @@ class _Context:
 
     def cuts(self, last: float, ts: float) -> List[float]:
         """The moments inside last..ts where the segment can change on its own."""
+        if not self.missions and (self.combat_until is None or not last < self.combat_until < ts):
+            return []                                      # I4: the common case, without building a set
         cuts = [self.combat_until] + list(self.missions.values())
         return sorted({c for c in cuts if c is not None and last < c < ts})
 
@@ -284,7 +289,12 @@ def _pieces(ctx: _Context, seg: str, travelling: bool, last: float, ts: float
     """The stretch last..ts as (segment, start, end), cut where a fight's
     window or a mission ends. Travel serves the context; anything else keeps its segment,
     except that a fight goes first."""
-    cuts = [last] + ctx.cuts(last, ts) + [ts]
+    inner = ctx.cuts(last, ts)
+    if not inner:                                          # I4: one piece, the common case
+        c = ctx.segment(last)
+        yield (c if travelling or c == "combat" else None) or seg, last, ts
+        return
+    cuts = [last] + inner + [ts]
     for a, b in zip(cuts, cuts[1:]):
         c = ctx.segment(a)
         yield (c if travelling or c == "combat" else None) or seg, a, b
@@ -320,9 +330,9 @@ def _timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: 
             ship = _ship_id(e.get(SHIP_ID[ev]), ship)
         if ev == "MarketSell":
             seg, travelling = ("trade" if e.get("AvgPricePaid") else "mining"), False
-        elif ev in ACTIVITY or ev in TRAVEL_EVENTS:
+        elif ev in ACTIVITY or ev in _TRAVEL:
             seg = ACTIVITY.get(ev, seg)
-            travelling = ev in TRAVEL_EVENTS
+            travelling = ev in _TRAVEL
         ctx.note(e, ts)
         last = ts
 
@@ -347,14 +357,19 @@ def activity_time(events: Iterable[Dict[str, Any]], since: Optional[float] = Non
     return out
 
 
-def main_segments(events: Iterable[Dict[str, Any]], gap: float = GAP_S) -> Dict[Tuple[Optional[float], int], str]:
+Span = Tuple[str, float, float, Optional[float], Optional[int]]
+
+
+def main_segments(events: Iterable[Dict[str, Any]], gap: float = GAP_S,
+                  spans: Optional[Iterable[Span]] = None) -> Dict[Tuple[Optional[float], int], str]:
     """GV2: per (session, ship) the segment the commander mainly ran with
-    that ship - more than MAIN_SHARE of its activity time; none: no entry."""
+    that ship - more than MAIN_SHARE of its activity time; none: no entry.
+    `spans`: _timed_spans(events, None, gap) when the caller has them already."""
     per: Dict[Tuple[Optional[float], int], Dict[str, float]] = {}
-    for seg, sec, session, ship in _spans(events, None, gap):
+    for seg, a, b, session, ship in (_timed_spans(events, None, gap) if spans is None else spans):
         if ship is not None:
             acc = per.setdefault((session, ship), {})
-            acc[seg] = acc.get(seg, 0.0) + sec
+            acc[seg] = acc.get(seg, 0.0) + (b - a)
     out = {}
     for key, acc in per.items():
         seg, sec = max(acc.items(), key=lambda kv: kv[1])

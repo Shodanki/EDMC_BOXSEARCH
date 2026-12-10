@@ -52,7 +52,8 @@ export async function update(ctx, reason) {
 }
 
 async function loadPnl() {
-  pnl = await pnlPane(pnlState, async () => { await loadPnl(); render(); });
+  const pane = await pnlPane(pnlState, async () => { await loadPnl(); render(); });
+  if (pane) pnl = pane;              // null: an answer overtaken by a newer click
 }
 
 async function loadBook() {
