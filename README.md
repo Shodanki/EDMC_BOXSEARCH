@@ -269,6 +269,9 @@ on first run and is **your data** - never overwrite it on an update.
 | `bodyvalue.py` | 157 | What a body's exploration data is worth - an estimate from the community formula | — |
 | `situation.py` | 478 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
 | `padhint.py` | 98 | **Experimental:** where the granted landing pad lies - one overlay line after DockingGranted (setting *landing pad*) | `landingpad` |
+| `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
+| `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
+| `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
 | `cockpitinfo.py` | 507 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
 | `shipstate.py` | 50 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
@@ -448,6 +451,11 @@ Origin, version and checksum are in the `SOURCE.md` next to each; the licence
 texts stay with the files (`LICENSE` / `LICENSE.txt` there, the header of
 `qrcodegen.py`). The names, the name fragments, the region map, the
 region names and the landing pad layouts are Frontier's game data (see *Frontier's data* below).
+
+**Figures, not code:** the black-body temperature bands of the habitable
+zones (`habzone.py`) are the community's figures - CMDR Jackie Silver's
+Hab-Zone Calculator and the Frontier forums; the formula is plain physics.
+Checked against the developer's own journals; no code or text is taken.
 
 **Ideas, not code:** the [systematic-boxel-survey](https://github.com/Oberonmeister/systematic-boxel-survey)
 project by Oberonmeister documented that named sectors overlap procedural

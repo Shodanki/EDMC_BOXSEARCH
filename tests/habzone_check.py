@@ -68,5 +68,11 @@ check(len(status) == 1, "a second scan of it (FSS, DSS): not again")
 habzone.journal("Scan", dict(scan, SystemAddress=2))
 check(len(status) == 2, "the next system: again")
 
+print("the README names where the bands come from")
+with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+          encoding="utf-8") as fh:
+    readme = fh.read()
+check("Hab-Zone Calculator" in readme and "`habzone.py`" in readme, "source of the temperature bands in the README")
+
 print("habzone check: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
