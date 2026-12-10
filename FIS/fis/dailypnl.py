@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .fleet import upkeep_between, weekly_cost
 from .live import parse_ts
-from .statement import (GAP_S, SEGMENTS, UNALLOCATED, Span, _label, _timed_spans, bounds, decommission, statement)
+from . import statement
 
 DAY_S = 86400
 
@@ -74,7 +74,7 @@ def _start(carrier: Dict[str, Any], events: List[Dict[str, Any]]) -> Optional[fl
 def _end(carrier: Dict[str, Any], events: List[Dict[str, Any]], now: float) -> float:
     """The last day with upkeep: today, or the ScrapTime of a decommission nobody cancelled."""
     own_id = (carrier.get("stats") or {}).get("CarrierID")
-    dec = decommission(events, own_id)
+    dec = statement.decommission(events, own_id)
     if dec and not dec.get("cancelled"):
         scrap = dec.get("scrap_time")
         scrap = float(scrap) if isinstance(scrap, (int, float)) else parse_ts(scrap)
@@ -85,7 +85,7 @@ def _end(carrier: Dict[str, Any], events: List[Dict[str, Any]], now: float) -> f
 
 def _week_share(bals: list, trs: list, label: str) -> Optional[int]:
     """PL2 per day of one ISO week: the cost over the readings' span / its days."""
-    a, b = bounds("week", label)
+    a, b = statement.bounds("week", label)
     up = upkeep_between(bals, trs, a, min_days=2.0, until=b) if bals else None
     if up and up.get("cost") and up.get("days"):
         return round(up["cost"] / up["days"])
@@ -108,7 +108,7 @@ def carrier_daily(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, 
     est_day = round(est["per_week"] / 7) if est and est.get("per_week") else None
     fpw = (frontier or {}).get("per_week")
     saved = (frontier or {}).get("saved")
-    fstart = bounds("week", _label("week", saved))[0] if fpw and saved else None
+    fstart = statement.bounds("week", statement.label("week", saved))[0] if fpw and saved else None
     weeks: Dict[str, Optional[int]] = {}
     out: Dict[str, Dict[str, Any]] = {}
     day, last = _day_start(start), _end(carrier, evs, now)
@@ -116,7 +116,7 @@ def carrier_daily(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, 
         if fstart is not None and day >= fstart:
             cr, src = round(fpw / 7), "frontier"
         else:
-            lab = _label("week", day)
+            lab = statement.label("week", day)
             if lab not in weeks:
                 weeks[lab] = _week_share(bals, trs, lab)
             cr, src = (weeks[lab], "pl2") if weeks[lab] else (est_day, "estimate")
@@ -128,14 +128,14 @@ def carrier_daily(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, 
 
 
 # ------------------------------------------------------------------ activity time per day
-def activity_by_day(events: Iterable[Dict[str, Any]], gap: float = GAP_S,
-                    spans: Optional[Iterable[Span]] = None) -> Dict[str, Dict[str, float]]:
+def activity_by_day(events: Iterable[Dict[str, Any]], gap: float = statement.GAP_S,
+                    spans: Optional[Iterable[statement.Span]] = None) -> Dict[str, Dict[str, float]]:
     """Seconds per activity and UTC day: {"YYYY-MM-DD": {segment: seconds}}.
-    A stretch over midnight is split at 00:00Z. `spans`: statement._timed_spans(events, None, gap), when
+    A stretch over midnight is split at 00:00Z. `spans`: statement.timed_spans(events, None, gap), when
     the caller has them already."""
     out: Dict[str, Dict[str, float]] = {}
     keys: Dict[int, str] = {}                      # I4: one strftime per UTC day, not per stretch
-    for seg, a, b, _session, _ship in (_timed_spans(events, None, gap) if spans is None else spans):
+    for seg, a, b, _session, _ship in (statement.timed_spans(events, None, gap) if spans is None else spans):
         while a < b:
             n = int(a // DAY_S)
             cut = min(b, (n + 1) * DAY_S)
@@ -208,14 +208,14 @@ class Mains(Dict[Any, str]):
         return segs[i] if i >= 0 else None
 
 
-def activity_locator(events: Iterable[Dict[str, Any]], mains: Dict[Any, str], gap: float = GAP_S,
-                     spans: Optional[Iterable[Span]] = None) -> Mains:
+def activity_locator(events: Iterable[Dict[str, Any]], mains: Dict[Any, str], gap: float = statement.GAP_S,
+                     spans: Optional[Iterable[statement.Span]] = None) -> Mains:
     """R10: the main segments with the spans per (session, ship) built once, in time order.
     A running cost goes to the activity it happened in - on purpose unlike the SEGMENTS tab (GV2),
     which gives a whole session's costs to its main segment, and to UNALLOCATED when there is none.
-    `spans`: statement._timed_spans(events, None, gap), when the caller has them already."""
+    `spans`: statement.timed_spans(events, None, gap), when the caller has them already."""
     out = Mains(mains)
-    for seg, a, _b, session, ship in (_timed_spans(events, None, gap) if spans is None else spans):
+    for seg, a, _b, session, ship in (statement.timed_spans(events, None, gap) if spans is None else spans):
         if ship is not None:
             starts, segs = out.spans.setdefault((session, ship), ([], []))
             starts.append(a)
@@ -238,14 +238,14 @@ def _cost_segment(it: Dict[str, Any], mains: Dict[Any, str]) -> Optional[str]:
         seg = mains.at(it.get("session"), it["ship"], it.get("ts"))
         if seg is not None:
             return seg
-    return mains.get((it.get("session"), it["ship"]), UNALLOCATED)
+    return mains.get((it.get("session"), it["ship"]), statement.UNALLOCATED)
 
 
 def _tally(its: Iterable[Dict[str, Any]], mains: Dict[Any, str]) -> Tuple[Dict[str, int], Dict[str, Dict[str, int]]]:
     """Revenue per activity, and the costs per activity per key."""
     rev: Dict[str, int] = {}
     cost: Dict[str, Dict[str, int]] = {}
-    keys = {k: seg for seg, ks, _c in SEGMENTS for k in ks}
+    keys = {k: seg for seg, ks, _c in statement.SEGMENTS for k in ks}
     for it in its:
         if it["side"] == "income" and it["key"] in keys:
             rev[keys[it["key"]]] = rev.get(keys[it["key"]], 0) + it["cr"]
@@ -280,7 +280,7 @@ def activities(its: List[Dict[str, Any]], seconds: Dict[str, float], mains: Dict
     hour on); trade also buy, sell, fuel and repairs. What no activity got is the row "unallocated", last."""
     rev, cost = _tally(its, mains)
     rows = []
-    for seg, _keys, _c in SEGMENTS:
+    for seg, _keys, _c in statement.SEGMENTS:
         c = cost.get(seg) or {}
         r, h = rev.get(seg, 0), seconds.get(seg, 0.0)
         if not (r or sum(c.values()) or h):
@@ -290,9 +290,9 @@ def activities(its: List[Dict[str, Any]], seconds: Dict[str, float], mains: Dict
             _trade_columns(row, its, c)
         rows.append(row)
     rows.sort(key=lambda r: -r["net"])
-    rest = sum((cost.get(UNALLOCATED) or {}).values())
+    rest = sum((cost.get(statement.UNALLOCATED) or {}).values())
     if rest:
-        rows.append(_row(UNALLOCATED, 0.0, 0, rest))
+        rows.append(_row(statement.UNALLOCATED, 0.0, 0, rest))
     return rows
 
 
@@ -497,14 +497,13 @@ def build_parts(events: Iterable[Dict[str, Any]], balance: Any, carrier: Optiona
     (carrier_daily), carrier_raw, months (the ledger's month entries by label, for the income statement's
     result), first_day (earliest day with an item or a carrier day, else None)}."""
     from .ledger import build_ledger
-    from .statement import main_segments
     evs = list(events)
     led = build_ledger(evs, None, now=now, balance_now=balance, items=True)
     items = led.get("items") or []
     daily = carrier_daily(carrier, evs, frontier, now)
     days = {i["day"] for i in items} | set(daily)
-    spans = list(_timed_spans(evs, None, GAP_S))           # I4: walked once for all three
-    mains = activity_locator(evs, main_segments(evs, spans=spans), spans=spans)
+    spans = list(statement.timed_spans(evs, None, statement.GAP_S))      # I4: walked once for all three
+    mains = activity_locator(evs, statement.main_segments(evs, spans=spans), spans=spans)
     return {"items": items, "seconds": activity_by_day(evs, spans=spans), "mains": mains, "carrier": daily,
             "carrier_raw": carrier or {}, "first_day": min(days) if days else None,
             "months": {e["label"]: e for e in (led.get("periods") or {}).get("month") or []}}
@@ -515,7 +514,7 @@ def _statement_upkeep(carrier: Dict[str, Any], label: str) -> Optional[Dict[str,
     bals = carrier.get("balances") or []
     if not bals:
         return None
-    a, b = bounds("month", label)
+    a, b = statement.bounds("month", label)
     return upkeep_between(bals, carrier.get("transfers") or [], a, min_days=3.0, until=b)
 
 
@@ -525,7 +524,7 @@ def _month_view(label: str, parts: Dict[str, Any]) -> Dict[str, Any]:
     up = _statement_upkeep(parts["carrier_raw"], label)
     out = month(parts["items"], label, parts["carrier"], parts["seconds"], parts["mains"], (up or {}).get("cost"))
     entry = (parts.get("months") or {}).get(label) or {"label": label}
-    out["bridge"]["statement_result"] = statement(entry, up)["result"]
+    out["bridge"]["statement_result"] = statement.statement(entry, up)["result"]
     return out
 
 

@@ -495,24 +495,29 @@ class SpeedTest(unittest.TestCase):
     """I4: a year of journals - the timed spans are walked once per build, and parallel requests build once."""
 
     def test_spans_walked_once_per_build(self):
-        real, calls = statement._timed_spans, []
+        real, calls = statement.timed_spans, []
 
         def counting(*a, **kw):
             calls.append(1)
             return real(*a, **kw)
-        with mock.patch.object(statement, "_timed_spans", counting), \
-                mock.patch.object(dailypnl, "_timed_spans", counting):
+        with mock.patch.object(statement, "timed_spans", counting):
             dailypnl.build_parts(DAY5, None, None, None, NOW)
         self.assertEqual(len(calls), 1)
 
     def test_precomputed_spans_give_the_same(self):
         evs = sorted(DAY5 + BRIDGE, key=lambda e: e["timestamp"])
-        spans = list(statement._timed_spans(evs, None, statement.GAP_S))
+        spans = list(statement.timed_spans(evs, None, statement.GAP_S))
         mains = statement.main_segments(evs)
         self.assertEqual(statement.main_segments(evs, spans=spans), mains)
         self.assertEqual(dailypnl.activity_by_day(evs, spans=spans), dailypnl.activity_by_day(evs))
         self.assertEqual(dailypnl.activity_locator(evs, mains, spans=spans).spans,
                          dailypnl.activity_locator(evs, mains).spans)
+
+    def test_statement_names_are_public(self):
+        """m3: dailypnl uses statement.label and statement.timed_spans; the old private names still work."""
+        self.assertIs(statement._label, statement.label)
+        self.assertIs(statement._timed_spans, statement.timed_spans)
+        self.assertEqual(statement.label("week", ts("2026-12-09T12:00:00")), "2026-W50")
 
     def _app(self):
         from fis import server

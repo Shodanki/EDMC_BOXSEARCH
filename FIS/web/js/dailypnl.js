@@ -63,7 +63,8 @@ function dur(s) {
   return t("{h} h {m} min", { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) });
 }
 const hhmm = (ts) => (ts === null || ts === undefined ? "–" : new Date(ts * 1000).toISOString().slice(11, 16));
-const when = (ts) => new Date(ts * 1000).toISOString().slice(0, 10).split("-").reverse().join(".");
+// the date as the header writes it, in the language's own form (UTC)
+const when = (ts) => new Date(ts * 1000).toLocaleDateString(locale(), { timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric" });
 
 function heading(view, label) {
   const o = { timeZone: "UTC" };
@@ -259,6 +260,7 @@ async function load(state) {
 }
 
 let asked = 0;          // I4: the newest request wins; an answer to an older one (a quick ◀ ▶) is dropped
+let lastFirst = null;   // the first day of the last answer, so ◀ still works after a failed request
 
 /** The DAILY P&L sub-tab. state = {view, at}, kept in localStorage; rerender() draws again after a click.
  * null when a newer call was made meanwhile - the caller keeps what it shows. */
@@ -269,7 +271,11 @@ export async function pnlPane(state, rerender) {
   save(state);
   const go = (label) => { state.view = label.length > 7 ? "day" : "month"; state.at = label; rerender(); };
   const title = t("DAILY P&L"), note = el("div", { class: "c-dim small", text: t("Cash view, per UTC day (00:00-24:00). Goods bought are expenses here; ~ marks an estimate.") });
-  if (!data) return frame(title, "", el("div", { class: "empty", text: t("Nothing booked in this period.") }), { appear: false });
+  if (!data) {
+    return el("div", { class: "st-pane scroll" }, frame(title, "", [nav(state, { first_day: lastFirst || "0000" }, rerender),
+      el("div", { class: "empty c-red", text: t("Could not load the DAILY P&L.") })], { cls: "pnl", appear: false }));
+  }
+  lastFirst = data.first_day;
   if (!data.first_day) return frame(title, "", [nav(state, data, rerender), el("div", { class: "empty", text: t("No bookings in the journal yet.") })], { appear: false });
   const body = state.view === "day" ? dayBody(data) : state.view === "month" ? monthBody(data, go) : yearBody(data, go);
   return el("div", { class: "st-pane scroll" }, frame(title, "", [nav(state, data, rerender), note, ...body.filter(Boolean)],

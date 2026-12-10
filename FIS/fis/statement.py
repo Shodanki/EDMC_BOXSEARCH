@@ -90,12 +90,16 @@ def bounds(gran: str, label: str) -> Tuple[float, float]:
     return datetime(y, 1, 1, tzinfo=timezone.utc).timestamp(), datetime(y + 1, 1, 1, tzinfo=timezone.utc).timestamp()
 
 
-def _label(gran: str, ts: float) -> str:
+def label(gran: str, ts: float) -> str:
+    """The period of a timestamp (UTC) as an ISO week "2026-W46", a month "2026-11" or a year "2026"."""
     d = datetime.fromtimestamp(ts, timezone.utc)
     if gran == "week":
         y, w, _d = d.isocalendar()
         return "%d-W%02d" % (y, w)
     return "%d-%02d" % (d.year, d.month) if gran == "month" else "%d" % d.year
+
+
+_label = label                     # the old private name
 
 
 def _take(acc: Dict[str, int], keys: Iterable[str], used: set) -> List[Dict[str, Any]]:
@@ -168,7 +172,7 @@ def statements(periods: Dict[str, List[Dict[str, Any]]], carrier: Optional[Dict[
     out: Dict[str, Any] = {}
     for gran, keep in KEEP.items():
         have = {e["label"]: e for e in periods.get(gran) or []}
-        cur = _label(gran, now)
+        cur = label(gran, now)
         labels = sorted(set(have) | {cur})[-keep:]
         rows = []
         for lab in reversed(labels):
@@ -300,8 +304,8 @@ def _pieces(ctx: _Context, seg: str, travelling: bool, last: float, ts: float
         yield (c if travelling or c == "combat" else None) or seg, a, b
 
 
-def _timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
-                 ) -> Iterable[Tuple[str, float, float, Optional[float], Optional[int]]]:
+def timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
+                ) -> Iterable[Tuple[str, float, float, Optional[float], Optional[int]]]:
     """(segment, start, end, session, ship) for each counted stretch: the
     time after an event goes to the segment that event puts you in, until the
     next one - travel to the activity it serves (see _Context). Session: the
@@ -337,10 +341,13 @@ def _timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: 
         last = ts
 
 
+_timed_spans = timed_spans         # the old private name
+
+
 def _spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
            ) -> Iterable[Tuple[str, float, Optional[float], Optional[int]]]:
-    """(segment, seconds, session, ship) for each counted stretch (see _timed_spans)."""
-    for seg, a, b, session, ship in _timed_spans(events, since, gap):
+    """(segment, seconds, session, ship) for each counted stretch (see timed_spans)."""
+    for seg, a, b, session, ship in timed_spans(events, since, gap):
         yield seg, b - a, session, ship
 
 
@@ -364,9 +371,9 @@ def main_segments(events: Iterable[Dict[str, Any]], gap: float = GAP_S,
                   spans: Optional[Iterable[Span]] = None) -> Dict[Tuple[Optional[float], int], str]:
     """GV2: per (session, ship) the segment the commander mainly ran with
     that ship - more than MAIN_SHARE of its activity time; none: no entry.
-    `spans`: _timed_spans(events, None, gap) when the caller has them already."""
+    `spans`: timed_spans(events, None, gap) when the caller has them already."""
     per: Dict[Tuple[Optional[float], int], Dict[str, float]] = {}
-    for seg, a, b, session, ship in (_timed_spans(events, None, gap) if spans is None else spans):
+    for seg, a, b, session, ship in (timed_spans(events, None, gap) if spans is None else spans):
         if ship is not None:
             acc = per.setdefault((session, ship), {})
             acc[seg] = acc.get(seg, 0.0) + (b - a)
@@ -469,8 +476,8 @@ def _run_rate(weeks: List[Dict[str, Any]], now: float) -> Dict[str, Any]:
     """Income and running costs per week over the last RUN_WEEKS calendar
     weeks before this one - weeks without play count as nothing earned."""
     have = {w["label"]: w for w in weeks}
-    start = bounds("week", _label("week", now))[0]
-    labels = [_label("week", start - (i + 0.5) * 7 * 86400) for i in range(RUN_WEEKS)][::-1]
+    start = bounds("week", label("week", now))[0]
+    labels = [label("week", start - (i + 0.5) * 7 * 86400) for i in range(RUN_WEEKS)][::-1]
     if not weeks or labels[-1] < weeks[0]["label"]:
         return {"weeks": 0, "played": 0, "income": None, "costs": None}
     got = [have.get(lab) or {} for lab in labels]

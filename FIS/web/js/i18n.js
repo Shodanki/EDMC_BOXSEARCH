@@ -2600,5 +2600,6 @@ const DE = /*DE*/{
   "Other trade costs": "Sonstige Handelskosten",
   "Result counts the goods sold at their purchase price; goods still in the hold are not in it.": "Das Ergebnis rechnet die verkaufte Ware mit ihrem Einkaufspreis; Ware, die noch im Frachtraum liegt, zählt nicht mit.",
   "Balance (cash view)": "Saldo (Kassensicht)",
-  "= Result in the INCOME STATEMENT": "= Ergebnis in der GuV"
+  "= Result in the INCOME STATEMENT": "= Ergebnis in der GuV",
+  "Could not load the DAILY P&L.": "DAILY P&L konnte nicht geladen werden."
 }/*END*/;
