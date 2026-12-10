@@ -1,0 +1,98 @@
+# -*- coding: utf-8 -*-
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""Where the landing pad lies (B3, phase 2) - EXPERIMENTAL: one overlay line
+on approach. Experimental until it is tried in the game (user 09.12.2026):
+said in the settings, the FIS and the log.
+
+When the game grants docking (``DockingGranted``), the overlay and the
+panel say once where the pad lies - the moment it helps, in the cockpit:
+
+    "Pad 23 · 11 o'clock, back"                      a starport, seen from the
+                                                     mail slot, green lights right
+    "Pad 7 · large · fleet carrier, left, row 1 of 4"   a carrier's deck as the
+                                                     FIS draws it (SHIP)
+
+The layouts come from ``landingpad`` (LandingPad by bgol, GPL, see its
+SOURCE.md). Outposts, surface ports and megaships have no known layout: the
+game's own HUD already shows the number, so nothing is said there.
+
+Switch: ``pad_hint`` (settings, overlay tab; on by default). Runs on EDMC's
+main thread (the journal hook), reads only the journal line.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional
+
+from .state import CFG, ST, cfg_bool, logger
+from . import landingpad
+from . import overlay
+from . import panel
+
+NOTICE_S = 30              # the approach from the grant to the pad
+SIZE = {"L": "large", "M": "medium", "S": "small"}
+PER_DECK = 16              # pads on one carrier deck
+CARRIER = {"fleet": "fleet carrier", "squadron": "squadron carrier", "colonisation": "colonisation ship"}
+
+
+def _carrier_text(w: Dict[str, Any]) -> str:
+    """Size, deck side and place of a carrier pad, in the deck's top view as
+    the FIS draws it (SHIP): left or right of the centre line, then the row
+    counted from the top of that view; small pads side by side as outer or
+    inner."""
+    deck, i = w["deck"], w["index"]
+    x1, y1, x2, _y2, size = deck[i]
+    first = (i // PER_DECK) * PER_DECK
+    own = deck[first:first + PER_DECK]                 # the deck the pad is on
+    mid = sum((r[0] + r[2]) / 2 for r in own) / len(own)
+    cx = (x1 + x2) / 2
+    left = cx < mid
+    same = [r for r in own if r[4] == size and ((r[0] + r[2]) / 2 < mid) == left]
+    rows = sorted({r[1] for r in same})
+    where = "left" if left else "right"
+    if len(rows) > 1:
+        where += ", row %d of %d" % (rows.index(y1) + 1, len(rows))
+    elif len(same) > 1:
+        outer = max(abs((r[0] + r[2]) / 2 - mid) for r in same)
+        where += ", outer" if abs(cx - mid) == outer else ", inner"
+    ship = CARRIER.get(w["kind"], w["kind"])
+    if w["kind"] == "squadron":
+        ship += ", %s deck" % ("right" if i < PER_DECK else "left")
+    return "%s · %s, %s" % (SIZE.get(size, size), ship, where)
+
+
+def hint_text(entry: Dict[str, Any]) -> Optional[str]:
+    """The line for a DockingGranted entry, or None (layout unknown, bad pad)."""
+    pad = entry.get("LandingPad")
+    if not isinstance(pad, int) or isinstance(pad, bool):
+        return None
+    w = landingpad.locate(entry.get("StationType"), entry.get("StationName"), entry.get("MarketID"), pad)
+    if w is None:
+        return None
+    if w["kind"] == "starport":
+        return "Pad %d · %d o'clock, %s" % (pad, w["clock"], w["row"])
+    return "Pad %d · %s" % (pad, _carrier_text(w))
+
+
+def journal(ev: str, entry: Dict[str, Any]) -> None:
+    """EDMC journal event (main thread, after the plugin's own handlers).
+    Never raises."""
+    if ev != "DockingGranted":
+        return
+    try:
+        if not cfg_bool(CFG["pad_hint"], True):
+            return
+        text = hint_text(entry)
+        if not text:
+            return
+        logger.info("pad (experimental) | %s", text)
+        panel._set_status(text)
+        ov = getattr(ST, "overlay", None)
+        if ov is not None:
+            ov.show_notice([("SHBOX · " + text, overlay.COL["data"])], seconds=NOTICE_S)
+    except Exception:
+        logger.exception("pad | %s failed", ev)

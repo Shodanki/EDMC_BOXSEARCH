@@ -61,8 +61,9 @@ License", and no file of this project carries the "Incompatible With
 Secondary Licenses" notice. Third-party parts keep their own licence:
 Three.js 0.170.0 (MIT, `FIS/web/vendor/three`),
 Project Nayuki's QR Code generator (MIT, `FIS/fis/vendor`), EDTS's sector
-name algorithm by Andy Martin (BSD 3-Clause, `edts_pgnames`) and Ben
-Peddell's region map (MIT, `regionmap`) - origin and licence text in the
+name algorithm by Andy Martin (BSD 3-Clause, `edts_pgnames`), Ben
+Peddell's region map (MIT, `regionmap`) and the landing pad layouts of
+Bernd Gollesch's LandingPad (GPL-2.0-or-later, `landingpad`) - origin and licence text in the
 `SOURCE.md` / `LICENSE` files there; all of them in
 [Third-party parts](#third-party-parts).
 
@@ -267,6 +268,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
 | `bodyvalue.py` | 157 | What a body's exploration data is worth - an estimate from the community formula | — |
 | `situation.py` | 478 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
+| `padhint.py` | 98 | **Experimental:** where the granted landing pad lies - one overlay line after DockingGranted (setting *landing pad*) | `landingpad` |
 | `cockpitinfo.py` | 507 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
 | `shipstate.py` | 50 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
@@ -275,6 +277,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `systasks.py` | 1008 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
+| `landingpad/` | | Where a landing pad lies in starports and on carriers (third-party, GPL-2.0-or-later, see its `SOURCE.md`) | — |
 | `FIS/` | | SHBOX FIS, the flight information system (own Python process, see [FIS/README.md](FIS/README.md)) | the modules above |
 
 Only the plugin layer (`load.py` and the modules split from it in 4.11, from
@@ -439,11 +442,12 @@ plugin you need nothing of it beyond EDMC and the game.
 |---|---|---|---|
 | Sector name algorithm and hand-authored sector table from **EDTS** by Andy Martin (with research by CMDR Jackie Silver; CMDR furrycat) | BSD 3-Clause | `edts_pgnames/` - derived and modified (ported to the plugin's sector indices); the tables unchanged | sector names where no system is known yet; boxels inside and at the edge of named sectors ([Named sectors over the grid](#named-sectors-over-the-grid)) |
 | **EliteDangerousRegionMap** by Ben Peddell (klightspeed) | MIT | `regionmap/` - `RegionMapData.py` unchanged, `__init__.py` derived (without the original's EDSM lookup) | the codex region in the briefing and in the FIS |
+| **LandingPad** by Bernd Gollesch (bgol) | GPL-2.0-or-later | `landingpad/` - `__init__.py` derived: the pad layout data and the station / carrier detection of v2.6.0, the drawing code left out; `LICENSE` unchanged | where the landing pad lies, after docking is granted (FIS, SHIP) |
 
 Origin, version and checksum are in the `SOURCE.md` next to each; the licence
 texts stay with the files (`LICENSE` / `LICENSE.txt` there, the header of
-`qrcodegen.py`). The names, the name fragments, the region map and the
-region names are Frontier's game data (see *Frontier's data* below).
+`qrcodegen.py`). The names, the name fragments, the region map, the
+region names and the landing pad layouts are Frontier's game data (see *Frontier's data* below).
 
 **Ideas, not code:** the [systematic-boxel-survey](https://github.com/Oberonmeister/systematic-boxel-survey)
 project by Oberonmeister documented that named sectors overlap procedural
@@ -1886,6 +1890,10 @@ on). Each on/off in the settings.
 *Preferences -> SHBOXSEARCH -> Overlay*: on/off, briefing on/off,
 the situation column's warnings, places and session tally each on/off,
 the "still out" line and the suit warning on/off,
+**landing pad (experimental)** on/off - after docking is granted one line
+says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
+side and row of the deck as the FIS draws it; layouts from LandingPad by
+bgol, GPL; not for outposts and surface ports, the HUD shows the number),
 position (four corners). The preferences show whether an overlay plugin was
 found. Without one nothing happens. The overlay is a separate transparent
 window drawn by the overlay plugin - it only displays, nothing is sent to the

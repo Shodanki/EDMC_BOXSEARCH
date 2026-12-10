@@ -149,6 +149,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     out["panel"] = panel
     out["master"] = master
     out["live"] = bool(st)
+    out["pad"] = live.get("pad")             # PoC B3: the pad granted, until down
 
     # ---------------------------------------------------------- logistics
     from . import hazards, materials

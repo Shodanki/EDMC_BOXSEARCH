@@ -19,7 +19,7 @@ import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FOLDERS = ("regionmap", "edts_pgnames", "FIS/fis/vendor", "FIS/web/vendor/three")
+FOLDERS = ("regionmap", "edts_pgnames", "landingpad", "FIS/fis/vendor", "FIS/web/vendor/three")
 PAIR = re.compile(r"`([\w./-]+)`[^`\n]*?`([0-9a-f]{64})`")
 
 

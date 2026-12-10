@@ -159,6 +159,10 @@ jobs:
         run: python tests/sphere_pause.py
       - name: the overlay shows what fits the scene - flight, docked, aboard on foot, surface (5.3)
         run: python tests/overlay_scene.py
+      - name: B3 - landing pad layouts from LandingPad (GPL) - clock and row, carrier decks, station kinds
+        run: python tests/landingpad_check.py
+      - name: B3 phase 2 - the granted pad once in the overlay and the panel, through the hook
+        run: python tests/pad_hint.py
       - name: the FIS starts from an argument list, no shell (M11)
         run: python tests/fis_launch.py
       - name: only the plugin's own settings in EDMC's config, journal folder its own setting (E-01, 5.2.0)

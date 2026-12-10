@@ -29,10 +29,11 @@ NOT_OURS = {
     "FIS/web/vendor/three/addons/controls/OrbitControls.js",    # MIT, unchanged, LICENSE next to it
     "regionmap/LICENSE", "regionmap/RegionMapData.py",          # MIT, unchanged, LICENSE next to it
     "edts_pgnames/LICENSE.txt",
+    "landingpad/LICENSE",                                       # GPL-2.0, unchanged
 }
 DERIVED = {"regionmap/__init__.py": "MIT", "edts_pgnames/pgnames.py": "BSD-3-Clause",
            "edts_pgnames/pgdata.py": "BSD-3-Clause", "edts_pgnames/_geom.py": "BSD-3-Clause",
-           "edts_pgnames/__init__.py": "BSD-3-Clause"}
+           "edts_pgnames/__init__.py": "BSD-3-Clause", "landingpad/__init__.py": "GPL-2.0-or-later"}
 
 
 def head(path, n=20):
