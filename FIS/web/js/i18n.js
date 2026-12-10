@@ -2593,5 +2593,12 @@ const DE = /*DE*/{
   "DAILY P&L": "DAILY P&L",
   "Cash view, per UTC day (00:00-24:00). Goods bought are expenses here; ~ marks an estimate.": "Kassensicht, je UTC-Tag (00:00-24:00). Gekaufte Waren sind hier Ausgaben; ~ kennzeichnet eine Schätzung.",
   "No bookings in the journal yet.": "Noch keine Buchungen im Journal.",
-  "%d systems": "%d Systeme"
+  "%d systems": "%d Systeme",
+  "Activities": "Tätigkeiten",
+  "Activities count goods at their purchase price when sold; the month balance above is the cash view.": "Die Tätigkeiten rechnen verkaufte Ware mit ihrem Einkaufspreis; der Monatssaldo oben ist die Kassensicht.",
+  "Cost of goods sold": "Wareneinsatz",
+  "Other trade costs": "Sonstige Handelskosten",
+  "Result counts the goods sold at their purchase price; goods still in the hold are not in it.": "Das Ergebnis rechnet die verkaufte Ware mit ihrem Einkaufspreis; Ware, die noch im Frachtraum liegt, zählt nicht mit.",
+  "Balance (cash view)": "Saldo (Kassensicht)",
+  "= Result in the INCOME STATEMENT": "= Ergebnis in der GuV"
 }/*END*/;

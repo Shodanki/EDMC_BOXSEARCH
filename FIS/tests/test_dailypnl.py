@@ -306,6 +306,49 @@ class MonthTest(unittest.TestCase):
         self.assertEqual(b["carrier_vs_statement"], 350 - 400)
         self.assertEqual(m["net"] + b["goods_bought"] - b["cost_of_sales"] + b["carrier_vs_statement"], result)
 
+    def test_bridge_ends_with_the_statement_result(self):
+        """I3a: the server closes the bridge with the income statement's result for the month."""
+        carrier = {"balances": [(ts("2026-12-01T00:00:00"), 100_000_000), (ts("2026-12-08T00:00:00"), 93_000_000)],
+                   "transfers": []}
+        evs = sorted(BRIDGE + [BUY], key=lambda e: e["timestamp"])
+        months = {e["label"]: e for e in ledger.build_ledger(evs, None, now=NOW2)["periods"]["month"]}
+        for car in (None, carrier):
+            parts = dailypnl.build_parts(evs, None, car, None, NOW2)
+            for lab in ("2026-11", "2026-12"):
+                m = dailypnl.respond("month", lab, parts)
+                b = m["bridge"]
+                self.assertEqual(b["statement_result"],
+                                 m["net"] + b["goods_bought"] - b["cost_of_sales"] + b["carrier_vs_statement"], lab)
+                a, z = statement.bounds("month", lab)
+                up = dailypnl.upkeep_between(car["balances"], [], a, min_days=3.0, until=z) if car else None
+                self.assertEqual(b["statement_result"], statement.statement(months.get(lab) or {"label": lab}, up)["result"], lab)
+            self.assertEqual(b["est"], car is not None)              # without a carrier figure: nothing estimated
+
+    def test_estimate_flags(self):
+        """I3d: a figure is marked "~" when an estimated item (the carrier's upkeep) went into it."""
+        _led, its, secs, mains = books(DAY5)
+        d = dailypnl.day(its, "2026-12-05", CARR5, secs, mains)
+        self.assertEqual((d["income_est"], d["costs_est"], d["est"]), (False, True, True))
+        d = dailypnl.day(its, "2026-12-05", {}, secs, mains)
+        self.assertEqual((d["income_est"], d["costs_est"], d["est"]), (False, False, False))
+        d = dailypnl.day([], "2026-12-05", {"2026-12-05": {"cr": None, "source": "unknown"}}, {}, {})
+        self.assertFalse(d["est"])                                     # nothing estimated went into the sums
+        m = dailypnl.month(its, "2026-12", CARR5, secs, mains)
+        self.assertEqual([c["label"] for c in m["days"] if c["est"]], ["2026-12-05"])
+        self.assertEqual((m["costs_est"], m["est"], m["income_est"]), (True, True, False))
+        self.assertFalse(dailypnl.month(its, "2026-12", {}, secs, mains)["est"])
+        y = dailypnl.year(its, "2026", CARR5, secs, mains)
+        self.assertEqual(([r["est"] for r in y["months"]], y["est"]), ([True], True))
+        self.assertEqual((y["months"][0]["best"]["est"], y["months"][0]["worst"]["est"]), (True, True))
+        self.assertFalse(dailypnl.year(its, "2026", {}, secs, mains)["est"])
+
+    def test_trade_row_has_cost_of_goods(self):
+        """I3c: the trade row names its cost of goods sold, so its result reads as sold - cogs - costs."""
+        _led, its, secs, mains = books(DAY5)
+        t = {r["seg"]: r for r in dailypnl.day(its, "2026-12-05", CARR5, secs, mains)["activities"]}["trade"]
+        self.assertEqual((t["cogs"], t["fuel"], t["repairs"], t["other"]), (1_000_000, 20_000, 50_000, 0))
+        self.assertEqual(t["net"], t["sell"] - t["cogs"] - t["fuel"] - t["repairs"] - t["other"])
+
     def test_invest_separate_and_month_activities(self):
         m = self.month(DAY5, "2026-12")
         self.assertEqual(m["invest_sum"], 500_000)

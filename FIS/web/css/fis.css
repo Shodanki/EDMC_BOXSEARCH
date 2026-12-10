@@ -876,7 +876,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .pnl-sum { border-top: 1px solid var(--line-dim); margin-top: 4px; padding-top: 4px; }
 .pnl-trade { border: 1px solid rgba(var(--amber-rgb), .45); padding: 8px 10px; margin-bottom: 10px; }
 .pnl-trade h3 { color: var(--amber); }
-.pnl-tgrid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; font-size: 12px; }
+.pnl-tgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; font-size: 12px; }
 .pnl-tgrid small { display: block; color: var(--dim); font-size: 10px; letter-spacing: .1em; }
 .pnl-moves { font-size: 12px; margin: 6px 0; }
 .pnl-moves b { color: var(--text); font-weight: normal; }

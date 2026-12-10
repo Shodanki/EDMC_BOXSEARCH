@@ -27,7 +27,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from .fleet import upkeep_between, weekly_cost
 from .live import parse_ts
-from .statement import (GAP_S, SEGMENTS, UNALLOCATED, _label, _timed_spans, bounds, decommission)
+from .statement import (GAP_S, SEGMENTS, UNALLOCATED, _label, _timed_spans, bounds, decommission, statement)
 
 DAY_S = 86400
 
@@ -256,10 +256,14 @@ def _row(seg: str, seconds: float, income: int, costs: int) -> Dict[str, Any]:
 
 
 def _trade_columns(row: Dict[str, Any], its: List[Dict[str, Any]], cost: Dict[str, int]) -> None:
+    """Buy (cash, not in the result), sell, the cost of goods sold, fuel, repairs and the other costs:
+    net = sell - cogs - fuel - repairs - other."""
     row["buy"] = sum(i["cr"] for i in its if i["key"] == "trade_buy")
     row["sell"] = row["income"]
+    row["cogs"] = cost.get("cogs", 0)
     row["fuel"] = cost.get("fuel", 0)
     row["repairs"] = cost.get("repairs", 0)
+    row["other"] = row["costs"] - row["cogs"] - row["fuel"] - row["repairs"]
 
 
 def activities(its: List[Dict[str, Any]], seconds: Dict[str, float], mains: Dict[Any, str]) -> List[Dict[str, Any]]:
@@ -289,14 +293,27 @@ def _flown(its: List[Dict[str, Any]], secs: Dict[str, float]) -> bool:
                              for i in its)
 
 
+def _est(its: Iterable[Dict[str, Any]]) -> bool:
+    """I3: did an estimated amount go into this sum? (the carrier's upkeep; "unknown" adds nothing)"""
+    return any(i.get("est") and i.get("cr") for i in its)
+
+
+def _est_flags(rows: List[Dict[str, Any]]) -> Dict[str, bool]:
+    """income_est, costs_est and est (either) of a sum of days or months."""
+    inc, cost = any(r["income_est"] for r in rows), any(r["costs_est"] for r in rows)
+    return {"income_est": inc, "costs_est": cost, "est": inc or cost}
+
+
 def _day_entry(label: str, its: List[Dict[str, Any]], entry: Optional[Dict[str, Any]],
                secs: Optional[Dict[str, float]], mains: Dict[Any, str]) -> Dict[str, Any]:
     upkeep = _carrier_item(label, entry) if entry is not None else None
     lists = _lists(its, upkeep)
     secs = secs or {}
     income_sum, costs_sum = _sum(lists["income"]), _sum(lists["costs"])
+    inc_est, cost_est = _est(lists["income"]), _est(lists["costs"])
     return {"label": label, "income": lists["income"], "costs": lists["costs"],
             "income_sum": income_sum, "costs_sum": costs_sum, "net": income_sum - costs_sum,
+            "income_est": inc_est, "costs_est": cost_est, "est": inc_est or cost_est,
             "active_s": round(sum(secs.values())), "flown": _flown(its, secs),
             "invest": lists["invest"], "carrier_moves": lists["carrier_moves"],
             "activities": activities(its + ([upkeep] if upkeep else []), secs, mains)}
@@ -305,7 +322,8 @@ def _day_entry(label: str, its: List[Dict[str, Any]], entry: Optional[Dict[str, 
 def day(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str, Dict[str, Any]]],
         seconds: Optional[Dict[str, Dict[str, float]]], mains: Optional[Dict[Any, str]]) -> Dict[str, Any]:
     """The books of one UTC day "YYYY-MM-DD" (cash view): income and expenses as lists (by time, the balance
-    rest last; the carrier's upkeep as an estimated expense, cr None when unknown), their sums, the net, the
+    rest last; the carrier's upkeep as an estimated expense, cr None when unknown), their sums, the net (with
+    income_est / costs_est / est: an estimate went into that figure, shown with "~"), the
     active time, whether the day was flown, the investments and carrier transfers (listed, never summed),
     and the balance per activity. `items`: ledger items (any days), `carrier`: carrier_daily(),
     `seconds`: activity_by_day(), `mains`: statement.main_segments()."""
@@ -334,6 +352,7 @@ def _level(net: int, med: float) -> int:
 
 def _cell(e: Dict[str, Any], has_carrier: bool) -> Dict[str, Any]:
     return {"label": e["label"], "income_sum": e["income_sum"], "costs_sum": e["costs_sum"], "net": e["net"],
+            "income_est": e["income_est"], "costs_est": e["costs_est"], "est": e["est"],
             "flown": e["flown"], "carrier_only": has_carrier and not e["flown"], "level": 0}
 
 
@@ -360,11 +379,11 @@ def _month_items(by_day: Dict[str, List[Dict[str, Any]]], label: str) -> List[Di
 def _bridge(its: List[Dict[str, Any]], carrier: Dict[str, Dict[str, Any]], label: str,
             statement_carrier: Optional[int]) -> Dict[str, int]:
     """R6: what separates the cash view from the income statement - goods bought, their cost when sold,
-    the carrier's daily shares against the statement's estimate."""
+    the carrier's daily shares against the statement's estimate; est: a carrier estimate is in it."""
     shares = sum(v.get("cr") or 0 for k, v in carrier.items() if k.startswith(label + "-"))
     return {"goods_bought": sum(i["cr"] for i in its if i["key"] == "trade_buy"),
             "cost_of_sales": sum(i["cr"] for i in its if i["key"] == "cogs"),
-            "carrier_vs_statement": shares - (statement_carrier or 0)}
+            "carrier_vs_statement": shares - (statement_carrier or 0), "est": bool(shares or statement_carrier)}
 
 
 def _month_seconds(seconds: Dict[str, Dict[str, float]], label: str) -> Dict[str, float]:
@@ -385,7 +404,8 @@ def month(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[st
           seconds: Optional[Dict[str, Dict[str, float]]], mains: Optional[Dict[Any, str]],
           statement_carrier: Optional[int] = None) -> Dict[str, Any]:
     """The month "YYYY-MM" as a calendar: per day {label, income_sum, costs_sum, net, flown, carrier_only,
-    level (-3..3; pale red -1: only the carrier)}, the sums of the days, flown days, the investments (bought
+    level (-3..3; pale red -1: only the carrier), income_est, costs_est, est}, the sums of the days (with the
+    same est flags), flown days, the investments (bought
     minus sold, not in the net), the balance per activity and the bridge to the income statement (net +
     goods_bought - cost_of_sales + carrier_vs_statement = its result). `statement_carrier`: the statement's
     carrier estimate for the month (None: it has none)."""
@@ -397,10 +417,10 @@ def month(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[st
     carrier_cost = sum(v.get("cr") or 0 for k, v in carrier.items() if k.startswith(label + "-"))
     acts = activities(its + [{"side": "costs", "key": "carrier_upkeep", "cr": carrier_cost, "ship": None}],
                       _month_seconds(seconds, label), mains)
-    return {"label": label, "days": days, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
-            "flown_days": sum(1 for d in days if d["flown"]), "days_in_month": len(days),
-            "invest_sum": _invest_net(its), "activities": acts,
-            "bridge": _bridge(its, carrier, label, statement_carrier)}
+    return dict({"label": label, "days": days, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
+                 "flown_days": sum(1 for d in days if d["flown"]), "days_in_month": len(days),
+                 "invest_sum": _invest_net(its), "activities": acts,
+                 "bridge": _bridge(its, carrier, label, statement_carrier)}, **_est_flags(days))
 
 
 # ------------------------------------------------------------------ the year
@@ -409,7 +429,8 @@ def _best_worst(days: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], O
     if not flown:
         return None, None
     best, worst = max(flown, key=lambda d: d["net"]), min(flown, key=lambda d: d["net"])
-    return ({"label": best["label"], "net": best["net"]}, {"label": worst["label"], "net": worst["net"]})
+    return ({"label": best["label"], "net": best["net"], "est": best["est"]},
+            {"label": worst["label"], "net": worst["net"], "est": worst["est"]})
 
 
 def _month_labels(by_day: Dict[str, List[Dict[str, Any]]], carrier: Dict[str, Dict[str, Any]],
@@ -423,7 +444,8 @@ def year(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str
          seconds: Optional[Dict[str, Dict[str, float]]] = None, mains: Optional[Dict[Any, str]] = None
          ) -> Dict[str, Any]:
     """The year "YYYY" as a table: per month with data {label, income_sum, costs_sum, net, flown_days,
-    best, worst (a flown day {label, net}, or None)} and the sums. Without `seconds` a day counts as flown
+    best, worst (a flown day {label, net, est}, or None), income_est, costs_est, est} and the sums (with the est
+    flags). Without `seconds` a day counts as flown
     only by its bookings."""
     carrier, seconds, mains = carrier or {}, seconds or {}, mains if mains is not None else {}
     items = list(items)
@@ -432,11 +454,13 @@ def year(items: Iterable[Dict[str, Any]], label: str, carrier: Optional[Dict[str
     for lab in _month_labels(by_day, carrier, seconds, label):
         m = month(items, lab, carrier, seconds, mains)
         best, worst = _best_worst(m["days"])
-        rows.append({"label": lab, "income_sum": m["income_sum"], "costs_sum": m["costs_sum"], "net": m["net"],
-                     "flown_days": m["flown_days"], "best": best, "worst": worst, "invest_sum": m["invest_sum"]})
+        rows.append(dict({"label": lab, "income_sum": m["income_sum"], "costs_sum": m["costs_sum"], "net": m["net"],
+                          "flown_days": m["flown_days"], "best": best, "worst": worst, "invest_sum": m["invest_sum"]},
+                         **_est_flags([m])))
     inc, cost = sum(r["income_sum"] for r in rows), sum(r["costs_sum"] for r in rows)
-    return {"label": label, "months": rows, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
-            "flown_days": sum(r["flown_days"] for r in rows), "invest_sum": sum(r["invest_sum"] for r in rows)}
+    return dict({"label": label, "months": rows, "income_sum": inc, "costs_sum": cost, "net": inc - cost,
+                 "flown_days": sum(r["flown_days"] for r in rows), "invest_sum": sum(r["invest_sum"] for r in rows)},
+                **_est_flags(rows))
 
 
 # ------------------------------------------------------------------ the endpoint
@@ -461,26 +485,38 @@ def parse_at(view: str, at: Optional[str], now: float) -> Optional[Tuple[str, st
 def build_parts(events: Iterable[Dict[str, Any]], balance: Any, carrier: Optional[Dict[str, Any]],
                 frontier: Optional[Dict[str, Any]], now: float) -> Dict[str, Any]:
     """The heavy parts of every view, built once per archive revision: {items, seconds, mains, carrier
-    (carrier_daily), carrier_raw, first_day (earliest day with an item or a carrier day, else None)}."""
+    (carrier_daily), carrier_raw, months (the ledger's month entries by label, for the income statement's
+    result), first_day (earliest day with an item or a carrier day, else None)}."""
     from .ledger import build_ledger
     from .statement import main_segments
     evs = list(events)
-    items = build_ledger(evs, None, now=now, balance_now=balance, items=True).get("items") or []
+    led = build_ledger(evs, None, now=now, balance_now=balance, items=True)
+    items = led.get("items") or []
     daily = carrier_daily(carrier, evs, frontier, now)
     days = {i["day"] for i in items} | set(daily)
     mains = activity_locator(evs, main_segments(evs))
     return {"items": items, "seconds": activity_by_day(evs), "mains": mains, "carrier": daily,
-            "carrier_raw": carrier or {}, "first_day": min(days) if days else None}
+            "carrier_raw": carrier or {}, "first_day": min(days) if days else None,
+            "months": {e["label"]: e for e in (led.get("periods") or {}).get("month") or []}}
 
 
-def _statement_carrier(carrier: Dict[str, Any], label: str) -> Optional[int]:
-    """The income statement's carrier estimate for the month, as statement.statements makes it."""
+def _statement_upkeep(carrier: Dict[str, Any], label: str) -> Optional[Dict[str, Any]]:
+    """The income statement's carrier upkeep for the month (PL2), as statement.statements makes it."""
     bals = carrier.get("balances") or []
     if not bals:
         return None
     a, b = bounds("month", label)
-    up = upkeep_between(bals, carrier.get("transfers") or [], a, min_days=3.0, until=b)
-    return up.get("cost") if up else None
+    return upkeep_between(bals, carrier.get("transfers") or [], a, min_days=3.0, until=b)
+
+
+def _month_view(label: str, parts: Dict[str, Any]) -> Dict[str, Any]:
+    """month() with the bridge closed by the income statement's result (I3): net + goods_bought -
+    cost_of_sales + carrier_vs_statement = statement_result."""
+    up = _statement_upkeep(parts["carrier_raw"], label)
+    out = month(parts["items"], label, parts["carrier"], parts["seconds"], parts["mains"], (up or {}).get("cost"))
+    entry = (parts.get("months") or {}).get(label) or {"label": label}
+    out["bridge"]["statement_result"] = statement(entry, up)["result"]
+    return out
 
 
 def respond(view: str, label: str, parts: Dict[str, Any]) -> Dict[str, Any]:
@@ -489,7 +525,7 @@ def respond(view: str, label: str, parts: Dict[str, Any]) -> Dict[str, Any]:
     if view == "day":
         out = day(items, label, daily, seconds, mains)
     elif view == "month":
-        out = month(items, label, daily, seconds, mains, _statement_carrier(parts["carrier_raw"], label))
+        out = _month_view(label, parts)
     else:
         out = year(items, label, daily, seconds, mains)
     out.update(view=view, label=label, first_day=parts["first_day"])
