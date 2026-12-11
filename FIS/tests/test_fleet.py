@@ -346,6 +346,16 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(hs["ammo_pct"], 100)
         self.assertNotIn("cosmetic", s["modules"])
 
+    def test_no_hardpoints_lamp_in_supercruise(self):
+        # L1 (live flight 11.12.): the DSS selected in supercruise sets bit 6
+        def lamps(flags):
+            live = {"status": {"ts": time.time(), "flags": flags, "flags2": 0}, "ship": {"hull": 1.0}, "alerts": []}
+            return {p["key"] for p in shipview.build_shipstatus(live, self.ar, self.tmp.name)["panel"] if p["on"]}
+        ship, hp = 1 << 24 | 1 << 3, 1 << 6
+        self.assertNotIn("hardpoints", lamps(ship | hp | 1 << 4))
+        self.assertIn("supercruise", lamps(ship | hp | 1 << 4))
+        self.assertIn("hardpoints", lamps(ship | hp))          # normal space: weapons out
+
     def test_thrusters_on_after_liftoff(self):
         # own-1: the Loadout after DockSRV on the ground has the thrusters
         # off and no new one follows Liftoff - flying, they count as on

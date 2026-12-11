@@ -1955,6 +1955,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-osb.on { color: var(--cyan); border-color: var(--cyan); }
 .disp-osb.disp-clr { color: var(--amber); border-color: var(--amber); flex: 0 0 auto; }
 .disp-osb.disp-gear { flex: 0 0 auto; }
+.disp-osb.disp-fs { flex: 0 0 auto; font-size: 1.1em; padding: .3em .6em; }   /* FS1: full screen next to the gear */
 .disp-edges { display: flex; gap: .4em; }
 .disp-edge { min-height: 40px; padding: .1em .6em; background: transparent; border: 1px solid var(--amber); color: var(--amber);
   cursor: pointer; letter-spacing: .06em; }

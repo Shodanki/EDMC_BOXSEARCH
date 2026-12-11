@@ -344,6 +344,10 @@ def _ship_panel(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: in
     for k in ("lights", "night_vision", "gear", "scoop", "hardpoints", "supercruise", "scooping",
               "fsd_charging", "fsd_cooldown", "mass_locked", "analysis", "docked", "landed"):
         lamps[k] = _bit(flags, F[k])
+    if lamps["supercruise"]:
+        # L1 (live flight 11.12.): in supercruise the game sets bit 6 when the
+        # DSS or another analysis tool is selected - no weapons are out there
+        lamps["hardpoints"] = False
     return [{"key": k, "level": lv, "on": bool(lamps.get(k))} for k, lv in PANEL]
 
 

@@ -31,6 +31,7 @@ import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
 import { LAMP, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
 import { drawMap, COL } from "../surfacedraw.js";
+import * as fullscreen from "../fullscreen.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
@@ -246,10 +247,17 @@ function legend(id, chips) {
 /** The pages that get a button at the edge: none on a one-page display (a page's own link). */
 export function osbPages(pages) { return pages && pages.length > 1 ? pages : []; }
 
-// the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, the device profile
+// FS1 (5.3.0, user 11.12.): display links run with kiosk=1, which hides the
+// window control and its ⛶ - so the page carries its own small key. Made
+// once: osb() runs on every redraw and the key listens on the document.
+let fsKey = null;
+
+// the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
   const keys = osbPages(prof.pages).map((p) => el("button", { class: "disp-osb" + (p === id ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) }));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
+  if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
+  keys.push(fsKey);
   keys.push(el("button", { class: "disp-osb disp-gear", text: "⚙", title: t("this display"), onclick: openPanel }));
   return el("div", { class: "disp-osbs" }, keys);
 }

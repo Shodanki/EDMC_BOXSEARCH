@@ -1062,5 +1062,33 @@ class TestDisplayView(unittest.TestCase):
                          "the map again only when the place moved, at most every 2 s")
 
 
+class TestDisplayFullscreen(unittest.TestCase):
+    """FS1 (5.3.0, user 11.12.): display links run with kiosk=1, which hides
+    the window control with its full-screen button - the page's soft keys
+    carry their own, made once, next to the gear."""
+
+    def _read(self, *parts):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", *parts),
+                  encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_key_next_to_gear(self):
+        js = self._read("js", "views", "display.js")
+        self.assertIn('import * as fullscreen from "../fullscreen.js";', js)
+        body = js[js.index("function osb(id)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn('if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");', body, "made once, reused")
+        self.assertLess(body.index("keys.push(fsKey)"), body.index("disp-gear"), "the key sits before the gear")
+        self.assertIn("let fsKey = null;", js)
+
+    def test_style_and_kiosk(self):
+        css = self._read("css", "fis.css")
+        self.assertIn(".disp-osb.disp-fs { flex: 0 0 auto;", css)
+        # the reason for the key: kiosk still hides the window control
+        self.assertIn("body.kiosk #solo-ctl", css)
+        fs = self._read("js", "fullscreen.js")
+        self.assertIn("if (!supported()) b.hidden = true;", fs, "no key where the browser cannot (iPhone)")
+
+
 if __name__ == "__main__":
     unittest.main()
