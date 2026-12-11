@@ -29,7 +29,7 @@ import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
-import { LAMP, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
+import { lampWord, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
@@ -486,7 +486,7 @@ function lampsPage(page) {
     lampRows(lamps).map(([lv, label, row]) => el("div", { class: "disp-lamp-row " + lv },
       el("div", { class: "disp-lamp-k", text: t(label) }),
       el("div", { class: "disp-lamps" }, row.map((p) => el("div", { class: "disp-lamp " + lv + (p.on ? " on" : ""),
-        text: t(LAMP[p.key] || p.key) + (p.probable ? "?" : "") }))))),
+        text: lampWord(p) + (p.probable ? "?" : "") }))))),
     note ? el("div", { class: "disp-lamp-note c-dim", text: note }) : null);
 }
 

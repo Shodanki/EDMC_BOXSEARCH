@@ -186,6 +186,7 @@ def empty_state() -> Dict[str, Any]:
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
+        "music": None,          # A1 (5.4.0): the latest Music track, until Docked / Undocked
         "journal": None,        # file being followed
         "last_event": None, "last_event_ts": None,
     }
@@ -383,6 +384,9 @@ class LiveTracker:
             if fx:
                 s["last_fix"] = fx
                 out = out or "status"
+        if ev in ("Docked", "Undocked") and s.get("music"):
+            s["music"] = None      # A1: a docking or a launch ends the music before it
+            out = out or "status"
         if ev in SCAN_EVENTS:
             out = "scan"
         return out
@@ -541,6 +545,15 @@ class LiveTracker:
                 v["landings"] += 1
         out = "status"
         return out
+
+    def _on_music(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """A1: the latest music track - "DockingComputer" while the docking
+        computer flies the ship (SHIP / LAMPS: AUTODOCK)."""
+        track = e.get("MusicTrack")
+        if s.get("music") == track:
+            return None
+        s["music"] = track
+        return "status"
 
     def _on_ship_targeted(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """A ship locked and scanned, stage by stage."""
@@ -1060,6 +1073,7 @@ _FEED = {
     "Touchdown": LiveTracker._on_srv_event,
     "Liftoff": LiveTracker._on_srv_event,
     "ShipTargeted": LiveTracker._on_ship_targeted,
+    "Music": LiveTracker._on_music,
     "SupercruiseEntry": LiveTracker._on_target_gone,
     "Died": LiveTracker._on_target_gone,
     "Shutdown": LiveTracker._on_target_gone,

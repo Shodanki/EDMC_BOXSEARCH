@@ -1,6 +1,6 @@
 # SHBOXSEARCH 5.3.0 - SHA-256 of every file of this version (line endings as LF)
 bfeb35af37b5c462d21c74d0bc49832dc8601d41492fdcccddeebdfaed26bb4a  AI_TRANSPARENCY.md
-31e01f05ec992b5164f56bee1ec68c74280bf9f8687d5a2260c308adbd3cfe1e  FIS/README.md
+7f868e55d316a299e7ffb06a72aaa38314a1600e6e3e401dd1250cc6efb25500  FIS/README.md
 443510f60d980d6ce15f22e1304b0b79cb863aaee4e62e5c59126d69969dea71  FIS/fis.ini.example
 f61f3157ccd93a3c00bfd9a6259fdc0d39c1c07db03a9b89dc140be698e7ae00  FIS/fis/__init__.py
 8f859af9b37149a53e8168caa4cb75cf843d1d1167fea88a7eb718f45e43803e  FIS/fis/__main__.py
@@ -35,7 +35,7 @@ ebb8174a235443e212ea8ccf407251da3b41b266b23fa4a8f287a51769e5a5c7  FIS/fis/engine
 1d7eba4c834f9ded18f7b1ac7f2290c46413c0ec9213baf6fa2dd9655e359f4c  FIS/fis/fieldrating.py
 457a0e6276b8e2f8209a15567764f553d24a2c38e24d3a971943bb8e5697d4d2  FIS/fis/files.py
 0e63aed878e6613c911e0139136dcda9f39802778a0c850f17c70c3c90068533  FIS/fis/fleet.py
-985198babbe828d86f18bb6363fda5092f2f0a9579953cd898d7c343c3fdfe6d  FIS/fis/flowdisplay.py
+90f0565e09a814a691588f5dfed01ce053602e8b995e0de12829be4133d46bb1  FIS/fis/flowdisplay.py
 fafeb72cd90c317b50c0b0f6c6b84c949950f7c5ddeef9cfe9a30a6d2bb361e3  FIS/fis/flowfacts.py
 8e413b5ed7f1117adda0d0f6c60685d36b706cc6040474afa039ffdfc2ec0285  FIS/fis/forecast.py
 ce77e01d14660e1ad11d0b88b4cb027b4b2b9737168c3cacc6529b429af9acae  FIS/fis/fuelsafety.py
@@ -49,7 +49,7 @@ affa776a3345d2e45ef803318a532828f63fb4a5942683cdd47747f353bee7c2  FIS/fis/invent
 61a4c5659cd086a6e28d9455ffed42b3919c9deea4a76eb9892cb6cf1496a125  FIS/fis/jumpplan.py
 073186f6e0401adf4b1a718e06dea785c21dccf58f4cf3c284e53e431b8f6d87  FIS/fis/learn.py
 1e9ad28137f02dcdb9c6faa811274b542ca33c62b07ebd35c2870a4c31c58d6b  FIS/fis/ledger.py
-422837f97c0f178d8ec19b655dd73cb80b2ad07509d1810906837bf67a911edc  FIS/fis/live.py
+f467236922bd1e572afdfaeb96c501f48388ccaaf010da77c9af268c331a2623  FIS/fis/live.py
 2fc80d353f782b2b3ffd89acf3195deb6eb5d25e583188539e97f94d7f8c6833  FIS/fis/losthidden.py
 d44f3f8bd828729c2262a115b16cd49f25a694e9e793adf351d9386e4332748e  FIS/fis/materials.py
 10acd8960a7042dd75530b073ea4808292e8d9929b0b74c45aea7b635fe2a54f  FIS/fis/mining.py
@@ -70,7 +70,7 @@ e4f77b3aad5d0e69ab8424b1ec31bdeca8d5b8fc454090bb3ea9b9f5a1a3c07c  FIS/fis/region
 4eac517d0cab21e5bb42c462c89946330bb1561e7ec08eab9cfc029585fe5c7c  FIS/fis/scooprate.py
 6cb732fa62450033780532fd8c27dbc49f8fe80a0a043a27188faafea040a63b  FIS/fis/server.py
 6f0aab304d6a309786bfd62c6e8376a87f9a75aa62a8fc2851c3d25dedcc964c  FIS/fis/setup.py
-8d61897de6182f919bff5a3d2462691c89d8b2d7476200de0197f3dba932c1d4  FIS/fis/shipview.py
+81ca23c0a09a70fe3b345769a807ad02d6ae9fb11640f5f32ed44f9a86b524e3  FIS/fis/shipview.py
 1c1fcea6b4021356b929e05597ff9f49ef70843f57df5d3dcdcfb4bee807b025  FIS/fis/statement.py
 66bb0ac0eddcdc45e86619759d31833de68e817b4e96a48909f68c424331c19c  FIS/fis/stats.py
 169b367d342ce0be7c1193946bc90ed8693277f0e41f98cf86521de32b29a7e8  FIS/fis/synthesis.py
@@ -95,7 +95,7 @@ eac5fba4c1e9ffb3df9befe95be89e5bc13d9b1ebfb3b67c82937c50fc952b0d  FIS/web/js/car
 415da0e770ffe8c904b2e5fa92a2624e7ffd25710e1fedf1e709caefbf506372  FIS/web/js/dailypnl.js
 3d6a17dee5dff136f3776e148610c400da7112fa37896a8e33f304926a48353f  FIS/web/js/displayer.js
 5ffb2f461a0c4eb44c4e0f356eeedca5d7a0634a75ba1657e7cc22d00e9e2d52  FIS/web/js/fullscreen.js
-73714146a2b085d7253c2893ce6dd8d1344aab8517f54739d70934f6bbab9af3  FIS/web/js/i18n.js
+d0754405ab77ac4350a780c2b2bede3842ca93ef7e9f5ead5905bd55bbdbfef2  FIS/web/js/i18n.js
 86bce0a66756e1bc33f88754f6ce5d571183da8e4a0d396bf162173483a1e564  FIS/web/js/layout.js
 6cffe2c46e26f0b5f9f22f613f2ffd250f548b8166f53595b27d592380c96769  FIS/web/js/ledgerbook.js
 f436343b8fcdb76936d2959b848948129b49a9a852dd066b0cdfcdb97fa38da8  FIS/web/js/surfacedraw.js
@@ -110,7 +110,7 @@ ec31e06cd33e2cd1ecf39bcb4c47d9e8b678975c37e8759d6ffbad952f86bd13  FIS/web/js/vie
 d64d8964f7bbf24173ec2aa0e7a29ebf7088bfa3ed3e8ea419dc93420bdf3212  FIS/web/js/views/cmdrstatus.js
 173a7f33a140991219e37bc6445b94bbecfdec39ea6afaa1a88465689dc467ee  FIS/web/js/views/cockpit.js
 2f6a6ffee20d2e533f38b5e05281ea10598e1a2e58d94799675804b56516c7a7  FIS/web/js/views/colony.js
-725c32379ef54c56cfb63d81d9fc2af836a68271c35a393f0853484d1c4b0217  FIS/web/js/views/display.js
+2fe2e450d6fcd4610f793a94c03e01ed84236848f51b0981bdc40957c01228e2  FIS/web/js/views/display.js
 cee6eb2e9ec5e2827ae8010a18919f6b6f9265f207b6136a17e9b2662d8d52bf  FIS/web/js/views/engineers.js
 aaf8a9ebc3086c8754cdf56eca3bc136931381786a88b6d104efe9c4482ad5c4  FIS/web/js/views/equipment.js
 7dbd651476b0b1b605f7600a1616278d2bb960f37c8178bd96bb313ae2880797  FIS/web/js/views/galaxy.js
@@ -126,7 +126,7 @@ bb0d0f5b7c32ab047e53094ebae4b9569d1969bc243d99f535a12394f6cdecdd  FIS/web/js/vie
 514dbd693baa9700607a6eb80e414747b536e05709f16bf72cd2fb480a0a0375  FIS/web/js/views/rhino.js
 1731d4a02b3a9264af5cf390a42a225e55763bf86c49b3ca110e3b41f92b744d  FIS/web/js/views/scene.js
 acf19382b3f4f1121438ae3dd0e5ebb3a52947f093e10d3504f7863c548183d4  FIS/web/js/views/settings.js
-e38d8f66cc1a3be5a06ece774eb9b9468f4b7d110ca1706e113afe37836aaf72  FIS/web/js/views/ship.js
+b9ac62c81c819d131519605def2e66fa3a3edea433232998bf7b1567a66495e2  FIS/web/js/views/ship.js
 ed523c703b40b11995b190d2582a5656d5e019603b07d745b002bff4ca336266  FIS/web/js/views/statistics.js
 306dba92c89adf6da6382ad8179c9bbde57ad838d45ae9e16014352659fac469  FIS/web/js/views/surface.js
 79835189ad21ab19021f376fc862a9bdb9cf63efb4c6e8f980447ebc477e2bd8  FIS/web/js/views/tactical.js

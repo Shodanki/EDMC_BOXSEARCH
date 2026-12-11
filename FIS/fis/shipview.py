@@ -41,7 +41,7 @@ F = {"docked": 0, "landed": 1, "gear": 2, "shields": 3, "supercruise": 4, "fa_of
      "mass_locked": 16, "fsd_charging": 17, "fsd_cooldown": 18, "low_fuel": 19,
      "overheating": 20, "danger": 22, "interdicted": 23, "in_ship": 24, "in_fighter": 25,
      "in_srv": 26, "analysis": 27, "night_vision": 28}
-F2 = {"on_foot": 0, "low_oxygen": 6, "low_health": 7}
+F2 = {"on_foot": 0, "low_oxygen": 6, "low_health": 7, "hyperdrive_charging": 19, "sc_assist": 21}
 
 RECENT_S = 120          # a heat warning / shutdown counts this long
 MODULE_CAUTION = 0.80   # integrity below this: caution
@@ -61,7 +61,7 @@ PANEL = [
     ("scoop", "advisory"), ("hardpoints", "advisory"), ("supercruise", "advisory"),
     ("scooping", "advisory"), ("fsd_charging", "advisory"), ("fsd_cooldown", "advisory"),
     ("mass_locked", "advisory"), ("analysis", "advisory"), ("docked", "advisory"),
-    ("landed", "advisory"),
+    ("landed", "advisory"), ("autodock", "advisory"), ("sc_assist", "advisory"),     # 5.4.0: A1, SC ASSIST
 ]
 
 
@@ -210,7 +210,27 @@ def _panel_now(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: int
     """The annunciator's lamps, life support included."""
     panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
     _life_support(panel, flags, lo, info, alerts, now)
+    _info_lamps(panel, live, lo, flags2)
     return panel
+
+
+def _info_lamps(panel: List[Dict[str, Any]], live: Dict[str, Any], lo: Dict[str, Any], flags2: int) -> None:
+    """5.4.0: AUTODOCK (A1) - a docking computer fitted and on, and the
+    game's docking-computer music the latest track (live.music: a Docked,
+    an Undocked or another track ends it; the computer takes over once
+    docking is granted and the throttle is at 0); FSD CHARGING's detail -
+    a jump (Flags2 bit 19, hyperdrive charging) or supercruise."""
+    for p in panel:
+        if p["key"] == "autodock":
+            p["on"] = live.get("music") == "DockingComputer" and _docking_computer(lo)
+        elif p["key"] == "fsd_charging" and p["on"]:
+            p["detail"] = "jump" if _bit(flags2, F2["hyperdrive_charging"]) else "sc"
+
+
+def _docking_computer(lo: Dict[str, Any]) -> bool:
+    """A docking computer (any variant: int_dockingcomputer...) fitted and on."""
+    return any(str(m.get("Item") or "").lower().startswith("int_dockingcomputer") and bool(m.get("On"))
+               for m in (lo or {}).get("Modules") or [] if isinstance(m, dict))
 
 
 def _flying(st: Dict[str, Any], flags: int) -> bool:
@@ -340,6 +360,7 @@ def _ship_panel(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: in
         "heat": recent("HeatWarning") or recent("HeatDamage"),
         "silent": _bit(flags, F["silent"]),
         "fa_off": _bit(flags, F["fa_off"]),
+        "sc_assist": _bit(flags2, F2["sc_assist"]),       # 5.4.0: supercruise assist engaged
     }
     for k in ("lights", "night_vision", "gear", "scoop", "hardpoints", "supercruise", "scooping",
               "fsd_charging", "fsd_cooldown", "mass_locked", "analysis", "docked", "landed"):

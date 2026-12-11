@@ -64,6 +64,20 @@ class TestShipTargeted(unittest.TestCase):
         self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="python", ScanStage=2, LegalStatus="Clean"))
         self.assertEqual(self.lt.snapshot()["ship_target"]["faction"], "Blue Co", "a higher stage still adds up")
 
+    def test_music_for_autodock(self):
+        """A1: the latest Music track, kept until a Docked or Undocked - the
+        docking computer's own track lights AUTODOCK (shipview)."""
+        def music(e):
+            self.lt.feed(e)
+            return self.lt.snapshot()["music"]
+        self.assertIsNone(self.lt.snapshot()["music"])
+        self.assertEqual(music(ev("Music", MusicTrack="DockingComputer")), "DockingComputer")
+        self.assertIsNone(music(ev("Docked", StationName="Ray Port", MarketID=1)), "docked: done")
+        self.assertIsNone(music(ev("Undocked", StationName="Ray Port", MarketID=1)))
+        self.assertEqual(music(ev("Music", MusicTrack="DockingComputer")), "DockingComputer", "the launch")
+        self.assertEqual(music(ev("Music", MusicTrack="NoTrack")), "NoTrack", "another track ends it")
+        self.assertIsNone(self.lt.feed(ev("Music", MusicTrack="NoTrack")), "the same track again: nothing new")
+
     def test_game_45_bounty_fields(self):
         """5.4.0: game 4.5 writes bounties and fines by scope (scan stage 3) -
         read as keys of their own, the old ones unchanged."""

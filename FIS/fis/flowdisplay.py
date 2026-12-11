@@ -46,8 +46,9 @@ TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUN
           "target": ("TARGET", "ZIEL"), "surface": ("PLANET CLOSE", "PLANET NAH")}
 STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
 # 5.4.0 LAMPS: every WARNING and CAUTION lamp of the SHIP annunciator, and of
-# the ADVISORY ones only these, which count in flight (user 11.12.2026)
-LAMPS_INFO = ("gear", "hardpoints", "scoop", "mass_locked", "fsd_charging", "scooping")
+# the ADVISORY ones only these, which count in flight (user 11.12.2026; AUTODOCK and
+# SC ASSIST added the same day)
+LAMPS_INFO = ("gear", "hardpoints", "scoop", "mass_locked", "fsd_charging", "scooping", "autodock", "sc_assist")
 # the lamps' names in the plain lines - as SHIP words them (ship.js LAMP)
 LAMP_NAMES = {"hull_crit": "HULL CRITICAL", "life_support": "LIFE SUPPORT", "overheat": "OVERHEAT",
               "fuel_crit": "FUEL CRITICAL", "danger": "DANGER", "interdicted": "INTERDICTION",
@@ -56,7 +57,9 @@ LAMP_NAMES = {"hull_crit": "HULL CRITICAL", "life_support": "LIFE SUPPORT", "ove
               "module_off": "MODULE OFF", "ammo": "AMMO", "low_fuel": "FUEL LOW", "heat": "HEAT",
               "silent": "SILENT RUNNING", "fa_off": "FA OFF", "gear": "GEAR DOWN", "hardpoints": "HARDPOINTS",
               "scoop": "CARGO SCOOP", "mass_locked": "MASS LOCK", "fsd_charging": "FSD CHARGING",
-              "scooping": "FUEL SCOOPING"}
+              "scooping": "FUEL SCOOPING", "autodock": "AUTODOCK", "sc_assist": "SC ASSIST"}
+# FSD CHARGING with its detail (shipview._info_lamps) - as SHIP words it (ship.js LAMP_DETAIL)
+LAMP_DETAIL = {"jump": "FSD CHARGING · JUMP", "sc": "FSD CHARGING · SUPERCRUISE"}
 # the rows of the page: SHIP's WARNING is the ALARM row, CAUTION the WARNING row
 LAMP_ROW = {"warning": "ALARM", "caution": "WARNING", "advisory": "INFORMATION"}
 
@@ -98,6 +101,9 @@ def page_lamps(ship: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     keys = [k for k, lv in shipview.PANEL if lv in ("warning", "caution")] + list(LAMPS_INFO)
     lamps = [{"key": k, "level": level[k], "on": live and bool((have.get(k) or {}).get("on")),
               "probable": live and bool((have.get(k) or {}).get("probable"))} for k in keys]
+    for x in lamps:
+        if x["on"] and (have.get(x["key"]) or {}).get("detail"):
+            x["detail"] = have[x["key"]]["detail"]          # FSD CHARGING: jump or supercruise
     return {"id": "lamps", "level": 0, "lamps": lamps, "live": live}
 
 
@@ -105,7 +111,7 @@ LAMPS_REBUILD_S = 5      # the timed lamps (heat, shutdown: 120 s) are at most t
 
 
 def _lamps_sig(app: Any, lv: Dict[str, Any], now: float) -> tuple:
-    """What the annunciator depends on: Status.json, the alerts, the ship,
+    """What the annunciator depends on: Status.json, the music (AUTODOCK), the alerts, the ship,
     the fitting, the archive, ModulesInfo.json - and a coarse clock for the
     lamps that go out by themselves."""
     st, al = lv.get("status") or {}, lv.get("alerts") or []
@@ -114,6 +120,7 @@ def _lamps_sig(app: Any, lv: Dict[str, Any], now: float) -> tuple:
     except (OSError, TypeError):
         mi = None
     return (st.get("ts"), st.get("flags"), st.get("flags2"), (lv.get("ship") or {}).get("hull"), lv.get("fuel_warning"),
+            lv.get("music"),
             len(al), al[-1].get("ts") if al else None, (lv.get("loadout") or {}).get("timestamp"),
             getattr(app.archive, "rev", None), mi, int(now // LAMPS_REBUILD_S))
 
@@ -490,7 +497,8 @@ def _lines_lamps(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not page.get("live"):
         return [_ln("na", "No ship status yet.")]
     out = [_ln("active" if x["level"] == "advisory" else "warn", "%s · %s%s" % (
-        LAMP_ROW.get(x["level"], x["level"]), LAMP_NAMES.get(x["key"], x["key"]), "?" if x.get("probable") else ""))
+        LAMP_ROW.get(x["level"], x["level"]), LAMP_DETAIL.get(x.get("detail")) or LAMP_NAMES.get(x["key"], x["key"]),
+        "?" if x.get("probable") else ""))
         for x in page.get("lamps") or [] if x.get("on")]
     return out or [_ln("done", "All clear.")]
 

@@ -28,7 +28,14 @@ export const LAMP = {
   scoop: N_("CARGO SCOOP"), hardpoints: N_("HARDPOINTS"), supercruise: N_("SUPERCRUISE"),
   scooping: N_("FUEL SCOOPING"), fsd_charging: N_("FSD CHARGING"), fsd_cooldown: N_("FSD COOLDOWN"),
   mass_locked: N_("MASS LOCK"), analysis: N_("ANALYSIS MODE"), docked: N_("DOCKED"), landed: N_("LANDED"),
+  autodock: N_("AUTODOCK"), sc_assist: N_("SC ASSIST"),
 };
+// 5.4.0: FSD CHARGING with its detail - a jump or supercruise (shipview._info_lamps)
+export const LAMP_DETAIL = { jump: N_("FSD CHARGING · JUMP"), sc: N_("FSD CHARGING · SUPERCRUISE") };
+/** A lamp's words, translated: the detail's when it has one (SHIP and the LAMPS page). */
+export function lampWord(p) {
+  return t(LAMP_DETAIL[p.detail] || LAMP[p.key] || p.key);
+}
 // R8: why DANGER is lit, as its tooltip
 const DANGER_WHY = { life_support: N_("probably life support off"), overheat: N_("overheating"),
   interdicted: N_("interdiction") };
@@ -632,8 +639,8 @@ function annunciator() {
   const bands = ["warning", "caution", "advisory"].map(lv => el("div", { class: "ann-band " + lv },
     el("div", { class: "ab-k", text: t(LEVEL[lv]) }),
     el("div", { class: "ab-lamps" }, ...data.panel.filter(p => p.level === lv).map(p =>
-      el("div", { class: "lamp " + lv + (p.on ? " on" : ""), text: t(LAMP[p.key] || p.key) + (p.probable ? "?" : ""),
-        title: t(LAMP[p.key] || p.key) + (p.why ? " – " + t(DANGER_WHY[p.why] || p.why) : "") })))));
+      el("div", { class: "lamp " + lv + (p.on ? " on" : ""), text: lampWord(p) + (p.probable ? "?" : ""),
+        title: lampWord(p) + (p.why ? " – " + t(DANGER_WHY[p.why] || p.why) : "") })))));
   const id = el("div", { class: "ann-id" },
     el("div", { class: "c-cyan sh-name", text: (s.name || s.type || "?") }),
     el("div", { class: "c-dim", text: [s.type, s.ident].filter(Boolean).join(" · ") }),

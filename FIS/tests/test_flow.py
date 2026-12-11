@@ -237,7 +237,7 @@ class TestLampsPage(unittest.TestCase):
 
     WARN = ["hull_crit", "life_support", "overheat", "fuel_crit", "danger", "interdicted", "canopy", "shutdown", "oxygen"]
     CAUT = ["shields_down", "hull", "module_dmg", "module_off", "ammo", "low_fuel", "heat", "silent", "fa_off"]
-    INFO = ["gear", "hardpoints", "scoop", "mass_locked", "fsd_charging", "scooping"]
+    INFO = ["gear", "hardpoints", "scoop", "mass_locked", "fsd_charging", "scooping", "autodock", "sc_assist"]
 
     def test_fixed_places(self):
         self.assertEqual(flowdisplay.LAMPS_INFO, tuple(self.INFO), "the advisories the user confirmed (11.12.)")
@@ -259,7 +259,7 @@ class TestLampsPage(unittest.TestCase):
         self.assertIs(p["live"], False)
         for ship in (None, {}, {"panel": None}, {"panel": [None, "x", {"key": "gear"}]}):
             p = flowdisplay.page_lamps(ship)
-            self.assertEqual(len(p["lamps"]), 24)
+            self.assertEqual(len(p["lamps"]), 26)
             self.assertFalse(any(x["on"] for x in p["lamps"]))
 
     def test_lines(self):
@@ -283,6 +283,24 @@ class TestLampsPage(unittest.TestCase):
             js = fh.read()
         names = dict(re.findall(r'(\w+): N_\("([^"]+)"\)', js[js.index("LAMP = {"):js.index("};", js.index("LAMP = {"))]))
         self.assertEqual({k: names[k] for k in self.WARN + self.CAUT + self.INFO}, flowdisplay.LAMP_NAMES)
+        i = js.index("LAMP_DETAIL = {")
+        self.assertEqual(dict(re.findall(r'(\w+): N_\("([^"]+)"\)', js[i:js.index("};", i)])), flowdisplay.LAMP_DETAIL)
+
+    def test_fsd_charging_detail(self):
+        """5.4.0: FSD CHARGING says what it charges for - a jump or supercruise;
+        AUTODOCK and SC ASSIST are information lamps on this page."""
+        panel = _panel(on={"fsd_charging", "autodock", "sc_assist"})
+        next(p for p in panel if p["key"] == "fsd_charging")["detail"] = "jump"
+        p = flowdisplay.page_lamps({"panel": panel, "live": True})
+        self.assertEqual([x.get("detail") for x in p["lamps"] if x["key"] == "fsd_charging"], ["jump"])
+        self.assertEqual([(ln["state"], ln["text"]) for ln in flowdisplay.lines(None, p)],
+                         [("active", "INFORMATION · FSD CHARGING · JUMP"), ("active", "INFORMATION · AUTODOCK"),
+                          ("active", "INFORMATION · SC ASSIST")])
+        next(x for x in panel if x["key"] == "fsd_charging")["detail"] = "sc"
+        p = flowdisplay.page_lamps({"panel": panel, "live": True})
+        self.assertEqual(flowdisplay.lines(None, p)[0]["text"], "INFORMATION · FSD CHARGING · SUPERCRUISE")
+        dark = flowdisplay.page_lamps({"panel": panel, "live": False})
+        self.assertNotIn("detail", [x for x in dark["lamps"] if x["key"] == "fsd_charging"][0], "dark: no detail")
 
     def _lamps_app(self, archive):
         import types
@@ -874,7 +892,7 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual(jump["act"]["a"]["name"], fx.NEXT, "the FSDTarget is the next jump")
         lamps = d["pages"][6]
         self.assertEqual((lamps["level"], lamps["causes"]), (0, []), "5.4.0: LAMPS never calls itself up")
-        self.assertEqual(len(lamps["lamps"]), 24)
+        self.assertEqual(len(lamps["lamps"]), 26)
         self.assertEqual(lamps["title"], {"en": "LAMPS", "de": "LAMPEN"})
         tgt = d["pages"][7]
         self.assertEqual((tgt["level"], tgt["causes"], tgt["title"]), (0, [], {"en": "TARGET", "de": "ZIEL"}))

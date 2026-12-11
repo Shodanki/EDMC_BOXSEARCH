@@ -356,6 +356,40 @@ class FleetTest(unittest.TestCase):
         self.assertIn("supercruise", lamps(ship | hp | 1 << 4))
         self.assertIn("hardpoints", lamps(ship | hp))          # normal space: weapons out
 
+    def test_autodock_lamp(self):
+        """A1 (user 11.12.): AUTODOCK - a docking computer fitted and on, and
+        the docking-computer music the latest track (live.music)."""
+        now = time.time()
+        dc = {"Slot": "Slot09_Size2", "Item": "int_dockingcomputer_advanced", "On": True}
+
+        def lit(music, *mods):
+            live = {"status": {"ts": now, "flags": 1 << 24 | 1 << 3, "flags2": 0}, "ship": {"hull": 1.0},
+                    "alerts": [], "music": music, "loadout": {"Modules": list(mods)}}
+            return {p["key"] for p in shipview.build_panel(live, self.ar, self.tmp.name, now=now)["panel"] if p["on"]}
+        self.assertIn("autodock", lit("DockingComputer", dc))
+        self.assertIn("autodock", lit("DockingComputer", dict(dc, Item="int_dockingcomputer_standard")))
+        self.assertNotIn("autodock", lit("DockingComputer", dict(dc, On=False)), "switched off")
+        self.assertNotIn("autodock", lit("DockingComputer"), "none fitted")
+        self.assertNotIn("autodock", lit("Starport", dc), "another track came after it")
+        self.assertNotIn("autodock", lit(None, dc), "Docked / Undocked ended it")
+        self.assertEqual([lv for k, lv in shipview.PANEL if k in ("autodock", "sc_assist")], ["advisory", "advisory"])
+
+    def test_sc_assist_and_fsd_charging_detail(self):
+        """5.4.0: SC ASSIST from Flags2 bit 21; FSD CHARGING (Flags bit 17)
+        for a jump with Flags2 bit 19, else for supercruise."""
+        now = time.time()
+
+        def panel(flags2, charging=True):
+            flags = 1 << 24 | 1 << 3 | (1 << 17 if charging else 0)
+            live = {"status": {"ts": now, "flags": flags, "flags2": flags2}, "ship": {"hull": 1.0}, "alerts": []}
+            return {p["key"]: p for p in shipview.build_panel(live, self.ar, self.tmp.name, now=now)["panel"]}
+        self.assertTrue(panel(1 << 21)["sc_assist"]["on"])
+        self.assertFalse(panel(0)["sc_assist"]["on"])
+        self.assertEqual(panel(1 << 19)["fsd_charging"]["detail"], "jump")
+        self.assertEqual(panel(0)["fsd_charging"]["detail"], "sc")
+        self.assertNotIn("detail", panel(1 << 19, charging=False)["fsd_charging"], "not charging: no detail")
+        self.assertEqual(dict(shipview.PANEL)["danger"], "warning", "DANGER stays an alarm")
+
     def test_thrusters_on_after_liftoff(self):
         # own-1: the Loadout after DockSRV on the ground has the thrusters
         # off and no new one follows Liftoff - flying, they count as on

@@ -521,8 +521,13 @@ the commander switches to them.
 - `lamps` (LAMPS): the SHIP annunciator. `lamps` is
   `[{"key", "level", "on", "probable"}]` in fixed order: every `warning`
   lamp, every `caution` lamp, then the advisories `gear`, `hardpoints`,
-  `scoop`, `mass_locked`, `fsd_charging`, `scooping`. `probable` marks a lamp
-  the FIS only infers (life support). `live` is false until the game has
+  `scoop`, `mass_locked`, `fsd_charging`, `scooping`, `autodock`,
+  `sc_assist`. `probable` marks a lamp the FIS only infers (life support).
+  A lit `fsd_charging` has `detail`: `jump` (Flags2 bit 19, the hyperdrive)
+  or `sc` (supercruise). `autodock` is lit while a docking computer is
+  fitted and on and the game plays its docking-computer music (the latest
+  Music event, with no Docked or Undocked after it); `sc_assist` is Flags2
+  bit 21. `live` is false until the game has
   written Status.json; then all lamps are dark. The `lines` list only the lit
   lamps, or "All clear.".
 - `target` (TARGET): what is selected, in up to three blocks, each `null`
