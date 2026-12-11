@@ -11,8 +11,9 @@
 //
 // Pages: tasks (the checklist of this system), jump (the next system), fuel,
 // flightplan (the sphere), debrief (the last systems and the session), nn
-// (the open emergency lists). Large type, the page fills the screen; no
-// blinking, no sound, no animation over 150 ms.
+// (the open emergency lists); since 5.4.0 lamps (the SHIP annunciator), a
+// page only the commander switches to - nothing calls it up. Large type, the
+// page fills the screen; no blinking, no sound, no animation over 150 ms.
 //
 // E8: each display has a ring of pages, switched by the buttons at the edge
 // (OSB), by swiping or by the arrow keys; a page of a higher level calls
@@ -25,6 +26,7 @@ import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { Displayer } from "../displayer.js";
+import { LAMP } from "./ship.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
@@ -62,7 +64,9 @@ export const TEMPLATES = [
 ];
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
-  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY") };
+  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS") };
+// LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
+const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
 const CAUSE = { fuel: N_("FUEL"), heat: N_("HEAT"), hull: N_("HULL"), fsd: N_("FSD"), loss: N_("SHIP LOST"),
   risk: N_("DATA AT STAKE") };
@@ -212,18 +216,21 @@ function render(fresh) {
 }
 
 function legend(id, chips) {
-  const ring = prof.pages;
+  const ring = osbPages(prof.pages);
   return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
-    el("span", { class: "disp-dots", text: ring.map((x) => (x === id ? "●" : "○")).join(" ") }),
+    ring.length ? el("span", { class: "disp-dots", text: ring.map((x) => (x === id ? "●" : "○")).join(" ") }) : null,
     el("span", { class: "disp-sys c-dim", text: data.system || "" }),
     chips.length ? el("span", { class: "disp-edges" }, chips.map((c) => el("button", {
       class: "disp-edge disp-edge-" + (c.level >= 3 ? "danger" : "warn"), text: "▲ " + t(CAUSE[c.key] || PAGE_TITLE[c.page] || c.key),
       title: t(PAGE_TITLE[c.page] || ""), onclick: () => goto(c.page) }))) : null);
 }
 
+/** The pages that get a button at the edge: none on a one-page display (a page's own link). */
+export function osbPages(pages) { return pages && pages.length > 1 ? pages : []; }
+
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, the device profile
 function osb(id) {
-  const keys = prof.pages.map((p) => el("button", { class: "disp-osb" + (p === id ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) }));
+  const keys = osbPages(prof.pages).map((p) => el("button", { class: "disp-osb" + (p === id ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) }));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   keys.push(el("button", { class: "disp-osb disp-gear", text: "⚙", title: t("this display"), onclick: openPanel }));
   return el("div", { class: "disp-osbs" }, keys);
@@ -279,6 +286,7 @@ function body(id, page) {
   if (id === "flightplan") return planPage(page.plan);
   if (id === "debrief") return debriefPage(page.debrief || {});
   if (id === "nn") return nnPage(page.nn || []);
+  if (id === "lamps") return lampsPage(page);
   return el("div");
 }
 
@@ -434,4 +442,22 @@ function debriefPage(d) {
 function nnPage(nn) {
   if (!nn.length) return el("div", { class: "disp-empty c-dim", text: t("No emergency open.") });
   return el("div", { class: "disp-tasks" }, nn.map(nnBlock));
+}
+
+// LAMPS (5.4.0): the SHIP annunciator, larger - three rows, each lamp in its
+// fixed place, dark when off; the server's order (flowdisplay.page_lamps) kept
+export function lampRows(lamps) {
+  const all = Array.isArray(lamps) ? lamps : [];
+  return LAMP_ROWS.map(([lv, label]) => [lv, label, all.filter((p) => p && p.level === lv)]);
+}
+
+function lampsPage(page) {
+  const lamps = page.lamps || [];
+  const note = page.live === false ? t("no ship status yet") : lamps.some((p) => p.on) ? "" : t("all clear");
+  return el("div", { class: "disp-lampsp" },
+    lampRows(lamps).map(([lv, label, row]) => el("div", { class: "disp-lamp-row " + lv },
+      el("div", { class: "disp-lamp-k", text: t(label) }),
+      el("div", { class: "disp-lamps" }, row.map((p) => el("div", { class: "disp-lamp " + lv + (p.on ? " on" : ""),
+        text: t(LAMP[p.key] || p.key) + (p.probable ? "?" : "") }))))),
+    note ? el("div", { class: "disp-lamp-note c-dim", text: note }) : null);
 }

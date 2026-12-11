@@ -17,7 +17,7 @@ import { blinkFor, el, frame, fmt, meter, withPopout, copyText } from "../ui.js"
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
 
-const LAMP = {
+export const LAMP = {
   hull_crit: N_("HULL CRITICAL"), life_support: N_("LIFE SUPPORT"), overheat: N_("OVERHEAT"), fuel_crit: N_("FUEL CRITICAL"),
   danger: N_("DANGER"), interdicted: N_("INTERDICTION"), canopy: N_("CANOPY BREACH"),
   shutdown: N_("SYSTEMS SHUTDOWN"), oxygen: N_("OXYGEN LOW"),

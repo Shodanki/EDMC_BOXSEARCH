@@ -1968,6 +1968,24 @@ body.solo .disp-view { min-height: 100vh; }
 .disp-XL { font-size: 28px; }
 @media (orientation: portrait) { .disp-osb { flex-basis: 30%; } }
 @media (prefers-reduced-motion: reduce) { .disp-page { transition: none; } }
+/* LAMPS (5.4.0): the SHIP annunciator, larger - a fixed place per lamp, dark when off, the level's
+   colour when lit (warning red, caution amber, advisory the accent); theme colours only, no motion */
+.disp-lampsp { flex: 1; display: flex; flex-direction: column; gap: .55em; }
+.disp-lamp-row { display: grid; grid-template-columns: 6.4em 1fr; gap: .5em; align-items: start; }
+.disp-lamp-k { font-size: .8em; letter-spacing: .12em; padding-top: .45em; }
+.disp-lamp-row.warning .disp-lamp-k { color: var(--warn); }
+.disp-lamp-row.caution .disp-lamp-k { color: var(--caut); }
+.disp-lamp-row.advisory .disp-lamp-k { color: var(--adv); }
+.disp-lamps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .3em; }
+.disp-lamp { font-size: .78em; line-height: 1.15; letter-spacing: .05em; text-align: center; padding: .45em .2em;
+  min-height: 2.6em; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere;
+  border: 1px solid rgba(var(--dim-rgb), .3); color: rgba(var(--dim-rgb), .5); background: rgba(var(--bg-rgb), .5); }
+.disp-lamp.warning.on { color: var(--white); background: rgba(var(--red-rgb), .75); border-color: var(--warn); }
+.disp-lamp.caution.on { color: var(--ink); background: var(--caut); border-color: var(--caut); }
+.disp-lamp.advisory.on { color: var(--ink); background: var(--adv); border-color: var(--adv); }
+.disp-lamp-note { margin-top: auto; font-size: .9em; }
+.disp-S .disp-lamp-row { grid-template-columns: 5.6em 1fr; }
+.disp-S .disp-lamp { min-height: 2.4em; padding: .3em .15em; }
 
 /* ENGINEERS (5.4, experimental) */
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;

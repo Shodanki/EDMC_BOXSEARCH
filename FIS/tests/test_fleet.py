@@ -365,6 +365,25 @@ class FleetTest(unittest.TestCase):
         s = shipview.build_shipstatus(live, self.ar, self.tmp.name)
         self.assertEqual(s["master"], "warning")
 
+    def test_panel_alone_is_the_sheets_panel(self):
+        """5.4.0: the cockpit display's LAMPS page reads the annunciator alone -
+        the very lamps SHIP shows, without the rest of the sheet."""
+        now = time.time()
+        lives = [{"status": {"ts": now, "flags": (1 << 24) | (1 << 8) | (1 << 4) | (1 << 2), "flags2": 0},
+                  "ship": {"hull": 0.9, "fuel_capacity": 32}, "fuel": {"main": 20},
+                  "alerts": [{"event": "HeatWarning", "ts": now - 10}]},
+                 {"status": {"ts": now, "flags": (1 << 24) | (1 << 20) | (1 << 3), "flags2": 0},
+                  "ship": {"hull": 0.4}, "alerts": [], "fuel_warning": "Fuel critical"}]
+        for live in lives:
+            want = shipview.build_shipstatus(live, self.ar, self.tmp.name, now=now)
+            got = shipview.build_panel(live, self.ar, self.tmp.name, now=now)
+            self.assertEqual(got, {"panel": want["panel"], "live": True})
+        self.assertIs(shipview.build_panel({}, self.ar, self.tmp.name, now=now)["live"], False, "no Status.json yet")
+        with tempfile.TemporaryDirectory() as empty:
+            gear_shields = {"status": {"ts": now, "flags": (1 << 2) | (1 << 3)}}
+            bare = shipview.build_panel(gear_shields, fl.Archive(empty), empty, now=now)
+        self.assertEqual([p["key"] for p in bare["panel"] if p["on"]], ["gear"], "no Loadout: the flags still light")
+
 
 class FsdHintTest(unittest.TestCase):
     """EN1: FSD grade per ship against the engineers that worked on your drive."""

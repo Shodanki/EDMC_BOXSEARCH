@@ -495,7 +495,7 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -504,8 +504,21 @@ it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
 `lines` - the page as plain English text, `[{"state", "mark", "text"}]`
 with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
 device that only shows text needs nothing else. The page's own data follows
-under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`); its texts
-are templates (`{"t", "a"}`) the FIS translates.
+under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`); its
+texts are templates (`{"t", "a"}`) the FIS translates.
+
+Since 5.4.0 there are more pages. They are added, nothing else changes, so
+the schema stays `"v": 1`; a device reads the pages it knows by their `id`.
+These pages always have `level` 0 and no `causes`: nothing calls them up,
+the commander switches to them.
+
+- `lamps` (LAMPS): the SHIP annunciator. `lamps` is
+  `[{"key", "level", "on", "probable"}]` in fixed order: every `warning`
+  lamp, every `caution` lamp, then the advisories `gear`, `hardpoints`,
+  `scoop`, `mass_locked`, `fsd_charging`, `scooping`. `probable` marks a lamp
+  the FIS only infers (life support). `live` is false until the game has
+  written Status.json; then all lamps are dark. The `lines` list only the lit
+  lamps, or "All clear.".
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

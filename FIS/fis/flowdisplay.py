@@ -21,13 +21,27 @@ from typing import Any, Dict, List, Optional
 from . import flowfacts
 
 SCHEMA = 1
-PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn")    # T7, E3, E6, E1/E8
+PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps")    # T7, E3, E6, E1/E8, 5.4.0
 SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
-          "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL")}
+          "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL"), "lamps": ("LAMPS", "LAMPEN")}
 STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
+# 5.4.0 LAMPS: every WARNING and CAUTION lamp of the SHIP annunciator, and of
+# the ADVISORY ones only these, which count in flight (user 11.12.2026)
+LAMPS_INFO = ("gear", "hardpoints", "scoop", "mass_locked", "fsd_charging", "scooping")
+# the lamps' names in the plain lines - as SHIP words them (ship.js LAMP)
+LAMP_NAMES = {"hull_crit": "HULL CRITICAL", "life_support": "LIFE SUPPORT", "overheat": "OVERHEAT",
+              "fuel_crit": "FUEL CRITICAL", "danger": "DANGER", "interdicted": "INTERDICTION",
+              "canopy": "CANOPY BREACH", "shutdown": "SYSTEMS SHUTDOWN", "oxygen": "OXYGEN LOW",
+              "shields_down": "SHIELDS DOWN", "hull": "HULL", "module_dmg": "MODULE DAMAGE",
+              "module_off": "MODULE OFF", "ammo": "AMMO", "low_fuel": "FUEL LOW", "heat": "HEAT",
+              "silent": "SILENT RUNNING", "fa_off": "FA OFF", "gear": "GEAR DOWN", "hardpoints": "HARDPOINTS",
+              "scoop": "CARGO SCOOP", "mass_locked": "MASS LOCK", "fsd_charging": "FSD CHARGING",
+              "scooping": "FUEL SCOOPING"}
+# the rows of the page: SHIP's WARNING is the ALARM row, CAUTION the WARNING row
+LAMP_ROW = {"warning": "ALARM", "caution": "WARNING", "advisory": "INFORMATION"}
 
 
 def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[str, Any]] = None
@@ -51,6 +65,34 @@ def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
     out = {k: f.get(k) for k in keep}
     out["state"] = fuel_state(out.get("jumps_left"))
     return {"id": "fuel", "level": 0, "fuel": out}
+
+
+def page_lamps(ship: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """LAMPS (5.4.0): the SHIP annunciator's lamps in fixed places - all
+    warnings, all cautions, the LAMPS_INFO advisories - each on or dark, "?"
+    while only probable. `ship`: {"panel", "live"} (shipview.build_panel, or
+    the SHIP sheet). Without Status.json all are dark. Level 0 always: no
+    cause calls this page up, the commander switches to it."""
+    from . import shipview
+    ship = ship if isinstance(ship, dict) else {}
+    live = bool(ship.get("live"))
+    have = {p.get("key"): p for p in ship.get("panel") or [] if isinstance(p, dict)}
+    level = dict(shipview.PANEL)
+    keys = [k for k, lv in shipview.PANEL if lv in ("warning", "caution")] + list(LAMPS_INFO)
+    lamps = [{"key": k, "level": level[k], "on": live and bool((have.get(k) or {}).get("on")),
+              "probable": live and bool((have.get(k) or {}).get("probable"))} for k in keys]
+    return {"id": "lamps", "level": 0, "lamps": lamps, "live": live}
+
+
+def _ship_lamps(app: Any, live: Dict[str, Any], ship: Dict[str, Any], now: float) -> Dict[str, Any]:
+    """The annunciator now (shipview.build_panel), with the plugin's fuel
+    warning as the SHIP view passes it."""
+    from . import shipview
+    try:
+        lv = dict(live, fuel_warning=((ship or {}).get("fuel") or {}).get("warning"))
+        return shipview.build_panel(lv, app.archive, app.cfg.journal_dir, now)
+    except Exception:
+        return {}
 
 
 def fuel_state(jumps_left: Any) -> Optional[str]:
@@ -290,7 +332,8 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     deb = page_debrief(app, settings, now)
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
-                    {"id": "nn", "level": 0, "nn": res.get("nn") or []}]
+                    {"id": "nn", "level": 0, "nn": res.get("nn") or []},
+                    page_lamps(_ship_lamps(app, live, ship, now))]
     _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
@@ -386,8 +429,17 @@ def _lines_nn(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
+def _lines_lamps(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    if not page.get("live"):
+        return [_ln("na", "No ship status yet.")]
+    out = [_ln("active" if x["level"] == "advisory" else "warn", "%s · %s%s" % (
+        LAMP_ROW.get(x["level"], x["level"]), LAMP_NAMES.get(x["key"], x["key"]), "?" if x.get("probable") else ""))
+        for x in page.get("lamps") or [] if x.get("on")]
+    return out or [_ln("done", "All clear.")]
+
+
 _LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
-          "debrief": _lines_debrief, "nn": _lines_nn}
+          "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps}
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],

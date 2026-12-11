@@ -441,6 +441,12 @@ check(systasks.page_level(pc["nn"]) == 3 and systasks.page_level([]) == 0, "a pa
 check(systasks.page_causes(None, None)["tasks"] == [], "no data: no causes")
 check(systasks.page_causes({}, {}, fuel_low=True)["fuel"] == [{"key": "fuel", "level": 2}], "a low tank raises FUEL")
 check(len(systasks.page_causes(res, {}, fuel_low=True)["fuel"]) == 1, "one fuel cause, however it is known")
+# 5.4.0: LAMPS is a page of its own the commander switches to - nothing calls it up
+check("lamps" in systasks.DISPLAY_PAGES and pc["lamps"] == [], "LAMPS: a page, never raised (%s)" % pc.get("lamps"))
+fx = systasks.Displayer(["lamps"], role="fixed")
+check(fx.ring == ["lamps"] and fx.tick(C(nn=[HULL]), 1)["page"] == "lamps", "a fixed LAMPS display stays")
+check(systasks.Displayer(["lamps", "tasks"]).tick(C(nn=[HULL]), 1)["page"] == "nn",
+      "a main display on LAMPS still calls EMERGENCY up on a warning")
 
 print("odd facts never raise")
 rnd = random.Random(53)

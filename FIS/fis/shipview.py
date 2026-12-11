@@ -174,6 +174,31 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     return out
 
 
+def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
+                now: Optional[float] = None) -> Dict[str, Any]:
+    """5.4.0: the annunciator alone, for the cockpit display's LAMPS page -
+    the same lamps as build_shipstatus, without the rest of the sheet.
+    {"panel": [{key, level, on, probable?, why?}], "live": Status.json read}."""
+    now = time.time() if now is None else now
+    st = live.get("status") or {}
+    flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
+    lo = live.get("loadout") or archive.current_loadout() or {}
+    ship = live.get("ship") or {}
+    alerts = live.get("alerts") or []
+    hull = ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+    info: Dict[str, Any] = {}
+    allm: List[Dict[str, Any]] = []
+    capacity = None
+    if lo:
+        info = _read_json(os.path.join(journal_dir, "ModulesInfo.json")) or {}
+        groups, capacity = _ship_modules(lo, info, archive, flying=_flying(st, flags))
+        allm = [x for g in groups.values() for x in g]
+    rep = _ship_report(allm, alerts, capacity, sum(x["power"] or 0.0 for x in allm))
+    panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
+    _life_support(panel, flags, lo, info, alerts, now)
+    return {"panel": panel, "live": bool(st)}
+
+
 def _flying(st: Dict[str, Any], flags: int) -> bool:
     """In the ship and neither docked nor landed, by Status.json."""
     return bool(st) and _bit(flags, 24) and not _bit(flags, 0) and not _bit(flags, 1)

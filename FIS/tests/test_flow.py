@@ -9,6 +9,7 @@ payloads unchanged by the add-on."""
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -218,6 +219,88 @@ class TestFuelState(unittest.TestCase):
         self.assertEqual(flowdisplay.page_fuel({"fuel": {"jumps_left": 4}})["fuel"]["state"], "low")
 
 
+def _panel(on=(), probable=()):
+    """A SHIP annunciator (shipview.PANEL) with the lamps `on` lit."""
+    from fis import shipview
+    out = []
+    for k, lv in shipview.PANEL:
+        p = {"key": k, "level": lv, "on": k in on}
+        if k in probable:
+            p["probable"] = True
+        out.append(p)
+    return out
+
+
+class TestLampsPage(unittest.TestCase):
+    """5.4.0: LAMPS - the SHIP annunciator on a cockpit display: all alarms,
+    all warnings, and only the advisories that count in flight."""
+
+    WARN = ["hull_crit", "life_support", "overheat", "fuel_crit", "danger", "interdicted", "canopy", "shutdown", "oxygen"]
+    CAUT = ["shields_down", "hull", "module_dmg", "module_off", "ammo", "low_fuel", "heat", "silent", "fa_off"]
+    INFO = ["gear", "hardpoints", "scoop", "mass_locked", "fsd_charging", "scooping"]
+
+    def test_fixed_places(self):
+        self.assertEqual(flowdisplay.LAMPS_INFO, tuple(self.INFO), "the advisories the user confirmed (11.12.)")
+        p = flowdisplay.page_lamps({"panel": _panel(on={"overheat", "gear", "lights", "supercruise", "life_support"},
+                                                    probable={"life_support"}), "live": True})
+        self.assertEqual((p["id"], p["level"], p["live"]), ("lamps", 0, True))
+        self.assertEqual([x["key"] for x in p["lamps"]], self.WARN + self.CAUT + self.INFO, "a fixed place each")
+        self.assertEqual({x["level"] for x in p["lamps"][:9]}, {"warning"})
+        self.assertEqual({x["level"] for x in p["lamps"][9:18]}, {"caution"})
+        self.assertEqual({x["level"] for x in p["lamps"][18:]}, {"advisory"})
+        self.assertEqual(sorted(p["lamps"][0]), ["key", "level", "on", "probable"])
+        lit = [(x["key"], x["probable"]) for x in p["lamps"] if x["on"]]
+        self.assertEqual(lit, [("life_support", True), ("overheat", False), ("gear", False)],
+                         "lights and supercruise are not on this page")
+
+    def test_no_status_all_dark(self):
+        p = flowdisplay.page_lamps({"panel": _panel(on={"hull_crit", "gear"}), "live": False})
+        self.assertFalse(any(x["on"] for x in p["lamps"]), "no Status.json yet: all dark")
+        self.assertIs(p["live"], False)
+        for ship in (None, {}, {"panel": None}, {"panel": [None, "x", {"key": "gear"}]}):
+            p = flowdisplay.page_lamps(ship)
+            self.assertEqual(len(p["lamps"]), 24)
+            self.assertFalse(any(x["on"] for x in p["lamps"]))
+
+    def test_lines(self):
+        st = None
+        p = flowdisplay.page_lamps({"panel": _panel(on={"life_support", "heat", "gear"}, probable={"life_support"}),
+                                    "live": True})
+        self.assertEqual([(ln["state"], ln["text"]) for ln in flowdisplay.lines(st, p)],
+                         [("warn", "ALARM · LIFE SUPPORT?"), ("warn", "WARNING · HEAT"),
+                          ("active", "INFORMATION · GEAR DOWN")])
+        quiet = flowdisplay.page_lamps({"panel": _panel(on={"lights"}), "live": True})
+        self.assertEqual([(ln["state"], ln["text"]) for ln in flowdisplay.lines(st, quiet)], [("done", "All clear.")])
+        none = flowdisplay.page_lamps(None)
+        self.assertEqual([(ln["state"], ln["text"]) for ln in flowdisplay.lines(st, none)],
+                         [("na", "No ship status yet.")])
+        self.assertEqual(flowdisplay.TITLES["lamps"], ("LAMPS", "LAMPEN"))
+
+    def test_names_as_ship_js(self):
+        """The plain lines name each lamp as SHIP does (ship.js LAMP)."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "web", "js", "views", "ship.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        names = dict(re.findall(r'(\w+): N_\("([^"]+)"\)', js[js.index("LAMP = {"):js.index("};", js.index("LAMP = {"))]))
+        self.assertEqual({k: names[k] for k in self.WARN + self.CAUT + self.INFO}, flowdisplay.LAMP_NAMES)
+
+    def test_never_called_up(self):
+        """No cause raises LAMPS; a WARNING still raises EMERGENCY (E8)."""
+        from fis.model import plugin
+        st = plugin().systasks
+        self.assertEqual(tuple(st.DISPLAY_PAGES), flowdisplay.PAGES, "the plugin and the FIS know the same pages")
+        res = st.build({"system": {"id64": 7, "name": "A"}, "jump": {"name": "B", "source": "target"},
+                        "alerts": {"hull": {"health": 0.3, "at": 1.0}, "fuel": {"jumps_left": 1, "at": 2.0}},
+                        "risk": {"unsold": 90_000_000}}, 3.0)
+        pages = [{"id": i} for i in flowdisplay.PAGES]
+        flowdisplay._levels(st, pages, res, {"system": {"id64": 7}, "jump": {"name": "B", "source": "target"}},
+                            {"debrief": {"session": {"closed": True, "last": 99}}}, True)
+        lv = {p["id"]: p["level"] for p in pages}
+        self.assertEqual(lv["nn"], 3)
+        self.assertEqual((lv["lamps"], pages[-1]["causes"]), (0, []))
+        self.assertEqual(max(pages, key=lambda p: p["level"])["id"], "nn", "the recommended page stays EMERGENCY")
+
+
 class TestTemplates(unittest.TestCase):
     def test_every_template_translated(self):
         """Each text of the task model is marked in display.js - so test_i18n
@@ -270,7 +353,7 @@ class TestDisplayApi(unittest.TestCase):
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
-        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan", "debrief", "nn"])
+        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps"])
         for p in d["pages"]:
             self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
         self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
@@ -281,6 +364,10 @@ class TestDisplayApi(unittest.TestCase):
         self.assertIn("state", d["pages"][2]["fuel"], "the fuel level as a word the display translates")
         jump = next(s for s in d["tasks"]["steps"] if s["key"] == "jump")
         self.assertEqual(jump["act"]["a"]["name"], fx.NEXT, "the FSDTarget is the next jump")
+        lamps = d["pages"][6]
+        self.assertEqual((lamps["level"], lamps["causes"]), (0, []), "5.4.0: LAMPS never calls itself up")
+        self.assertEqual(len(lamps["lamps"]), 24)
+        self.assertEqual(lamps["title"], {"en": "LAMPS", "de": "LAMPEN"})
 
     def test_schema_v1(self):
         """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
@@ -315,7 +402,7 @@ class TestDisplayApi(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
                   encoding="utf-8") as fh:
             doc = fh.read()
-        for word in ["`%s`" % k for k in sorted(d) + ["causes", "lines", "title", "level"]] + ['"v": 1']:
+        for word in ["`%s`" % k for k in sorted(d) + ["causes", "lines", "title", "level", "lamps", "probable"]] + ['"v": 1']:
             self.assertIn(word, doc, "the schema in FIS/README.md names %s" % word)
 
     def test_tabs_unchanged(self):
@@ -375,6 +462,11 @@ FLOWS = [
     {"ring": ["jump"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3], ["fuel", 2]], "fuel": [["fuel", 2]]}, 1]]},
     {"ring": ["tasks", "jump"], "auto": False, "ops": [["tick", {"jump": [["target:B", 1]]}, 100]]},
     {"ring": [], "role": "odd", "ops": [["tick", "junk", 0], ["tick", {"debrief": [["session_end:9", 1]]}, 30]]},
+    # 5.4.0: LAMPS - fixed, it stays; on a main display a warning still calls EMERGENCY
+    {"ring": ["lamps"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3]], "fuel": [["fuel", 2]]}, 1],
+                                                 ["tick", {"tasks": [["arrive:4", 1]]}, 60]]},
+    {"ring": ["lamps", "tasks"], "ops": [["tick", {"nn": [["hull", 3]]}, 1], ["tick", {}, 2],
+                                         ["tick", {"tasks": [["arrive:5", 1]]}, 30]]},
 ]
 
 
@@ -443,6 +535,9 @@ class TestDisplayerParity(unittest.TestCase):
         second = run_py(FLOWS[1])
         self.assertEqual([x["page"] for x in second], ["tasks", "jump", "jump", "tasks", "tasks", "tasks"],
                          "the data risk calls TASKS up, is acknowledged, and a new arrival still calls TASKS")
+        self.assertEqual([x["page"] for x in run_py(FLOWS[7])], ["lamps", "lamps"], "a fixed LAMPS display stays")
+        self.assertEqual([x["page"] for x in run_py(FLOWS[8])], ["nn", "lamps", "tasks"],
+                         "LAMPS on a main display: EMERGENCY on a warning, then back")
 
 
 COCKPIT_RUN = r"""
@@ -455,10 +550,18 @@ const out = {
   bad: m.clampWin({ view: "display", preset: 99 }),
   old: m.clampWin({ view: "galaxy" }),
   q0: m.presetQuery(0), q1: m.presetQuery(1), qx: m.presetQuery(-3),
-  n: m.DISPLAY_PRESETS.length,
+  n: m.DISPLAY_PRESETS.length, presets: m.DISPLAY_PRESETS,
 };
 process.stdout.write(JSON.stringify(out));
 """
+
+
+OLD_PRESETS = [
+    ["tasks,jump,fuel,flightplan,debrief", "M", "main display: tasks · next jump · fuel · plan · debrief (tablet)", "main"],
+    ["jump,fuel,nn", "M", "side display: next jump · fuel · emergency", "side"],
+    ["tasks", "S", "tasks only (small screen)", "fixed"], ["jump", "S", "next jump only", "fixed"],
+    ["fuel", "S", "fuel only", "fixed"], ["flightplan", "S", "flight plan of the sphere only", "fixed"],
+    ["debrief", "M", "debrief: the last systems and the session", "fixed"]]
 
 
 class TestCockpitDisplay(unittest.TestCase):
@@ -469,7 +572,7 @@ class TestCockpitDisplay(unittest.TestCase):
         import pathlib
         js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views" / "cockpit.js"
         r = subprocess.run(["node", "--input-type=module", "-e", COCKPIT_RUN % json.dumps(str(js))],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
         self.assertEqual((got["keep"]["view"], got["keep"]["preset"]), ("display", 1))
@@ -478,7 +581,50 @@ class TestCockpitDisplay(unittest.TestCase):
         self.assertEqual(got["q0"], "pages=tasks,jump,fuel,flightplan,debrief&role=main&size=M")
         self.assertEqual(got["q1"], "pages=jump,fuel,nn&role=side&size=M")
         self.assertEqual(got["qx"], got["q0"])
-        self.assertEqual(got["n"], 7)
+        self.assertEqual(got["presets"][:7], OLD_PRESETS, "the presets of 5.3 stay as they were")
+        self.assertIn(["lamps", "S", "lamps only (small screen)", "fixed"], got["presets"], "5.4.0: LAMPS, own link")
+        self.assertEqual(got["n"], 8)
+
+
+# the cockpit display's own logic (display.js), without the page around it
+DISPLAY_RUN = r"""
+import fs from "node:fs";
+let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
+src = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const LAMP = {};" + String.fromCharCode(10) + src;
+const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const lamps = [{ key: "overheat", level: "warning", on: true }, { key: "heat", level: "caution", on: false },
+  { key: "gear", level: "advisory", on: true }, { key: "hull", level: "caution", on: false }];
+const out = {
+  ids: m.PAGE_IDS, url: m.pagesFromUrl("?pages=lamps&role=fixed&size=S"),
+  prof: m.profileFrom("?pages=lamps&role=fixed&size=S", null),
+  rows: m.lampRows(lamps).map(([lv, label, ps]) => [lv, label, ps.map((p) => p.key)]),
+  empty: m.lampRows(null).map(([lv, label, ps]) => [lv, label, ps.length]),
+  one: m.osbPages(["lamps"]), two: m.osbPages(["tasks", "jump"]),
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+class TestDisplayView(unittest.TestCase):
+    """display.js: the LAMPS page in its rows; a one-page link has no page buttons."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_lamps(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views" / "display.js"
+        r = subprocess.run(["node", "--input-type=module", "-e", DISPLAY_RUN % json.dumps(str(js))],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertIn("lamps", got["ids"])
+        self.assertEqual(got["url"], ["lamps"])
+        self.assertEqual((got["prof"]["pages"], got["prof"]["role"]), (["lamps"], "fixed"))
+        self.assertEqual(got["rows"], [["warning", "ALARM", ["overheat"]], ["caution", "WARNING", ["heat", "hull"]],
+                                       ["advisory", "INFORMATION", ["gear"]]], "three rows, the server's order kept")
+        self.assertEqual(got["empty"], [["warning", "ALARM", 0], ["caution", "WARNING", 0],
+                                        ["advisory", "INFORMATION", 0]])
+        self.assertEqual(got["one"], [], "a one-page link: no buttons to switch pages")
+        self.assertEqual(got["two"], ["tasks", "jump"])
 
 
 if __name__ == "__main__":
