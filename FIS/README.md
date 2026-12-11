@@ -533,8 +533,13 @@ the commander switches to them.
   - `station`: Status.json's destination. Its details come from the
     commander's own docking history only. `known` tells whether there is any.
     `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or
-    `place` (never docked there). `last_docked` is a unix time. `pad` is the
-    landing pad granted, as the SHIP view has it.
+    `place` (never docked there, with `body_id` when the destination has a
+    body). `last_docked` is a unix time. `pad` is the landing pad granted, as
+    the SHIP view has it. `threat` comes from the drop at the destination
+    after it was picked; before the drop, from the signal sources of that type
+    found since the arrival, and only when they all agree. The time of the
+    pick is kept while the FIS runs: after a FIS restart the destination
+    counts as just picked.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

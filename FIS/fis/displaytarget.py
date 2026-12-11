@@ -99,29 +99,51 @@ def _names(e: Dict[str, Any]) -> List[str]:
                                      e.get("Name"), e.get("Name_Localised")) if n]
 
 
+def _newer(old: Any, ts: float) -> bool:
+    """A record of time `ts` replaces `old` (a dict with "ts", or None)."""
+    return old is None or ts >= (old.get("ts") or 0)
+
+
+def _dock(slot: Dict[str, Any], e: Dict[str, Any], ts: float) -> None:
+    """A Docked replaces the docking record; a Location (Docked: true, the
+    game loaded on a pad) keeps only name, type and MarketID in the archive
+    (fleet._slim_position), so it updates the older record's time and those."""
+    old = slot.get("docked")
+    if not _newer(old, ts):
+        return
+    rec = dict(_station_rec(e), ts=ts)
+    if e.get("event") == "Location" and old:
+        rec = dict(old, **{k: v for k, v in rec.items() if v not in (None, [])})
+    slot["docked"] = rec
+
+
 def station_index(evs: List[Dict[str, Any]]) -> Dict[str, Any]:
     """The commander's stations from the journal archive: per MarketID the
-    newest Docked and ApproachSettlement; (system, name) -> MarketID, with
-    DockingGranted (it has no system: the one the commander was in)."""
+    newest Docked (or Location on a pad) and ApproachSettlement; (system,
+    name) -> MarketID, with DockingGranted (it has no system: the one the
+    commander was in). Newest by time, not by place in the list."""
     by_market: Dict[Any, Dict[str, Any]] = {}
-    by_name: Dict[Tuple[Any, str], Any] = {}
+    by_name: Dict[Tuple[Any, str], Dict[str, Any]] = {}
     here = None
     for e in evs:
         ev = e.get("event")
         if ev in ARRIVAL:
             here = e.get("SystemAddress")
+            if not (ev == "Location" and e.get("Docked")):
+                continue
+        if ev not in ("Docked", "ApproachSettlement", "DockingGranted", "Location") or e.get("MarketID") is None:
             continue
-        if ev not in ("Docked", "ApproachSettlement", "DockingGranted") or e.get("MarketID") is None:
-            continue
-        mid = e["MarketID"]
+        mid, ts = e["MarketID"], parse_ts(e.get("timestamp")) or 0.0
         sys_ = e.get("SystemAddress", here) if ev != "DockingGranted" else here
         for n in _names(e):
-            by_name[(sys_, n)] = mid
-        if ev == "DockingGranted":
-            continue
-        slot = by_market.setdefault(mid, {})
-        slot["docked" if ev == "Docked" else "approach"] = dict(_station_rec(e), ts=parse_ts(e.get("timestamp")))
-    return {"by_market": by_market, "by_name": by_name}
+            if _newer(by_name.get((sys_, n)), ts):
+                by_name[(sys_, n)] = {"mid": mid, "ts": ts}
+        slot = by_market.setdefault(mid, {}) if ev != "DockingGranted" else {}
+        if ev == "ApproachSettlement" and _newer(slot.get("approach"), ts):
+            slot["approach"] = dict(_station_rec(e), ts=ts)
+        elif ev in ("Docked", "Location"):
+            _dock(slot, e, ts)
+    return {"by_market": by_market, "by_name": {k: v["mid"] for k, v in by_name.items()}}
 
 
 def _known(index: Dict[str, Any], sys_: Any, name: Any) -> Optional[Dict[str, Any]]:
@@ -131,7 +153,11 @@ def _known(index: Dict[str, Any], sys_: Any, name: Any) -> Optional[Dict[str, An
     if not slot:
         return None
     dk, ap = slot.get("docked"), slot.get("approach")
-    out = dict(ap or {}, **{k: v for k, v in (dk or {}).items() if v is not None})
+    out: Dict[str, Any] = {}
+    # the older record first, the newer one over it: the settlement's
+    # approach only fills what the docking lacks, unless it is newer
+    for rec in sorted((r for r in (dk, ap) if r), key=lambda r: r.get("ts") or 0):
+        out.update({k: v for k, v in rec.items() if v not in (None, [])})
     out["kind"] = "station" if dk and dk.get("type") != "OnFootSettlement" else "settlement"
     out["last_docked"] = dk.get("ts") if dk else None
     out["market_id"] = mid
@@ -139,11 +165,14 @@ def _known(index: Dict[str, Any], sys_: Any, name: Any) -> Optional[Dict[str, An
     return out
 
 
-def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any) -> Optional[int]:
-    """The highest threat of a signal source named `name` since the arrival
-    in this system (FSSSignalDiscovered, SupercruiseDestinationDrop)."""
+def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any = 0) -> Optional[int]:
+    """The threat of the signal source `name` the commander picked (at time
+    `picked`, Status.json's dest_ts), since the arrival in this system: the
+    newest SupercruiseDestinationDrop of that type after the pick; without
+    one the FSSSignalDiscovered of the type - only when they all agree
+    (several sources of different threat: which one is unknown, None)."""
     want = str(name or "").lower()
-    best: Optional[int] = None
+    seen: set = set()
     for e in reversed(evs):
         ev = e.get("event")
         if ev in ARRIVAL:
@@ -155,9 +184,13 @@ def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any) -> Optional[i
             names, thr = (e.get("Type_Localised"), e.get("Type")), e.get("Threat")
         else:
             continue
-        if want and isinstance(thr, int) and want in {str(n).lower() for n in names if n}:
-            best = thr if best is None else max(best, thr)
-    return best
+        if not (want and isinstance(thr, int) and want in {str(n).lower() for n in names if n}):
+            continue
+        if ev == "FSSSignalDiscovered":
+            seen.add(thr)
+        elif (parse_ts(e.get("timestamp")) or 0) >= (picked or 0):
+            return thr
+    return seen.pop() if len(seen) == 1 else None
 
 
 def _body(db: Any, sys_: Any, body_id: Any) -> Optional[Any]:
@@ -173,7 +206,8 @@ def station_block(index: Dict[str, Any], evs: List[Dict[str, Any]], live: Dict[s
                   db: Any = None) -> Optional[Dict[str, Any]]:
     """STATION / DESTINATION: Status.json's destination (or, without one,
     the station whose pad was granted) - None for nothing or a system."""
-    dest = (live.get("status") or {}).get("destination") or {}
+    st = live.get("status") or {}
+    dest = st.get("destination") or {}
     pad = live.get("pad") or None
     here = (live.get("system") or {}).get("id64")
     name, sys_ = dest.get("name"), dest.get("system")
@@ -186,15 +220,17 @@ def station_block(index: Dict[str, Any], evs: List[Dict[str, Any]], live: Dict[s
     out = _known(index, sys_, name)
     if out is not None:
         return dict(out, name=out.get("name") or name, known=True, pad=pad)
-    return _unknown(evs, live, db, name, sys_, dest.get("body"), pad, here)
+    return _unknown(evs, (db, st.get("dest_ts")), name, sys_, dest.get("body"), pad, here)
 
 
-def _unknown(evs: List[Dict[str, Any]], live: Dict[str, Any], db: Any, name: Any, sys_: Any, body_id: Any,
+def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any], name: Any, sys_: Any, body_id: Any,
              pad: Any, here: Any) -> Optional[Dict[str, Any]]:
     """A destination not in the docking history: a signal source, a body, a
-    place never docked at - or a system (None: the jump block shows it)."""
+    place never docked at (with its body id) - or a system (None: the jump
+    block shows it). `ctx`: the database and the time the destination was picked."""
+    db, picked = ctx
     base = {"name": name, "known": False, "pad": pad, "last_docked": None}
-    threat = signal_threat(evs, sys_, name) if sys_ == here else None
+    threat = signal_threat(evs, sys_, name, picked) if sys_ == here else None
     if threat is not None:
         return dict(base, kind="signal", threat=threat)
     row = _body(db, sys_, body_id) if sys_ == here else None
@@ -202,7 +238,7 @@ def _unknown(evs: List[Dict[str, Any]], live: Dict[str, Any], db: Any, name: Any
         return dict(base, kind="body", body=row["name"], dist_ls=row["arrival_ls"])
     if sys_ != here and not body_id and not pad:
         return None
-    return dict(base, kind="place")
+    return dict(base, kind="place", body_id=body_id or None)
 
 
 # ------------------------------------------------------------ jump target
@@ -259,9 +295,10 @@ def jump_block(jump: Optional[Dict[str, Any]], live: Dict[str, Any], db: Any = N
 
 
 # ------------------------------------------------------------ the page
-def _history(app: Any, evs: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """station_index, rebuilt only when the archive moved."""
-    sig = (len(evs), evs[-1].get("timestamp") if evs else None)
+def _history(app: Any, evs: List[Dict[str, Any]], fid: Any) -> Dict[str, Any]:
+    """station_index, rebuilt only when the archive moved (its revision) or
+    the commander changed."""
+    sig = (getattr(app.archive, "rev", None), fid)
     return app.cached("display_stations", sig, lambda: station_index(evs))
 
 
@@ -296,7 +333,7 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
     blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
                        (live.get("target") or {}).get("ts") or live.get("route_ts")),
               "ship": (ship_block(live.get("ship_target")), (live.get("ship_target") or {}).get("ts")),
-              "station": (station_block(_history(app, evs), evs, live, db),
+              "station": (station_block(_history(app, evs, fid), evs, live, db),
                           max(st.get("dest_ts") or 0, (live.get("pad") or {}).get("ts") or 0))}
     order = sorted((k for k in ("jump", "ship", "station") if blocks[k][0] is not None),
                    key=lambda k: -(blocks[k][1] or 0))
@@ -343,6 +380,8 @@ def _lines_station(st: Dict[str, Any]) -> List[Tuple[str, str]]:
     head = "STATION" if st.get("kind") in ("station", "settlement") else "DESTINATION"
     kind = dict(STATION_TYPES).get(st.get("type"), st.get("type"))
     bits = [str(st.get("name") or "?")] + [str(x) for x in (kind, st.get("body")) if x]
+    if st.get("body_id") is not None:
+        bits.append("body %s" % st["body_id"])
     if st.get("dist_ls") is not None:
         bits.append("%d LS" % round(float(st["dist_ls"])))
     if st.get("threat") is not None:

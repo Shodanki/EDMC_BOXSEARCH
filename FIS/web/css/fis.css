@@ -519,7 +519,8 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 
 /* ---------------------------------------------------------------- solo window */
 body.solo #top, body.solo #foot { display: none; }
-body.solo #views { padding-top: 30px; }   /* room for the solo control */
+body.solo { --solo-top: 30px; }   /* room for the solo control */
+body.solo #views { padding-top: var(--solo-top); }
 .popout { margin-left: auto; font: inherit; background: transparent; border: 1px solid rgba(var(--cyan-rgb), .3);
   color: var(--dim); cursor: pointer; padding: 0 6px; }
 .popout:hover { color: var(--cyan); border-color: var(--cyan); }
@@ -1029,7 +1030,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 html:has(body.obs), body.obs { background: transparent !important; }
 body.obs .frame > .frame-in { background: linear-gradient(180deg, rgba(var(--bg-2-rgb), .82), rgba(var(--bg-1-rgb), .82)); }
 body.obs #solo-ctl, body.kiosk #solo-ctl { display: none; }
-body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
+body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 
 /* lost with the ship - to redo */
 .leg.lost .lg-name { color: var(--red); }
@@ -1907,7 +1908,9 @@ button.btn-primary:disabled {
 .disp-note h2 { color: var(--cyan); letter-spacing: .12em; }
 .disp-empty { font-size: 1.2em; margin: auto; }
 .disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
-body.solo .disp-view { min-height: 100vh; }
+/* a display window: the view fills the screen below the solo control, never
+   past it (5.4.0: 100vh plus the control pushed the bottom row off) */
+body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: auto; overflow: auto; }
 /* E3: the sphere's flight plan above the list, and its own page */
 .disp-plan { display: grid; grid-template-columns: auto 1fr auto; gap: .8em; align-items: center; font-family: var(--font-mono); }
 .disp-plan-k { color: var(--cyan); letter-spacing: .06em; }

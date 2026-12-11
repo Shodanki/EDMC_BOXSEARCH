@@ -2454,6 +2454,7 @@ const DE = /*DE*/{
   "scan {n}/3": "Scan {n}/3",
   "pad {n}": "Landeplatz {n}",
   "threat {n}": "Bedrohung {n}",
+  "body {n}": "Körper {n}",
   "pads {p}": "Landeplätze {p}",
   "last docked {d}": "zuletzt angedockt am {d}",
   "details after the first docking": "Details nach dem ersten Andocken",

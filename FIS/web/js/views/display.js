@@ -557,6 +557,7 @@ function tgtStation(st) {
     st.pad ? el("div", { class: "disp-tgt-pad", text: padWords(st.pad) }) : null,
     el("div", { class: "disp-kv" },
       st.type ? el("span", { text: STATION_TYPE[st.type] ? t(STATION_TYPE[st.type]) : st.type }) : null, st.body ? el("span", { text: st.body }) : null,
+      has(st.body_id) ? el("span", { text: t("body {n}", { n: st.body_id }) }) : null,
       has(st.dist_ls) ? el("span", { text: fmt(st.dist_ls, 0) + " LS" }) : null,
       st.state ? el("span", { class: "c-amber", text: t(STATION_STATE[st.state] || st.state) }) : null,
       has(st.threat) ? el("span", { class: st.threat > 0 ? "c-amber" : "", text: t("threat {n}", { n: st.threat }) }) : null),

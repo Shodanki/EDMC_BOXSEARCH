@@ -346,6 +346,17 @@ class TestLampsPage(unittest.TestCase):
         self.assertRegex(css, r"\.disp-S \.disp-page \{[^}]*padding: \.5em \.7em")
         self.assertRegex(css, r"\.disp-S \.disp-lamps \{[^}]*repeat\(6,")
 
+    def test_solo_bar_fits(self):
+        """Browser check 11.12.: in a display window the solo bar (30 px) pushed
+        the page 30 px below the screen - the view now fills the window below it."""
+        css_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "css", "fis.css")
+        with open(css_path, encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertRegex(css, r"body\.solo \.disp-view \{[^}]*position: fixed; inset: var\(--solo-top\) 0 0 0;")
+        self.assertNotRegex(css, r"body\.solo \.disp-view \{[^}]*min-height: 100vh")
+        self.assertRegex(css, r"body\.solo \{ --solo-top: 30px; \}")
+        self.assertRegex(css, r"body\.solo #views \{ padding-top: var\(--solo-top\); \}")
+
     def test_readme_one_page_links(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
                   encoding="utf-8") as fh:
@@ -432,7 +443,7 @@ class FakeTargetApp:
     def __init__(self, evs):
         import types
         self.db = FakeTargetDb()
-        self.archive = types.SimpleNamespace(events=lambda: evs)
+        self.archive = types.SimpleNamespace(events=lambda: evs, rev=0)
 
     def cached(self, key, sig, build):
         """As App.cached: rebuilt only when the signature moved."""
@@ -513,11 +524,83 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual((st["kind"], st["known"], st["body"], st["faction"], st["last_docked"]),
                          ("settlement", True, "Alpha 4", "Ridge Co", None), "ApproachSettlement: known, not docked")
         sig = self.station(22, {"system": 22, "body": 40, "name": "Degraded Emissions"})
-        self.assertEqual((sig["kind"], sig["threat"]), ("signal", 3), "the highest threat since the arrival")
+        self.assertEqual((sig["kind"], sig["threat"]), ("signal", 3), "the drop at the destination")
         body = self.station(22, {"system": 22, "body": 3, "name": "Beta 3"})
         self.assertEqual((body["kind"], body["dist_ls"]), ("body", 40.0))
         self.assertIsNone(self.station(22, {"system": 33, "body": 0, "name": "Gamma"}), "a system: the jump block")
         self.assertIsNone(self.station(22), "nothing selected")
+
+    def test_threat_only_from_the_drop_at_the_destination(self):
+        """Review 11.12.: the drop after the pick says the threat; else one
+        known signal of the type; several of different threat say nothing."""
+        from fis.live import parse_ts
+        arrive = {"event": "FSDJump", "timestamp": "2026-11-05T10:00:00Z", "SystemAddress": 22}
+
+        def fss(ts, thr):
+            return {"event": "FSSSignalDiscovered", "timestamp": ts, "SystemAddress": 22,
+                    "USSType_Localised": "Degraded Emissions", "USSThreat": thr}
+        drop = {"event": "SupercruiseDestinationDrop", "timestamp": "2026-11-05T10:12:00Z",
+                "Type_Localised": "Degraded Emissions", "Threat": 4}
+        f = self.dt.signal_threat
+        two = [arrive, fss("2026-11-05T10:01:00Z", 0), fss("2026-11-05T10:02:00Z", 4)]
+        self.assertIsNone(f(two, 22, "Degraded Emissions", parse_ts("2026-11-05T10:05:00Z")),
+                          "two signals of the type, different threat: none")
+        old = [arrive, fss("2026-11-05T10:01:00Z", 0), drop]
+        self.assertEqual(f(old, 22, "Degraded Emissions", parse_ts("2026-11-05T10:20:00Z")), 0,
+                         "a dangerous drop before a newer pick does not count; the one signal does")
+        self.assertEqual(f(old, 22, "Degraded Emissions", parse_ts("2026-11-05T10:10:00Z")), 4, "the drop after the pick")
+        self.assertIsNone(f([fss("2026-11-05T09:00:00Z", 2), arrive], 22, "Degraded Emissions", 0.0),
+                          "signals before the arrival do not count")
+
+    def test_index_by_archive_revision(self):
+        """Review 11.12.: the station index is rebuilt when the archive's revision moves."""
+        import types
+        evs = list(TARGET_EVS)
+        app = _target_app()
+        app.archive = types.SimpleNamespace(events=lambda: evs, rev=1)
+        live = {"system": {"id64": 11}, "status": {"destination": {"system": 11, "body": 9, "name": "Ray Port"}}}
+        self.assertTrue(self.dt.page_target(app, live, {})["station"]["known"])
+        evs[:] = [e for e in evs if e["event"] != "Docked"]
+        self.assertTrue(self.dt.page_target(app, live, {})["station"]["known"], "same revision: the index kept")
+        app.archive.rev = 2
+        self.assertFalse(self.dt.page_target(app, live, {})["station"]["known"], "new revision: built again")
+
+    def test_newest_by_time(self):
+        """Review 11.12.: an older Docked further down the list does not win."""
+        from fis.live import parse_ts
+        late = [{"event": "Docked", "timestamp": "2026-10-01T08:00:00Z", "SystemAddress": 11, "MarketID": 101,
+                 "StationName": "Ray Port", "StationType": "Coriolis", "StationFaction": {"Name": "Old Co"}},
+                {"event": "Docked", "timestamp": "2026-09-01T08:00:00Z", "SystemAddress": 11, "MarketID": 555,
+                 "StationName": "Ray Port", "StationType": "Outpost"}]
+        evs = TARGET_EVS + late
+        st = self.dt.station_block(self.dt.station_index(evs), evs, {"system": {"id64": 11}, "status": {
+            "destination": {"system": 11, "body": 9, "name": "Ray Port"}}})
+        self.assertEqual((st["market_id"], st["faction"], st["type"]), (101, "Alpha Inc", "Coriolis"))
+        self.assertEqual(st["last_docked"], parse_ts("2026-11-03T08:00:00Z"))
+
+    def test_location_docked(self):
+        """Loading the game on a pad writes Location (Docked: true), no Docked."""
+        from fis.live import parse_ts
+        evs = [{"event": "Docked", "timestamp": "2026-08-01T08:00:00Z", "SystemAddress": 44, "MarketID": 444,
+                "StationName": "Low Port", "StationType": "Outpost", "StationFaction": {"Name": "Low Co"}},
+               {"event": "Location", "timestamp": "2026-12-01T08:00:00Z", "StarSystem": "Delta", "SystemAddress": 44,
+                "Docked": True, "StationName": "Low Port", "StationType": "Outpost", "MarketID": 444}]
+        live = {"system": {"id64": 44}, "status": {"destination": {"system": 44, "body": 5, "name": "Low Port"}}}
+        st = self.dt.station_block(self.dt.station_index(evs), evs, live)
+        self.assertEqual((st["kind"], st["known"], st["type"], st["faction"]), ("station", True, "Outpost", "Low Co"))
+        self.assertEqual(st["last_docked"], parse_ts("2026-12-01T08:00:00Z"), "the login on the pad counts")
+        only = self.dt.station_block(self.dt.station_index(evs[1:]), evs[1:], live)
+        self.assertEqual((only["known"], only["market_id"]), (True, 444))
+
+    def test_place_with_body(self):
+        st = self.station(22, {"system": 22, "body": 12, "name": "Nowhere"})
+        self.assertEqual((st["kind"], st["body_id"]), ("place", 12))
+        self.assertIn("body 12", self.dt.lines({"order": ["station"], "station": st})[0][1])
+
+    def test_readme_restart(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+                  encoding="utf-8") as fh:
+            self.assertIn("after a FIS restart the destination counts as just picked", " ".join(fh.read().split()))
 
     def test_events_kept(self):
         from fis import fleet

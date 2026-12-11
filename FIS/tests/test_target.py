@@ -63,6 +63,8 @@ class TestShipTargeted(unittest.TestCase):
                          (5000, 0, 200, 0, 0, 300))
         self.assertEqual((t["pilot"], t["pilot_key"], t["legal"], t["bounty"]),
                          ("CMDR Jameson", "$cmdr_decorate:#name=Jameson;", "Wanted", 900))
+        self.assertEqual(shipview.build_target(self.lt.snapshot())["ship"]["global_bounty"], 5000,
+                         "the SHIP view gets them too")
         self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="sidewinder", ScanStage=3, GlobalBounty="x"))
         self.assertNotIn("global_bounty", self.lt.snapshot()["ship_target"], "no number: not kept")
 
