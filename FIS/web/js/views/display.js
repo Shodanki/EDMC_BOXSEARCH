@@ -11,10 +11,12 @@
 //
 // Pages: tasks (the checklist of this system), jump (the next system), fuel,
 // flightplan (the sphere), debrief (the last systems and the session), nn
-// (the open emergency lists); since 5.4.0 lamps (the SHIP annunciator) and
-// target (jump target, locked ship, station), pages only the commander
-// switches to - nothing calls them up. Large type, the page fills the
-// screen; no blinking, no sound, no animation over 150 ms.
+// (the open emergency lists); since 5.4.0 lamps (the SHIP annunciator),
+// target (jump target, locked ship, station) and surface (PLANET CLOSE, the
+// PLANET map close up), pages only the commander switches to - nothing calls
+// them up. Large type, the page fills the
+// screen; no blinking, no sound, no animation over 150 ms. Reads /api/display
+// only - and /api/surface while PLANET CLOSE is shown.
 //
 // E8: each display has a ring of pages, switched by the buttons at the edge
 // (OSB), by swiping or by the arrow keys; a page of a higher level calls
@@ -28,9 +30,11 @@ import { el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
 import { LAMP, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
+import { drawMap, COL } from "../surfacedraw.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
+let surf = null, surfBusy = false, lastId = null, dsize = "M";       // PLANET CLOSE: /api/surface, the size
 
 // every text of the task model (systasks.MSG) - marked here so each has its
 // German entry (tests/test_flow.py checks the list against the plugin)
@@ -65,7 +69,7 @@ export const TEMPLATES = [
 ];
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
-  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET") };
+  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE") };
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -133,7 +137,9 @@ export function mount(r) {
   root = r;
   root.classList.add("disp-view");
   const size = (new URLSearchParams(location.search).get("size") || "M").toUpperCase();
-  root.classList.add("disp-" + (["S", "M", "L", "XL"].includes(size) ? size : "M"));
+  dsize = ["S", "M", "L", "XL"].includes(size) ? size : "M";
+  root.classList.add("disp-" + dsize);
+  window.addEventListener("resize", () => drawSurface());
   setProfile(profileFrom(location.search, loadStored()));
   root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
   root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
@@ -214,6 +220,11 @@ function render(fresh) {
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
     legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
+  if (id === "surface" && page && page.here) {
+    drawSurface();                                   // the last map at once, then the new one
+    if (fresh || lastId !== id) loadSurface();
+  }
+  lastId = id;
 }
 
 function legend(id, chips) {
@@ -289,6 +300,7 @@ function body(id, page) {
   if (id === "nn") return nnPage(page.nn || []);
   if (id === "lamps") return lampsPage(page);
   if (id === "target") return targetPage(page);
+  if (id === "surface") return surfacePage(page);
   return el("div");
 }
 
@@ -567,4 +579,56 @@ function tgtStation(st) {
     pads ? el("div", { class: "c-dim", text: t("pads {p}", { p: pads }) }) : null,
     st.last_docked ? el("div", { class: "c-dim small", text: t("last docked {d}", { d: day(st.last_docked) }) })
       : st.kind === "place" ? el("div", { class: "c-dim small", text: t("details after the first docking") }) : null]);
+}
+
+// PLANET CLOSE (5.4.0): the PLANET map close up, following you, heading up
+// (surfacedraw.js, the same drawing as FIS PLANET); the span across the
+// shorter side by the display size. Below it the nearest open bio mark (the
+// server's page). Off a body: a note, no map.
+const SPAN = { S: 1000, M: 3000, L: 10000, XL: 10000 };
+
+/** The metres across the shorter side of the map for a display size. */
+export function surfaceSpan(size) { return SPAN[size] || SPAN.M; }
+
+/** The nearest open bio mark in words: species, samples, distance, bearing, far enough or not. */
+export function nearText(n) {
+  if (!n) return t("no open bio mark");
+  return "BIO · " + (n.species || "?") + " " + (n.samples || 0) + "/3 · " + fmt(n.dist_m, 0) + " m · " + fmt(n.bearing, 0) + "° · "
+    + (n.ok ? t("far enough") : t("too close ({m} m)", { m: n.range_m || "?" }));
+}
+
+function surfacePage(page) {
+  if (!page.here) return el("div", { class: "disp-empty c-dim", text: t("no body below you") });
+  const n = page.near;
+  return el("div", { class: "disp-surface" },
+    el("div", { class: "disp-sf-head" }, el("span", { class: "disp-sf-body", text: page.body || "" }),
+      has(page.heading) ? el("span", { class: "c-dim", text: fmt(page.heading, 0) + "°" }) : null),
+    el("canvas", { class: "disp-sf-map" }),
+    el("div", { class: "disp-sf-near " + (!n ? "c-dim" : n.ok ? "c-green" : "c-amber"), text: nearText(n) }));
+}
+
+// the map: you in the middle, the heading up; nothing until /api/surface answered
+function drawSurface() {
+  const cv = root && root.querySelector(".disp-sf-map");
+  if (!cv || !surf) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = Math.max(1, W * dpr); cv.height = Math.max(1, H * dpr);
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (!surf.center || !surf.me) {
+    g.fillStyle = COL.dim; g.font = "13px monospace";
+    g.fillText(t("no positions for this body"), 12, 24);
+    return;
+  }
+  drawMap(g, surf, { zoom: Math.min(W, H) / surfaceSpan(dsize), panX: 0, panY: 0 }, W, H,
+    { rot: ((surf.me.heading || 0) * Math.PI) / 180 });
+}
+
+async function loadSurface() {
+  if (surfBusy) return;
+  surfBusy = true;
+  try { surf = await getJSON("/api/surface"); } catch (e) { surf = null; } finally { surfBusy = false; }
+  drawSurface();
 }

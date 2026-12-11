@@ -450,6 +450,9 @@ check(systasks.Displayer(["lamps", "tasks"]).tick(C(nn=[HULL]), 1)["page"] == "n
 # 5.4.0: TARGET the same way
 check("target" in systasks.DISPLAY_PAGES and pc["target"] == [], "TARGET: a page, never raised (%s)" % pc.get("target"))
 check(systasks.Displayer(["target"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "target", "a fixed TARGET stays")
+# PLANET CLOSE the same way
+check("surface" in systasks.DISPLAY_PAGES and pc["surface"] == [], "PLANET CLOSE: a page, never raised (%s)" % pc.get("surface"))
+check(systasks.Displayer(["surface"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "surface", "a fixed PLANET CLOSE stays")
 
 print("odd facts never raise")
 rnd = random.Random(53)

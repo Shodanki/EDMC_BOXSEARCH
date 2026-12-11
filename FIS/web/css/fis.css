@@ -2010,6 +2010,14 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-tgt-bar { display: grid; grid-template-columns: 4.5em 1fr 3.5em; gap: .5em; align-items: center; }
 .disp-tgt-bar .bar { height: .7em; }
 .disp-S .disp-tgt-name { font-size: 1.3em; }
+/* PLANET CLOSE (5.4.0): the map fills the page, one line above and below */
+.disp-surface { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; }
+.disp-sf-head { display: flex; gap: 1em; align-items: baseline; font-size: 1.15em; }
+.disp-sf-body { color: var(--text); font-family: var(--font-mono); }
+.disp-sf-map { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-sf-near { font-size: 1.1em; font-family: var(--font-mono); }
+.disp-S .disp-surface { gap: .25em; }
+.disp-S .disp-sf-head, .disp-S .disp-sf-near { font-size: .95em; }
 
 /* ENGINEERS (5.4, experimental) */
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;

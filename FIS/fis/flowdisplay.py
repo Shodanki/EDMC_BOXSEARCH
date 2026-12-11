@@ -20,7 +20,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from . import displaytarget, flowfacts
+from . import displaysurface, displaytarget, flowfacts
 
 # a page that fails is logged to the FIS console (not passed off as "no data")
 log = logging.getLogger("fis.display")
@@ -36,13 +36,14 @@ def _failed(what: str, exc: BaseException) -> None:
 
 
 SCHEMA = 1
-PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target")    # T7, E3, E6, E1/E8, 5.4.0
+PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target",   # T7, E3, E6, E1/E8, 5.4.0
+         "surface")
 SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
           "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL"), "lamps": ("LAMPS", "LAMPEN"),
-          "target": ("TARGET", "ZIEL")}
+          "target": ("TARGET", "ZIEL"), "surface": ("PLANET CLOSE", "PLANET NAH")}
 STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
 # 5.4.0 LAMPS: every WARNING and CAUTION lamp of the SHIP annunciator, and of
 # the ADVISORY ones only these, which count in flight (user 11.12.2026)
@@ -138,6 +139,15 @@ def _target(app: Any, live: Dict[str, Any], jump: Dict[str, Any]) -> Dict[str, A
     except Exception as exc:
         _failed("TARGET", exc)
         return {"id": "target", "level": 0, "jump": None, "ship": None, "station": None, "order": []}
+
+
+def _surface(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:
+    """PLANET CLOSE (displaysurface.page_surface); a failure is logged and leaves the page empty."""
+    try:
+        return displaysurface.page_surface(app, live)
+    except Exception as exc:
+        _failed("PLANET CLOSE", exc)
+        return {"id": "surface", "level": 0, "here": False, "body": None, "heading": None, "near": None}
 
 
 def fuel_state(jumps_left: Any) -> Optional[str]:
@@ -379,7 +389,8 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, jp, page_fuel(ship),
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []},
-                    page_lamps(_ship_lamps(app, live, ship, now)), _target(app, live, jp["jump"])]
+                    page_lamps(_ship_lamps(app, live, ship, now)), _target(app, live, jp["jump"]),
+                    _surface(app, live)]
     _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
@@ -488,8 +499,13 @@ def _lines_target(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [_ln(state, text) for state, text in displaytarget.lines(page)]
 
 
+def _lines_surface(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [_ln(state, text) for state, text in displaysurface.lines(page)]
+
+
 _LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
-          "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps, "target": _lines_target}
+          "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps, "target": _lines_target,
+          "surface": _lines_surface}
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],

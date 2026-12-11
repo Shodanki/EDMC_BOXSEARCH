@@ -495,7 +495,7 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -505,7 +505,8 @@ it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
 with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
 device that only shows text needs nothing else. The page's own data follows
 under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`, and
-`jump`, `ship`, `station`, `order` on `target`); its
+`jump`, `ship`, `station`, `order` on `target`, `here`, `body`, `heading`,
+`near` on `surface`); its
 texts are templates (`{"t", "a"}`) the FIS translates.
 
 Since 5.4.0 there are more pages. They are added, nothing else changes, so
@@ -540,6 +541,14 @@ the commander switches to them.
     found since the arrival, and only when they all agree. The time of the
     pick is kept while the FIS runs: after a FIS restart the destination
     counts as just picked.
+- `surface` (PLANET CLOSE): `here` is true on or near a body (Status.json
+  has its name and a latitude); then `body` (as PLANET names it), `heading`
+  and `near`, the nearest open bio mark: the closest earlier sample of a
+  species not analysed yet, as `{"species", "samples", "dist_m", "bearing",
+  "range_m", "ok"}` (`ok`: far enough for the next sample), or `null`. The
+  map is not in the page: the FIS's own display draws it from
+  `/api/surface`, the answer FIS PLANET draws, close up (1 km across a small
+  screen, 3 km on a tablet, 10 km on a large one), heading up.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

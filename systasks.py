@@ -776,9 +776,9 @@ def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
 
 PRIO = {"danger": 3, "warn": 2, "fuel": 2, "risk": 2, "arrive": 1, "target": 1, "sphere_done": 1, "session_end": 1}
 LEVEL_NAME = {3: "warning", 2: "caution", 1: "advisory", 0: "normal"}
-# 5.4.0: + lamps and target, pages only the commander switches to (MFD pages):
+# 5.4.0: + lamps, target and surface (PLANET CLOSE), pages only the commander switches to (MFD pages):
 # no cause ever raises them, so page_causes keeps their lists empty
-DISPLAY_PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target")
+DISPLAY_PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface")
 IDLE_S = 10.0                       # rule 4: an advisory waits for a display left alone this long
 
 

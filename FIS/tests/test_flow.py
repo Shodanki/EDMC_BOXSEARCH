@@ -377,6 +377,7 @@ class TestLampsPage(unittest.TestCase):
         self.assertEqual(lv["nn"], 3)
         self.assertEqual((lv["lamps"], pages[6]["causes"]), (0, []))
         self.assertEqual((lv["target"], pages[7]["causes"]), (0, []), "nothing calls TARGET up")
+        self.assertEqual((lv["surface"], pages[8]["causes"]), (0, []), "nothing calls PLANET CLOSE up")
         self.assertEqual(max(pages, key=lambda p: p["level"])["id"], "nn", "the recommended page stays EMERGENCY")
 
 
@@ -724,7 +725,7 @@ class TestDisplayApi(unittest.TestCase):
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
         self.assertEqual([p["id"] for p in d["pages"]],
-                         ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target"])
+                         ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface"])
         for p in d["pages"]:
             self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
         self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
@@ -744,6 +745,9 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual(tgt["jump"]["name"], fx.NEXT, "the FSDTarget is the jump target")
         self.assertIn("jump", tgt["order"])
         self.assertTrue(set(tgt["order"]) <= {"jump", "ship", "station"})
+        sf = d["pages"][8]
+        self.assertEqual((sf["level"], sf["causes"], sf["title"]), (0, [], {"en": "PLANET CLOSE", "de": "PLANET NAH"}))
+        self.assertIn("here", sf)
 
     def test_schema_v1(self):
         """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
@@ -778,7 +782,8 @@ class TestDisplayApi(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
                   encoding="utf-8") as fh:
             doc = fh.read()
-        for word in ["`%s`" % k for k in sorted(d) + ["causes", "lines", "title", "level", "lamps", "probable", "target", "station", "order"]] + ['"v": 1']:
+        names = ["causes", "lines", "title", "level", "lamps", "probable", "target", "station", "order", "surface", "near"]
+        for word in ["`%s`" % k for k in sorted(d) + names] + ['"v": 1']:
             self.assertIn(word, doc, "the schema in FIS/README.md names %s" % word)
 
     def test_tabs_unchanged(self):
@@ -846,6 +851,11 @@ FLOWS = [
     # TARGET: the same - fixed it stays, a main display still goes to EMERGENCY
     {"ring": ["target"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3]]}, 1]]},
     {"ring": ["target", "lamps"], "ops": [["tick", {"nn": [["hull", 3]]}, 1], ["tick", {}, 2]]},
+    # PLANET CLOSE: the same; the side display's set of the three stays on its page
+    {"ring": ["surface"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3]], "fuel": [["fuel", 2]]}, 1]]},
+    {"ring": ["target", "lamps", "surface"], "role": "side", "ops": [
+        ["go", "surface", 0], ["tick", {"tasks": [["arrive:6", 1]], "jump": [["target:C", 1]]}, 1],
+        ["tick", {"nn": [["hull", 3]]}, 30], ["tick", {}, 31]]},
 ]
 
 
@@ -965,7 +975,11 @@ class TestCockpitDisplay(unittest.TestCase):
         self.assertEqual(got["presets"][:7], OLD_PRESETS, "the presets of 5.3 stay as they were")
         self.assertIn(["lamps", "S", "lamps only (small screen)", "fixed"], got["presets"], "5.4.0: LAMPS, own link")
         self.assertIn(["target", "M", "target only (tablet)", "fixed"], got["presets"], "5.4.0: TARGET, own link")
-        self.assertEqual(got["n"], 9)
+        self.assertIn(["surface", "S", "planet close only (small screen)", "fixed"], got["presets"],
+                      "5.4.0: PLANET CLOSE, own link")
+        self.assertEqual(got["presets"][-1], ["target,lamps,surface", "M", "side display: target · lamps · planet close",
+                                              "side"], "5.4.0: the side display of the three")
+        self.assertEqual(got["n"], 11)
 
 
 # the cockpit display's own logic (display.js), without the page around it
@@ -973,7 +987,8 @@ DISPLAY_RUN = r"""
 import fs from "node:fs";
 let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
 src = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const LAMP = {}; const LEGAL_BAD = new Set();"
-  + " const PAD_DEPTH = {}; const PAD_DECK = {}; const locale = () => 'en-GB';" + String.fromCharCode(10) + src;
+  + " const PAD_DEPTH = {}; const PAD_DECK = {}; const locale = () => 'en-GB'; const drawMap = () => null;"
+  + " const fmt = (v, d) => Number(v).toFixed(d);" + String.fromCharCode(10) + src;
 const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 const lamps = [{ key: "overheat", level: "warning", on: true }, { key: "heat", level: "caution", on: false },
   { key: "gear", level: "advisory", on: true }, { key: "hull", level: "caution", on: false }];
@@ -985,6 +1000,10 @@ const out = {
   rows: m.lampRows(lamps).map(([lv, label, ps]) => [lv, label, ps.map((p) => p.key)]),
   empty: m.lampRows(null).map(([lv, label, ps]) => [lv, label, ps.length]),
   one: m.osbPages(["lamps"]), two: m.osbPages(["tasks", "jump"]),
+  span: ["S", "M", "L", "XL", "?"].map(m.surfaceSpan),
+  near: m.nearText({ species: "Bacterium Cerbrus", samples: 1, dist_m: 588, bearing: 270, range_m: 500, ok: true }),
+  close: m.nearText({ species: "Stratum", samples: 2, dist_m: 40.4, bearing: 5, range_m: 500, ok: false }),
+  nonear: m.nearText(null),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -1014,6 +1033,10 @@ class TestDisplayView(unittest.TestCase):
                                         ["advisory", "INFORMATION", 0]])
         self.assertEqual(got["one"], [], "a one-page link: no buttons to switch pages")
         self.assertEqual(got["two"], ["tasks", "jump"])
+        self.assertEqual(got["span"], [1000, 3000, 10000, 10000, 3000], "PLANET CLOSE: S 1 km, M 3 km, L 10 km")
+        self.assertEqual(got["near"], "BIO · Bacterium Cerbrus 1/3 · 588 m · 270° · far enough")
+        self.assertEqual(got["close"], "BIO · Stratum 2/3 · 40 m · 5° · too close ({m} m)")
+        self.assertEqual(got["nonear"], "no open bio mark")
 
 
 if __name__ == "__main__":

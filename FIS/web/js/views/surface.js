@@ -11,6 +11,7 @@ import { getJSON } from "../api.js";
 import { el, frame, fmt, C, alpha } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
+import { drawMap, COL, ICON, TONE, vehicleLabel } from "../surfacedraw.js";
 
 let root = null, cv = null, g = null, data = null, info = null, list = null;
 let view = { zoom: null, panX: 0, panY: 0 };
@@ -21,13 +22,6 @@ let follow = (() => { try { return localStorage.getItem("fis.surface.follow") !=
 let lastCenter = null;          // the centre of the previous answer (lat, lon, body)
 let btn = {};
 
-const COL = { ship: C.cyan, srv: C.amber, foot: C.green, grid: alpha("cyan", .10),
-  dim: C.dim, violet: C.violet, red: C.red, text: C.text };
-const ICON = { touchdown: "▼", liftoff: "▲", srv_out: "◆", srv_in: "◇", disembark: "●", embark: "○",
-  bio_log: "✚", bio_sample: "✚", bio_analyse: "✔", material: "■", codex: "★", settlement: "⌂", screenshot: "◉",
-  srv_parked: "◆", rig: "⬢" };
-const TONE = { bio_log: C.amber, bio_sample: C.amber, bio_analyse: C.green, material: C.violet,
-  codex: C.cyan, settlement: C.text, touchdown: C.cyan, liftoff: C.dim, rig: C.gold };
 const KIND = { touchdown: N_("Touchdown"), liftoff: N_("Lift-off"), srv_out: N_("SRV out"), srv_in: N_("SRV in"),
   disembark: N_("On foot"), embark: N_("Boarded"), srv_parked: N_("SRV parked"), bio_log: N_("Bio 1/3"),
   bio_sample: N_("Bio 2/3"), bio_analyse: N_("Bio 3/3"), material: N_("Material"), codex: N_("Codex"),
@@ -124,22 +118,12 @@ function extent() {
   return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
 }
 
-function niceStep(m) {
-  const p = Math.pow(10, Math.floor(Math.log10(m)));
-  for (const k of [1, 2, 5, 10]) if (k * p >= m) return k * p;
-  return 10 * p;
-}
-
 function shipAway(a) {
   const t0 = Date.parse(a.ts);
   const min = isNaN(t0) ? null : Math.max(0, Math.floor((Date.now() - t0) / 60000));
   const why = a.why === "dismissed" ? t("sent away") : t("flew off");
   return el("div", { class: "sf-park c-amber" },
     "▲ " + t("SHIP AWAY") + (min !== null ? " · " + t("{n} min ago", { n: Math.max(1, min) }) : "") + " · " + why + " – " + t("recall it"));
-}
-
-function vehicleLabel(key, v) {
-  return key === "parked" ? (v.label || "SRV").toUpperCase() : t("SHIP");
 }
 
 function draw() {
@@ -161,103 +145,7 @@ function draw() {
     view.panX = (e.minX + e.maxX) / 2; view.panY = (e.minY + e.maxY) / 2;
     if (follow && data.me) { view.panX = 0; view.panY = 0; }
   }
-  const P = (x, y) => [W / 2 + (x - view.panX) * view.zoom, H / 2 - (y - view.panY) * view.zoom];
-  // grid + scale
-  const step = niceStep(80 / view.zoom);
-  g.strokeStyle = COL.grid; g.lineWidth = 1;
-  const x0 = view.panX - W / 2 / view.zoom, x1 = view.panX + W / 2 / view.zoom;
-  const y0 = view.panY - H / 2 / view.zoom, y1 = view.panY + H / 2 / view.zoom;
-  g.beginPath();
-  for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { const [px] = P(x, 0); g.moveTo(px, 0); g.lineTo(px, H); }
-  for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { const [, py] = P(0, y); g.moveTo(0, py); g.lineTo(W, py); }
-  g.stroke();
-  g.fillStyle = COL.dim; g.font = "11px monospace";
-  g.fillText((step >= 1000 ? fmt(step / 1000, 1) + " km" : step + " m") + " / " + t("square") + "   N ↑", 10, H - 10);
-  // colony circles - E10: the species being worked on bright, others dimmed
-  const act = data.active;
-  for (const b of data.bio) {
-    if (!b.range_m) continue;
-    for (const [x, y] of b.points) {
-      const [px, py] = P(x, y);
-      g.setLineDash([4, 4]);
-      g.lineWidth = b.active ? 2 : 1;
-      g.strokeStyle = b.done ? alpha("green", .35) : b.active ? alpha("amber", .95)
-        : act ? alpha("amber", .22) : alpha("amber", .55);
-      g.beginPath(); g.arc(px, py, b.range_m * view.zoom, 0, Math.PI * 2); g.stroke();
-      g.setLineDash([]); g.lineWidth = 1;
-    }
-  }
-  // track
-  for (const s of data.track) {
-    g.strokeStyle = COL[s.mode] || COL.ship; g.lineWidth = s.mode === "ship" ? 1 : 2;
-    g.globalAlpha = s.mode === "ship" ? 0.6 : 0.95;
-    g.beginPath();
-    s.pts.forEach(([x, y], i) => { const [px, py] = P(x, y); i ? g.lineTo(px, py) : g.moveTo(px, py); });
-    g.stroke(); g.globalAlpha = 1;
-  }
-  // marks: icons always, labels only where they fit (newest first; the
-  // same text at the same spot once - a Brain Tree codex entry and its
-  // samples used to print on top of each other)
-  g.font = "12px monospace";
-  const placed = [], seen = new Set();
-  const hit = (r) => placed.some((q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
-  for (const m of data.marks) {
-    if (m.x === null) continue;
-    const [px, py] = P(m.x, m.y);
-    const hi = markActive(m, act);
-    g.globalAlpha = hi === false ? 0.3 : 1;
-    g.fillStyle = TONE[m.kind] || COL.text;
-    if (hi) { g.font = "bold 15px monospace"; g.fillText(ICON[m.kind] || "·", px - 5, py + 5); g.font = "12px monospace"; }
-    else g.fillText(ICON[m.kind] || "·", px - 4, py + 4);
-    g.globalAlpha = 1;
-    placed.push({ x: px - 5, y: py - 6, w: 10, h: 12 });
-  }
-  if (view.zoom > 0.05) {
-    for (const m of [...data.marks].reverse()) {
-      if (m.x === null || !["bio_log", "bio_sample", "codex", "settlement", "material", "rig"].includes(m.kind)) continue;
-      const txt = (m.label || "").slice(0, 26);
-      const [px, py] = P(m.x, m.y);
-      const key = txt + "@" + Math.round(px / 24) + "," + Math.round(py / 24);
-      if (!txt || seen.has(key)) continue;
-      const w = g.measureText(txt).width;
-      for (const [dx, dy] of [[8, -6], [8, 14], [-w - 8, -6], [-w - 8, 14], [-w / 2, -14], [-w / 2, 22]]) {
-        const r = { x: px + dx, y: py + dy - 11, w, h: 13 };
-        if (hit(r)) continue;
-        placed.push(r); seen.add(key);
-        const hi = markActive(m, act);
-        g.globalAlpha = hi === false ? 0.4 : 1;
-        g.fillStyle = hi ? COL.text : COL.dim; g.fillText(txt, px + dx, py + dy);
-        g.globalAlpha = 1;
-        break;
-      }
-    }
-  }
-  // the vehicles to get back to: ring, label, dashed line from you
-  for (const [key, colr] of [["parked", COL.srv], ["ship", COL.ship]]) {
-    const v = data[key];
-    if (!v) continue;
-    const [px, py] = P(v.x, v.y);
-    if (data.me) {
-      const [mx, my] = P(0, 0);
-      g.setLineDash([6, 5]); g.strokeStyle = colr; g.globalAlpha = 0.7; g.lineWidth = 1.5;
-      g.beginPath(); g.moveTo(mx, my); g.lineTo(px, py); g.stroke();
-      g.setLineDash([]); g.globalAlpha = 1;
-    }
-    g.strokeStyle = colr; g.lineWidth = 2;
-    g.beginPath(); g.arc(px, py, 11, 0, Math.PI * 2); g.stroke();
-    g.beginPath(); g.arc(px, py, 17, 0, Math.PI * 2); g.globalAlpha = 0.4; g.stroke(); g.globalAlpha = 1;
-    g.fillStyle = colr; g.font = "bold 13px monospace";
-    g.fillText((key === "parked" ? "◆ " : "▼ ") + vehicleLabel(key, v), px + 20, py + 4);
-  }
-  // you
-  if (data.me) {
-    const [px, py] = P(0, 0);
-    const h = ((data.me.heading || 0) * Math.PI) / 180;
-    g.save(); g.translate(px, py); g.rotate(h);
-    g.fillStyle = COL[data.me.mode] || COL.ship;
-    g.beginPath(); g.moveTo(0, -10); g.lineTo(6, 7); g.lineTo(0, 3); g.lineTo(-6, 7); g.closePath(); g.fill();
-    g.restore();
-  }
+  drawMap(g, data, view, W, H);
 }
 
 // B5: suit oxygen, health and temperature while on foot (Status.json)
@@ -298,16 +186,6 @@ function suitRows(S, B) {
 }
 
 // big compass, heading up: where the parked SRV, the ship and the earlier
-// E10: true = belongs to the species being worked on (its samples, or a
-// codex entry of the same genus/species), false = another bio/codex mark
-// while one is active (drawn dimmed), null = not concerned
-function markActive(m, act) {
-  if (!act || !(m.kind.startsWith("bio_") || m.kind === "codex")) return null;
-  const lbl = (m.label || "").toLowerCase();
-  if (m.kind.startsWith("bio_")) return lbl === (act.species || "").toLowerCase();
-  return !!((act.species && lbl.includes(act.species.toLowerCase())) || (act.genus && lbl.includes(act.genus.toLowerCase())));
-}
-
 // samples lie from here - for a tablet beside the game (solo window)
 function compass(d) {
   const size = 220;
