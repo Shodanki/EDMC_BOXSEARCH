@@ -34,7 +34,8 @@ import { drawMap, COL } from "../surfacedraw.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
-let surf = null, surfBusy = false, lastId = null, dsize = "M";       // PLANET CLOSE: /api/surface, the size
+// PLANET CLOSE: the map (/api/surface), when and for which place it was asked, the page, the size
+let surf = null, surfBusy = false, surfAt = 0, surfSig = null, surfBody = null, surfPage = null, lastId = null, dsize = "M";
 
 // every text of the task model (systasks.MSG) - marked here so each has its
 // German entry (tests/test_flow.py checks the list against the plugin)
@@ -170,6 +171,7 @@ function second() {
     lastCycle = now();
   }
   render(false);
+  if (lastId === "surface") maybeSurface();          // a move held back by the 2 s
 }
 
 function onKey(e) {
@@ -221,8 +223,12 @@ function render(fresh) {
   root.replaceChildren(el("div", { class: "disp-page" + called },
     legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
   if (id === "surface" && page && page.here) {
-    drawSurface();                                   // the last map at once, then the new one
-    if (fresh || lastId !== id) loadSurface();
+    if (lastId !== id || page.body !== surfBody) {   // entered, or another body: no old map
+      surf = null; surfSig = null; surfAt = 0; surfBody = page.body;
+    }
+    surfPage = page;
+    drawSurface();                                   // the map at the new heading at once
+    maybeSurface();
   }
   lastId = id;
 }
@@ -590,11 +596,32 @@ const SPAN = { S: 1000, M: 3000, L: 10000, XL: 10000 };
 /** The metres across the shorter side of the map for a display size. */
 export function surfaceSpan(size) { return SPAN[size] || SPAN.M; }
 
-/** The nearest open bio mark in words: species, samples, distance, bearing, far enough or not. */
-export function nearText(n) {
+const SURF_EVERY_MS = 2000;
+const ARROW = ["↑", "↗", "→", "↘", "↓", "↙", "←", "↖"];
+const SIDE = [N_("ahead"), N_("ahead right"), N_("right"), N_("behind right"), N_("behind"), N_("behind left"),
+  N_("left"), N_("ahead left")];
+
+/** Where a bearing lies from the heading (the map is heading up): arrow, side, degrees - null without a heading. */
+export function relBearing(bearing, heading) {
+  if (!has(bearing) || !has(heading)) return null;
+  const rel = (((bearing - heading) % 360) + 360) % 360, i = Math.round(rel / 45) % 8;
+  return { arrow: ARROW[i], side: SIDE[i], rel: Math.round(rel) % 360 };
+}
+
+/** The nearest open bio mark in words: species, samples, distance, where (from the
+ *  heading when there is one, with the bearing), far enough or not. */
+export function nearText(n, heading = null) {
   if (!n) return t("no open bio mark");
-  return "BIO · " + (n.species || "?") + " " + (n.samples || 0) + "/3 · " + fmt(n.dist_m, 0) + " m · " + fmt(n.bearing, 0) + "° · "
+  const r = relBearing(n.bearing, heading);
+  const where = r ? r.arrow + " " + t(r.side) + " (" + fmt(n.bearing, 0) + "°)" : fmt(n.bearing, 0) + "°";
+  return "BIO · " + (n.species || "?") + " " + (n.samples || 0) + "/3 · " + fmt(n.dist_m, 0) + " m · " + where + " · "
     + (n.ok ? t("far enough") : t("too close ({m} m)", { m: n.range_m || "?" }));
+}
+
+/** Fetch the map again? Only when the place or the database moved (the page's sig), at most every 2 s. */
+export function surfaceDue(last, sig, nowMs) {
+  if (!sig || JSON.stringify(sig) === JSON.stringify(last.sig)) return false;
+  return nowMs - last.at >= SURF_EVERY_MS;
 }
 
 function surfacePage(page) {
@@ -604,10 +631,12 @@ function surfacePage(page) {
     el("div", { class: "disp-sf-head" }, el("span", { class: "disp-sf-body", text: page.body || "" }),
       has(page.heading) ? el("span", { class: "c-dim", text: fmt(page.heading, 0) + "°" }) : null),
     el("canvas", { class: "disp-sf-map" }),
-    el("div", { class: "disp-sf-near " + (!n ? "c-dim" : n.ok ? "c-green" : "c-amber"), text: nearText(n) }));
+    el("div", { class: "disp-sf-near " + (!n ? "c-dim" : n.ok ? "c-green" : "c-amber"), text: nearText(n, page.heading) }));
 }
 
-// the map: you in the middle, the heading up; nothing until /api/surface answered
+// the map: you in the middle, the heading up - the page's heading (fresh with
+// every /api/display), the map's contents from the last /api/surface;
+// nothing until it answered
 function drawSurface() {
   const cv = root && root.querySelector(".disp-sf-map");
   if (!cv || !surf) return;
@@ -622,13 +651,22 @@ function drawSurface() {
     g.fillText(t("no positions for this body"), 12, 24);
     return;
   }
-  drawMap(g, surf, { zoom: Math.min(W, H) / surfaceSpan(dsize), panX: 0, panY: 0 }, W, H,
-    { rot: ((surf.me.heading || 0) * Math.PI) / 180 });
+  const head = surfPage && has(surfPage.heading) ? surfPage.heading : surf.me.heading || 0;
+  drawMap(g, Object.assign({}, surf, { me: Object.assign({}, surf.me, { heading: head }) }),
+    { zoom: Math.min(W, H) / surfaceSpan(dsize), panX: 0, panY: 0 }, W, H, { headingUp: true, rot: (head * Math.PI) / 180 });
 }
 
-async function loadSurface() {
-  if (surfBusy) return;
+function maybeSurface() {
+  const p = surfPage;
+  if (!p || !p.here || surfBusy || !surfaceDue({ sig: surfSig, at: surfAt }, p.sig, Date.now())) return;
+  surfSig = p.sig; surfAt = Date.now();
+  loadSurface(p.body);
+}
+
+async function loadSurface(body) {
   surfBusy = true;
-  try { surf = await getJSON("/api/surface"); } catch (e) { surf = null; } finally { surfBusy = false; }
-  drawSurface();
+  let got = null;
+  try { got = await getJSON("/api/surface"); } catch (e) { got = null; } finally { surfBusy = false; }
+  if (!got) surfSig = null;                          // failed: ask again after the 2 s
+  if (body === surfBody) { surf = got; drawSurface(); }   // not a map of the body left meanwhile
 }

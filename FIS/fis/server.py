@@ -1955,11 +1955,13 @@ class Handler(BaseHTTPRequestHandler):
         m = app.model
         sid = (qs.get("sys") or [None])[0]
         body = (qs.get("body") or [None])[0]
-        out = m.build_surface(app.db, app.live_state(),
-                              int(sid) if sid and sid.isdigit() else None, body or None,
-                              archive=app.archive)
+        # 5.4.0: once per state (displaysurface.surface_answer) - PLANET and
+        # PLANET CLOSE ask on every live change; the cached answer stays untouched
+        from . import displaysurface
+        out = displaysurface.surface_answer(app, app.live_state(),
+                                            int(sid) if sid and sid.isdigit() else None, body or None)
         if out.get("life"):
-            out["backpack"] = m.backpack(app.cfg.journal_dir)     # on foot (M5)
+            out = dict(out, backpack=m.backpack(app.cfg.journal_dir))     # on foot (M5)
         return self._json(out)
 
     def _get_atlas_kinds(self, qs: Dict[str, Any]) -> None:

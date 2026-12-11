@@ -249,7 +249,11 @@ pages). For a tablet, switch on the home network first: the links then
 carry its address with the token, and **QR** shows each one as a code for
 the tablet camera. On the game PC, SETTINGS › COCKPIT can open a cockpit
 display in its own window on another screen (view COCKPIT DISPLAY, with
-the pages to show). The **⚙** button on a display sets its own ring, its role (main,
+the pages to show). Its ready sets: the main display, the side display
+(next jump · fuel · emergency), single pages (each a fixed page, since
+5.4.0 also lamps, target and planet close) and target · lamps · planet
+close (switch by hand) - a fixed page of three the commander turns like an
+MFD, never switched by itself. The **⚙** button on a display sets its own ring, its role (main,
 side or fixed page - a fixed page is never taken over), whether advisories
 switch pages, page turning (off by default) and keeping the screen awake
 (only on this PC or over HTTPS). This is kept in the device's browser,
@@ -548,7 +552,9 @@ the commander switches to them.
   "range_m", "ok"}` (`ok`: far enough for the next sample), or `null`. The
   map is not in the page: the FIS's own display draws it from
   `/api/surface`, the answer FIS PLANET draws, close up (1 km across a small
-  screen, 3 km on a tablet, 10 km on a large one), heading up.
+  screen, 3 km on a tablet, 10 km on a large one), heading up. It asks for
+  the map again only when `sig` (the place and the database state) changed,
+  at most every 2 s.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

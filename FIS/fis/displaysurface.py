@@ -12,14 +12,36 @@ sample. The map itself is drawn by the display from /api/surface, the same
 answer FIS PLANET draws (web/js/surfacedraw.js).
 """
 
+import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-__all__ = ["page_surface", "lines", "nearest_open"]
+__all__ = ["page_surface", "lines", "nearest_open", "surface_answer"]
 
 
 def _empty(here: bool = False) -> Dict[str, Any]:
-    return {"id": "surface", "level": 0, "here": here, "body": None, "heading": None, "near": None}
+    return {"id": "surface", "level": 0, "here": here, "body": None, "heading": None, "near": None, "sig": None}
+
+
+def _mtime(app: Any) -> Any:
+    try:
+        return app.db.mtime()
+    except Exception:
+        return None
+
+
+def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int] = None,
+                   body: Optional[str] = None) -> Dict[str, Any]:
+    """/api/surface (model.build_surface with the archive), once per state:
+    the body asked for, the database, the archive and what of the live state
+    the answer shows (Status.json - position, heading, life support, SRV
+    cargo -, the vehicle and the suit). A burst of requests builds it once."""
+    live = live or {}
+    rev = getattr(getattr(app, "archive", None), "rev", None)
+    sig = (id64, body, _mtime(app), rev, (live.get("system") or {}).get("id64"),
+           json.dumps([live.get("status"), live.get("vehicle"), live.get("suit")], sort_keys=True, default=str))
+    return app.cached("surface_answer", sig,
+                      lambda: app.model.build_surface(app.db, live, id64, body, archive=getattr(app, "archive", None)))
 
 
 def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -51,16 +73,13 @@ def page_surface(app: Any, live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     st = (live or {}).get("status") or {}
     if not st.get("body_name") or st.get("lat") is None or st.get("lon") is None:
         return _empty()
-    try:
-        mt = app.db.mtime()
-    except Exception:
-        mt = None
-    sig = ((live.get("system") or {}).get("id64"), st["body_name"], round(float(st["lat"]), 5),
-           round(float(st["lon"]), 5), mt)
-    surf = app.cached("display_surface", sig, lambda: app.model.build_surface(app.db, live))
+    sig = [(live.get("system") or {}).get("id64"), st["body_name"], round(float(st["lat"]), 5),
+           round(float(st["lon"]), 5), _mtime(app)]
+    surf = app.cached("display_surface", tuple(sig), lambda: app.model.build_surface(app.db, live))
     out = _empty(True)
+    # sig: the display fetches /api/surface for the map again only when it moved
     out.update(body=surf.get("short") or surf.get("body") or st["body_name"], heading=st.get("heading"),
-               near=nearest_open(surf))
+               near=nearest_open(surf), sig=sig)
     return out
 
 

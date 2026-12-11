@@ -36,8 +36,9 @@ export const DISPLAY_PRESETS = [["tasks,jump,fuel,flightplan,debrief", "M", N_("
   // 5.4.0: a page of its own on a screen of its own - fixed, never taken over
   ["lamps", "S", N_("lamps only (small screen)"), "fixed"], ["target", "M", N_("target only (tablet)"), "fixed"],
   ["surface", "S", N_("planet close only (small screen)"), "fixed"],
-  // a side display of the three: the commander turns its pages, a warning comes as a chip
-  ["target,lamps,surface", "M", N_("side display: target · lamps · planet close"), "side"]];
+  // the three on one screen, fixed: the commander turns the pages like on an MFD,
+  // nothing switches them (user 11.12.) - a warning shows as a chip only
+  ["target,lamps,surface", "M", N_("target · lamps · planet close (switch by hand)"), "fixed"]];
 
 /** The display view's own parameters of preset `i` (pages, role, size). */
 export function presetQuery(i) {

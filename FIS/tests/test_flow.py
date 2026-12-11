@@ -851,11 +851,11 @@ FLOWS = [
     # TARGET: the same - fixed it stays, a main display still goes to EMERGENCY
     {"ring": ["target"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3]]}, 1]]},
     {"ring": ["target", "lamps"], "ops": [["tick", {"nn": [["hull", 3]]}, 1], ["tick", {}, 2]]},
-    # PLANET CLOSE: the same; the side display's set of the three stays on its page
+    # PLANET CLOSE: the same; the set of the three is fixed - switched by hand only (user 11.12.)
     {"ring": ["surface"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3]], "fuel": [["fuel", 2]]}, 1]]},
-    {"ring": ["target", "lamps", "surface"], "role": "side", "ops": [
-        ["go", "surface", 0], ["tick", {"tasks": [["arrive:6", 1]], "jump": [["target:C", 1]]}, 1],
-        ["tick", {"nn": [["hull", 3]]}, 30], ["tick", {}, 31]]},
+    {"ring": ["target", "lamps", "surface"], "role": "fixed", "ops": [
+        ["go", "surface", 0], ["tick", {"debrief": [["session_end:9", 1]], "jump": [["target:C", 1]]}, 1],
+        ["tick", {"debrief": [["session_end:9", 1]], "nn": [["hull", 3]]}, 30], ["tick", {}, 31]]},
 ]
 
 
@@ -917,6 +917,16 @@ class TestDisplayerParity(unittest.TestCase):
         for f, js_out in zip(FLOWS, got):
             self.assertEqual(json.loads(json.dumps(run_py(f))), js_out, f)
 
+    def test_set_of_three_stays(self):
+        """Browser check 11.12.: the set target · lamps · planet close is fixed - DEBRIEF
+        (advisory) and EMERGENCY (warning) only show as chips, the page stays."""
+        flow = FLOWS[-1]
+        self.assertEqual((flow["ring"], flow["role"]), (["target", "lamps", "surface"], "fixed"))
+        self.assertEqual([x["page"] for x in run_py(flow)], ["surface"] * 3)
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+                  encoding="utf-8") as fh:
+            self.assertIn("target · lamps · planet close (switch by hand)", " ".join(fh.read().split()))
+
     def test_flows_meaningful(self):
         """The flows reach every rule (a check of the table above)."""
         first = run_py(FLOWS[0])
@@ -977,8 +987,9 @@ class TestCockpitDisplay(unittest.TestCase):
         self.assertIn(["target", "M", "target only (tablet)", "fixed"], got["presets"], "5.4.0: TARGET, own link")
         self.assertIn(["surface", "S", "planet close only (small screen)", "fixed"], got["presets"],
                       "5.4.0: PLANET CLOSE, own link")
-        self.assertEqual(got["presets"][-1], ["target,lamps,surface", "M", "side display: target · lamps · planet close",
-                                              "side"], "5.4.0: the side display of the three")
+        self.assertEqual(got["presets"][-1], ["target,lamps,surface", "M",
+                                              "target · lamps · planet close (switch by hand)", "fixed"],
+                         "5.4.0: the three, switched by hand - nothing takes them over")
         self.assertEqual(got["n"], 11)
 
 
@@ -1004,6 +1015,11 @@ const out = {
   near: m.nearText({ species: "Bacterium Cerbrus", samples: 1, dist_m: 588, bearing: 270, range_m: 500, ok: true }),
   close: m.nearText({ species: "Stratum", samples: 2, dist_m: 40.4, bearing: 5, range_m: 500, ok: false }),
   nonear: m.nearText(null),
+  rel: [[270, 90], [90, 90], [10, 350], [180, 0], [0, null]].map(([b, h]) => m.relBearing(b, h)),
+  relnear: m.nearText({ species: "Bacterium Cerbrus", samples: 1, dist_m: 588, bearing: 270, range_m: 500, ok: true }, 0),
+  due: [m.surfaceDue({ sig: null, at: 0 }, [1, "a"], 10000), m.surfaceDue({ sig: [1, "a"], at: 9000 }, [1, "a"], 10000),
+    m.surfaceDue({ sig: [1, "a"], at: 9000 }, [1, "b"], 10000), m.surfaceDue({ sig: [1, "a"], at: 8000 }, [1, "b"], 10000),
+    m.surfaceDue({ sig: [1, "a"], at: 0 }, [1, "a"], 10000), m.surfaceDue({ sig: [1, "a"], at: 0 }, null, 10000)],
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -1037,6 +1053,13 @@ class TestDisplayView(unittest.TestCase):
         self.assertEqual(got["near"], "BIO · Bacterium Cerbrus 1/3 · 588 m · 270° · far enough")
         self.assertEqual(got["close"], "BIO · Stratum 2/3 · 40 m · 5° · too close ({m} m)")
         self.assertEqual(got["nonear"], "no open bio mark")
+        self.assertEqual([[r["arrow"], r["side"], r["rel"]] for r in got["rel"][:4]],
+                         [["↓", "behind", 180], ["↑", "ahead", 0], ["↑", "ahead", 20], ["↓", "behind", 180]])
+        self.assertIsNone(got["rel"][4], "no heading: no side")
+        self.assertEqual(got["relnear"], "BIO · Bacterium Cerbrus 1/3 · 588 m · ← left (270°) · far enough",
+                         "heading up: the side and the bearing")
+        self.assertEqual(got["due"], [True, False, False, True, False, False],
+                         "the map again only when the place moved, at most every 2 s")
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@
 // and the cockpit display page PLANET CLOSE draw the same track, marks, colony
 // circles, vehicles and you. drawMap gets the canvas context, /api/surface's
 // answer, the view (zoom in px per metre, the centre in metres) and the size;
-// opt.rot turns the map (radians, the heading: heading up) and draws a north
-// mark instead of "N up".
+// opt.headingUp turns the map by opt.rot (radians, the heading) and draws a
+// north mark instead of "N up" - at 0° too; without it north is up (PLANET).
 
 import { fmt, C, alpha } from "./ui.js";
 import { t } from "./i18n.js";
@@ -75,8 +75,8 @@ function northMark(g, W, rot) {
 
 /** Draw the surface map: grid and scale, colony circles, track, marks, the vehicles, you. */
 export function drawMap(g, data, view, W, H, opt = {}) {
-  const rot = opt.rot || 0, cs = Math.cos(rot), sn = Math.sin(rot);
-  const P = rot ? (x, y) => {
+  const turned = !!opt.headingUp, rot = turned ? (opt.rot || 0) : 0, cs = Math.cos(rot), sn = Math.sin(rot);
+  const P = turned ? (x, y) => {
     const dx = x - view.panX, dy = y - view.panY;
     return [W / 2 + (dx * cs - dy * sn) * view.zoom, H / 2 - (dx * sn + dy * cs) * view.zoom];
   } : (x, y) => [W / 2 + (x - view.panX) * view.zoom, H / 2 - (y - view.panY) * view.zoom];
@@ -85,7 +85,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   g.strokeStyle = COL.grid; g.lineWidth = 1;
   const x0 = view.panX - W / 2 / view.zoom, x1 = view.panX + W / 2 / view.zoom;
   const y0 = view.panY - H / 2 / view.zoom, y1 = view.panY + H / 2 / view.zoom;
-  if (rot) gridTurned(g, P, view, W, H, step);
+  if (turned) gridTurned(g, P, view, W, H, step);
   else {
     g.beginPath();
     for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { const [px] = P(x, 0); g.moveTo(px, 0); g.lineTo(px, H); }
@@ -93,8 +93,8 @@ export function drawMap(g, data, view, W, H, opt = {}) {
     g.stroke();
   }
   g.fillStyle = COL.dim; g.font = "11px monospace";
-  g.fillText((step >= 1000 ? fmt(step / 1000, 1) + " km" : step + " m") + " / " + t("square") + (rot ? "" : "   N ↑"), 10, H - 10);
-  if (rot) northMark(g, W, rot);
+  g.fillText((step >= 1000 ? fmt(step / 1000, 1) + " km" : step + " m") + " / " + t("square") + (turned ? "" : "   N ↑"), 10, H - 10);
+  if (turned) northMark(g, W, rot);
   // colony circles - E10: the species being worked on bright, others dimmed
   const act = data.active;
   for (const b of data.bio) {

@@ -453,6 +453,10 @@ check(systasks.Displayer(["target"], role="fixed").tick(C(nn=[HULL]), 1)["page"]
 # PLANET CLOSE the same way
 check("surface" in systasks.DISPLAY_PAGES and pc["surface"] == [], "PLANET CLOSE: a page, never raised (%s)" % pc.get("surface"))
 check(systasks.Displayer(["surface"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "surface", "a fixed PLANET CLOSE stays")
+three = systasks.Displayer(["target", "lamps", "surface"], role="fixed")
+three.go("surface", 0)
+check(three.tick(C(debrief=[("session_end:9", 1)], nn=[HULL]), 1)["page"] == "surface",
+      "the set of the three is switched by hand: DEBRIEF and EMERGENCY do not take it over")
 
 print("odd facts never raise")
 rnd = random.Random(53)

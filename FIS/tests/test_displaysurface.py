@@ -108,6 +108,27 @@ class TestSurfacePage(unittest.TestCase):
         self.assertIsNone(p["near"], "an analysed species is no open mark")
         self.assertEqual(self.ds.lines(p)[1], ("na", "No open bio mark."))
 
+    def test_page_signature(self):
+        """The page carries what the display compares before it fetches the map again."""
+        p = self.ds.page_surface(self.app, ON_BODY)
+        self.assertEqual(p["sig"][:4], [1, "Sys 1 a", 0.0, 0.0337])
+        self.assertIsNone(self.ds.page_surface(self.app, {})["sig"])
+
+    def test_endpoint_cached(self):
+        """Review: /api/surface once per state - a burst of requests builds it once."""
+        self.app.archive = types.SimpleNamespace(rev=1, events=lambda: [])
+        a = self.ds.surface_answer(self.app, ON_BODY)
+        b = self.ds.surface_answer(self.app, ON_BODY)
+        self.assertIs(a, b)
+        self.assertEqual(self.app.builds, 1, "unchanged inputs: the cache")
+        self.ds.surface_answer(self.app, dict(ON_BODY, status=dict(ON_BODY["status"], heading=91)))
+        self.assertEqual(self.app.builds, 2, "turned: the answer has the heading")
+        self.app.archive.rev = 2
+        self.ds.surface_answer(self.app, ON_BODY)
+        self.assertEqual(self.app.builds, 3, "the archive moved")
+        self.ds.surface_answer(self.app, ON_BODY, 1, "Sys 1 a")
+        self.assertEqual(self.app.builds, 4, "another body asked for: its own key")
+
     def test_cached_by_position(self):
         self.ds.page_surface(self.app, ON_BODY)
         self.ds.page_surface(self.app, ON_BODY)
@@ -179,11 +200,20 @@ if (mode === "planet") {
     + " follow = false; view = { zoom: 0.8, panX: 30, panY: -20 }; draw();"
     + " view = { zoom: 0.01, panX: 0, panY: 0 }; draw();"
     + " data = { body: 'X', center: null, track: [], marks: [], bio: [] }; draw();";
+} else if (mode === "planet-nome") {
+  const away = Object.assign({}, FIX, { me: null });
+  src = stubs + "\n" + (drawJs ? strip(fs.readFileSync(drawJs, "utf8")) : "") + "\n" + strip(fs.readFileSync(surfaceJs, "utf8"))
+    + "\ng = globalThis.__rec; cv = { clientWidth: 600, clientHeight: 400 }; follow = true;"
+    + " data = " + JSON.stringify(away) + "; view = { zoom: null, panX: 0, panY: 0 }; draw();";
+} else if (mode === "north0") {
+  src = stubs + "\n" + strip(fs.readFileSync(drawJs, "utf8"))
+    + "\nconst fix = " + JSON.stringify(FIX) + "; fix.me.heading = 0;"
+    + " drawMap(globalThis.__rec, fix, { zoom: 1, panX: 0, panY: 0 }, 400, 300, { headingUp: true, rot: 0 });";
 } else {
   src = stubs + "\n" + strip(fs.readFileSync(drawJs, "utf8"))
     + "\nconst W = 400, H = 300, fix = " + JSON.stringify(FIX) + ";"
     + " fix.marks.push({ kind: 'settlement', x: 100, y: 0, label: 'Ahead' }); fix.me.heading = 90;"
-    + " drawMap(globalThis.__rec, fix, { zoom: 1, panX: 0, panY: 0 }, W, H, { rot: Math.PI / 2 });";
+    + " drawMap(globalThis.__rec, fix, { zoom: 1, panX: 0, panY: 0 }, W, H, { headingUp: true, rot: Math.PI / 2 });";
 }
 await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 process.stdout.write(JSON.stringify(calls));
@@ -192,6 +222,8 @@ process.stdout.write(JSON.stringify(calls));
 # the call list of PLANET's draw() before the drawing moved out (surface.js
 # of 5.3, the fixture above): the move changed nothing PLANET draws
 PLANET_CALLS_SHA256 = "e5ea9d4a940b519b45449d561df298282382d7bc644bb94419eac3e46a9fdb4a"
+# the same for a body you are not on (no "me", the last visit), also from the 5.3 code
+PLANET_AWAY_SHA256 = "dd15e02ef9ce2d9686b2166c3db48d07c4e703f42d78831dcec732b9bf8fd7f2"
 
 
 def run_draw(surface_js, draw_js, mode):
@@ -212,6 +244,19 @@ class TestSurfaceDraw(unittest.TestCase):
         calls = run_draw(str(WEB / "views" / "surface.js"), str(WEB / "surfacedraw.js"), "planet")
         self.assertGreater(len(calls), 200)
         self.assertEqual(calls_sha(calls), PLANET_CALLS_SHA256, "PLANET draws the same calls as before the move")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_planet_away_as_before(self):
+        calls = run_draw(str(WEB / "views" / "surface.js"), str(WEB / "surfacedraw.js"), "planet-nome")
+        self.assertFalse(any(c[0] == "rotate" for c in calls), "no you, no arrow")
+        self.assertEqual(calls_sha(calls), PLANET_AWAY_SHA256)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_north_mark_at_zero(self):
+        """Review: heading 0 is a heading - the north mark and the turned grid stay."""
+        texts = [c[1] for c in run_draw("", str(WEB / "surfacedraw.js"), "north0") if c[0] == "fillText"]
+        self.assertIn("N", texts)
+        self.assertFalse(any("N ↑" in str(x) for x in texts))
 
     def test_imports_exported(self):
         """What PLANET and the display page import from surfacedraw.js, it exports."""
