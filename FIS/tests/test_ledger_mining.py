@@ -8,9 +8,13 @@ another ship sells them (first in, first out per commodity); selling to or
 buying from the own carrier's market is a transfer, not income or a cost;
 deposits, ejects and own-carrier sales use up the mined stock."""
 
+import json
+import os
+import tempfile
 import unittest
 
-from fis import ledger
+from fis import carriermoney, dailypnl, fleet, ledger
+from fis.live import parse_ts
 
 from .test_statement import ev
 
@@ -120,10 +124,10 @@ class MinedGoodsTest(unittest.TestCase):
         res = build(evs)
         self.assertEqual(res["rest"], {"plus": 0, "minus": 0, "gaps": 0})    # the stated balances agree
         moves = [(i["side"], i["key"], i["cr"], i["text"]) for i in res["items"] if i["side"].startswith("carrier")]
-        self.assertEqual(moves, [("carrier_in", "carrier_transfer", 50_000, "5 Tritium")])
+        self.assertEqual(moves, [("carrier_in", "carrier_market", 50_000, "5 Tritium")])
         self.assertEqual(mining_by_ship(res), {PANTHER: 60_000})
         self.assertEqual(res["totals"]["income"], 60_000)
-        self.assertEqual(res["carrier"], {"deposit": 0, "withdraw": 50_000})
+        self.assertEqual(res["carrier"], {"deposit": 0, "withdraw": 0})       # bank transfers only, as the card
         # bought tritium sold to the own carrier: no trade income, no cost of goods either
         bought = [fly(30, "08:00", MINER, 1_000_000), stats(30, "08:01"),
                   sell(30, "10:00", "tritium", 5, 50_000, paid=9_000, market=OWN)]
@@ -139,10 +143,10 @@ class MinedGoodsTest(unittest.TestCase):
         res = build(evs)
         self.assertEqual(res["rest"], {"plus": 0, "minus": 0, "gaps": 0})
         self.assertEqual([(i["side"], i["key"], i["cr"], i["text"]) for i in res["items"]],
-                         [("carrier_out", "carrier_transfer", 500_000, "100 Tritium"),
-                          ("carrier_out", "carrier_transfer", 400_000, "10 Gold")])
+                         [("carrier_out", "carrier_market", 500_000, "100 Tritium"),
+                          ("carrier_out", "carrier_market", 400_000, "10 Gold")])
         self.assertEqual(res["totals"]["costs"], 0)
-        self.assertEqual(res["carrier"], {"deposit": 900_000, "withdraw": 0})
+        self.assertEqual(res["carrier"], {"deposit": 0, "withdraw": 0})
 
     def test_only_own_carrier_ids_count(self):
         # a carrier seen only by a jump, a dock or a fuel donation is someone else's
@@ -190,6 +194,52 @@ class MinedGoodsTest(unittest.TestCase):
                      "CarrierStats"):
             self.assertIn(name, fleet.EVENTS)
         self.assertEqual([e for e in ledger.EVENTS if e not in fleet.EVENTS], [])
+
+
+class CarrierMarketUpkeepTest(unittest.TestCase):
+    """The own carrier's market moves money between its bank and the commander, like a bank transfer: the
+    upkeep estimate (PL2) leaves it out; the CARRIER card's paid in / taken out stays bank transfers."""
+
+    def carrier(self, events):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Journal.2026-04-30T090000.01.log"), "w", encoding="utf-8") as fh:
+                for e in events:
+                    fh.write(json.dumps(e) + "\n")
+            return fleet.Archive(d).carrier()
+
+    def trip(self, extra=(), first=1, last=8):
+        """Readings `first` and `last` (days of May), 10 M less; between them 4 M sold to the own carrier."""
+        def bal(day, cr):
+            return dict(stats(day, "10:00"), Finance={"CarrierBalance": cr})
+        return sorted([
+            at(first, "09:00", "MarketBuy", MarketID=OWN, Type="tritium", Count=1, TotalCost=1_000_000),  # not own yet
+            bal(first, 100_000_000),
+            sell(first + 2, "10:00", "tritium", 400, 4_000_000, market=OWN),
+            sell(first + 2, "11:00", "tritium", 100, 1_000_000, market=FOREIGN),
+            bal(last, 90_000_000)] + list(extra), key=lambda e: e["timestamp"])
+
+    def test_own_market_sale_is_no_upkeep(self):
+        c = self.carrier(self.trip())
+        self.assertEqual(fleet.upkeep_between(c["balances"], c["transfers"], None)["cost"], 6_000_000)
+        self.assertEqual([(t["deposit"], t["withdraw"]) for t in c["transfers"]], [(0, 4_000_000)])
+        # DAILY P&L: readings Monday and Saturday of one ISO week - its daily share is 6 M over 5 days
+        week = self.trip(first=4, last=9)
+        days = dailypnl.carrier_daily(self.carrier(week), week, None, parse_ts("2026-05-09T12:00:00Z"))
+        self.assertEqual((days["2026-05-05"]["cr"], days["2026-05-05"]["source"]), (1_200_000, "pl2"))
+        # the CARRIER card's journal figures: bank transfers only, as the ledger's
+        j = carriermoney.journal(c, self.trip(), OWN, None)
+        self.assertEqual((j["deposit"], j["withdraw"], j["transfers"]), (0, 0, 0))
+        self.assertEqual(j["upkeep"]["cost"], 6_000_000)
+
+    def test_own_market_buy_is_no_upkeep(self):
+        buy = at(5, "10:00", "MarketBuy", MarketID=OWN, Type="gold", Count=10, TotalCost=2_000_000)
+        c = self.carrier(self.trip([buy]))
+        self.assertEqual([(t["deposit"], t["withdraw"]) for t in c["transfers"]], [(0, 4_000_000), (2_000_000, 0)])
+        self.assertEqual(fleet.upkeep_between(c["balances"], c["transfers"], None)["cost"], 8_000_000)
+
+    def test_the_archive_keeps_the_market_events(self):
+        self.assertIn("MarketSell", fleet.EVENTS)
+        self.assertIn("MarketBuy", fleet.EVENTS)
 
 
 if __name__ == "__main__":

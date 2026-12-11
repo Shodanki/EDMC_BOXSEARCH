@@ -766,6 +766,7 @@ class _CarrierLog:
         self.jumps: List[Dict[str, Any]] = []
         self.transfers: List[Dict[str, Any]] = []
         self.balances: List[Tuple[float, int]] = []
+        self.own: set = set()                  # 5.4: the own carriers' ids (= MarketID), as seen so far
         self.pend: Optional[Dict[str, Any]] = None
         self.cur: Optional[str] = None
         self.fuel: Any = None
@@ -781,8 +782,12 @@ class _CarrierLog:
         p = star_pos(e.get("StarPos"))
         if p and e.get("StarSystem"):
             self.pos[e["StarSystem"]] = p
+        if ev in ("CarrierStats", "CarrierBuy") and e.get("CarrierType", "FleetCarrier") == "FleetCarrier":
+            self.own.add(e.get("CarrierID"))
         if ev == "CarrierStats":
             self._stats(e)
+        elif ev in ("MarketSell", "MarketBuy"):
+            self._market(ev, e)
         elif ev == "CarrierDepositFuel":
             if self.pend:
                 self.pend["dep"] = True
@@ -800,6 +805,17 @@ class _CarrierLog:
                                    "deposit": e.get("Deposit") or 0, "withdraw": e.get("Withdraw") or 0})
         elif ev == "CarrierCrewServices":
             self.services[e.get("CrewRole") or "?"] = e.get("Operation")
+
+    def _market(self, ev: str, e: Dict[str, Any]) -> None:
+        """5.4: a sale to or a buy at the own carrier's market moves money between its bank and the
+        commander, like a bank transfer - so the upkeep estimate leaves it out ("market": not one of the
+        bank transfers the CARRIER card lists)."""
+        if e.get("MarketID") is None or e.get("MarketID") not in self.own:
+            return
+        sell = ev == "MarketSell"
+        cr = (e.get("TotalSale") if sell else e.get("TotalCost")) or 0
+        self.transfers.append({"ts": parse_ts(e.get("timestamp")) or 0.0, "deposit": 0 if sell else cr,
+                               "withdraw": cr if sell else 0, "market": True})
 
     def _stats(self, e: Dict[str, Any]) -> None:
         """CarrierStats: load, fuel, balance - and the fuel after a jump."""

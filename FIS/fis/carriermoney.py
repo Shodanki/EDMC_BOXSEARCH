@@ -97,7 +97,8 @@ def _in(ts: Optional[float], since: Optional[float]) -> bool:
 def journal(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, Any]], own_id: Any,
             since: Optional[float]) -> Dict[str, Any]:
     """What the journal says about the carrier's money over the period."""
-    tr = [x for x in (carrier or {}).get("transfers") or [] if _in(x.get("ts"), since)]
+    # bank transfers only: the own market's trades (fleet: "market") count for the upkeep, not here
+    tr = [x for x in (carrier or {}).get("transfers") or [] if _in(x.get("ts"), since) and not x.get("market")]
     bals = [(t, b) for t, b in (carrier or {}).get("balances") or [] if _in(t, since)]
     services, jumps = [], 0
     for e in events:

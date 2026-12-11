@@ -589,13 +589,36 @@ class ItemTextTest(unittest.TestCase):
             raise AssertionError(res.stderr)
         return json.loads(res.stdout)
 
-    def test_carrier_transfer_names_its_goods(self):
-        got = self.texts([{"key": "carrier_transfer", "side": "carrier_in", "text": "475 Tritium"},
-                          {"key": "carrier_transfer", "side": "carrier_out", "text": "10 Gold"},
+    def test_carrier_market_names_its_goods(self):
+        got = self.texts([{"key": "carrier_market", "side": "carrier_in", "text": "475 Tritium"},
+                          {"key": "carrier_market", "side": "carrier_out", "text": "10 Gold"},
                           {"key": "carrier_transfer", "side": "carrier_in", "text": "carrier"},
                           {"key": "carrier_transfer", "side": "carrier_out", "text": "carrier"}])
-        self.assertEqual(got, ["<from carrier> · 475 Tritium", "<to carrier> · 10 Gold", "<from carrier>",
-                               "<to carrier>"])
+        self.assertEqual(got, ["<sold to own carrier> · 475 Tritium", "<bought from own carrier> · 10 Gold",
+                               "<from carrier>", "<to carrier>"])
+
+
+class CarrierMarketTest(unittest.TestCase):
+    """5.4: a sale to or a buy at the own carrier's market is a carrier move - listed, never in the net."""
+
+    def test_carrier_market_stays_out_of_the_net(self):
+        evs = [ev("LoadGame", "2026-05-30T08:00:00", ShipID=1, Credits=1_000_000),
+               ev("CarrierStats", "2026-05-30T08:01:00", CarrierID=9, Finance={"CarrierBalance": 1}),
+               ev("MarketSell", "2026-05-30T10:00:00", MarketID=9, Type="tritium", Count=475, TotalSale=4_870_000,
+                  AvgPricePaid=0),
+               ev("MarketBuy", "2026-05-30T10:05:00", MarketID=9, Type="gold", Count=10, TotalCost=400_000),
+               ev("LoadGame", "2026-05-31T08:00:00", ShipID=1, Credits=5_470_000)]
+        its = ledger.build_ledger(evs, None, now=NOW, items=True)["items"]
+        d = dailypnl.day(its, "2026-05-30", {}, {}, {})
+        self.assertEqual([(i["key"], i["side"], i["cr"]) for i in d["carrier_moves"]],
+                         [("carrier_market", "carrier_in", 4_870_000), ("carrier_market", "carrier_out", 400_000)])
+        self.assertEqual((d["income_sum"], d["costs_sum"], d["net"], d["flown"]), (0, 0, 0, False))
+        self.assertEqual(dailypnl.day(its, "2026-05-31", {}, {}, {})["income"], [])    # no balance rest
+        m = dailypnl.month(its, "2026-05", {}, {}, {})
+        b = m["bridge"]
+        entry = {e["label"]: e for e in ledger.build_ledger(evs, None, now=NOW)["periods"]["month"]}.get("2026-05")
+        result = statement.statement(entry or {"label": "2026-05"}, None)["result"]
+        self.assertEqual(m["net"] + b["goods_bought"] - b["cost_of_sales"] + b["carrier_vs_statement"], result)
 
 
 if __name__ == "__main__":

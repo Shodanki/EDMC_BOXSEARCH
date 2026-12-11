@@ -2559,6 +2559,8 @@ const DE = /*DE*/{
   "from the balance, not booked": "aus dem Kontostand, nicht gebucht",
   "from carrier": "Überweisung vom Carrier",
   "to carrier": "Überweisung an den Carrier",
+  "sold to own carrier": "an eigenen Träger verkauft",
+  "bought from own carrier": "vom eigenen Träger gekauft",
   "Total": "Summe",
   "ACTIVITIES": "TÄTIGKEITEN",
   "Activity": "Tätigkeit",

@@ -369,9 +369,9 @@ def _market_sell(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     sale, paid = _num(e, "TotalSale"), _num(e, "AvgPricePaid") * _num(e, "Count")
     if e.get("MarketID") in L.own:
         # 5.4: the own carrier pays from its bank - a transfer, whatever was paid for the goods
+        # (an item of its own key; the paid in / taken out stay bank transfers, as the CARRIER card)
         L.mined.take(commodity(e.get("Type")), _num(e, "Count"))
-        L.cash(sale, ts, "carrier_in", "carrier_transfer", _goods(e))
-        L.carrier_stat(ts, "withdraw", sale)
+        L.cash(sale, ts, "carrier_in", "carrier_market", _goods(e))
     elif paid and _tritium(e):
         # GV1: bought tritium was booked as material - its sale is all income
         L.book(ts, INCOME, "trade", sale, text=_goods(e))
@@ -440,8 +440,7 @@ def _tritium(e: Dict[str, Any]) -> bool:
 def _buy_goods(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     if e.get("MarketID") in L.own:
         # 5.4: bought from the own carrier's market - money into its bank, a transfer
-        L.cash(-_num(e, "TotalCost"), ts, "carrier_out", "carrier_transfer", _goods(e))
-        L.carrier_stat(ts, "deposit", _num(e, "TotalCost"))
+        L.cash(-_num(e, "TotalCost"), ts, "carrier_out", "carrier_market", _goods(e))
     # GV1: tritium is the carrier's fuel - material used up, not goods to sell
     elif _tritium(e):
         L.book(ts, COSTS, "tritium", _num(e, "TotalCost"), CMDR, _goods(e))
