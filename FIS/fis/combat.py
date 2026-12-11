@@ -22,7 +22,9 @@ Three levels the views can paint with the theme's tokens:
           out, the weapons are not - ready, not fighting
 
 A ship locked within TARGET_S seconds is named as a reason while the
-hardpoints are out.
+hardpoints are out. In supercruise bit 6 means a scanner (DSS, analysis
+tools) is selected - no weapons can be out there (L1, 5.3.0), so it is no
+"ready" or "combat"; interdiction and danger still count.
 
 `until` tells the browser when the state ends by itself (no new file write
 needed to calm down).
@@ -83,7 +85,7 @@ def combat_state(live: Dict[str, Any], now: float) -> Dict[str, Any]:
     if _bit(flags, DANGER) and not docked:
         reasons.append("danger")
     level = "alert" if reasons else None
-    hardpoints = _bit(flags, HARDPOINTS) and not docked
+    hardpoints = _bit(flags, HARDPOINTS) and not docked and not _bit(flags, SUPERCRUISE)
     if hardpoints:
         analysis = _bit(flags, ANALYSIS)
         reasons.append("hardpoints")
