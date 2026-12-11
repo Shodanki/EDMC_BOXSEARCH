@@ -255,6 +255,13 @@ def _signal_names(evs: List[Dict[str, Any]], sys_: Any, name: Any, key: Any) -> 
     return want
 
 
+def _fss_threat(e: Dict[str, Any]) -> Any:
+    """An FSSSignalDiscovered's threat: the game writes ThreatLevel (USSThreat
+    is the old USSDrop's field, read only as a fallback)."""
+    thr = e.get("ThreatLevel")
+    return thr if thr is not None else e.get("USSThreat")
+
+
 def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any = 0,
                   key: Any = None) -> Optional[int]:
     """The threat of the signal source `name` the commander picked (at time
@@ -272,7 +279,7 @@ def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any =
             break
         if ev == "FSSSignalDiscovered" and e.get("SystemAddress") == sys_:
             names, thr = (e.get("USSType_Localised"), e.get("USSType"), e.get("SignalName_Localised"),
-                          e.get("SignalName")), e.get("USSThreat")
+                          e.get("SignalName")), _fss_threat(e)
         elif ev == "SupercruiseDestinationDrop" and e.get("MarketID") is None:
             names, thr = (e.get("Type_Localised"), e.get("Type")), e.get("Threat")
         else:

@@ -418,7 +418,7 @@ T0 = "2026-11-01T10:00:00Z"
 TARGET_EVS = [
     {"event": "Location", "timestamp": T0, "StarSystem": "Alpha", "SystemAddress": 11},
     {"event": "FSSSignalDiscovered", "timestamp": "2026-11-01T10:01:00Z", "SystemAddress": 11,
-     "SignalName": "$USS;", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded Emissions", "USSThreat": 9},
+     "SignalName": "$USS;", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded Emissions", "ThreatLevel": 9},
     {"event": "Docked", "timestamp": "2026-11-01T10:05:00Z", "StarSystem": "Alpha", "SystemAddress": 11,
      "MarketID": 101, "StationName": "Ray Port", "StationType": "Coriolis", "DistFromStarLS": 500.0},
     {"event": "Docked", "timestamp": "2026-11-03T08:00:00Z", "StarSystem": "Alpha", "SystemAddress": 11,
@@ -438,7 +438,7 @@ TARGET_EVS = [
     {"event": "DockingGranted", "timestamp": "2026-11-05T10:10:00Z", "MarketID": 909, "StationName": "K7Q-1XZ",
      "StationType": "FleetCarrier", "LandingPad": 7},
     {"event": "FSSSignalDiscovered", "timestamp": "2026-11-05T10:11:00Z", "SystemAddress": 22,
-     "SignalName": "$USS;", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded Emissions", "USSThreat": 2},
+     "SignalName": "$USS;", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded Emissions", "ThreatLevel": 2},
     {"event": "SupercruiseDestinationDrop", "timestamp": "2026-11-05T10:12:00Z", "Type": "$USS_Type_Salvage;",
      "Type_Localised": "Degraded Emissions", "Threat": 3},
 ]
@@ -572,7 +572,7 @@ class TestTargetPage(unittest.TestCase):
 
         def fss(ts, thr):
             return {"event": "FSSSignalDiscovered", "timestamp": ts, "SystemAddress": 22,
-                    "USSType_Localised": "Degraded Emissions", "USSThreat": thr}
+                    "USSType_Localised": "Degraded Emissions", "ThreatLevel": thr}
         drop = {"event": "SupercruiseDestinationDrop", "timestamp": "2026-11-05T10:12:00Z",
                 "Type_Localised": "Degraded Emissions", "Threat": 4}
         f = self.dt.signal_threat
@@ -665,7 +665,7 @@ class TestTargetPage(unittest.TestCase):
         def fss(key, typ, loc, thr):
             return {"event": "FSSSignalDiscovered", "timestamp": "2026-12-11T10:00:01Z", "SystemAddress": 66,
                     "SignalName": key, "SignalName_Localised": "Unidentified signal source", "SignalType": "USS",
-                    "USSType": typ, "USSType_Localised": loc, "USSThreat": thr}
+                    "USSType": typ, "USSType_Localised": loc, "ThreatLevel": thr}
         hge = fss("$USS_HighGradeEmissions;", "$USS_Type_ValuableSalvage;", "High grade emissions", 0)
         weap = fss("$USS_WeaponsFire;", "$USS_Type_WeaponsFire;", "Weapons fire", 4)
         drop = {"event": "SupercruiseDestinationDrop", "timestamp": "2026-12-11T10:09:00Z",
@@ -688,6 +688,22 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual((odd["kind"], odd.get("uss"), odd["name"]), ("signal", None, "Unidentified signal source"),
                          "an unknown type keeps the localised name")
         self.assertEqual(dict(self.dt.USS_TYPES)["DistressSignal"], dict(self.dt.USS_TYPES)["Distress"])
+
+    def test_fss_threat_level(self):
+        """Review 1 #1: FSSSignalDiscovered writes ThreatLevel (USSThreat is the
+        old USSDrop's field, kept as a fallback) - the threat before the drop."""
+        arrive = {"event": "FSDJump", "timestamp": "2026-12-11T10:00:00Z", "SystemAddress": 66}
+        real = {"timestamp": "2026-12-11T10:00:01Z", "event": "FSSSignalDiscovered", "SystemAddress": 66,
+                "SignalName": "$USS_DegradedEmissions;", "SignalName_Localised": "Unidentified signal source",
+                "SignalType": "USS", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded emissions",
+                "SpawningState": "$FactionState_None;", "SpawningState_Localised": "None",
+                "SpawningFaction": "$faction_none;", "SpawningFaction_Localised": "None",
+                "ThreatLevel": 3, "TimeRemaining": 1200.0}
+        self.assertEqual(self.dt.signal_threat([arrive, real], 66, "Unidentified signal source", 0,
+                                               "$USS_DegradedEmissions;"), 3)
+        old = {k: v for k, v in real.items() if k != "ThreatLevel"}
+        self.assertEqual(self.dt.signal_threat([arrive, dict(old, USSThreat=1)], 66, "Unidentified signal source", 0,
+                                               "$USS_DegradedEmissions;"), 1, "USSThreat as a fallback")
 
     def test_body_is_the_parent(self):
         """T2 (live flight 11.12.): Status.json's Body of a site, beacon, RES,
