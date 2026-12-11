@@ -148,6 +148,15 @@ def legal_extra(st: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in st.items() if k != "LegalState" and _LEGAL_KEY.search(k)}
 
 
+# 5.4.0: game 4.5's bounties and fines of a scanned ship, by scope (ShipTargeted
+# stage 3) - kept beside the older Bounty, which 4.5 may no longer write
+SHIP_TARGET_45 = (("global_bounty", "GlobalBounty"), ("global_fine", "GlobalFine"),
+                  ("unconfirmed_faction_bounty", "LocalUnconfirmedFactionBounty"),
+                  ("unconfirmed_faction_fine", "LocalUnconfirmedFactionFine"),
+                  ("unconfirmed_power_bounty", "LocalUnconfirmedPowerBounty"),
+                  ("unconfirmed_power_fine", "LocalUnconfirmedPowerFine"))
+
+
 def empty_state() -> Dict[str, Any]:
     """The live state before the first journal line: no commander, ship,
     system, target ..."""
@@ -679,6 +688,9 @@ class LiveTracker:
         for key, src in (("shield", "ShieldHealth"), ("hull", "HullHealth")):
             if e.get(src) is not None:
                 out[key] = float(e.get(src)) / 100.0       # journal: 0..100
+        for key, src in SHIP_TARGET_45:                    # game 4.5: by scope, stage 3
+            if isinstance(e.get(src), (int, float)) and not isinstance(e.get(src), bool):
+                out[key] = e.get(src)
         if e.get("Subsystem"):
             out["subsystem"] = e.get("Subsystem_Localised") or e.get("Subsystem")
             out["subsystem_health"] = (float(e["SubsystemHealth"]) / 100.0
@@ -762,6 +774,8 @@ class LiveTracker:
                                  "event": "Status", "ts": ts,
                                  "lat": new["lat"], "lon": new["lon"], "alt": new["alt"]}
             dest_changed = (prev.get("destination") != new["destination"])
+            # 5.4.0: when the destination was picked (Status.json has no own time for it)
+            new["dest_ts"] = (ts if new["destination"] else None) if dest_changed else prev.get("dest_ts")
         fx = self.state.get("last_fix") or {}
         self._emit("status", {"ts": ts, "gui_focus": new["gui_focus"], "flags": new["flags"],
                               "fuel": dict(self.state["fuel"]),

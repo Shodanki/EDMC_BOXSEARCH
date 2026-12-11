@@ -297,8 +297,200 @@ class TestLampsPage(unittest.TestCase):
                             {"debrief": {"session": {"closed": True, "last": 99}}}, True)
         lv = {p["id"]: p["level"] for p in pages}
         self.assertEqual(lv["nn"], 3)
-        self.assertEqual((lv["lamps"], pages[-1]["causes"]), (0, []))
+        self.assertEqual((lv["lamps"], pages[6]["causes"]), (0, []))
+        self.assertEqual((lv["target"], pages[7]["causes"]), (0, []), "nothing calls TARGET up")
         self.assertEqual(max(pages, key=lambda p: p["level"])["id"], "nn", "the recommended page stays EMERGENCY")
+
+
+T0 = "2026-11-01T10:00:00Z"
+TARGET_EVS = [
+    {"event": "Location", "timestamp": T0, "StarSystem": "Alpha", "SystemAddress": 11},
+    {"event": "FSSSignalDiscovered", "timestamp": "2026-11-01T10:01:00Z", "SystemAddress": 11,
+     "SignalName": "$USS;", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded Emissions", "USSThreat": 9},
+    {"event": "Docked", "timestamp": "2026-11-01T10:05:00Z", "StarSystem": "Alpha", "SystemAddress": 11,
+     "MarketID": 101, "StationName": "Ray Port", "StationType": "Coriolis", "DistFromStarLS": 500.0},
+    {"event": "Docked", "timestamp": "2026-11-03T08:00:00Z", "StarSystem": "Alpha", "SystemAddress": 11,
+     "MarketID": 101, "StationName": "Ray Port", "StationType": "Coriolis",
+     "StationFaction": {"Name": "Alpha Inc", "FactionState": "Boom"},
+     "StationGovernment": "$government_Corporate;", "StationGovernment_Localised": "Corporate",
+     "StationEconomy": "$economy_HighTech;", "StationEconomy_Localised": "High Tech",
+     "StationServices": ["dock", "refuel", "repair", "rearm", "commodities", "techBroker", "facilitator", "blackmarket"],
+     "LandingPads": {"Small": 4, "Medium": 6, "Large": 2}, "DistFromStarLS": 512.3, "StationState": "UnderRepairs"},
+    {"event": "Docked", "timestamp": "2026-11-02T09:00:00Z", "StarSystem": "Alpha", "SystemAddress": 11,
+     "MarketID": 909, "StationName": "K7Q-1XZ", "StationType": "FleetCarrier"},
+    {"event": "ApproachSettlement", "timestamp": "2026-11-04T12:00:00Z", "Name": "Hollow Ridge", "MarketID": 303,
+     "SystemAddress": 11, "BodyID": 4, "BodyName": "Alpha 4", "StationFaction": {"Name": "Ridge Co"},
+     "StationGovernment_Localised": "Democracy", "StationEconomy_Localised": "Industrial",
+     "StationServices": ["dock", "refuel"], "Latitude": 1.0, "Longitude": 2.0},
+    {"event": "FSDJump", "timestamp": "2026-11-05T10:00:00Z", "StarSystem": "Beta", "SystemAddress": 22},
+    {"event": "DockingGranted", "timestamp": "2026-11-05T10:10:00Z", "MarketID": 909, "StationName": "K7Q-1XZ",
+     "StationType": "FleetCarrier", "LandingPad": 7},
+    {"event": "FSSSignalDiscovered", "timestamp": "2026-11-05T10:11:00Z", "SystemAddress": 22,
+     "SignalName": "$USS;", "USSType": "$USS_Type_Salvage;", "USSType_Localised": "Degraded Emissions", "USSThreat": 2},
+    {"event": "SupercruiseDestinationDrop", "timestamp": "2026-11-05T10:12:00Z", "Type": "$USS_Type_Salvage;",
+     "Type_Localised": "Degraded Emissions", "Threat": 3},
+]
+
+
+class FakeTargetDb:
+    """The few database reads of the TARGET page."""
+
+    def system_by_id64(self, id64):
+        return {"name": "Gamma", "id64": 33, "visited": 1, "visited_ts": "2026-10-01T00:00:00Z", "body_count": 12} \
+            if id64 == 33 else None
+
+    def system_by_name(self, name):
+        return None
+
+    def system_for(self, row, fid):
+        return row
+
+    def bodies_for(self, id64, fid):
+        return [{"kind": "Star", "scanned": 1, "was_discovered": 0}, {"kind": "Planet", "scanned": 1, "was_discovered": 1},
+                {"kind": "Ring", "scanned": 1, "was_discovered": 0}, {"kind": "Planet", "scanned": 0}] if id64 == 33 else []
+
+    def body(self, id64, body_id):
+        return {"name": "Beta 3", "arrival_ls": 40.0} if (id64, body_id) == (22, 3) else None
+
+
+class FakeTargetApp:
+    """The App's archive, database and cache, as the TARGET page uses them."""
+
+    def __init__(self, evs):
+        import types
+        self.db = FakeTargetDb()
+        self.archive = types.SimpleNamespace(events=lambda: evs)
+
+    def cached(self, key, sig, build):
+        return build()
+
+    def fid(self):
+        return None
+
+
+def _target_app(evs=TARGET_EVS):
+    return FakeTargetApp(evs)
+
+
+class TestTargetPage(unittest.TestCase):
+    """5.4.0: TARGET - the jump target, the locked ship, the station or
+    destination from the own docking history; newest first."""
+
+    def setUp(self):
+        from fis import displaytarget
+        self.dt = displaytarget
+        self.idx = displaytarget.station_index(TARGET_EVS)
+
+    def station(self, sys_, dest=None, pad=None):
+        live = {"system": {"id64": sys_}, "status": {"destination": dest}, "pad": pad}
+        return self.dt.station_block(self.idx, TARGET_EVS, live, FakeTargetDb())
+
+    def test_pilot_kind(self):
+        k = self.dt.pilot_kind
+        self.assertEqual([k("$cmdr_decorate:#name=Jameson;"), k("$npc_name_decorate:#name=Ray;"), k("Ray"), k(None)],
+                         ["cmdr", "npc", None, None])
+
+    def test_ship(self):
+        self.assertIsNone(self.dt.ship_block(None), "no lock: no block")
+        sh = self.dt.ship_block({"ship": "Python", "pilot": "CMDR Jameson", "pilot_key": "$cmdr_decorate:#name=Jameson;",
+                                 "stage": 3, "legal": "Wanted", "global_bounty": 5000, "global_fine": 0,
+                                 "unconfirmed_faction_bounty": 0, "unconfirmed_power_fine": 300, "ts": 5.0})
+        self.assertEqual((sh["ship"], sh["kind"], sh["legal"]), ("Python", "cmdr", "Wanted"))
+        self.assertEqual(sh["fines"], [{"key": "global_bounty", "value": 5000},
+                                       {"key": "unconfirmed_power_fine", "value": 300}], "the zero ones left out")
+        self.assertEqual(self.dt.ship_block({"ship": "Cobra", "pilot_key": "$npc_name_decorate:#name=Ray;"})["kind"],
+                         "npc")
+        self.assertEqual([k for k, _ in self.dt.FINES],
+                         ["global_bounty", "global_fine", "unconfirmed_faction_bounty", "unconfirmed_faction_fine",
+                          "unconfirmed_power_bounty", "unconfirmed_power_fine"])
+
+    def test_station_by_name_in_its_system(self):
+        from fis.live import parse_ts
+        st = self.station(11, {"system": 11, "body": 9, "name": "Ray Port"})
+        self.assertEqual((st["kind"], st["known"], st["name"], st["type"], st["market_id"]),
+                         ("station", True, "Ray Port", "Coriolis", 101))
+        self.assertEqual((st["faction"], st["faction_state"], st["government"], st["economy"]),
+                         ("Alpha Inc", "Boom", "Corporate", "High Tech"))
+        self.assertEqual(st["services"], ["refuel", "repair", "rearm", "commodities", "blackmarket", "techbroker"])
+        self.assertEqual((st["pads"], st["dist_ls"], st["state"]), ({"S": 4, "M": 6, "L": 2}, 512.3, "UnderRepairs"))
+        self.assertEqual(st["last_docked"], parse_ts("2026-11-03T08:00:00Z"), "the newest Docked")
+        other = self.station(22, {"system": 22, "body": 9, "name": "Ray Port"})
+        self.assertEqual((other["kind"], other["known"], other["name"]), ("place", False, "Ray Port"),
+                         "the same name in another system is another station: never docked there")
+
+    def test_station_by_market_id(self):
+        """A carrier moves: its MarketID (DockingGranted here) finds the Docked of elsewhere."""
+        from fis.live import parse_ts
+        pad = {"pad": 7, "station": "K7Q-1XZ", "type": "FleetCarrier", "ts": 9.0, "where": None}
+        st = self.station(22, {"system": 22, "body": 30, "name": "K7Q-1XZ"}, pad)
+        self.assertEqual((st["known"], st["type"], st["market_id"]), (True, "FleetCarrier", 909))
+        self.assertEqual(st["last_docked"], parse_ts("2026-11-02T09:00:00Z"))
+        self.assertEqual(st["pad"]["pad"], 7)
+        self.assertEqual(self.station(22, None, pad)["name"], "K7Q-1XZ", "the pad alone names the station")
+
+    def test_settlement_signal_body_system(self):
+        st = self.station(11, {"system": 11, "body": 4, "name": "Hollow Ridge"})
+        self.assertEqual((st["kind"], st["known"], st["body"], st["faction"], st["last_docked"]),
+                         ("settlement", True, "Alpha 4", "Ridge Co", None), "ApproachSettlement: known, not docked")
+        sig = self.station(22, {"system": 22, "body": 40, "name": "Degraded Emissions"})
+        self.assertEqual((sig["kind"], sig["threat"]), ("signal", 3), "the highest threat since the arrival")
+        body = self.station(22, {"system": 22, "body": 3, "name": "Beta 3"})
+        self.assertEqual((body["kind"], body["dist_ls"]), ("body", 40.0))
+        self.assertIsNone(self.station(22, {"system": 33, "body": 0, "name": "Gamma"}), "a system: the jump block")
+        self.assertIsNone(self.station(22), "nothing selected")
+
+    def test_events_kept(self):
+        from fis import fleet
+        self.assertIn("ApproachSettlement", fleet.EVENTS, "settlements known later too")
+        self.assertIn("SupercruiseDestinationDrop", fleet.EVENTS, "the threat of a signal source")
+
+    def test_page_newest_first(self):
+        live = {"system": {"id64": 22, "pos": [0, 0, 0], "name": "Beta"},
+                "target": {"name": "Gamma", "id64": 33, "ts": 100.0},
+                "navroute": [{"name": "Beta", "pos": [0, 0, 0]}, {"name": "Gamma", "id64": 33, "pos": [3, 4, 0]}],
+                "ship_target": {"ship": "Python", "pilot_key": "$npc_name_decorate:#name=Ray;", "pilot": "Ray",
+                                "stage": 2, "shield": 0.8, "hull": 0.55, "ts": 300.0},
+                "status": {"destination": {"system": 22, "body": 30, "name": "K7Q-1XZ"}, "dest_ts": 200.0}}
+        jump = {"name": "Gamma", "ly": None, "star_class": "M", "scoop": True, "remaining": 1, "source": "target"}
+        p = self.dt.page_target(_target_app(), live, jump)
+        self.assertEqual((p["id"], p["level"], p["order"]), ("target", 0, ["ship", "station", "jump"]))
+        j = p["jump"]
+        self.assertEqual((j["name"], j["ly"], j["star_class"], j["scoop"], j["remaining"]), ("Gamma", 5.0, "M", True, 1),
+                         "the distance from the route's StarPos")
+        self.assertEqual((j["visited"], j["bodies"], j["body_count"], j["first"]), (True, 3, 12, 1))
+        self.assertIsNotNone(j["visited_ts"])
+        self.assertEqual(p["station"]["market_id"], 909)
+        empty = self.dt.page_target(_target_app([]), {}, {})
+        self.assertEqual((empty["jump"], empty["ship"], empty["station"], empty["order"]), (None, None, None, []))
+
+    def test_lines(self):
+        live = {"system": {"id64": 22}, "ship_target": {"ship": "Python", "pilot": "CMDR Jameson", "stage": 3,
+                                                        "pilot_key": "$cmdr_decorate:#name=Jameson;", "legal": "Wanted",
+                                                        "global_bounty": 5000, "ts": 3.0},
+                "status": {"destination": {"system": 22, "body": 9, "name": "Ray Port"}, "dest_ts": 2.0}}
+        p = self.dt.page_target(_target_app(), live, {})
+        got = [(ln["state"], ln["text"]) for ln in flowdisplay.lines(None, p)]
+        self.assertTrue(got[0][1].startswith("SHIP · Python · CMDR Jameson (CMDR)"), got)
+        self.assertEqual(got[0][0], "warn", "Wanted: the caution mark")
+        self.assertIn(("open", "global bounty 5,000 Cr"), got, "no alarm for a bounty")
+        self.assertIn(("na", "Details after the first docking."), got)
+        self.assertTrue(any(x[1].startswith("DESTINATION · Ray Port") for x in got), got)
+        none = self.dt.page_target(_target_app([]), {}, {})
+        self.assertEqual([(ln["state"], ln["text"]) for ln in flowdisplay.lines(None, none)],
+                         [("na", "Nothing selected.")])
+        self.assertEqual(flowdisplay.TITLES["target"], ("TARGET", "ZIEL"))
+
+    def test_js_words_match(self):
+        """display.js words every service and fine the server sends."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                               "web", "js", "views", "display.js"), encoding="utf-8") as fh:
+            js = fh.read()
+
+        def keys(name):
+            i = js.index("const %s = {" % name)
+            return re.findall(r'(\w+): N_\(', js[i:js.index("};", i)])
+        self.assertEqual(keys("SERVICE"), [k for k, _ in self.dt.SERVICES])
+        self.assertEqual(keys("FINE"), [k for k, _ in self.dt.FINES])
 
 
 class TestTemplates(unittest.TestCase):
@@ -353,7 +545,8 @@ class TestDisplayApi(unittest.TestCase):
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
-        self.assertEqual([p["id"] for p in d["pages"]], ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps"])
+        self.assertEqual([p["id"] for p in d["pages"]],
+                         ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target"])
         for p in d["pages"]:
             self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
         self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
@@ -368,6 +561,11 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual((lamps["level"], lamps["causes"]), (0, []), "5.4.0: LAMPS never calls itself up")
         self.assertEqual(len(lamps["lamps"]), 24)
         self.assertEqual(lamps["title"], {"en": "LAMPS", "de": "LAMPEN"})
+        tgt = d["pages"][7]
+        self.assertEqual((tgt["level"], tgt["causes"], tgt["title"]), (0, [], {"en": "TARGET", "de": "ZIEL"}))
+        self.assertEqual(tgt["jump"]["name"], fx.NEXT, "the FSDTarget is the jump target")
+        self.assertIn("jump", tgt["order"])
+        self.assertTrue(set(tgt["order"]) <= {"jump", "ship", "station"})
 
     def test_schema_v1(self):
         """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
@@ -402,7 +600,7 @@ class TestDisplayApi(unittest.TestCase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
                   encoding="utf-8") as fh:
             doc = fh.read()
-        for word in ["`%s`" % k for k in sorted(d) + ["causes", "lines", "title", "level", "lamps", "probable"]] + ['"v": 1']:
+        for word in ["`%s`" % k for k in sorted(d) + ["causes", "lines", "title", "level", "lamps", "probable", "target", "station", "order"]] + ['"v": 1']:
             self.assertIn(word, doc, "the schema in FIS/README.md names %s" % word)
 
     def test_tabs_unchanged(self):
@@ -467,6 +665,9 @@ FLOWS = [
                                                  ["tick", {"tasks": [["arrive:4", 1]]}, 60]]},
     {"ring": ["lamps", "tasks"], "ops": [["tick", {"nn": [["hull", 3]]}, 1], ["tick", {}, 2],
                                          ["tick", {"tasks": [["arrive:5", 1]]}, 30]]},
+    # TARGET: the same - fixed it stays, a main display still goes to EMERGENCY
+    {"ring": ["target"], "role": "fixed", "ops": [["tick", {"nn": [["hull", 3]]}, 1]]},
+    {"ring": ["target", "lamps"], "ops": [["tick", {"nn": [["hull", 3]]}, 1], ["tick", {}, 2]]},
 ]
 
 
@@ -538,6 +739,8 @@ class TestDisplayerParity(unittest.TestCase):
         self.assertEqual([x["page"] for x in run_py(FLOWS[7])], ["lamps", "lamps"], "a fixed LAMPS display stays")
         self.assertEqual([x["page"] for x in run_py(FLOWS[8])], ["nn", "lamps", "tasks"],
                          "LAMPS on a main display: EMERGENCY on a warning, then back")
+        self.assertEqual([x["page"] for x in run_py(FLOWS[9])], ["target"], "a fixed TARGET display stays")
+        self.assertEqual([x["page"] for x in run_py(FLOWS[10])], ["nn", "target"])
 
 
 COCKPIT_RUN = r"""
@@ -583,19 +786,23 @@ class TestCockpitDisplay(unittest.TestCase):
         self.assertEqual(got["qx"], got["q0"])
         self.assertEqual(got["presets"][:7], OLD_PRESETS, "the presets of 5.3 stay as they were")
         self.assertIn(["lamps", "S", "lamps only (small screen)", "fixed"], got["presets"], "5.4.0: LAMPS, own link")
-        self.assertEqual(got["n"], 8)
+        self.assertIn(["target", "M", "target only (tablet)", "fixed"], got["presets"], "5.4.0: TARGET, own link")
+        self.assertEqual(got["n"], 9)
 
 
 # the cockpit display's own logic (display.js), without the page around it
 DISPLAY_RUN = r"""
 import fs from "node:fs";
 let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
-src = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const LAMP = {};" + String.fromCharCode(10) + src;
+src = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const LAMP = {}; const LEGAL_BAD = new Set();"
+  + " const PAD_DEPTH = {}; const PAD_DECK = {}; const locale = () => 'en-GB';" + String.fromCharCode(10) + src;
 const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 const lamps = [{ key: "overheat", level: "warning", on: true }, { key: "heat", level: "caution", on: false },
   { key: "gear", level: "advisory", on: true }, { key: "hull", level: "caution", on: false }];
 const out = {
-  ids: m.PAGE_IDS, url: m.pagesFromUrl("?pages=lamps&role=fixed&size=S"),
+  ids: m.PAGE_IDS, url: m.pagesFromUrl("?pages=lamps&role=fixed&size=S"), turl: m.pagesFromUrl("?pages=target"),
+  torder: m.targetOrder({ order: ["ship", "station", "jump", "junk"], ship: {}, station: null, jump: {} }),
+  tnone: m.targetOrder({}),
   prof: m.profileFrom("?pages=lamps&role=fixed&size=S", null),
   rows: m.lampRows(lamps).map(([lv, label, ps]) => [lv, label, ps.map((p) => p.key)]),
   empty: m.lampRows(null).map(([lv, label, ps]) => [lv, label, ps.length]),
@@ -617,6 +824,10 @@ class TestDisplayView(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
         self.assertIn("lamps", got["ids"])
+        self.assertIn("target", got["ids"])
+        self.assertEqual(got["turl"], ["target"])
+        self.assertEqual(got["torder"], ["ship", "jump"], "the server's order, only the blocks present")
+        self.assertEqual(got["tnone"], [])
         self.assertEqual(got["url"], ["lamps"])
         self.assertEqual((got["prof"]["pages"], got["prof"]["role"]), (["lamps"], "fixed"))
         self.assertEqual(got["rows"], [["warning", "ALARM", ["overheat"]], ["caution", "WARNING", ["heat", "hull"]],

@@ -18,15 +18,16 @@ from __future__ import annotations
 import time
 from typing import Any, Dict, List, Optional
 
-from . import flowfacts
+from . import displaytarget, flowfacts
 
 SCHEMA = 1
-PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps")    # T7, E3, E6, E1/E8, 5.4.0
+PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target")    # T7, E3, E6, E1/E8, 5.4.0
 SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
-          "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL"), "lamps": ("LAMPS", "LAMPEN")}
+          "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL"), "lamps": ("LAMPS", "LAMPEN"),
+          "target": ("TARGET", "ZIEL")}
 STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
 # 5.4.0 LAMPS: every WARNING and CAUTION lamp of the SHIP annunciator, and of
 # the ADVISORY ones only these, which count in flight (user 11.12.2026)
@@ -330,10 +331,11 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     out["system"] = res.get("system")
     out["tasks"] = res
     deb = page_debrief(app, settings, now)
-    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
+    jp = page_jump(facts, live, res)
+    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, jp, page_fuel(ship),
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []},
-                    page_lamps(_ship_lamps(app, live, ship, now))]
+                    page_lamps(_ship_lamps(app, live, ship, now)), displaytarget.page_target(app, live, jp["jump"])]
     _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
@@ -438,8 +440,12 @@ def _lines_lamps(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out or [_ln("done", "All clear.")]
 
 
+def _lines_target(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [_ln(state, text) for state, text in displaytarget.lines(page)]
+
+
 _LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
-          "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps}
+          "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps, "target": _lines_target}
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],

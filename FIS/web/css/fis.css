@@ -1986,6 +1986,17 @@ body.solo .disp-view { min-height: 100vh; }
 .disp-lamp-note { margin-top: auto; font-size: .9em; }
 .disp-S .disp-lamp-row { grid-template-columns: 5.6em 1fr; }
 .disp-S .disp-lamp { min-height: 2.4em; padding: .3em .15em; }
+/* TARGET (5.4.0): one block per selection, the newest on top; neutral colours, no motion */
+.disp-target { flex: 1; display: flex; flex-direction: column; gap: .7em; }
+.disp-tgt { display: flex; flex-direction: column; gap: .3em; border-left: 3px solid var(--line-dim); padding-left: .6em; }
+.disp-tgt:first-child { border-left-color: var(--cyan); }
+.disp-tgt-k { color: var(--cyan); letter-spacing: .12em; font-size: .8em; }
+.disp-tgt-name { font-size: 1.6em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-tgt-tag { border: 1px solid var(--line-dim); padding: 0 .4em; font-size: .85em; letter-spacing: .08em; }
+.disp-tgt-pad { font-size: 1.3em; color: var(--cyan); }
+.disp-tgt-bar { display: grid; grid-template-columns: 4.5em 1fr 3.5em; gap: .5em; align-items: center; }
+.disp-tgt-bar .bar { height: .7em; }
+.disp-S .disp-tgt-name { font-size: 1.3em; }
 
 /* ENGINEERS (5.4, experimental) */
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;

@@ -99,7 +99,9 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # 5.4: what the time on the way served (fis/statement.py: trade, mining, missions, combat)
           "MissionFailed", "MissionAbandoned", "PVPKill", "Interdiction", "EjectCargo",
           # CMDR STATUS (5.3.0): your crimes, beside the fines and bounties paid
-          "CommitCrime")
+          "CommitCrime",
+          # 5.4.0 TARGET page: settlements known after the approach, a signal source's threat
+          "ApproachSettlement", "SupercruiseDestinationDrop")
 _NEEDLES = tuple(('"event":"%s"' % e).encode() for e in EVENTS)
 
 # CMDR STATUS (5.3.0): game 4.5 reworked crime and may start to log more of

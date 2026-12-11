@@ -524,7 +524,7 @@ function lostData() {
 // ------------------------------------------------------------ target (E5)
 // What is selected in the game right now: destination (Status.json), FSD
 // target (galaxy map) and the locked ship as far as it is scanned.
-const LEGAL_BAD = new Set(["Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid"]);
+export const LEGAL_BAD = new Set(["Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid"]);
 // B3: the landing pad granted, large, and where it lies - in a starport as
 // a clock face seen from the mail slot (green lights on the right), on a
 // carrier as the deck from above. Layouts: the plugin's landingpad folder
@@ -571,8 +571,8 @@ function padDeck(W) {
   return svg;
 }
 
-const PAD_DEPTH = { front: N_("front"), middle: N_("middle"), back: N_("back") };
-const PAD_DECK = { fleet: N_("Fleet carrier deck"), squadron: N_("Squadron carrier deck"), colonisation: N_("Colonisation ship deck") };
+export const PAD_DEPTH = { front: N_("front"), middle: N_("middle"), back: N_("back") };
+export const PAD_DECK = { fleet: N_("Fleet carrier deck"), squadron: N_("Squadron carrier deck"), colonisation: N_("Colonisation ship deck") };
 function padFrame() {
   const P = data && data.pad;
   if (!P) return null;

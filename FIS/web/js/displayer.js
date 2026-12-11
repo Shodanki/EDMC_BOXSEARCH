@@ -14,8 +14,8 @@
 // 3. switching away acknowledges (CLR) until the level rises; a chip stays
 // 4. an advisory (1) only after IDLE_S untouched and with `auto` on
 
-// 5.4.0: + lamps - switched to by the commander only, never raised (systasks.DISPLAY_PAGES)
-export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps"];
+// 5.4.0: + lamps, target - switched to by the commander only, never raised (systasks.DISPLAY_PAGES)
+export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target"];
 export const IDLE_S = 10;
 
 export class Displayer {

@@ -495,7 +495,7 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -504,7 +504,8 @@ it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
 `lines` - the page as plain English text, `[{"state", "mark", "text"}]`
 with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
 device that only shows text needs nothing else. The page's own data follows
-under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`); its
+under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`, and
+`jump`, `ship`, `station`, `order` on `target`); its
 texts are templates (`{"t", "a"}`) the FIS translates.
 
 Since 5.4.0 there are more pages. They are added, nothing else changes, so
@@ -519,6 +520,21 @@ the commander switches to them.
   the FIS only infers (life support). `live` is false until the game has
   written Status.json; then all lamps are dark. The `lines` list only the lit
   lamps, or "All clear.".
+- `target` (TARGET): what is selected, in up to three blocks, each `null`
+  when there is nothing. `order` lists the blocks that are there, the newest
+  selection first.
+  - `jump`: the jump target, with `name`, `ly`, `star_class`, `scoop` and
+    `remaining`. It also has what the commander knows of the system:
+    `visited`, `visited_ts`, `bodies`, `body_count` and `first` (bodies the
+    commander discovered).
+  - `ship`: the locked ship as far as it is scanned (`stage` 0-3). `kind` is
+    `cmdr` or `npc`. Shield, hull and subsystem health are 0-1. `fines` holds
+    the game 4.5 bounties and fines that are not zero, as `[{"key", "value"}]`.
+  - `station`: Status.json's destination. Its details come from the
+    commander's own docking history only. `known` tells whether there is any.
+    `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or
+    `place` (never docked there). `last_docked` is a unix time. `pad` is the
+    landing pad granted, as the SHIP view has it.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

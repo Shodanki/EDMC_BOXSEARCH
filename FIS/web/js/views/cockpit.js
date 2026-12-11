@@ -34,7 +34,7 @@ export const DISPLAY_PRESETS = [["tasks,jump,fuel,flightplan,debrief", "M", N_("
   ["fuel", "S", N_("fuel only"), "fixed"], ["flightplan", "S", N_("flight plan of the sphere only"), "fixed"],
   ["debrief", "M", N_("debrief: the last systems and the session"), "fixed"],
   // 5.4.0: a page of its own on a screen of its own - fixed, never taken over
-  ["lamps", "S", N_("lamps only (small screen)"), "fixed"]];
+  ["lamps", "S", N_("lamps only (small screen)"), "fixed"], ["target", "M", N_("target only (tablet)"), "fixed"]];
 
 /** The display view's own parameters of preset `i` (pages, role, size). */
 export function presetQuery(i) {

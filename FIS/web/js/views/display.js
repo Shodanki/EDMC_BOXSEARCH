@@ -11,9 +11,10 @@
 //
 // Pages: tasks (the checklist of this system), jump (the next system), fuel,
 // flightplan (the sphere), debrief (the last systems and the session), nn
-// (the open emergency lists); since 5.4.0 lamps (the SHIP annunciator), a
-// page only the commander switches to - nothing calls it up. Large type, the
-// page fills the screen; no blinking, no sound, no animation over 150 ms.
+// (the open emergency lists); since 5.4.0 lamps (the SHIP annunciator) and
+// target (jump target, locked ship, station), pages only the commander
+// switches to - nothing calls them up. Large type, the page fills the
+// screen; no blinking, no sound, no animation over 150 ms.
 //
 // E8: each display has a ring of pages, switched by the buttons at the edge
 // (OSB), by swiping or by the arrow keys; a page of a higher level calls
@@ -24,9 +25,9 @@
 
 import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
-import { t, N_ } from "../i18n.js";
+import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
-import { LAMP } from "./ship.js";
+import { LAMP, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
@@ -64,7 +65,7 @@ export const TEMPLATES = [
 ];
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
-  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS") };
+  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET") };
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -287,6 +288,7 @@ function body(id, page) {
   if (id === "debrief") return debriefPage(page.debrief || {});
   if (id === "nn") return nnPage(page.nn || []);
   if (id === "lamps") return lampsPage(page);
+  if (id === "target") return targetPage(page);
   return el("div");
 }
 
@@ -460,4 +462,102 @@ function lampsPage(page) {
       el("div", { class: "disp-lamps" }, row.map((p) => el("div", { class: "disp-lamp " + lv + (p.on ? " on" : ""),
         text: t(LAMP[p.key] || p.key) + (p.probable ? "?" : "") }))))),
     note ? el("div", { class: "disp-lamp-note c-dim", text: note }) : null);
+}
+
+// TARGET (5.4.0): the jump target, the locked ship, the station or destination -
+// each only when there, the newest selection on top (the server's order).
+// Neutral: no alarm colour; a Wanted or Enemy ship gets the caution colour.
+// the services in plain words (displaytarget.SERVICES, its order)
+const SERVICE = { refuel: N_("Refuel"), repair: N_("Repair"), rearm: N_("Rearm"), outfitting: N_("Outfitting"),
+  shipyard: N_("Shipyard"), commodities: N_("Market"), blackmarket: N_("Black market"),
+  exploration: N_("Universal Cartographics"), vistagenomics: N_("Vista Genomics"), searchrescue: N_("Search and rescue"),
+  materialtrader: N_("Material trader"), techbroker: N_("Technology broker"), engineer: N_("Engineer"),
+  pioneersupplies: N_("Pioneer Supplies"), missions: N_("Missions") };
+// game 4.5: a scanned ship's bounties and fines by scope (displaytarget.FINES)
+const FINE = { global_bounty: N_("global bounty"), global_fine: N_("global fine"),
+  unconfirmed_faction_bounty: N_("unconfirmed bounty (faction)"), unconfirmed_faction_fine: N_("unconfirmed fine (faction)"),
+  unconfirmed_power_bounty: N_("unconfirmed bounty (power)"), unconfirmed_power_fine: N_("unconfirmed fine (power)") };
+const PILOT = { cmdr: N_("CMDR"), npc: N_("NPC") };
+const STATION_STATE = { UnderRepairs: N_("under repairs"), Damaged: N_("damaged"), Construction: N_("under construction"),
+  UnderAttack: N_("under attack") };
+const has = (v) => v !== null && v !== undefined;
+const day = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(locale()) : "–");
+
+/** The blocks to show, in the server's order (newest first), only those present. */
+export function targetOrder(page) {
+  const order = page && Array.isArray(page.order) ? page.order : [];
+  return order.filter((k) => ["jump", "ship", "station"].includes(k) && page[k]);
+}
+
+function targetPage(page) {
+  const blocks = { jump: tgtJump, ship: tgtShip, station: tgtStation };
+  const order = targetOrder(page);
+  if (!order.length) return el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
+  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])));
+}
+
+function tgtBlock(title, kids) {
+  return el("div", { class: "disp-tgt" }, el("div", { class: "disp-tgt-k", text: title }), kids);
+}
+
+function tgtJump(j) {
+  return tgtBlock(t("JUMP TARGET"), [el("div", { class: "disp-tgt-name", text: j.name }),
+    el("div", { class: "disp-kv" },
+      el("span", { text: has(j.ly) ? fmt(j.ly, 1) + " ly" : "– ly" }),
+      el("span", { text: j.star_class ? t("star {c}", { c: j.star_class }) : t("star unknown") }),
+      j.star_class ? el("span", { class: j.scoop ? "c-green" : "c-amber", text: j.scoop ? t("scoopable") : t("not scoopable") }) : null,
+      j.remaining ? el("span", { class: "c-dim", text: j.remaining === 1 ? t("1 jump on the route") : t("{n} jumps on the route", { n: j.remaining }) }) : null),
+    has(j.visited) ? el("div", { class: "disp-kv c-dim" },
+      el("span", { text: j.visited ? t("visited {d}", { d: day(j.visited_ts) }) : t("not visited yet") }),
+      el("span", { text: t("{n} bodies known", { n: j.bodies || 0 }) + (j.body_count ? " / " + j.body_count : "") }),
+      j.first ? el("span", { class: "c-green", text: t("{n} discovered by you", { n: j.first }) }) : null) : null]);
+}
+
+function tgtBar(label, v) {
+  if (!has(v)) return null;
+  const p = Math.max(0, Math.min(100, Math.round(v * 100)));
+  return el("div", { class: "disp-tgt-bar" }, el("span", { class: "c-dim", text: label }),
+    el("div", { class: "bar" }, el("i", { style: { width: p + "%" } })), el("span", { class: "num", text: p + " %" }));
+}
+
+function tgtShip(sh) {
+  const money = (sh.bounty ? [[t("bounty"), sh.bounty]] : []).concat((sh.fines || []).map((f) => [t(FINE[f.key] || f.key), f.value]));
+  return tgtBlock(t("SHIP"), [el("div", { class: "disp-tgt-name", text: sh.ship }),
+    el("div", { class: "disp-kv" },
+      sh.pilot ? el("span", { text: sh.pilot }) : null,
+      sh.kind ? el("span", { class: "disp-tgt-tag", text: t(PILOT[sh.kind]) }) : null,
+      sh.rank ? el("span", { class: "c-dim", text: sh.rank }) : null,
+      sh.legal ? el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-amber" : "", text: sh.legal }) : null),
+    el("div", { class: "disp-kv c-dim" }, [sh.faction, sh.power, sh.squadron ? t("squadron {s}", { s: sh.squadron }) : null]
+      .filter(Boolean).map((x) => el("span", { text: x }))),
+    money.length ? el("div", { class: "disp-kv" }, money.map(([k, v]) => el("span", { text: k + " " + fmt(v, 0) + " Cr" }))) : null,
+    tgtBar(t("Shield"), sh.shield), tgtBar(t("Hull"), sh.hull),
+    sh.subsystem ? el("div", { class: "c-dim", text: sh.subsystem + (has(sh.subsystem_health) ? " " + Math.round(sh.subsystem_health * 100) + " %" : "") }) : null,
+    el("div", { class: "c-dim small", text: t("scan {n}/3", { n: sh.stage ?? 0 }) })]);
+}
+
+function padWords(pad) {
+  const W = pad.where;
+  const where = W && W.kind === "starport" ? t("{c} o'clock, {d}", { c: W.clock, d: t(PAD_DEPTH[W.row] || W.row) })
+    : W && W.deck ? t(PAD_DECK[W.kind] || W.kind) : "";
+  return t("pad {n}", { n: pad.pad }) + (where ? " · " + where : "");
+}
+
+function tgtStation(st) {
+  const svc = (st.services || []).filter((k) => SERVICE[k]).map((k) => t(SERVICE[k]));
+  const pads = st.pads ? ["S", "M", "L"].filter((k) => has(st.pads[k])).map((k) => k + " " + st.pads[k]).join(" · ") : "";
+  return tgtBlock(st.kind === "station" || st.kind === "settlement" ? t("STATION") : t("DESTINATION"), [
+    el("div", { class: "disp-tgt-name", text: st.name || "?" }),
+    st.pad ? el("div", { class: "disp-tgt-pad", text: padWords(st.pad) }) : null,
+    el("div", { class: "disp-kv" },
+      st.type ? el("span", { text: st.type }) : null, st.body ? el("span", { text: st.body }) : null,
+      has(st.dist_ls) ? el("span", { text: fmt(st.dist_ls, 0) + " LS" }) : null,
+      st.state ? el("span", { class: "c-amber", text: t(STATION_STATE[st.state] || st.state) }) : null,
+      has(st.threat) ? el("span", { class: st.threat > 0 ? "c-amber" : "", text: t("threat {n}", { n: st.threat }) }) : null),
+    el("div", { class: "disp-kv c-dim" }, [st.faction ? st.faction + (st.faction_state ? " (" + st.faction_state + ")" : "") : null,
+      st.government, st.economy].filter(Boolean).map((x) => el("span", { text: x }))),
+    svc.length ? el("div", { class: "c-dim", text: svc.join(" · ") }) : null,
+    pads ? el("div", { class: "c-dim", text: t("pads {p}", { p: pads }) }) : null,
+    st.last_docked ? el("div", { class: "c-dim small", text: t("last docked {d}", { d: day(st.last_docked) }) })
+      : st.kind === "place" ? el("div", { class: "c-dim small", text: t("details after the first docking") }) : null]);
 }

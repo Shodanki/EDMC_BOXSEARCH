@@ -49,6 +49,23 @@ class TestShipTargeted(unittest.TestCase):
         self.assertEqual(t["ship"], "Python")
         self.assertNotIn("pilot", t)
 
+    def test_game_45_bounty_fields(self):
+        """5.4.0: game 4.5 writes bounties and fines by scope (scan stage 3) -
+        read as keys of their own, the old ones unchanged."""
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="python", ScanStage=3,
+                        PilotName="$cmdr_decorate:#name=Jameson;", PilotName_Localised="CMDR Jameson",
+                        LegalStatus="Wanted", Bounty=900, GlobalBounty=5000, GlobalFine=0,
+                        LocalUnconfirmedFactionBounty=200, LocalUnconfirmedFactionFine=0,
+                        LocalUnconfirmedPowerBounty=0, LocalUnconfirmedPowerFine=300))
+        t = self.lt.snapshot()["ship_target"]
+        self.assertEqual((t["global_bounty"], t["global_fine"], t["unconfirmed_faction_bounty"],
+                          t["unconfirmed_faction_fine"], t["unconfirmed_power_bounty"], t["unconfirmed_power_fine"]),
+                         (5000, 0, 200, 0, 0, 300))
+        self.assertEqual((t["pilot"], t["pilot_key"], t["legal"], t["bounty"]),
+                         ("CMDR Jameson", "$cmdr_decorate:#name=Jameson;", "Wanted", 900))
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="sidewinder", ScanStage=3, GlobalBounty="x"))
+        self.assertNotIn("global_bounty", self.lt.snapshot()["ship_target"], "no number: not kept")
+
     def test_jump_and_supercruise_clear_the_lock(self):
         for clear in (ev("SupercruiseEntry", StarSystem="Sol"),
                       ev("FSDJump", StarSystem="Alpha Centauri", SystemAddress=1, StarPos=[1, 0, 0])):
@@ -56,6 +73,31 @@ class TestShipTargeted(unittest.TestCase):
             self.assertIsNotNone(self.lt.snapshot()["ship_target"])
             self.lt.feed(clear)
             self.assertIsNone(self.lt.snapshot()["ship_target"], clear["event"])
+
+
+class TestDestinationTime(unittest.TestCase):
+    """5.4.0: when the destination was picked (Status.json has no own time
+    for it) - for the TARGET page's newest-first order."""
+
+    def status(self, lt, stamp, dest):
+        st = {"timestamp": stamp, "event": "Status", "Flags": 1 << 24}
+        if dest:
+            st["Destination"] = dest
+        lt.feed_status(st)
+        return lt.snapshot()["status"]
+
+    def test_stamped_on_change_only(self):
+        from fis.live import parse_ts
+        lt = LiveTracker(".")
+        port = {"System": 5, "Body": 12, "Name": "Ray Port"}
+        self.assertEqual(self.status(lt, "2026-12-11T10:00:00Z", port)["dest_ts"], parse_ts("2026-12-11T10:00:00Z"))
+        self.assertEqual(self.status(lt, "2026-12-11T10:05:00Z", port)["dest_ts"], parse_ts("2026-12-11T10:00:00Z"),
+                         "the same destination keeps its time")
+        other = {"System": 5, "Body": 3, "Name": "Testia 3"}
+        self.assertEqual(self.status(lt, "2026-12-11T10:06:00Z", other)["dest_ts"], parse_ts("2026-12-11T10:06:00Z"))
+        st = self.status(lt, "2026-12-11T10:07:00Z", None)
+        self.assertIsNone(st["dest_ts"])
+        self.assertEqual(st["destination"], None, "the old key unchanged")
 
 
 class TestVehicle(unittest.TestCase):
