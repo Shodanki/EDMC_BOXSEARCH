@@ -228,8 +228,9 @@ def _info_lamps(panel: List[Dict[str, Any]], live: Dict[str, Any], lo: Dict[str,
 
 
 def _docking_computer(lo: Dict[str, Any]) -> bool:
-    """A docking computer (any variant: int_dockingcomputer...) fitted and on."""
-    return any(str(m.get("Item") or "").lower().startswith("int_dockingcomputer") and bool(m.get("On"))
+    """A docking computer (any variant: int_dockingcomputer...) fitted and on (no On: on,
+    as _ship_modules reads it)."""
+    return any(str(m.get("Item") or "").lower().startswith("int_dockingcomputer") and m.get("On", True)
                for m in (lo or {}).get("Modules") or [] if isinstance(m, dict))
 
 

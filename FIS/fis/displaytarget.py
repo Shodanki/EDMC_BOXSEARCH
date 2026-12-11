@@ -57,7 +57,8 @@ STATION_TYPES = (("Coriolis", "Coriolis starport"), ("Orbis", "Orbis starport"),
                  ("carrier", "carrier?"))     # T6: not a game type - a callsign in the name, no FSS signal
 # T1/T6: FSSSignalDiscovered's SignalType of a station -> its StationType (STATION_TYPES); any
 # other "Station<Type>" whose <Type> is in STATION_TYPES is that type
-SIGNAL_STATION = {"StationBernalSphere": "Ocellus", "StationONeilOrbis": "Orbis", "StationAsteroid": "AsteroidBase",
+SIGNAL_STATION = {"StationBernalSphere": "Ocellus", "StationONeilOrbis": "Orbis", "StationONeilCylinder": "Orbis",
+                  "StationAsteroid": "AsteroidBase",
                   "StationMegaShip": "MegaShip", "Megaship": "MegaShip", "Outpost": "Outpost",
                   "FleetCarrier": "FleetCarrier", "SquadronCarrier": "SquadronCarrier"}
 # T6: a carrier's callsign at the end of its name ("NAME XXX-XXX")
@@ -72,6 +73,8 @@ USS_TYPES = (("HighGradeEmissions", "High grade emissions"), ("DegradedEmissions
              ("TradingBeacon", "Trading beacon"), ("MissionTarget", "Mission target"),
              ("NonHuman", "Non-human signal source"))
 _USS_KEY = re.compile(r"^\$USS_(\w+);$")
+# the English game's USSType_Localised where it differs from the table's word (real journals)
+USS_GAME_EN = {"PowerEmissions": ("Power Wreckage Signature",)}
 CONSTRUCTION_KEY = "$EXT_PANEL_ColonisationShip"     # T2: a construction site's destination key
 PLACES = ("place", "construction")                   # T2: kinds whose body is the parent body ("place at")
 # a legal status in the caution colour, as SHIP shows it (ship.js LEGAL_BAD)
@@ -248,6 +251,7 @@ def _signal_names(evs: List[Dict[str, Any]], sys_: Any, name: Any, key: Any) -> 
     if typ is None:
         return {str(n).lower() for n in (name, key) if n}
     want = {str(key).lower()} | ({dict(USS_TYPES)[typ].lower()} if typ in dict(USS_TYPES) else set())
+    want |= {w.lower() for w in USS_GAME_EN.get(typ, ())}
     for e in _since_arrival(evs):
         if e.get("event") == "FSSSignalDiscovered" and e.get("SystemAddress") == sys_ and \
                 str(e.get("SignalName") or "").lower() == str(key).lower():
@@ -348,13 +352,14 @@ def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any, Any], name: An
     # T2: Status.json's Body is the PARENT body of a site, a settlement, a
     # beacon, a RES, a USS or a carrier - a body only when the names agree
     row = _body(db, sys_, body_id) if sys_ == here else None
-    at = {"body": row["name"]} if row is not None else {"body_id": body_id or None}
+    named = row["name"] if row is not None else None      # a row may have no name yet: keep the id
+    at = {"body": named} if named else {"body_id": body_id or None}
     if construction_site(name) or construction_site(key):
         return dict(base, kind="construction", **at)
     if CALLSIGN.search(str(name or "")):
         return dict(base, kind="place", type="carrier", **at)      # T6: "carrier?"
-    if row is not None and str(row["name"]).lower() == str(name).lower():
-        return dict(base, kind="body", body=row["name"], dist_ls=row["arrival_ls"])
+    if named and str(named).lower() == str(name).lower():
+        return dict(base, kind="body", body=named, dist_ls=row["arrival_ls"])
     if sys_ != here and not body_id and not pad:
         return None
     return dict(base, kind="place", **at)

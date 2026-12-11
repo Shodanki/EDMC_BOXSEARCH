@@ -158,6 +158,11 @@ SHIP_TARGET_45 = (("global_bounty", "GlobalBounty"), ("global_fine", "GlobalFine
                   ("unconfirmed_power_fine", "LocalUnconfirmedPowerFine"))
 
 
+# A1: events after which the docking computer's music no longer counts - a docking,
+# a launch, a new game session, a death, the game shut down (review 1)
+MUSIC_END = ("Docked", "Undocked", "LoadGame", "Died", "Shutdown")
+
+
 def empty_state() -> Dict[str, Any]:
     """The live state before the first journal line: no commander, ship,
     system, target ..."""
@@ -384,8 +389,8 @@ class LiveTracker:
             if fx:
                 s["last_fix"] = fx
                 out = out or "status"
-        if ev in ("Docked", "Undocked") and s.get("music"):
-            s["music"] = None      # A1: a docking or a launch ends the music before it
+        if ev in MUSIC_END and s.get("music"):
+            s["music"] = None      # A1: a docking, a launch or a new session ends the music before it
             out = out or "status"
         if ev in SCAN_EVENTS:
             out = "scan"

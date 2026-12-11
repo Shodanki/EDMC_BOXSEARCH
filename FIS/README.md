@@ -526,8 +526,8 @@ the commander switches to them.
   A lit `fsd_charging` has `detail`: `jump` (Flags2 bit 19, the hyperdrive)
   or `sc` (supercruise). `autodock` is lit while a docking computer is
   fitted and on and the game plays its docking-computer music (the latest
-  Music event, with no Docked or Undocked after it); `sc_assist` is Flags2
-  bit 21. `live` is false until the game has
+  Music event, with no Docked, Undocked, LoadGame, Died or Shutdown after
+  it); `sc_assist` is Flags2 bit 21. `live` is false until the game has
   written Status.json; then all lamps are dark. The `lines` list only the lit
   lamps, or "All clear.".
 - `target` (TARGET): what is selected, in up to three blocks, each `null`
@@ -546,22 +546,23 @@ the commander switches to them.
     `place` (never docked there, with `body_id` when the destination has a
     body), or `construction` (a colonisation construction site). The game
     gives the PARENT body of a site, beacon, signal source or carrier, so
-    `body` is that destination's kind only when the names agree; a `place`
-    or `construction` with a known parent has its name in `body` ("place at"). A drop at the destination with a MarketID makes it a station
-    even when the commander never docked there: `known` false, `market_id`,
-    and `type` from the signals the FSS found here. A station or carrier the
-    FSS found here under that exact name is a station as well (a carrier's
-    name carries no type: `FleetCarrier`, `SquadronCarrier`); a name ending
-    in a carrier callsign (`XXX-XXX`) without such a signal is a `place`
-    with `type` `carrier` ("carrier?"). `last_docked` is a unix time. `pad` is the landing pad granted, as
-    the SHIP view has it. `threat` comes from the drop at the destination
-    after it was picked; before the drop, from the signal sources of that type
-    found since the arrival, and only when they all agree. The time of the
-    pick is kept while the FIS runs: after a FIS restart the destination
-    counts as just picked. Every USS is named "Unidentified signal source";
-    its type is only in the destination's key (`$USS_<Type>;`), so a USS is
-    a `signal` with `uss`, that type, when the FIS has a word for it, and its
-    threat is found by the key and the type the FSS saw under it.
+    `body` is that destination's kind only when the names agree; a `place` or
+    `construction` with a known parent has its name in `body` ("place at"). A
+    drop at the destination with a MarketID makes it a station even when the
+    commander never docked there: `known` false, `market_id`, and `type` from
+    the signals the FSS found here. A station or carrier the FSS found here
+    under that exact name is a station as well (a carrier's name carries no
+    type: `FleetCarrier`, `SquadronCarrier`); a name ending in a carrier
+    callsign (`XXX-XXX`) without such a signal is a `place` with `type`
+    `carrier` ("carrier?"). `last_docked` is a unix time. `pad` is the landing
+    pad granted, as the SHIP view has it. `threat` comes from the drop at the
+    destination after it was picked; before the drop, from the signal sources
+    of that type found since the arrival, and only when they all agree. The
+    time of the pick is kept while the FIS runs: after a FIS restart the
+    destination counts as just picked. Every USS is named "Unidentified signal
+    source"; its type is only in the destination's key (`$USS_<Type>;`), so a
+    USS is a `signal` with `uss`, that type, when the FIS has a word for it,
+    and its threat is found by the key and the type the FSS saw under it.
 - `surface` (PLANET CLOSE): `here` is true on or near a body (Status.json
   has its name and a latitude); then `body` (as PLANET names it), `heading`
   and `near`, the nearest open bio mark: the closest earlier sample of a

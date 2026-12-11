@@ -369,6 +369,8 @@ class FleetTest(unittest.TestCase):
         self.assertIn("autodock", lit("DockingComputer", dc))
         self.assertIn("autodock", lit("DockingComputer", dict(dc, Item="int_dockingcomputer_standard")))
         self.assertNotIn("autodock", lit("DockingComputer", dict(dc, On=False)), "switched off")
+        self.assertIn("autodock", lit("DockingComputer", {k: v for k, v in dc.items() if k != "On"}),
+                      "review 1: no On is on, as _ship_modules reads it")
         self.assertNotIn("autodock", lit("DockingComputer"), "none fitted")
         self.assertNotIn("autodock", lit("Starport", dc), "another track came after it")
         self.assertNotIn("autodock", lit(None, dc), "Docked / Undocked ended it")

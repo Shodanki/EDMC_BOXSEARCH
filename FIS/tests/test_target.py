@@ -77,6 +77,9 @@ class TestShipTargeted(unittest.TestCase):
         self.assertEqual(music(ev("Music", MusicTrack="DockingComputer")), "DockingComputer", "the launch")
         self.assertEqual(music(ev("Music", MusicTrack="NoTrack")), "NoTrack", "another track ends it")
         self.assertIsNone(self.lt.feed(ev("Music", MusicTrack="NoTrack")), "the same track again: nothing new")
+        for end in (ev("LoadGame", Commander="Jameson", Ship="python"), ev("Died"), ev("Shutdown")):
+            music(ev("Music", MusicTrack="DockingComputer"))
+            self.assertIsNone(music(end), "review 1: %s ends it" % end["event"])
 
     def test_game_45_bounty_fields(self):
         """5.4.0: game 4.5 writes bounties and fines by scope (scan stage 3) -

@@ -379,6 +379,16 @@ class TestLampsPage(unittest.TestCase):
         self.assertRegex(css, r"\.disp-S \.disp-page \{[^}]*padding: \.5em \.7em")
         self.assertRegex(css, r"\.disp-S \.disp-lamps \{[^}]*repeat\(6,")
 
+    def test_german_lamps_break_at_the_joint(self):
+        """Browser check (review 1): at S the long German lamp names broke mid-word -
+        a soft hyphen marks where they may break (LEBENS-/ERHALTUNG)."""
+        from tests.test_i18n import german
+        de = german()
+        self.assertEqual([de[k] for k in ("LIFE SUPPORT", "INTERDICTION", "SYSTEMS SHUTDOWN", "MODULE DAMAGE",
+                                          "SILENT RUNNING")],
+                         ["LEBENS\u00adERHALTUNG", "ABFANG\u00adVERSUCH", "SYSTEM\u00adAUSFALL", "MODUL\u00adSCHADEN",
+                          "SCHLEICH\u00adFAHRT"])
+
     def test_solo_bar_fits(self):
         """Browser check 11.12.: in a display window the solo bar (30 px) pushed
         the page 30 px below the screen - the view now fills the window below it."""
@@ -726,6 +736,26 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual((loc["kind"], loc["name"]), ("construction", "System Colonisation Ship"), "by its key")
         far = self.station(22, {"system": 22, "body": 77, "name": "$EXT_PANEL_ColonisationShip:#index=2;"})
         self.assertEqual((far["kind"], far["body_id"]), ("construction", 77), "no body in the database: its id")
+
+    def test_review1_minor(self):
+        """Review 1: a body row without a name keeps the body id; an O'Neil
+        cylinder is worded like Orbis; a PowerEmissions USS matches the English
+        game's "Power Wreckage Signature" drop without an FSS signal."""
+        class NoName(FakeTargetDb):
+            def body(self, id64, body_id):
+                return {"name": None, "arrival_ls": None}
+        live = {"system": {"id64": 22}, "status": {"destination": {"system": 22, "body": 8, "name": "Nav Beacon"}}}
+        st = self.dt.station_block(self.idx, TARGET_EVS, live, NoName())
+        self.assertEqual((st["kind"], st.get("body"), st["body_id"]), ("place", None, 8))
+        self.assertIn("body 8", self.dt.lines({"order": ["station"], "station": st})[0][1])
+        arrive = {"event": "FSDJump", "timestamp": "2026-12-11T10:00:00Z", "SystemAddress": 22}
+        cyl = {"event": "FSSSignalDiscovered", "timestamp": "2026-12-11T10:00:01Z", "SystemAddress": 22,
+               "SignalName": "Tall Hub", "SignalType": "StationONeilCylinder", "IsStation": True}
+        self.assertEqual(self.dt.fss_station([arrive, cyl], 22, "Tall Hub"), "Orbis")
+        drop = {"event": "SupercruiseDestinationDrop", "timestamp": "2026-12-11T10:05:00Z",
+                "Type": "$USS_Type_PowerEmissions;", "Type_Localised": "Power Wreckage Signature", "Threat": 1}
+        self.assertEqual(self.dt.signal_threat([arrive, drop], 22, "Unidentified signal source", 0,
+                                               "$USS_PowerEmissions;"), 1)
 
     def test_carriers(self):
         """T6 (live flight 11.12.): a carrier's name ("NAME XXX-XXX", "NAME | TAG")
