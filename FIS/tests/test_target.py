@@ -49,6 +49,21 @@ class TestShipTargeted(unittest.TestCase):
         self.assertEqual(t["ship"], "Python")
         self.assertNotIn("pilot", t)
 
+    def test_lower_stage_is_another_ship(self):
+        """T4 (live flight 11.12.): two ships of the same type - the second
+        one's stage 1 does not inherit the first one's pilot and bounty."""
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="python", ScanStage=3,
+                        PilotName="$npc_name_decorate:#name=Ray;", PilotName_Localised="Ray", PilotRank="Deadly",
+                        Faction="Red Co", LegalStatus="Wanted", GlobalBounty=7000, GlobalFine=0))
+        self.assertEqual(self.lt.snapshot()["ship_target"]["global_bounty"], 7000)
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="python", ScanStage=1, Faction="Blue Co"))
+        t = self.lt.snapshot()["ship_target"]
+        self.assertEqual((t["stage"], t["faction"]), (1, "Blue Co"))
+        for k in ("pilot", "pilot_key", "rank", "legal", "global_bounty", "global_fine"):
+            self.assertNotIn(k, t, k)
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="python", ScanStage=2, LegalStatus="Clean"))
+        self.assertEqual(self.lt.snapshot()["ship_target"]["faction"], "Blue Co", "a higher stage still adds up")
+
     def test_game_45_bounty_fields(self):
         """5.4.0: game 4.5 writes bounties and fines by scope (scan stage 3) -
         read as keys of their own, the old ones unchanged."""

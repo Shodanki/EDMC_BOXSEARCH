@@ -670,8 +670,12 @@ class LiveTracker:
         if not e.get("TargetLocked"):
             return None
         ship_key = e.get("Ship")
+        # T4 (live flight 11.12.): a lower scan stage than the one kept is a
+        # new target - a second ship of the same type, not the first one again
+        stage, kept = e.get("ScanStage"), (prev or {}).get("stage")
+        fresh = isinstance(stage, int) and isinstance(kept, int) and stage < kept
         out: Dict[str, Any] = {}
-        if prev and prev.get("ship_key") == ship_key and \
+        if prev and not fresh and prev.get("ship_key") == ship_key and \
                 (e.get("PilotName") is None or prev.get("pilot_key") in (None, e.get("PilotName"))):
             out.update(prev)
         out.update({"ship_key": ship_key, "ts": ts,
