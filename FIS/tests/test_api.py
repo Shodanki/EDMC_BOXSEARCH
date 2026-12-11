@@ -423,6 +423,9 @@ class TestServer(_Base):
         self.assertIn("time_here", js)                          # own-4 (None without visits or estimate)
         st, js = self.getj("/api/statistics")
         self.assertIn("systime", js)                            # own-4
+        self.assertTrue(js["empty"])                            # the fixture has no Statistics event ...
+        self.assertIn("history", js["crime"])                   # ... CMDR STATUS (5.3.0) is there all the same
+        self.assertIn("legal", js["crime"]["live"])
         st, js = self.getj("/api/health")
         self.assertFalse(js["ai_at_runtime"])
 

@@ -95,6 +95,17 @@ class I18nTest(unittest.TestCase):
         self.assertNotIn("Massecode", text)
         self.assertNotIn("Spanshs", text)
 
+    def test_no_interstellar_factors(self):
+        """Game 4.5 (Dec 2026): Interstellar Factors is gone; bounties and
+        bonds are handed in at any Administrative Contact."""
+        keys = [k for k in used_keys() if k.startswith("Not redeemed since")]
+        self.assertTrue(keys)
+        for k in keys:
+            self.assertNotIn("Interstellar Factors", k)
+            self.assertIn("Administrative Contact", k)
+            self.assertNotIn("Interstellar Factors", german()[k])
+            self.assertIn("Administrative Contact", german()[k])
+
     def test_no_german_left_in_views(self):
         """Umlauts outside i18n.js / ui.js (planet class table) point at missed texts."""
         for f in glob.glob(os.path.join(WEB, "js", "**", "*.js"), recursive=True):

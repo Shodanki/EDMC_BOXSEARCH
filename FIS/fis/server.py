@@ -2213,13 +2213,30 @@ class Handler(BaseHTTPRequestHandler):
         app.archive.refresh()
         # M3: rebuilt only when the database or the journals moved, at most a minute old
         sig = (app.db.mtime(), app.archive.rev, int(time.time() // 60))
-        return self._json(app.cached("statistics:%s" % days, sig, lambda: self._statistics(days)))
+        out = app.cached("statistics:%s" % days, sig, lambda: self._statistics(days))
+        return self._json(self._with_crime_live(out))
+
+    def _with_crime_live(self, out: Dict[str, Any]) -> Dict[str, Any]:
+        """CMDR STATUS (5.3.0): the legal state and the system's security
+        now, beside the cached record (the cached answer stays untouched)."""
+        if not isinstance(out.get("crime"), dict):
+            return out
+        from . import stats
+        try:
+            live = stats.crime_live(self.app.live_state())
+        except Exception:
+            live = None
+        return dict(out, crime=dict(out["crime"], live=live))
 
     def _statistics(self, days: Optional[int]) -> Dict[str, Any]:
         """The STATISTICS answer (cached by _get_statistics)."""
         app = self.app
         from . import stats
         out = stats.build_statistics(app.archive, days)
+        try:                              # CMDR STATUS (5.3.0): the own crime record
+            out["crime"] = stats.crime_status(app.archive.events(), days)
+        except Exception:
+            out["crime"] = None
         try:
             # CT2: the carrier's money over the period
             from . import capi, carriermoney

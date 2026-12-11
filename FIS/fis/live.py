@@ -139,6 +139,15 @@ def _populated(e: Dict[str, Any]) -> bool:
         return False
 
 
+_LEGAL_KEY = re.compile("Crime|Notoriety|Wanted|Legal")
+
+
+def legal_extra(st: Dict[str, Any]) -> Dict[str, Any]:
+    """CMDR STATUS (5.3.0): Status.json keys about crime the FIS does not
+    read yet (anything but LegalState) - shown as "new data seen"."""
+    return {k: v for k, v in st.items() if k != "LegalState" and _LEGAL_KEY.search(k)}
+
+
 def empty_state() -> Dict[str, Any]:
     """The live state before the first journal line: no commander, ship,
     system, target ..."""
@@ -413,7 +422,10 @@ class LiveTracker:
         changed = new_id != s["system"].get("id64")
         s["system"] = {"name": e.get("StarSystem"), "id64": new_id,
                        "pos": star_pos(e.get("StarPos")), "ts": ts,
-                       "populated": _populated(e)}        # FL (5.3.0): the bubble needs no tasks
+                       "populated": _populated(e),        # FL (5.3.0): the bubble needs no tasks
+                       # CMDR STATUS (5.3.0): the game's own words for the security and government
+                       "security": e.get("SystemSecurity_Localised") or e.get("SystemSecurity"),
+                       "government": e.get("SystemGovernment_Localised") or e.get("SystemGovernment")}
         if changed or ev == "FSDJump":
             s["panel_marked"] = []        # WF2: a new place, a new panel sweep
         if ev == "FSDJump":
@@ -722,7 +734,7 @@ class LiveTracker:
                    "destination": ({"system": dest.get("System"), "body": dest.get("Body"),
                                     "name": dest.get("Name_Localised") or dest.get("Name")}
                                    if dest else None),
-                   "legal": st.get("LegalState"),
+                   "legal": st.get("LegalState"), "legal_extra": legal_extra(st),
                    "pips": st.get("Pips"), "cargo": st.get("Cargo"),
                    "balance": st.get("Balance"), "fire_group": st.get("FireGroup"),
                    # on foot (Odyssey): suit oxygen and health 0..1, temperature K, gravity g

@@ -204,7 +204,7 @@ function voucherRows(V) {
   if (!V) return [];
   const rows = [];
   for (const k of ["bounty", "bonds", "codex"]) if (V[k]) rows.push(row(t(VKIND[k]), cr(V[k]), "c-amber"));
-  if (V.total) rows.push(el("div", { class: "c-dim small", text: t("Not redeemed since {d}: lost if the ship is destroyed. Bounties and bonds at the faction's station (or Interstellar Factors), codex vouchers at Universal Cartographics.",
+  if (V.total) rows.push(el("div", { class: "c-dim small", text: t("Not redeemed since {d}: lost if the ship is destroyed. Bounties and bonds at any Administrative Contact (station or fleet carrier services), codex vouchers at Universal Cartographics.",
     { d: V.since ? new Date(V.since).toLocaleDateString() : "–" }) }));
   else rows.push(row(t("Vouchers"), t("all redeemed"), "c-dim"));
   if (V.lost) rows.push(el("div", { class: "c-dim small", text: t("Last lost at a death on {d}: {c}.", { d: new Date(V.lost.ts).toLocaleDateString(), c: cr(V.lost.total) }) }));
