@@ -43,6 +43,13 @@ FINES = (("global_bounty", "global bounty"), ("global_fine", "global fine"),
          ("unconfirmed_faction_fine", "unconfirmed fine (faction)"),
          ("unconfirmed_power_bounty", "unconfirmed bounty (power)"),
          ("unconfirmed_power_fine", "unconfirmed fine (power)"))
+# the station types in plain words (StationType); display.js words them (STATION_TYPE), an unknown one stays raw
+STATION_TYPES = (("Coriolis", "Coriolis starport"), ("Orbis", "Orbis starport"), ("Ocellus", "Ocellus starport"),
+                 ("Outpost", "outpost"), ("AsteroidBase", "asteroid base"), ("MegaShip", "megaship"),
+                 ("FleetCarrier", "fleet carrier"), ("CraterOutpost", "surface outpost"),
+                 ("CraterPort", "surface port"), ("OnFootSettlement", "settlement"),
+                 ("SurfaceStation", "surface station"), ("PlanetaryConstructionDepot", "planetary construction site"),
+                 ("SpaceConstructionDepot", "orbital construction site"), ("Dodec", "Dodec starport"))
 ARRIVAL = ("FSDJump", "Location", "CarrierJump")
 # a legal status in the caution colour, as SHIP shows it (ship.js LEGAL_BAD)
 LEGAL_BAD = ("Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid")
@@ -235,10 +242,11 @@ def _knowledge(db: Any, fid: Any, id64: Any, name: Any) -> Dict[str, Any]:
 
 
 def jump_block(jump: Optional[Dict[str, Any]], live: Dict[str, Any], db: Any = None,
-               fid: Any = None) -> Optional[Dict[str, Any]]:
+               fid: Any = None, known: Any = None) -> Optional[Dict[str, Any]]:
     """JUMP TARGET: the NEXT JUMP page's facts (flowdisplay.page_jump), the
     distance from the route's StarPos where the database has no position,
-    and what the commander knows of the system."""
+    and what the commander knows of the system (`known(id64, name)`, the
+    cached _knowledge; without it the database is asked directly)."""
     if not isinstance(jump, dict) or not jump.get("name"):
         return None
     out = {k: jump.get(k) for k in ("name", "ly", "star_class", "scoop", "remaining", "source")}
@@ -246,7 +254,7 @@ def jump_block(jump: Optional[Dict[str, Any]], live: Dict[str, Any], db: Any = N
     if out["ly"] is None and hop.get("pos"):
         out["ly"] = _dist((live.get("system") or {}).get("pos"), hop["pos"])
     out["id64"] = hop.get("id64")
-    out.update(_knowledge(db, fid, hop.get("id64"), jump["name"]))
+    out.update(known(out["id64"], jump["name"]) if known else _knowledge(db, fid, out["id64"], jump["name"]))
     return out
 
 
@@ -255,6 +263,19 @@ def _history(app: Any, evs: List[Dict[str, Any]]) -> Dict[str, Any]:
     """station_index, rebuilt only when the archive moved."""
     sig = (len(evs), evs[-1].get("timestamp") if evs else None)
     return app.cached("display_stations", sig, lambda: station_index(evs))
+
+
+def _known_cached(app: Any, db: Any, fid: Any) -> Any:
+    """_knowledge once per system and database state (a Status.json burst
+    refetches /api/display many times; the database changes far less)."""
+    try:
+        mt = db.mtime()
+    except Exception:
+        mt = None
+
+    def known(id64: Any, name: Any) -> Dict[str, Any]:
+        return app.cached("display_target_known", (id64, name, fid, mt), lambda: _knowledge(db, fid, id64, name))
+    return known
 
 
 def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -272,7 +293,8 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
         fid = None
     db = getattr(app, "db", None)
     st = live.get("status") or {}
-    blocks = {"jump": (jump_block(jump, live, db, fid), (live.get("target") or {}).get("ts") or live.get("route_ts")),
+    blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
+                       (live.get("target") or {}).get("ts") or live.get("route_ts")),
               "ship": (ship_block(live.get("ship_target")), (live.get("ship_target") or {}).get("ts")),
               "station": (station_block(_history(app, evs), evs, live, db),
                           max(st.get("dest_ts") or 0, (live.get("pad") or {}).get("ts") or 0))}
@@ -319,7 +341,8 @@ def _lines_ship(sh: Dict[str, Any]) -> List[Tuple[str, str]]:
 
 def _lines_station(st: Dict[str, Any]) -> List[Tuple[str, str]]:
     head = "STATION" if st.get("kind") in ("station", "settlement") else "DESTINATION"
-    bits = [str(st.get("name") or "?")] + [str(st[k]) for k in ("type", "body") if st.get(k)]
+    kind = dict(STATION_TYPES).get(st.get("type"), st.get("type"))
+    bits = [str(st.get("name") or "?")] + [str(x) for x in (kind, st.get("body")) if x]
     if st.get("dist_ls") is not None:
         bits.append("%d LS" % round(float(st["dist_ls"])))
     if st.get("threat") is not None:
@@ -351,4 +374,4 @@ def lines(page: Dict[str, Any]) -> List[Tuple[str, str]]:
     return out or [("na", "Nothing selected.")]
 
 
-__all__ = ["page_target", "lines", "SERVICES", "FINES"]
+__all__ = ["page_target", "lines", "SERVICES", "FINES", "STATION_TYPES"]

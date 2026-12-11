@@ -15,10 +15,25 @@ FIS/README.md, and a change raises "v".
 
 from __future__ import annotations
 
+import logging
+import os
 import time
 from typing import Any, Dict, List, Optional
 
 from . import displaytarget, flowfacts
+
+# a page that fails is logged to the FIS console (not passed off as "no data")
+log = logging.getLogger("fis.display")
+_LOGGED: set = set()          # each failure once - /api/display is fetched many times a minute
+
+
+def _failed(what: str, exc: BaseException) -> None:
+    """Log a page's failure with its traceback, the same one only once."""
+    key = (what, type(exc).__name__, str(exc))
+    if key not in _LOGGED and len(_LOGGED) < 100:
+        _LOGGED.add(key)
+        log.error("cockpit display %s: the page failed", what, exc_info=exc)
+
 
 SCHEMA = 1
 PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target")    # T7, E3, E6, E1/E8, 5.4.0
@@ -85,15 +100,44 @@ def page_lamps(ship: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return {"id": "lamps", "level": 0, "lamps": lamps, "live": live}
 
 
+LAMPS_REBUILD_S = 5      # the timed lamps (heat, shutdown: 120 s) are at most this late
+
+
+def _lamps_sig(app: Any, lv: Dict[str, Any], now: float) -> tuple:
+    """What the annunciator depends on: Status.json, the alerts, the ship,
+    the fitting, the archive, ModulesInfo.json - and a coarse clock for the
+    lamps that go out by themselves."""
+    st, al = lv.get("status") or {}, lv.get("alerts") or []
+    try:
+        mi: Optional[float] = os.path.getmtime(os.path.join(app.cfg.journal_dir, "ModulesInfo.json"))
+    except (OSError, TypeError):
+        mi = None
+    return (st.get("ts"), st.get("flags"), st.get("flags2"), (lv.get("ship") or {}).get("hull"), lv.get("fuel_warning"),
+            len(al), al[-1].get("ts") if al else None, (lv.get("loadout") or {}).get("timestamp"),
+            getattr(app.archive, "rev", None), mi, int(now // LAMPS_REBUILD_S))
+
+
 def _ship_lamps(app: Any, live: Dict[str, Any], ship: Dict[str, Any], now: float) -> Dict[str, Any]:
     """The annunciator now (shipview.build_panel), with the plugin's fuel
-    warning as the SHIP view passes it."""
+    warning as the SHIP view passes it - built again only when one of its
+    inputs moved (a Status.json burst refetches /api/display many times)."""
     from . import shipview
+    lv = dict(live, fuel_warning=((ship or {}).get("fuel") or {}).get("warning"))
     try:
-        lv = dict(live, fuel_warning=((ship or {}).get("fuel") or {}).get("warning"))
-        return shipview.build_panel(lv, app.archive, app.cfg.journal_dir, now)
-    except Exception:
+        return app.cached("display_lamps", _lamps_sig(app, lv, now),
+                          lambda: shipview.build_panel(lv, app.archive, app.cfg.journal_dir, now))
+    except Exception as exc:
+        _failed("LAMPS", exc)
         return {}
+
+
+def _target(app: Any, live: Dict[str, Any], jump: Dict[str, Any]) -> Dict[str, Any]:
+    """TARGET (displaytarget.page_target); a failure is logged and leaves the page empty."""
+    try:
+        return displaytarget.page_target(app, live, jump)
+    except Exception as exc:
+        _failed("TARGET", exc)
+        return {"id": "target", "level": 0, "jump": None, "ship": None, "station": None, "order": []}
 
 
 def fuel_state(jumps_left: Any) -> Optional[str]:
@@ -335,7 +379,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, jp, page_fuel(ship),
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []},
-                    page_lamps(_ship_lamps(app, live, ship, now)), displaytarget.page_target(app, live, jp["jump"])]
+                    page_lamps(_ship_lamps(app, live, ship, now)), _target(app, live, jp["jump"])]
     _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}

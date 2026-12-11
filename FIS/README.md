@@ -540,6 +540,10 @@ What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;
 `web/js/displayer.js` is the FIS's own, `systasks.Displayer` its reference.
 
+A display with one page has no page buttons (since 5.4.0, for the older
+one-page links too): a page's own link stays on its page. The ⚙ button, CLR
+and the keys still work there.
+
 **Not tested - feedback welcome:** real tablets and phones beyond the
 browser's emulation, e-ink panels, a Raspberry Pi kiosk browser, TV
 browsers, button boxes with displays, the screen wake lock on a device. A

@@ -284,6 +284,73 @@ class TestLampsPage(unittest.TestCase):
         names = dict(re.findall(r'(\w+): N_\("([^"]+)"\)', js[js.index("LAMP = {"):js.index("};", js.index("LAMP = {"))]))
         self.assertEqual({k: names[k] for k in self.WARN + self.CAUT + self.INFO}, flowdisplay.LAMP_NAMES)
 
+    def _lamps_app(self, archive):
+        import types
+        tmp = tempfile.mkdtemp(prefix="fis-lamps-")
+        app = FakeTargetApp([])
+        app.archive = archive
+        app.cfg = types.SimpleNamespace(journal_dir=tmp)
+        return app
+
+    def test_panel_cached(self):
+        """Review 11.12.: a Status.json burst does not walk the archive again."""
+        import types
+        calls = []
+        lo = {"timestamp": "2026-12-11T10:00:00Z", "Modules": [{"Slot": "Slot01_Size2", "Item": "hpt_x", "AmmoInClip": 1}]}
+
+        def events(fid=None):
+            calls.append(1)
+            return [dict(lo, event="Loadout")]
+        archive = types.SimpleNamespace(events=events, rev=4, current_loadout=lambda: lo)
+        app = self._lamps_app(archive)
+        live = {"status": {"ts": 5.0, "flags": (1 << 24) | (1 << 2) | (1 << 3)}, "loadout": lo}
+        first = flowdisplay._ship_lamps(app, live, {}, 100.0)
+        n = len(calls)
+        self.assertGreater(n, 0)
+        self.assertEqual(flowdisplay._ship_lamps(app, live, {}, 101.0), first)
+        self.assertEqual(len(calls), n, "unchanged: not built again")
+        moved = dict(live, status={"ts": 6.0, "flags": (1 << 24) | (1 << 3)})
+        self.assertNotIn("gear", [p["key"] for p in flowdisplay._ship_lamps(app, moved, {}, 102.0)["panel"] if p["on"]])
+
+    def test_errors_logged(self):
+        """Review 11.12.: a failing panel is logged, not passed off as "no ship status"."""
+        import types
+
+        def broken(fid=None):
+            raise RuntimeError("archive broken")
+        app = self._lamps_app(types.SimpleNamespace(events=broken, rev=1, current_loadout=broken))
+        with self.assertLogs("fis.display", "ERROR") as cm:
+            self.assertEqual(flowdisplay._ship_lamps(app, {"status": {"ts": 1.0, "flags": 4}}, {}, 1.0), {})
+        self.assertIn("archive broken", "\n".join(cm.output))
+
+    def test_rings_equal(self):
+        """displayer.js, display.js, the server and the plugin know the same pages in the same order."""
+        from fis.model import plugin
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "displayer.js"), encoding="utf-8") as fh:
+            ring = json.loads(re.search(r"export const DISPLAY_PAGES = (\[[^\]]*\]);", fh.read()).group(1))
+        with open(os.path.join(web, "views", "display.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        i = js.index("const PAGE_TITLE = {")
+        titles = re.findall(r"(\w+): N_\(", js[i:js.index("};", i)])
+        self.assertEqual(ring, list(flowdisplay.PAGES))
+        self.assertEqual(titles, list(flowdisplay.PAGES))
+        self.assertEqual(list(plugin().systasks.DISPLAY_PAGES), list(flowdisplay.PAGES))
+
+    def test_small_screen_fits(self):
+        """Browser check 11.12.: at S (480x320) the lamps page ran 62 px over - S
+        packs the page tighter and the lamps in six columns."""
+        css_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "css", "fis.css")
+        with open(css_path, encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertRegex(css, r"\.disp-S \.disp-page \{[^}]*padding: \.5em \.7em")
+        self.assertRegex(css, r"\.disp-S \.disp-lamps \{[^}]*repeat\(6,")
+
+    def test_readme_one_page_links(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+                  encoding="utf-8") as fh:
+            self.assertIn("A display with one page has no page buttons", fh.read())
+
     def test_never_called_up(self):
         """No cause raises LAMPS; a WARNING still raises EMERGENCY (E8)."""
         from fis.model import plugin
@@ -333,9 +400,15 @@ TARGET_EVS = [
 
 
 class FakeTargetDb:
-    """The few database reads of the TARGET page."""
+    """The few database reads of the TARGET page (counted)."""
+
+    reads = 0
+
+    def mtime(self):
+        return 1.0
 
     def system_by_id64(self, id64):
+        FakeTargetDb.reads += 1
         return {"name": "Gamma", "id64": 33, "visited": 1, "visited_ts": "2026-10-01T00:00:00Z", "body_count": 12} \
             if id64 == 33 else None
 
@@ -362,7 +435,11 @@ class FakeTargetApp:
         self.archive = types.SimpleNamespace(events=lambda: evs)
 
     def cached(self, key, sig, build):
-        return build()
+        """As App.cached: rebuilt only when the signature moved."""
+        hit = self.__dict__.setdefault("_cache", {}).get(key)
+        if hit is None or hit[0] != sig:
+            hit = self._cache[key] = (sig, build())
+        return hit[1]
 
     def fid(self):
         return None
@@ -426,6 +503,9 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual((st["known"], st["type"], st["market_id"]), (True, "FleetCarrier", 909))
         self.assertEqual(st["last_docked"], parse_ts("2026-11-02T09:00:00Z"))
         self.assertEqual(st["pad"]["pad"], 7)
+        page = {"order": ["station"], "station": st}
+        self.assertTrue(self.dt.lines(page)[0][1].startswith("STATION · K7Q-1XZ · fleet carrier"), "plain words")
+        self.assertIn("surface port", dict(self.dt.STATION_TYPES).values())
         self.assertEqual(self.station(22, None, pad)["name"], "K7Q-1XZ", "the pad alone names the station")
 
     def test_settlement_signal_body_system(self):
@@ -491,6 +571,21 @@ class TestTargetPage(unittest.TestCase):
             return re.findall(r'(\w+): N_\(', js[i:js.index("};", i)])
         self.assertEqual(keys("SERVICE"), [k for k, _ in self.dt.SERVICES])
         self.assertEqual(keys("FINE"), [k for k, _ in self.dt.FINES])
+        self.assertEqual(keys("STATION_TYPE"), [k for k, _ in self.dt.STATION_TYPES])
+        self.assertEqual([k for k, _ in self.dt.STATION_TYPES],
+                         ["Coriolis", "Orbis", "Ocellus", "Outpost", "AsteroidBase", "MegaShip", "FleetCarrier",
+                          "CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
+                          "PlanetaryConstructionDepot", "SpaceConstructionDepot", "Dodec"])
+
+    def test_knowledge_cached(self):
+        """Review 11.12.: the jump target's database reads once per database state."""
+        live = {"system": {"id64": 22, "pos": [0, 0, 0]}, "target": {"name": "Gamma", "id64": 33, "ts": 1.0}}
+        jump = {"name": "Gamma", "ly": 7.0, "star_class": "M", "scoop": True, "remaining": 1, "source": "target"}
+        app = _target_app()
+        FakeTargetDb.reads = 0
+        a = self.dt.page_target(app, live, jump)
+        b = self.dt.page_target(app, live, jump)
+        self.assertEqual((a["jump"], FakeTargetDb.reads), (b["jump"], 1))
 
 
 class TestTemplates(unittest.TestCase):

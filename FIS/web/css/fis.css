@@ -1984,8 +1984,18 @@ body.solo .disp-view { min-height: 100vh; }
 .disp-lamp.caution.on { color: var(--ink); background: var(--caut); border-color: var(--caut); }
 .disp-lamp.advisory.on { color: var(--ink); background: var(--adv); border-color: var(--adv); }
 .disp-lamp-note { margin-top: auto; font-size: .9em; }
-.disp-S .disp-lamp-row { grid-template-columns: 5.6em 1fr; }
-.disp-S .disp-lamp { min-height: 2.4em; padding: .3em .15em; }
+/* S (480x320, browser check 11.12.): every page packed tighter - the lamps page ran 62 px
+   and FUEL 4 px over the screen - and the lamps in six columns (the advisories in one row) */
+.disp-view.disp-S { padding: 4px; }
+.disp-S .disp-page { gap: .5em; padding: .5em .7em; }
+.disp-S .disp-legend { padding-bottom: .2em; }
+.disp-S .disp-title { font-size: 1.1em; }
+.disp-S .disp-osbs { padding-top: .3em; }
+.disp-S .disp-lampsp { gap: .35em; }
+.disp-S .disp-lamp-row { grid-template-columns: 4.6em 1fr; gap: .35em; }
+.disp-S .disp-lamp-k { font-size: .65em; letter-spacing: .04em; padding-top: .3em; }
+.disp-S .disp-lamps { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .2em; }
+.disp-S .disp-lamp { font-size: .72em; min-height: 2.2em; padding: .2em .1em; letter-spacing: 0; }
 /* TARGET (5.4.0): one block per selection, the newest on top; neutral colours, no motion */
 .disp-target { flex: 1; display: flex; flex-direction: column; gap: .7em; }
 .disp-tgt { display: flex; flex-direction: column; gap: .3em; border-left: 3px solid var(--line-dim); padding-left: .6em; }

@@ -110,7 +110,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
         return out
 
     names = archive.ship_names(archive.events())
-    hull = ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+    hull = _hull(ship, lo)
     out["ship"] = {"type": names.get((lo.get("Ship") or "").lower(),
                                      (lo.get("Ship") or "").replace("_", " ").title()),
                    "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"),
@@ -120,10 +120,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                    "cargo_cap": lo.get("CargoCapacity"), "loadout_ts": parse_ts(lo.get("timestamp"))}
 
     # ---------------------------------------------------------- modules
-    info = _read_json(os.path.join(journal_dir, "ModulesInfo.json")) or {}
-    groups, capacity = _ship_modules(lo, info, archive, flying=_flying(st, flags))
-    allm = [x for g in groups.values() for x in g]
-    draw = sum(x["power"] or 0.0 for x in allm)
+    info, groups, capacity, allm, draw = _module_state(lo, archive, journal_dir, st, flags)
     by_prio = []
     for p in range(1, 6):
         by_prio.append(round(sum(x["power"] or 0.0 for x in allm if x["priority"] <= p), 2))
@@ -142,8 +139,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                         "damaged": len(rep["damaged"]), "off": len(rep["off"]), "modules": len(allm)}
 
     # ---------------------------------------------------------- panel
-    panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
-    _life_support(panel, flags, lo, info, alerts, now)
+    panel = _panel_now(live, st, flags, flags2, hull, alerts, rep, lo, info, now)
     master = "warning" if any(p["on"] for p in panel if p["level"] == "warning") else (
         "caution" if any(p["on"] for p in panel if p["level"] == "caution") else "normal")
     out["panel"] = panel
@@ -183,20 +179,38 @@ def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
     st = live.get("status") or {}
     flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
     lo = live.get("loadout") or archive.current_loadout() or {}
-    ship = live.get("ship") or {}
     alerts = live.get("alerts") or []
-    hull = ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
-    info: Dict[str, Any] = {}
-    allm: List[Dict[str, Any]] = []
-    capacity = None
-    if lo:
-        info = _read_json(os.path.join(journal_dir, "ModulesInfo.json")) or {}
-        groups, capacity = _ship_modules(lo, info, archive, flying=_flying(st, flags))
-        allm = [x for g in groups.values() for x in g]
-    rep = _ship_report(allm, alerts, capacity, sum(x["power"] or 0.0 for x in allm))
+    info, _, capacity, allm, draw = (_module_state(lo, archive, journal_dir, st, flags) if lo
+                                     else ({}, {}, None, [], 0.0))
+    rep = _ship_report(allm, alerts, capacity, draw)
+    panel = _panel_now(live, st, flags, flags2, _hull(live.get("ship") or {}, lo), alerts, rep, lo, info, now)
+    return {"panel": panel, "live": bool(st)}
+
+
+# the steps build_shipstatus and build_panel share, so their lamps cannot drift apart
+def _hull(ship: Dict[str, Any], lo: Dict[str, Any]) -> Any:
+    """The hull: the live one, else the Loadout's."""
+    return ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+
+
+def _module_state(lo: Dict[str, Any], archive: fl.Archive, journal_dir: str, st: Dict[str, Any], flags: int
+                  ) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, Any]]], Optional[float],
+                             List[Dict[str, Any]], float]:
+    """ModulesInfo.json, the modules by group, the power plant's capacity,
+    all modules in one list and their power draw."""
+    info = _read_json(os.path.join(journal_dir, "ModulesInfo.json")) or {}
+    groups, capacity = _ship_modules(lo, info, archive, flying=_flying(st, flags))
+    allm = [x for g in groups.values() for x in g]
+    return info, groups, capacity, allm, sum(x["power"] or 0.0 for x in allm)
+
+
+def _panel_now(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: int, hull: Any,
+               alerts: List[Dict[str, Any]], rep: Dict[str, Any], lo: Dict[str, Any], info: Dict[str, Any],
+               now: float) -> List[Dict[str, Any]]:
+    """The annunciator's lamps, life support included."""
     panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
     _life_support(panel, flags, lo, info, alerts, now)
-    return {"panel": panel, "live": bool(st)}
+    return panel
 
 
 def _flying(st: Dict[str, Any], flags: int) -> bool:

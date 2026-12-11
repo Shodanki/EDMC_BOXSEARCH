@@ -478,6 +478,12 @@ const FINE = { global_bounty: N_("global bounty"), global_fine: N_("global fine"
   unconfirmed_faction_bounty: N_("unconfirmed bounty (faction)"), unconfirmed_faction_fine: N_("unconfirmed fine (faction)"),
   unconfirmed_power_bounty: N_("unconfirmed bounty (power)"), unconfirmed_power_fine: N_("unconfirmed fine (power)") };
 const PILOT = { cmdr: N_("CMDR"), npc: N_("NPC") };
+// the station types in plain words (displaytarget.STATION_TYPES); an unknown one stays as the game writes it
+const STATION_TYPE = { Coriolis: N_("Coriolis starport"), Orbis: N_("Orbis starport"), Ocellus: N_("Ocellus starport"),
+  Outpost: N_("outpost"), AsteroidBase: N_("asteroid base"), MegaShip: N_("megaship"), FleetCarrier: N_("fleet carrier"),
+  CraterOutpost: N_("surface outpost"), CraterPort: N_("surface port"), OnFootSettlement: N_("settlement"),
+  SurfaceStation: N_("surface station"), PlanetaryConstructionDepot: N_("planetary construction site"),
+  SpaceConstructionDepot: N_("orbital construction site"), Dodec: N_("Dodec starport") };
 const STATION_STATE = { UnderRepairs: N_("under repairs"), Damaged: N_("damaged"), Construction: N_("under construction"),
   UnderAttack: N_("under attack") };
 const has = (v) => v !== null && v !== undefined;
@@ -550,7 +556,7 @@ function tgtStation(st) {
     el("div", { class: "disp-tgt-name", text: st.name || "?" }),
     st.pad ? el("div", { class: "disp-tgt-pad", text: padWords(st.pad) }) : null,
     el("div", { class: "disp-kv" },
-      st.type ? el("span", { text: st.type }) : null, st.body ? el("span", { text: st.body }) : null,
+      st.type ? el("span", { text: STATION_TYPE[st.type] ? t(STATION_TYPE[st.type]) : st.type }) : null, st.body ? el("span", { text: st.body }) : null,
       has(st.dist_ls) ? el("span", { text: fmt(st.dist_ls, 0) + " LS" }) : null,
       st.state ? el("span", { class: "c-amber", text: t(STATION_STATE[st.state] || st.state) }) : null,
       has(st.threat) ? el("span", { class: st.threat > 0 ? "c-amber" : "", text: t("threat {n}", { n: st.threat }) }) : null),
