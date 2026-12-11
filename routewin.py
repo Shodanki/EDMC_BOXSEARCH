@@ -123,9 +123,9 @@ def _route_body_rows():
 
 def _positions_at() -> Optional[float]:
     """Z3a (5.3): the time the route places the bodies at - now, with
-    "plan with the bodies where they are now" on; off (the default) each
-    body where its scan saw it (None)."""
-    return time.time() if cfg_bool(CFG["route_now"], False) else None
+    "plan with the bodies where they are now" on (the default, user
+    11.12.2026); off, each body where its scan saw it (None)."""
+    return time.time() if cfg_bool(CFG["route_now"], True) else None
 
 
 def _route_bodies(rows) -> Dict[Any, Any]:

@@ -386,8 +386,8 @@ risk turns amber and below what a step "hardly pays".
 **Windows** — on top, system map, route every body (always), whether a
 finished system still gets the full tour (on by default; off: no route
 where nothing is left, the panel says *all done here*), start at the
-arrival star, plan with the bodies where they are now (5.3, off by default:
-the positions at the scan), map size; the panel's route line, fuel and queue
+arrival star, plan with the bodies where they are now (5.3, on by default;
+off: the route uses the positions at the scan), map size; the panel's route line, fuel and queue
 counters, jump range.
 
 **FIS** — start, open in the browser, start together with EDMC.
@@ -1362,7 +1362,8 @@ Since 5.3 that is a choice. The FIS SYSTEM view has **Positions: scan time |
 now** and takes *now* by itself only once the orbit check (STATISTICS ›
 LEARNING STATUS › *Orbit model hits*) has 10 later sightings and 90 % of them
 within 1 % of their orbit; the plugin's route moves the bodies on only with
-*plan with the bodies where they are now* (Windows tab, off by default).
+*plan with the bodies where they are now* (Windows tab, on by default; off,
+the route uses the positions at the scan).
 
 **How much does it actually matter?** Measured across every body on record:
 
@@ -3267,7 +3268,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 ### Planets where they are now
 * **Orbit model hits** in FIS › STATISTICS › LEARNING STATUS: every later scan of a body in your journals (a second visit, a rescan, the EDDiscovery archive) is a check of the Kepler model carried forward in time - the share within 1 % of the body's own orbit, with the count. On the developer's data: 832 sightings in 268 systems, 95.7 %, steady from one day to a year.
 * **Positions: scan time | now** in the bar of FIS › SYSTEM: *scan time* shows each body where its scan saw it, *now* carries all orbits to the present, moons with their planet. Each device keeps its choice; without one the FIS takes *now* only once the orbit check has 10 sightings and 90 % of them hit. The tooltip shows the current rate. The FIS route follows the switch. No time slider, no animation - for that see [Works well with](#works-well-with).
-* The plugin's route window has its own setting (Windows tab, **off by default**): *plan with the bodies where they are now*. Off, the route uses the positions at the scan.
+* The plugin's route window has its own setting (Windows tab, **on by default**): *plan with the bodies where they are now*. Off, the route uses the positions at the scan.
 
 ### Works well with
 * A new README section [Works well with](#works-well-with) links community tools for what SHBOXSEARCH does not build (trade, engineering, BGS, voice, a live orrery, galaxy maps). The FIS shows a quiet *Works well with* line at the foot of TRADE, SHIP › MATERIALS, COLONISATION and SYSTEM. Plain links: fixed addresses, a new tab, nothing loaded before a click, nothing sent.
