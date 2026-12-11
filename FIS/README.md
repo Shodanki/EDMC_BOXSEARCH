@@ -539,7 +539,10 @@ the commander switches to them.
     commander's own docking history only. `known` tells whether there is any.
     `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or
     `place` (never docked there, with `body_id` when the destination has a
-    body). A drop at the destination with a MarketID makes it a station
+    body), or `construction` (a colonisation construction site). The game
+    gives the PARENT body of a site, beacon, signal source or carrier, so
+    `body` is that destination's kind only when the names agree; a `place`
+    or `construction` with a known parent has its name in `body` ("place at"). A drop at the destination with a MarketID makes it a station
     even when the commander never docked there: `known` false, `market_id`,
     and `type` from the signals the FSS found here. `last_docked` is a unix time. `pad` is the landing pad granted, as
     the SHIP view has it. `threat` comes from the drop at the destination

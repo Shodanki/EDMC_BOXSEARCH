@@ -56,6 +56,8 @@ SIGNAL_STATION = {"StationBernalSphere": "Ocellus", "StationONeilOrbis": "Orbis"
                   "StationMegaShip": "MegaShip", "Megaship": "MegaShip", "Outpost": "Outpost",
                   "FleetCarrier": "FleetCarrier"}
 ARRIVAL = ("FSDJump", "Location", "CarrierJump")
+CONSTRUCTION_KEY = "$EXT_PANEL_ColonisationShip"     # T2: a construction site's destination key
+PLACES = ("place", "construction")                   # T2: kinds whose body is the parent body ("place at")
 # a legal status in the caution colour, as SHIP shows it (ship.js LEGAL_BAD)
 LEGAL_BAD = ("Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid")
 BODY_KINDS = ("Star", "Planet")
@@ -291,12 +293,23 @@ def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any], name: Any, sy
         return dict(base, kind="signal", threat=threat)
     if mid is not None:
         return dict(base, kind="station", market_id=mid, type=fss_station(evs, sys_, name))
+    # T2: Status.json's Body is the PARENT body of a site, a settlement, a
+    # beacon, a RES, a USS or a carrier - a body only when the names agree
     row = _body(db, sys_, body_id) if sys_ == here else None
-    if row is not None:
+    at = {"body": row["name"]} if row is not None else {"body_id": body_id or None}
+    if construction_site(name):
+        return dict(base, kind="construction", **at)
+    if row is not None and str(row["name"]).lower() == str(name).lower():
         return dict(base, kind="body", body=row["name"], dist_ls=row["arrival_ls"])
     if sys_ != here and not body_id and not pad:
         return None
-    return dict(base, kind="place", body_id=body_id or None)
+    return dict(base, kind="place", **at)
+
+
+def construction_site(name: Any) -> bool:
+    """T2: a colonisation construction site, by its key or its localised name."""
+    s = str(name or "")
+    return s.startswith(CONSTRUCTION_KEY) or "construction site" in s.lower()
 
 
 # ------------------------------------------------------------ jump target
@@ -434,22 +447,31 @@ def _lines_ship(sh: Dict[str, Any]) -> List[Tuple[str, str]]:
     return out
 
 
-def _lines_station(st: Dict[str, Any]) -> List[Tuple[str, str]]:
-    head = "STATION" if st.get("kind") in ("station", "settlement") else "DESTINATION"
+def _station_bits(st: Dict[str, Any]) -> List[str]:
+    """Name, kind or type, the body (a place AT its parent body, T2), distance, threat."""
     kind = dict(STATION_TYPES).get(st.get("type"), st.get("type"))
-    bits = [str(st.get("name") or "?")] + [str(x) for x in (kind, st.get("body")) if x]
+    bits = [str(st.get("name") or "?")] + (["construction site"] if st.get("kind") == "construction" else [])
+    if kind:
+        bits.append(str(kind))
+    if st.get("body"):
+        bits.append(("place at %s" if st.get("kind") in PLACES else "%s") % st["body"])
     if st.get("body_id") is not None:
         bits.append("body %s" % st["body_id"])
     if st.get("dist_ls") is not None:
         bits.append("%d LS" % round(float(st["dist_ls"])))
     if st.get("threat") is not None:
         bits.append("threat %s" % st["threat"])
-    out = [("active", head + " · " + " · ".join(bits))]
+    return bits
+
+
+def _lines_station(st: Dict[str, Any]) -> List[Tuple[str, str]]:
+    head = "STATION" if st.get("kind") in ("station", "settlement") else "DESTINATION"
+    out = [("active", head + " · " + " · ".join(_station_bits(st)))]
     if st.get("pad"):
         out.append(("active", "Pad %s" % st["pad"].get("pad")))
     if st.get("last_docked"):
         out.append(("done", "Last docked %s" % _day(st["last_docked"])))
-    elif not st.get("known") and st.get("kind") in ("place", "station"):
+    elif not st.get("known") and st.get("kind") in ("place", "station", "construction"):
         out.append(("na", "Details after the first docking."))
     return out
 

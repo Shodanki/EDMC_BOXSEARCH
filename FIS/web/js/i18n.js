@@ -2485,6 +2485,8 @@ const DE = /*DE*/{
   "surface station": "Oberflächenstation",
   "planetary construction site": "planetare Baustelle",
   "orbital construction site": "orbitale Baustelle",
+  "construction site": "Baustelle",
+  "place at {body}": "Ort bei {body}",
   "expiry not known yet": "Ablauf noch nicht bekannt",
   "ended": "beendet",
   "{d} d {h} h left": "noch {d} T {h} h",

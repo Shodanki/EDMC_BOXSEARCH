@@ -638,6 +638,24 @@ class TestTargetPage(unittest.TestCase):
                          ["Coriolis", "Dodec", "Orbis", "Weird"])
         self.assertIsNone(typ([fss, arrive], 55, "Vega Hub"), "before the arrival: not here now")
 
+    def test_body_is_the_parent(self):
+        """T2 (live flight 11.12.): Status.json's Body of a site, beacon, RES,
+        USS or carrier is its PARENT body - "body" only when the names agree."""
+        beacon = self.station(22, {"system": 22, "body": 3, "name": "Nav Beacon"})
+        self.assertEqual((beacon["kind"], beacon["body"]), ("place", "Beta 3"))
+        self.assertNotIn("dist_ls", beacon, "the body's distance is not the place's")
+        self.assertEqual(self.dt.lines({"order": ["station"], "station": beacon})[0][1],
+                         "DESTINATION · Nav Beacon · place at Beta 3")
+        self.assertEqual(self.station(22, {"system": 22, "body": 3, "name": "beta 3"})["kind"], "body")
+        for name in ("$EXT_PANEL_ColonisationShip:#index=1;", "Orbital Construction Site: Vega Ring"):
+            site = self.station(22, {"system": 22, "body": 3, "name": name})
+            self.assertEqual((site["kind"], site["body"]), ("construction", "Beta 3"), name)
+        got = self.dt.lines({"order": ["station"], "station": site})
+        self.assertEqual(got, [("active", "DESTINATION · Orbital Construction Site: Vega Ring · construction site · "
+                                          "place at Beta 3"), ("na", "Details after the first docking.")])
+        far = self.station(22, {"system": 22, "body": 77, "name": "$EXT_PANEL_ColonisationShip:#index=2;"})
+        self.assertEqual((far["kind"], far["body_id"]), ("construction", 77), "no body in the database: its id")
+
     def test_place_with_body(self):
         st = self.station(22, {"system": 22, "body": 12, "name": "Nowhere"})
         self.assertEqual((st["kind"], st["body_id"]), ("place", 12))

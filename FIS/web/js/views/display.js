@@ -512,6 +512,8 @@ const STATION_TYPE = { Coriolis: N_("Coriolis starport"), Orbis: N_("Orbis starp
   SpaceConstructionDepot: N_("orbital construction site"), Dodec: N_("Dodec starport") };
 const STATION_STATE = { UnderRepairs: N_("under repairs"), Damaged: N_("damaged"), Construction: N_("under construction"),
   UnderAttack: N_("under attack") };
+// T2: kinds whose body is the parent body - a place AT it (displaytarget.PLACES)
+const PLACES = ["place", "construction"];
 const has = (v) => v !== null && v !== undefined;
 const day = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString(locale()) : "–");
 
@@ -582,7 +584,9 @@ function tgtStation(st) {
     el("div", { class: "disp-tgt-name", text: st.name || "?" }),
     st.pad ? el("div", { class: "disp-tgt-pad", text: padWords(st.pad) }) : null,
     el("div", { class: "disp-kv" },
-      st.type ? el("span", { text: STATION_TYPE[st.type] ? t(STATION_TYPE[st.type]) : st.type }) : null, st.body ? el("span", { text: st.body }) : null,
+      st.kind === "construction" ? el("span", { text: t("construction site") }) : null,
+      st.type ? el("span", { text: STATION_TYPE[st.type] ? t(STATION_TYPE[st.type]) : st.type }) : null,
+      st.body ? el("span", { text: PLACES.includes(st.kind) ? t("place at {body}", { body: st.body }) : st.body }) : null,
       has(st.body_id) ? el("span", { text: t("body {n}", { n: st.body_id }) }) : null,
       has(st.dist_ls) ? el("span", { text: fmt(st.dist_ls, 0) + " LS" }) : null,
       st.state ? el("span", { class: "c-amber", text: t(STATION_STATE[st.state] || st.state) }) : null,
@@ -592,7 +596,7 @@ function tgtStation(st) {
     svc.length ? el("div", { class: "c-dim", text: svc.join(" · ") }) : null,
     pads ? el("div", { class: "c-dim", text: t("pads {p}", { p: pads }) }) : null,
     st.last_docked ? el("div", { class: "c-dim small", text: t("last docked {d}", { d: day(st.last_docked) }) })
-      : !st.known && (st.kind === "place" || st.kind === "station")
+      : !st.known && (PLACES.includes(st.kind) || st.kind === "station")
         ? el("div", { class: "c-dim small", text: t("details after the first docking") }) : null]);
 }
 
