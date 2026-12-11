@@ -149,7 +149,11 @@ class FuelState:
         # per ship the drive last seen and the jumps learnt since (its check window)
         self.drive: Any = None
         self._cal: Tuple[Any, Any] = (None, None)      # (calibration key, its fsdmodel.Drive)
+        # per ship [drive signature, jumps since, their times (the last 20)]
         self._drive_seen: Dict[Any, List[Any]] = {}
+        # CAL1 (5.3, user 11.12.2026): when each ship + drive became calibrated
+        # (jumps since the drive when looked for, Unix time or None)
+        self._cal_since: Dict[Any, Tuple[int, Optional[float]]] = {}
         # S3: why the last jump was not learnt (it fits not this ship), until read
         self.suspect: Optional[str] = None
         # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
@@ -293,6 +297,8 @@ class FuelState:
             seen = self._drive_seen.get(self.ship)
             if seen is not None:
                 seen[1] += 1
+                seen[2].append(ts)
+                del seen[2][:-20]
             del self.jumps[:-60]
             return True
         return False
@@ -349,14 +355,18 @@ class FuelState:
         sig = drive.signature() if drive is not None else None
         seen = self._drive_seen.get(self.ship)
         if seen is None or seen[0] != sig:
-            self._drive_seen[self.ship] = [sig, 0]
+            self._drive_seen[self.ship] = [sig, 0, []]
 
-    def set_drive(self, drive: Any, jumps_since: Optional[int] = None) -> None:
+    def set_drive(self, drive: Any, jumps_since: Optional[int] = None,
+                  times: Optional[Sequence[Optional[float]]] = None) -> None:
         """The drive's formula from outside (the FIS, which keeps the Loadout
-        and counts the jumps made with this drive)."""
+        and counts the jumps made with this drive; times: when they were
+        made, the last 20, for calibration())."""
         self._set_drive(drive)
         if jumps_since is not None:
             self._drive_seen[self.ship][1] = max(0, int(jumps_since))
+        if times is not None:
+            self._drive_seen[self.ship][2] = list(times)[-20:]
 
     def _drive_jumps(self) -> List[Any]:
         """This ship's jumps since it got this drive (the last 20 at most)."""
@@ -379,9 +389,13 @@ class FuelState:
         """(median miss as a share, n) of the drive's formula on this ship's
         jumps since it got this drive (the last 20 at most) with a mass;
         (0.0, 0) without any."""
+        return self._fit_on(self._formula(), self._drive_jumps())
+
+    @staticmethod
+    def _fit_on(dm: Any, jumps: Sequence[Any]) -> Tuple[float, int]:
+        """_drive_fit for one formula on these jumps."""
         errs = []
-        dm = self._formula()
-        for j in (self._drive_jumps() if dm is not None else []):
+        for j in (jumps if dm is not None else []):
             if len(j) > 2 and j[2] and j[1] > 0.5:
                 f = dm.fuel(j[0], j[2])
                 if f:
@@ -396,6 +410,59 @@ class FuelState:
         if dm is None:
             return None
         return dm if self._drive_fit()[0] <= self.DRIVE_TOL else None
+
+    def calibration_key(self) -> Tuple[Any, Any]:
+        """The ship and its drive (fsdmodel signature): another ship or a
+        refit is another calibration."""
+        d = self.drive
+        return self.ship, (d.signature() if d is not None else None)
+
+    def calibration(self) -> Dict[str, Any]:
+        """CAL1 (5.3, user 11.12.2026): do the fuel figures stand on
+        assumptions? "calibrated" once the drive's own formula (source
+        "drive") is confirmed by at least Calibrated.MIN_JUMPS of this
+        ship's jumps with this drive; "assumed" otherwise - a new ship, a new
+        or refitted drive, a ship never flown, no Loadout yet, a drive the
+        model does not know. k: the jumps made towards it (below need while
+        assumed), since: Unix time of the jump that calibrated this ship and
+        drive (None while assumed or without the jumps' times). For the
+        overlay, the panel and the FIS alike."""
+        need = fsdmodel.Calibrated.MIN_JUMPS
+        lm = self.learned()
+        if lm["source"] == "drive" and int(lm.get("n") or 0) >= need:
+            return {"state": "calibrated", "k": need, "need": need, "since": self._calibrated_since()}
+        k = sum(1 for j in self._drive_jumps() if len(j) > 2 and j[2] and j[1] > fsdmodel.Calibrated.MIN_T)
+        return {"state": "assumed", "k": min(k, need - 1), "need": need, "since": None}
+
+    def _calibrated_on(self, jumps: Sequence[Any]) -> bool:
+        """Would the state be "calibrated" with just these jumps of the drive?"""
+        d = self.drive
+        dm = d.calibrate(list(jumps)) if hasattr(d, "calibrate") else d
+        if dm is None:
+            return False
+        miss, n = self._fit_on(dm, jumps)
+        return n >= fsdmodel.Calibrated.MIN_JUMPS and miss <= self.DRIVE_TOL
+
+    def _calibrated_since(self) -> Optional[float]:
+        """When this ship and drive became calibrated: the time of the first
+        jump with which its jumps since the drive (the last 20) confirmed it.
+        Found once and kept per calibration key - a later miss and a new
+        confirmation keep the first time; not found (no times), it is looked
+        for again only after another jump."""
+        key = self.calibration_key()
+        seen = self._drive_seen.get(self.ship) or [None, 0, []]
+        got = self._cal_since.get(key)
+        if got is not None and (got[1] is not None or got[0] == seen[1]):
+            return got[1]
+        js = self._drive_jumps()
+        times = list(seen[2] or [])[-len(js):] if js else []
+        found = None
+        if len(times) == len(js):
+            m = next((m for m in range(fsdmodel.Calibrated.MIN_JUMPS, len(js) + 1)
+                      if self._calibrated_on(js[:m])), None)
+            found = float(times[m - 1]) if m is not None and times[m - 1] is not None else None
+        self._cal_since[key] = (seen[1], found)
+        return found
 
     def learned(self) -> Dict[str, Any]:
         """What the model stands on, for the panel and the FIS: source

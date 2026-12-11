@@ -169,6 +169,7 @@ def empty_state() -> Dict[str, Any]:
         "jumping": None,        # StartJump hyperspace until FSDJump
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
         "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
+        "drive_jump_ts": [],    # CAL1 (5.3): their journal times, the last 20 (when it got calibrated)
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
@@ -216,7 +217,21 @@ def _drive_sig(e: Dict[str, Any]) -> str:
             mods = sorted((str(x.get("Label")), str(x.get("Value"))) for x in eng.get("Modifiers") or []
                           if isinstance(x, dict))
             out.append(repr((it, mods)))
-    return "|".join(sorted(out))
+    return "|".join(sorted(out)) + _model_sig(e)
+
+
+def _model_sig(e: Dict[str, Any]) -> str:
+    """CAL1 (5.3): the plugin's own drive signature (fsdmodel) - a drive
+    calibrated on its jumps is another one after a refit that changes the
+    ship's mass or range, as in the plugin's deepspace.FuelState; '' where
+    the plugin's modules are not loaded (then the modules alone count)."""
+    try:
+        from .model import plugin
+        mk = getattr(plugin().deepspace, "drive_from_loadout", None)
+        d = mk(e) if mk is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install): the modules alone
+        return ""
+    return "|" + repr(d.signature()) if d is not None else ""
 
 
 def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> List[float]:
@@ -251,7 +266,7 @@ class LiveTracker:
         self._replaying = False
         self.errors = 0
         self._jumps_by_ship: Dict[Any, List[Any]] = {}     # fuel model per ship
-        self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since]
+        self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since, their times]
         self._jump_ship: Any = None
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
         # before prime(); jumps before a ship's reset are not learnt
@@ -296,15 +311,19 @@ class LiveTracker:
         if e.get("event") == "Loadout":
             sig = _drive_sig(e)
             if seen is None or seen[0] != sig:
-                seen = self._drive_by_ship[key] = [sig, 0]
+                seen = self._drive_by_ship[key] = [sig, 0, []]
         self.state["drive_jumps"] = seen[1] if seen else 0
+        self.state["drive_jump_ts"] = list(seen[2]) if seen else []
 
-    def _drive_jump(self) -> None:
-        """One more jump with the ship's current drive (caller holds the lock)."""
+    def _drive_jump(self, ts: Optional[float] = None) -> None:
+        """One more jump with the ship's current drive, made at journal time
+        ts (caller holds the lock)."""
         seen = self._drive_by_ship.get(tuple(self._jump_ship or ()))
         if seen is not None:
             seen[1] += 1
+            seen[2] = (seen[2] + [ts])[-20:]
             self.state["drive_jumps"] = seen[1]
+            self.state["drive_jump_ts"] = list(seen[2])
 
     def reset_fuel(self, ts: float) -> Optional[List[Any]]:
         """SK3: forget the fuel jumps of the current ship; returns its key
@@ -427,7 +446,7 @@ class LiveTracker:
             if d and u and not e.get("BoostUsed") and not (cut is not None and ts is not None and ts < cut):
                 s["jumps"].append(_jump_point(s["ship"], float(d), float(u), e.get("FuelLevel")))
                 del s["jumps"][:-60]
-                self._drive_jump()
+                self._drive_jump(ts)
         s["jumping"] = None
         s["ship_target"] = None      # a lock never survives a jump
         if s["target"] and s["target"].get("id64") == new_id:

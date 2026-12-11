@@ -2583,5 +2583,8 @@ const DE = /*DE*/{
   "Notoriety now stays with the ship; a Record Cleaner removes it.": "Notoriety haftet jetzt am Schiff; ein Record Cleaner entfernt sie.",
   "Interstellar Factors is gone; bounties are handed in at any Administrative Contact.": "Interstellar Factors gibt es nicht mehr; Kopfgelder werden bei jedem Administrative Contact abgegeben.",
   "Source: Frontier's update notes 4.5": "Quelle: Frontiers Update-Notizen 4.5",
-  "paid": "Betrag"
+  "paid": "Betrag",
+  "calibrating fuel use ({k}/{n} jumps)": "Treibstoffverbrauch wird kalibriert ({k}/{n} Sprünge)",
+  "fuel use calibrated": "Treibstoffverbrauch kalibriert",
+  "Fuel figures are estimates until the ship's own jumps confirm its drive - after a new ship or a refit.": "Die Treibstoffwerte sind Schätzungen, bis die eigenen Sprünge des Schiffs seinen Antrieb bestätigen – nach einem neuen Schiff oder Umbau."
 }/*END*/;

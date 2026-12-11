@@ -196,5 +196,72 @@ class TestDriveFormula(unittest.TestCase):
         self.assertEqual((m["source"], m["n"], m["drive"]), ("drive", 0, "7A SCO"))
 
 
+class TestCalibration(unittest.TestCase):
+    """CAL1 (5.3, user 11.12.2026): the ship payload says whether the fuel
+    figures are still assumed - state, k of need jumps, since (the journal
+    time of the jump that calibrated the drive) and its age by the server's
+    clock; the browser shows the notice for notice_s after it. A Kestrel Mk II
+    with an SCO 4A drive without engineering."""
+
+    LOADOUT = dict(Ship="kestrel_mkii", ShipID=7, MaxJumpRange=17.82, UnladenMass=356.4,
+                   FuelCapacity={"Main": 16.0, "Reserve": 0.5},
+                   Modules=[{"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size4_class5"}])
+    JUMPS = [(20.61, 2.926, 372.4), (21.12, 3.048, 369.9), (19.82, 2.675, 372.4)]
+
+    def setUp(self):
+        cfg_tmp = tempfile.mkdtemp()
+        make_cfg(fx.make_db(os.path.join(cfg_tmp, "db.sqlite")), cfg_tmp)
+        from fis import model
+        self.model = model
+        self.lt = LiveTracker(".")
+        self.lt.feed(_e("10:00:00", "Commander", FID="F1", Name="Main"))
+        self.lt.feed(_e("10:00:01", "Loadout", **self.LOADOUT))
+
+    def _fly(self, i, t, unladen=356.4):
+        d, u, m = self.JUMPS[i]
+        self.lt.feed(_jump(t, d, u, round(m - unladen - u, 3)))
+
+    def _calib(self, now=None):
+        live = self.lt.snapshot()
+        return self.model.fuel_calibration(self.model._fuel_state(live), now=now), live
+
+    def test_assumed_then_calibrated(self):
+        c, live = self._calib()
+        self.assertEqual((c["state"], c["k"], c["need"], c["since"], c["age"]), ("assumed", 0, 2, None, None))
+        self.assertEqual(self.model.build_ship(live)["fuel"]["calib"]["state"], "assumed")
+        self._fly(0, "10:05:00")
+        c, live = self._calib()
+        self.assertEqual((c["state"], c["k"]), ("assumed", 1))
+        self._fly(1, "10:10:00")
+        flip = 1794391800.0       # 2026-11-11T10:10:00Z
+        c, live = self._calib(now=flip + 5.0)
+        self.assertEqual(live["drive_jump_ts"], [flip - 300.0, flip])
+        self.assertEqual((c["state"], c["k"], c["since"], c["age"], c["notice_s"]), ("calibrated", 2, flip, 5.0, 20))
+        self._fly(2, "10:15:00")
+        c, _live = self._calib(now=flip + 600.0)
+        self.assertEqual((c["state"], c["since"], c["age"]), ("calibrated", flip, 600.0), "a reload: old, nothing shown")
+        self.assertIn("calib", self.model.build_ship(self.lt.snapshot())["fuel"])
+
+    def test_a_refit_is_assumed_again(self):
+        self._fly(0, "10:05:00")
+        self._fly(1, "10:10:00")
+        self.lt.feed(_e("10:20:00", "Loadout", **dict(self.LOADOUT, UnladenMass=362.1, MaxJumpRange=17.31)))
+        c, live = self._calib()
+        self.assertEqual((c["state"], c["k"], c["since"]), ("assumed", 0, None))
+        self.assertEqual(live["drive_jump_ts"], [])
+
+    def test_browser_texts(self):
+        """The header cell's texts, English and German (i18n.js)."""
+        from .test_i18n import german
+        app = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "app.js"),
+                   encoding="utf-8").read()
+        de = german()
+        for en, want in (("calibrating fuel use ({k}/{n} jumps)", "Treibstoffverbrauch wird kalibriert ({k}/{n} Sprünge)"),
+                         ("fuel use calibrated", "Treibstoffverbrauch kalibriert")):
+            self.assertIn('t("%s"' % en, app)
+            self.assertEqual(de[en], want)
+        self.assertIn("renderFuelCalib(f.calib)", app)
+
+
 if __name__ == "__main__":
     unittest.main()

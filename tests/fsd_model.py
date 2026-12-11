@@ -311,5 +311,86 @@ class ForeignJumps(unittest.TestCase):
         self.assertIsNone(fs.suspect)
 
 
+KESTREL_SCO4A = "int_hyperdrive_overcharge_size4_class5"
+# (dist, fuel used, mass before the jump) - Kestrel Mk II, SCO 4A without engineering, full tank 16 t
+KESTREL = [(20.61, 2.926, 372.4), (21.12, 3.048, 369.9), (19.82, 2.675, 372.4)]
+
+
+def kestrel(ship_id=7, unladen=356.4, max_jump=17.82):
+    """A Kestrel Mk II's Loadout: SCO 4A, no engineering - calibrated on its own jumps."""
+    return {"event": "Loadout", "Ship": "kestrel_mkii", "ShipID": ship_id, "UnladenMass": unladen,
+            "MaxJumpRange": max_jump, "FuelCapacity": {"Main": 16.0, "Reserve": 0.5},
+            "Modules": [{"Slot": "FrameShiftDrive", "Item": KESTREL_SCO4A}]}
+
+
+def kestrel_jump(fs, i, ts, unladen=356.4):
+    """KESTREL[i] as an FSDJump fed at journal time ts; True when learnt."""
+    d, u, m = KESTREL[i]
+    return fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": u, "FuelLevel": m - unladen - u},
+                   "Cmdr", ts)
+
+
+class Calibration(unittest.TestCase):
+    """CAL1 (5.3, user 11.12.2026): FuelState.calibration() - "assumed" until
+    the ship's own jumps confirm its drive, then "calibrated" with the time
+    of the jump that did it; another ship or a refit starts again."""
+
+    def test_assumed_until_two_jumps(self):
+        fs = ds.FuelState()
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})   # no Loadout
+        fs.feed(kestrel(), "Cmdr")
+        self.assertIsInstance(fs.drive, fm.Calibrated)
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})
+        self.assertTrue(kestrel_jump(fs, 0, 1000.0))
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 1, "need": 2, "since": None})
+        self.assertTrue(kestrel_jump(fs, 1, 1060.0))
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 1060.0})
+        self.assertTrue(kestrel_jump(fs, 2, 1120.0))
+        self.assertEqual(fs.calibration()["since"], 1060.0, "the flip keeps its time")
+
+    def test_a_refit_starts_again(self):
+        fs = ds.FuelState()
+        fs.feed(kestrel(), "Cmdr")
+        kestrel_jump(fs, 0, 1000.0)
+        kestrel_jump(fs, 1, 1060.0)
+        key = fs.calibration_key()
+        fs.feed(kestrel(unladen=362.1, max_jump=17.31), "Cmdr")       # another module: mass and range
+        self.assertNotEqual(fs.calibration_key(), key)
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})
+        kestrel_jump(fs, 0, 2000.0, unladen=362.1)
+        self.assertEqual(fs.calibration()["state"], "assumed")
+
+    def test_swap_back_to_a_calibrated_ship_is_no_new_flip(self):
+        fs = ds.FuelState()
+        fs.feed(kestrel(), "Cmdr")
+        kestrel_jump(fs, 0, 1000.0)
+        kestrel_jump(fs, 1, 1060.0)
+        fs.feed(type8(), "Cmdr")                                        # another ship, never flown
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})
+        fs.feed(kestrel(), "Cmdr")                                      # back: its jumps are known
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 1060.0})
+        kestrel_jump(fs, 2, 3000.0)
+        self.assertEqual(fs.calibration()["since"], 1060.0)
+
+    def test_engineered_drive_needs_its_jumps_too(self):
+        """The Loadout's formula is known, but checked on no jump yet."""
+        fs = ds.FuelState()
+        fs.feed(panther(), "Cmdr")
+        self.assertEqual(fs.learned()["source"], "drive")
+        self.assertEqual(fs.calibration()["state"], "assumed")
+        for i, (d, u, m) in enumerate(JUMPS[:2]):
+            fs.add_jump(d, u, m, ts=500.0 + i)
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 501.0})
+
+    def test_without_the_times_no_flip_time(self):
+        """The FIS passes the jumps' times; without them the state stays right."""
+        fs = ds.FuelState(jumps=list(KESTREL[:2]))
+        fs.set_drive(fm.from_loadout(kestrel()), 2)
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": None})
+        fs = ds.FuelState(jumps=list(KESTREL[:2]))
+        fs.set_drive(fm.from_loadout(kestrel()), 2, times=[1000.0, 1060.0])
+        self.assertEqual(fs.calibration()["since"], 1060.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -1900,7 +1900,10 @@ def _fuel_state(live: Dict[str, Any]):
     # 5.3: the drive's own formula from the Loadout kept by live (older plugins: none)
     mk = getattr(ds, "drive_from_loadout", None)
     if mk is not None and isinstance(live.get("loadout"), dict):
-        fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0)
+        if hasattr(fs, "calibration"):          # CAL1 (5.3): the jumps' times say when it got calibrated
+            fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0, times=live.get("drive_jump_ts") or [])
+        else:
+            fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0)
     # NS1 (10.12.2026): a fuel scoop fitted or not - no scoop advice without one
     sf = getattr(ds, "scoop_fitted", None)
     if sf is not None and isinstance(live.get("loadout"), dict):
@@ -2381,8 +2384,28 @@ def build_ship(live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
                            range_ly=_r(fs.range_left, 0), warning=fs.warning(),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
-                           model=fs.learned() if hasattr(fs, "learned") else None)
+                           model=fs.learned() if hasattr(fs, "learned") else None,
+                           calib=fuel_calibration(fs))
     return out
+
+
+CALIB_NOTICE_S = 20      # CAL1: s "fuel use calibrated" stays, as the overlay's notice
+
+
+def fuel_calibration(fs: Any, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """CAL1 (5.3, user 11.12.2026): does the fuel model still work with
+    assumptions? deepspace's calibration() - state "assumed" / "calibrated",
+    k of need jumps, since (Unix time of the jump that calibrated it) - and
+    age, the seconds since then by the server's clock: the browser shows
+    "fuel use calibrated" for CALIB_NOTICE_S after the jump and never again
+    on a reload. None with an older plugin."""
+    if not hasattr(fs, "calibration"):
+        return None
+    c = dict(fs.calibration())
+    now = time.time() if now is None else now
+    c["age"] = round(now - c["since"], 1) if c.get("since") is not None else None
+    c["notice_s"] = CALIB_NOTICE_S
+    return c
 
 
 # ---------------------------------------------------------------------------

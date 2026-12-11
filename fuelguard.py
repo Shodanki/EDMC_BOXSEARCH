@@ -13,6 +13,11 @@ SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
 * Status.json: the overlay's fuel line (amber at 5 jumps, red at 2) in the
   left column, after "life support off".
 * At 2 jumps or fewer the flight target is the fuel stop (survey.current_flight).
+* CAL1 (5.3, user 11.12.2026): while the fuel figures stand on assumptions
+  (a new ship, a new or refitted drive - deepspace.FuelState.calibration)
+  the state line says CALIBRATING FUEL USE in flight; the jump that
+  calibrates them shows FUEL USE CALIBRATED once for 20 s. Only another
+  ship or a refit brings it back; EDMC's start (the journal replay) never.
 * The panel's "scoop" button copies the nearest scoop star to the clipboard.
 
 Read and display only - nothing goes to the game.
@@ -25,6 +30,7 @@ import time
 from typing import Any, List, Optional
 
 from .boxelplan import Target
+from .overlay import COL
 from .state import ST, logger
 from . import eddstars
 from . import fuelsafe
@@ -37,8 +43,11 @@ K_FUEL = "fuel"
 WATCH = fuelsafe.FuelWatch()
 _SHARE: dict = {}
 _LOCK = threading.Lock()
+CALIB_NOTICE_S = 20         # CAL1: s the "calibrated" notice stays
+_ANNOUNCED: set = set()     # CAL1: calibration keys whose notice was shown
 
-__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop"]
+__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop",
+           "calib_lines", "calib_notice", "CALIB_NOTICE_S"]
 
 
 def _share() -> dict:
@@ -137,6 +146,43 @@ def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
         return []
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
+
+
+def calib_lines(flags: Any) -> List[Any]:
+    """CAL1: the state line while the fuel model works with assumptions -
+    in the ship and away from a pad only, like the fuel warning; [] once
+    calibrated."""
+    try:
+        f = int(flags or 0)
+    except (TypeError, ValueError):
+        return []
+    if ST.fuel is None or not f & fuelsafe.IN_SHIP or f & (fuelsafe.DOCKED | fuelsafe.LANDED):
+        return []
+    c = ST.fuel.calibration()
+    if c["state"] != "assumed":
+        return []
+    return [("CALIBRATING FUEL USE - %d of %d jumps" % (c["k"], c["need"]), fuelsafe.AMBER)]
+
+
+def calib_notice(ts: Optional[float]) -> bool:
+    """CAL1, after a jump was fed (main thread): when this very jump (its
+    journal time ts) calibrated the ship and drive, the overlay notice
+    FUEL USE CALIBRATED for CALIB_NOTICE_S - once per ship and drive. A
+    replay at EDMC's start goes not through here; a ship swapped back to,
+    already calibrated, keeps its first time and gets none. True when shown."""
+    fs = ST.fuel
+    if fs is None or ts is None:
+        return False
+    c = fs.calibration()
+    key = fs.calibration_key()
+    if c["state"] != "calibrated" or c["since"] != float(ts) or key in _ANNOUNCED:
+        return False
+    _ANNOUNCED.add(key)
+    logger.info("fuel | fuel use calibrated on %d jumps of this drive", c["k"])
+    ov = getattr(ST, "overlay", None)
+    if ov is not None:
+        ov.show_notice([("FUEL USE CALIBRATED", COL["data"])], seconds=CALIB_NOTICE_S)
+    return True
 
 
 def stop_target() -> Optional[Target]:

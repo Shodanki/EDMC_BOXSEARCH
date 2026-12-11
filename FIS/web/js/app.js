@@ -308,6 +308,7 @@ function renderShipBar() {
   fv.textContent = txt;
   fv.title = fuelModelText(f.model) || f.summary || "";
   fv.className = "v " + (f.warning ? (f.jumps_left <= 2 ? "c-red" : "c-amber") : "c-green");
+  renderFuelCalib(f.calib);
   const tgt = s.target;
   const tEl = document.getElementById("sb-target");
   if (s.jumping) tEl.textContent = "⟫ " + (s.jumping.name || t("Jump"));
@@ -322,6 +323,31 @@ function renderShipBar() {
   renderCombat(s.combat);
   renderServer(s.server);
   renderWayfinder(s.wayfinder);
+}
+
+// CAL1 (5.3): next to FUEL, "calibrating fuel use (k/2 jumps)" while the fuel
+// figures stand on assumptions (a new ship, a new or refitted drive, no
+// Loadout yet); "fuel use calibrated" for 20 s after the jump that confirmed
+// them - timed by the server's age of that jump, so a reload repeats nothing;
+// then the cell goes until another ship or a refit. No blinking.
+const calibNote = { since: null, until: 0 };
+function renderFuelCalib(c) {
+  const cell = document.getElementById("sb-fuelcal");
+  if (!cell) return;
+  const done = !!(c && c.state === "calibrated" && c.since !== null && c.since !== undefined);
+  if (done && c.since !== calibNote.since) {
+    calibNote.since = c.since;
+    calibNote.until = Date.now() + Math.max(0, (c.notice_s || 20) - (c.age || 0)) * 1000;
+  }
+  const fresh = done && Date.now() < calibNote.until;
+  const assumed = !!(c && c.state === "assumed");
+  cell.hidden = !assumed && !fresh;
+  if (cell.hidden) return;
+  const v = document.getElementById("sb-fuelcal-v");
+  v.className = "v " + (assumed ? "c-amber" : "c-green");
+  v.textContent = assumed ? t("calibrating fuel use ({k}/{n} jumps)", { k: c.k, n: c.need }) : t("fuel use calibrated");
+  cell.title = t("Fuel figures are estimates until the ship's own jumps confirm its drive - after a new ship or a refit.");
+  if (fresh) later("fuelcal", calibNote.until - Date.now() + 50, () => renderFuelCalib(((store.ship || {}).fuel || {}).calib));
 }
 
 // WF3 (5.2.0): WAYFINDER on - the goal in the header (switched in GALAXY);
