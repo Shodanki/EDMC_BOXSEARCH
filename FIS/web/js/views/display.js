@@ -506,6 +506,7 @@ const FINE = { global_bounty: N_("global bounty"), global_fine: N_("global fine"
 const PILOT = { cmdr: N_("CMDR"), npc: N_("NPC") };
 // the station types in plain words (displaytarget.STATION_TYPES); an unknown one stays as the game writes it
 const STATION_TYPE = { Coriolis: N_("Coriolis starport"), Orbis: N_("Orbis starport"), Ocellus: N_("Ocellus starport"),
+  Bernal: N_("Ocellus starport"),
   Outpost: N_("outpost"), AsteroidBase: N_("asteroid base"), MegaShip: N_("megaship"), FleetCarrier: N_("fleet carrier"),
   CraterOutpost: N_("surface outpost"), CraterPort: N_("surface port"), OnFootSettlement: N_("settlement"),
   SurfaceStation: N_("surface station"), PlanetaryConstructionDepot: N_("planetary construction site"),

@@ -45,7 +45,9 @@ FINES = (("global_bounty", "global bounty"), ("global_fine", "global fine"),
          ("unconfirmed_power_bounty", "unconfirmed bounty (power)"),
          ("unconfirmed_power_fine", "unconfirmed fine (power)"))
 # the station types in plain words (StationType); display.js words them (STATION_TYPE), an unknown one stays raw
+# T5: Location and Market.json say "Bernal" where Docked says "Ocellus" - the same station, worded alike
 STATION_TYPES = (("Coriolis", "Coriolis starport"), ("Orbis", "Orbis starport"), ("Ocellus", "Ocellus starport"),
+                 ("Bernal", "Ocellus starport"),
                  ("Outpost", "outpost"), ("AsteroidBase", "asteroid base"), ("MegaShip", "megaship"),
                  ("FleetCarrier", "fleet carrier"), ("CraterOutpost", "surface outpost"),
                  ("CraterPort", "surface port"), ("OnFootSettlement", "settlement"),

@@ -689,6 +689,17 @@ class TestTargetPage(unittest.TestCase):
         far = self.station(22, {"system": 22, "body": 77, "name": "$EXT_PANEL_ColonisationShip:#index=2;"})
         self.assertEqual((far["kind"], far["body_id"]), ("construction", 77), "no body in the database: its id")
 
+    def test_bernal_is_ocellus(self):
+        """T5: Location (and Market.json) say "Bernal" where Docked says "Ocellus" - worded alike."""
+        evs = [{"event": "Location", "timestamp": "2026-12-11T08:00:00Z", "StarSystem": "Delta", "SystemAddress": 44,
+                "Docked": True, "StationName": "Ring Hub", "StationType": "Bernal", "MarketID": 445}]
+        live = {"system": {"id64": 44}, "status": {"destination": {"system": 44, "body": 5, "name": "Ring Hub"}}}
+        st = self.dt.station_block(self.dt.station_index(evs), evs, live)
+        self.assertEqual(st["type"], "Bernal")
+        self.assertEqual(self.dt.lines({"order": ["station"], "station": st})[0][1], "STATION · Ring Hub · Ocellus starport")
+        words = dict(self.dt.STATION_TYPES)
+        self.assertEqual(words["Bernal"], words["Ocellus"])
+
     def test_place_with_body(self):
         st = self.station(22, {"system": 22, "body": 12, "name": "Nowhere"})
         self.assertEqual((st["kind"], st["body_id"]), ("place", 12))
@@ -754,7 +765,7 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual(keys("STATION_TYPE"), [k for k, _ in self.dt.STATION_TYPES])
         self.assertEqual(keys("USS_TYPE"), [k for k, _ in self.dt.USS_TYPES])
         self.assertEqual([k for k, _ in self.dt.STATION_TYPES],
-                         ["Coriolis", "Orbis", "Ocellus", "Outpost", "AsteroidBase", "MegaShip", "FleetCarrier",
+                         ["Coriolis", "Orbis", "Ocellus", "Bernal", "Outpost", "AsteroidBase", "MegaShip", "FleetCarrier",
                           "CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
                           "PlanetaryConstructionDepot", "SpaceConstructionDepot", "Dodec"])
 
