@@ -7,6 +7,11 @@
 then the overall estimate, else unknown; it ends at a pending decommission's ScrapTime. And the books of
 a day, a month (a calendar of days, a bridge to the income statement) and a year."""
 
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 import unittest
@@ -554,6 +559,43 @@ class SpeedTest(unittest.TestCase):
         self.assertEqual(app.cached("quick", 1, lambda: other_done.set() or 7), 7)
         self.assertLess(time.monotonic() - t0, 2.0)
         th.join(5)
+
+
+# I1 (5.4): the item texts of the page, run under Node with the imports stubbed
+ITEM_SCRIPT = r"""
+import fs from "fs";
+const stubs = 'const getJSON = () => null, el = () => null, frame = () => null, fmt = (x) => String(x);\n' +
+  'const t = (s) => "<" + s + ">", N_ = (s) => s, locale = () => "en", SEG = {};\n';
+const code = fs.readFileSync(process.argv[2], "utf8").replace(/^import .*;$/gm, "");
+fs.writeFileSync(process.argv[3], stubs + code + "\nexport { itemText };\n");
+const { itemText } = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
+console.log(JSON.stringify(JSON.parse(process.argv[4]).map(itemText)));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "Node not installed")
+class ItemTextTest(unittest.TestCase):
+    """5.4: a carrier transfer of goods (a sale to or a buy at the own carrier's market) names the goods."""
+
+    def texts(self, items):
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "dailypnl.js")
+        with tempfile.TemporaryDirectory() as d:
+            js = os.path.join(d, "run.mjs")
+            with open(js, "w", encoding="utf-8") as fh:
+                fh.write(ITEM_SCRIPT)
+            res = subprocess.run([shutil.which("node"), js, web, os.path.join(d, "pnl.mjs"), json.dumps(items)],
+                                 capture_output=True, text=True, encoding="utf-8", timeout=60)
+        if res.returncode:
+            raise AssertionError(res.stderr)
+        return json.loads(res.stdout)
+
+    def test_carrier_transfer_names_its_goods(self):
+        got = self.texts([{"key": "carrier_transfer", "side": "carrier_in", "text": "475 Tritium"},
+                          {"key": "carrier_transfer", "side": "carrier_out", "text": "10 Gold"},
+                          {"key": "carrier_transfer", "side": "carrier_in", "text": "carrier"},
+                          {"key": "carrier_transfer", "side": "carrier_out", "text": "carrier"}])
+        self.assertEqual(got, ["<from carrier> · 475 Tritium", "<to carrier> · 10 Gold", "<from carrier>",
+                               "<to carrier>"])
 
 
 if __name__ == "__main__":

@@ -79,7 +79,11 @@ function itemText(it) {
     return t("from the balance, not booked") + (it.since ? " · " + t("since {d}", { d: when(it.since) }) : "");
   }
   if (it.key === "carrier_upkeep") return t("Carrier upkeep");
-  if (it.key === "carrier_transfer") return it.side === "carrier_in" ? t("from carrier") : t("to carrier");
+  if (it.key === "carrier_transfer") {
+    // a bank transfer says "carrier"; a sale to or a buy at the own carrier's market names its goods
+    const dir = it.side === "carrier_in" ? t("from carrier") : t("to carrier");
+    return it.text && it.text !== "carrier" ? dir + " · " + it.text : dir;
+  }
   if (it.key === "exploration") {
     const m = /^(\d+) systems$/.exec(it.text || "");
     return m ? t("%d systems").replace("%d", m[1]) : t("Exploration data");
