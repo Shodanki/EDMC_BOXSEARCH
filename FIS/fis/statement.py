@@ -35,7 +35,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from .carriers import own_market_ids
 from .fleet import upkeep_between
+from .ledger import commodity
 from .live import parse_ts
 
 # segment: revenue keys of the ledger, cost keys that belong to it
@@ -227,15 +229,22 @@ def _is_combat(e: Dict[str, Any]) -> bool:
 class _Context:
     """What the commander is on the way for: goods bought and not yet sold
     (tritium is fuel, not goods), mined rock not yet sold (a sale at price
-    paid 0), open missions (until done, failed, abandoned or expired), a
-    fight in the last COMBAT_WINDOW_S. Died and LoadGame end all of it."""
+    paid 0 or to the own carrier's market ends it; 5.4: mined rock brought
+    aboard from the carrier - CargoTransfer toship, not bought on this trip -
+    starts it again), open missions (until done, failed, abandoned or
+    expired), a fight in the last COMBAT_WINDOW_S. Died and LoadGame end all
+    of it; what the commander has ever mined is kept. `own`: the own
+    carriers' market ids."""
 
-    def __init__(self) -> None:
+    def __init__(self, own: Iterable[Any] = ()) -> None:
+        self.own = set(own)
+        self.mined: set = set()                            # commodities ever refined
         self.reset()
 
     def reset(self) -> None:
-        """Forget everything."""
+        """Forget everything but what was ever mined."""
         self.tons_bought = 0.0
+        self.bought: set = set()                           # commodities bought on this trip
         self.mining = False
         self.missions: Dict[Any, Optional[float]] = {}     # id -> its expiry
         self.combat_until: Optional[float] = None
@@ -251,6 +260,10 @@ class _Context:
             self._cargo(ev, e)
         elif ev in ("ProspectedAsteroid", "MiningRefined"):
             self.mining = True
+            if ev == "MiningRefined":
+                self.mined.add(commodity(e.get("Type")))
+        elif ev == "CargoTransfer":
+            self._transfer(e)
         elif ev == "MissionAccepted":
             self.missions[e.get("MissionID")] = parse_ts(e.get("Expiry"))
         elif ev in _MISSION_END:
@@ -261,13 +274,25 @@ class _Context:
             n = float(e.get("Count") or 0)
         except (TypeError, ValueError):
             n = 0.0
+        typ = commodity(e.get("Type"))
         if ev == "MarketBuy":
-            if str(e.get("Type") or "").lower() != "tritium":
+            self.bought.add(typ)
+            if typ != "tritium":
                 self.tons_bought += n
             return
         self.tons_bought = max(0.0, self.tons_bought - n)
-        if ev == "MarketSell" and not e.get("AvgPricePaid"):
-            self.mining = False                            # the rock is sold: the run is over
+        if ev == "MarketSell":
+            self.bought.discard(typ)
+            if not e.get("AvgPricePaid") or e.get("MarketID") in self.own:
+                self.mining = False                        # the rock is sold: the run is over
+
+    def _transfer(self, e: Dict[str, Any]) -> None:
+        """5.4: mined rock taken aboard from the carrier (not bought on this
+        trip) makes the way on a mining run - to the sale."""
+        for t in e.get("Transfers") or []:
+            typ = commodity(t.get("Type")) if isinstance(t, dict) else ""
+            if typ in self.mined and typ not in self.bought and t.get("Direction") == "toship":
+                self.mining = True
 
     def segment(self, ts: float) -> Optional[str]:
         """The segment the way on serves at `ts`: combat, trade, mining,
@@ -310,9 +335,10 @@ def timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: f
     time after an event goes to the segment that event puts you in, until the
     next one - travel to the activity it serves (see _Context). Session: the
     LoadGame's time; ship: as the ledger flies it."""
+    events = events if isinstance(events, list) else list(events)
     seg: Optional[str] = None
     travelling = False
-    ctx = _Context()
+    ctx = _Context(own_market_ids(events))
     last: Optional[float] = None
     session: Optional[float] = None
     ship: Optional[int] = None

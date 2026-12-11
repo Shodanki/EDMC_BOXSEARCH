@@ -302,7 +302,7 @@ class TestActivityContext(unittest.TestCase):
         from fis import fleet
         names = set(statement.COMBAT_EVENTS) | set(statement.TRAVEL_EVENTS) | {
             "MarketBuy", "MarketSell", "EjectCargo", "MiningRefined", "ProspectedAsteroid", "MissionAccepted",
-            "MissionCompleted", "MissionFailed", "MissionAbandoned", "Died"}
+            "MissionCompleted", "MissionFailed", "MissionAbandoned", "Died", "CargoTransfer", "CarrierStats", "CarrierBuy"}
         self.assertEqual(names - set(fleet.EVENTS), set())
 
 

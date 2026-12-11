@@ -251,7 +251,7 @@ class _MinedStock:
         return out
 
 
-def _commodity(typ: Any) -> str:
+def commodity(typ: Any) -> str:
     """The plain commodity name: "$tritium_name;" (MiningRefined) -> "tritium", as MarketSell names it."""
     s = str(typ or "").strip().lower()
     if s.startswith("$") and s.endswith("_name;"):
@@ -360,7 +360,7 @@ def _split(total: float, shares: List[Tuple[Optional[int], float]]) -> List[floa
 
 def _mined_sale(L: _Ledger, e: Dict[str, Any], ts: Optional[float], sale: float) -> None:
     """Mined goods sold: one income per ship that refined them."""
-    shares = _shares(L, _commodity(e.get("Type")), _num(e, "Count"))
+    shares = _shares(L, commodity(e.get("Type")), _num(e, "Count"))
     for (sid, n), cr in zip(shares, _split(sale, shares)):
         L.book(ts, INCOME, "mining", cr, sid, _goods(e, n))
 
@@ -369,7 +369,7 @@ def _market_sell(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     sale, paid = _num(e, "TotalSale"), _num(e, "AvgPricePaid") * _num(e, "Count")
     if e.get("MarketID") in L.own:
         # 5.4: the own carrier pays from its bank - a transfer, whatever was paid for the goods
-        L.mined.take(_commodity(e.get("Type")), _num(e, "Count"))
+        L.mined.take(commodity(e.get("Type")), _num(e, "Count"))
         L.cash(sale, ts, "carrier_in", "carrier_transfer", _goods(e))
         L.carrier_stat(ts, "withdraw", sale)
     elif paid and _tritium(e):
@@ -493,7 +493,7 @@ HANDLERS: Dict[str, Callable[[_Ledger, Dict[str, Any], Optional[float]], None]] 
 
 # 5.4: events that only move the mined stock - no money, no time (each: ledger, event)
 def _refined(L: _Ledger, e: Dict[str, Any]) -> None:
-    L.mined.add(_commodity(e.get("Type")), L.ship)
+    L.mined.add(commodity(e.get("Type")), L.ship)
 
 
 def _deposit_fuel(L: _Ledger, e: Dict[str, Any]) -> None:
@@ -502,7 +502,7 @@ def _deposit_fuel(L: _Ledger, e: Dict[str, Any]) -> None:
 
 
 def _eject(L: _Ledger, e: Dict[str, Any]) -> None:
-    L.mined.take(_commodity(e.get("Type")), _num(e, "Count"))
+    L.mined.take(commodity(e.get("Type")), _num(e, "Count"))
 
 
 STOCK: Dict[str, Callable[[_Ledger, Dict[str, Any]], None]] = {
