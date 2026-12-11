@@ -68,13 +68,19 @@ function goalCard(g) {
     ]));
 }
 
+/** Where the goals come from (user 11.12.): only the journal, and only goals
+ *  you signed up for - a running goal you have not joined is not in it. */
+export function cgNote(data) {
+  return el("div", { class: "cg-note small" },
+    el("div", { text: t("Only from your journal: a goal appears here once you have signed up for it at a station.") }),
+    el("div", { text: t("Goals you have not joined are not in the journal, so a running goal only shows here after you join it.") }),
+    el("div", { text: t("The game then updates it when you log in or open its panel at a station; \"as of\" says when. Ended goals stay {d} days.", { d: (data && data.keep_days) || 30 }) }));
+}
+
 /** The COMMUNITY GOALS frame for the CG tab, or null while nothing was joined. */
 export function cgFrame(data) {
   const goals = (data && data.goals) || [];
   if (!goals.length) return null;
   const tag = t("{a} active · {e} ended", { a: data.active || 0, e: data.ended || 0 });
-  return frame(t("COMMUNITY GOALS"), tag, [
-    ...goals.map(goalCard),
-    el("div", { class: "c-dim small", text: t("From your journal: the game updates a goal when you log in or open its panel at a station. Ended goals stay {d} days.", { d: data.keep_days || 30 }) }),
-  ], { appear: false });
+  return frame(t("COMMUNITY GOALS"), tag, [...goals.map(goalCard), cgNote(data)], { appear: false });
 }

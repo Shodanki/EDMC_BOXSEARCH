@@ -10,7 +10,7 @@
 
 import { el, frame, withPopout } from "../ui.js";
 import { t } from "../i18n.js";
-import { fetchGoals, cgFrame } from "./cgcard.js";
+import { fetchGoals, cgFrame, cgNote } from "./cgcard.js";
 
 let root = null, data = null, busy = false;
 
@@ -28,7 +28,8 @@ export async function update(ctx, reason) {
 function empty() {
   return frame(t("COMMUNITY GOALS"), "", [
     el("div", { class: "empty", text: t("No community goal yet.") }),
-    el("div", { class: "c-dim small", text: t("A goal shows up here once you sign up for it at a station, or when the game reports it at login. Trade, combat, data and every other kind look the same here - the journal does not say which kind a goal is.") }),
+    cgNote(data),
+    el("div", { class: "c-dim small", text: t("Trade, combat, data and every other kind look the same here - the journal does not say which kind a goal is.") }),
   ], { appear: false });
 }
 
