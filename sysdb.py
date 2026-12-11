@@ -392,6 +392,15 @@ CREATE TABLE IF NOT EXISTS panel_sweeps (
     game_version TEXT
 );
 
+-- 5.3 CAL1: a ship + drive (deepspace.cal_key: commander, ShipID, drive)
+-- whose fuel use is calibrated on its own jumps, with the journal time of
+-- the jump that did it - kept so a restart or a refit back says nothing
+-- new; the FIS reads it
+CREATE TABLE IF NOT EXISTS fuel_calibrations (
+    cal_key  TEXT PRIMARY KEY,
+    ts       REAL                      -- Unix time, NULL when unknown
+);
+
 CREATE TABLE IF NOT EXISTS cmdr_bodies (
     fid            TEXT NOT NULL,
     sys_id64       INTEGER NOT NULL,
@@ -2142,6 +2151,21 @@ class SystemDB:
                               (fid, sys_id64, _now(), float(total_s), float(travel_s), float(work_s), int(stops)))
         self.cx.commit()
         return cur.rowcount > 0
+
+    def fuel_calibrations(self) -> Dict[str, Optional[float]]:
+        """CAL1: every calibrated ship + drive key with its time."""
+        return {r["cal_key"]: r["ts"] for r in self.cx.execute("SELECT cal_key, ts FROM fuel_calibrations")}
+
+    def keep_fuel_calibrations(self, rows: Iterable[Tuple[str, Optional[float]]]) -> int:
+        """CAL1: store first calibrations (key, Unix time); a key kept before
+        keeps its first time. Returns how many were new."""
+        n = 0
+        for key, ts in rows:
+            if key:
+                n += self.cx.execute("INSERT OR IGNORE INTO fuel_calibrations (cal_key, ts) VALUES (?, ?)",
+                                     (str(key), None if ts is None else float(ts))).rowcount
+        self.cx.commit()
+        return n
 
     def has_own_scans(self, fid: Optional[str], sys_id64: int) -> bool:
         """True when this commander has scanned a body of the system."""

@@ -1923,7 +1923,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         m = app.model
         live = app.live_state()
-        out = m.build_ship(live)
+        out = m.build_ship(live, app.db)                    # CAL1: the plugin's fuel calibrations
         out["server"] = app.server_notice()                 # SV1b: the game rewrote its journal
         wf = live.get("wayfinder") or {}                    # WF3: the header shows WAYFINDER on
         out["wayfinder"] = {"active": bool(wf.get("active")), "note": wf.get("note"),

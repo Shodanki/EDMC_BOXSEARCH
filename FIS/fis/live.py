@@ -188,6 +188,7 @@ def empty_state() -> Dict[str, Any]:
         "activity": None,       # PoC B4: exploration / mining / trade / combat (fis/activity.py)
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
         "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
+        "calib": None,          # CAL1 (5.3): the plugin's CalibrationBook state + "key", None without it
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
@@ -236,7 +237,32 @@ def _drive_sig(e: Dict[str, Any]) -> str:
             mods = sorted((str(x.get("Label")), str(x.get("Value"))) for x in eng.get("Modifiers") or []
                           if isinstance(x, dict))
             out.append(repr((it, mods)))
-    return "|".join(sorted(out))
+    return "|".join(sorted(out)) + _model_sig(e)
+
+
+def _model_sig(e: Dict[str, Any]) -> str:
+    """CAL1 (5.3): the plugin's own drive signature (fsdmodel) - a drive
+    calibrated on its jumps is another one after a refit that changes the
+    ship's mass or range, as in the plugin's deepspace.FuelState; '' where
+    the plugin's modules are not loaded (then the modules alone count)."""
+    try:
+        from .model import plugin
+        mk = getattr(plugin().deepspace, "drive_from_loadout", None)
+        d = mk(e) if mk is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install): the modules alone
+        return ""
+    return "|" + repr(d.signature()) if d is not None else ""
+
+
+def _calibration_book() -> Any:
+    """CAL1 (5.3): a new deepspace.CalibrationBook of the plugin, None where
+    the plugin's modules are not loaded or older than 5.3."""
+    try:
+        from .model import plugin
+        book = getattr(plugin().deepspace, "CalibrationBook", None)
+        return book() if book is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install)
+        return None
 
 
 def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> List[float]:
@@ -274,6 +300,7 @@ class LiveTracker:
         self._jumps_by_ship: Dict[Any, List[Any]] = {}     # fuel model per ship
         self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since]
         self._jump_ship: Any = None
+        self._book: Any = False            # CAL1: the CalibrationBook, made at the first Loadout
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
         # before prime(); jumps before a ship's reset are not learnt
         self.fuel_since: Dict[Any, float] = {}
@@ -320,6 +347,30 @@ class LiveTracker:
                 seen = self._drive_by_ship[key] = [sig, 0]
         self.state["drive_jumps"] = seen[1] if seen else 0
 
+    def _calib_ship(self, e: Dict[str, Any]) -> None:
+        """CAL1: a Loadout or LoadGame for the calibration book - the same
+        rules as the plugin (deepspace.CalibrationBook; caller holds the lock)."""
+        if self._book is False:
+            self._book = _calibration_book()
+        if self._book is None:
+            return
+        cmdr = self.state.get("commander")
+        if e.get("event") == "Loadout":
+            self._book.loadout(cmdr, e)
+        else:
+            self._book.ship(e.get("Commander") or cmdr, e.get("ShipID"))
+        self._calib_state()
+
+    def _calib_jump(self, point: List[float], ts: Optional[float]) -> None:
+        """CAL1: one learnt jump for the calibration book (caller holds the lock)."""
+        if self._book:
+            self._book.jump(point[0], point[1], point[2] if len(point) > 2 else None, ts)
+            self._book.drain()               # the plugin stores first calibrations, not the FIS
+            self._calib_state()
+
+    def _calib_state(self) -> None:
+        self.state["calib"] = dict(self._book.state(), key=self._book.key)
+
     def _drive_jump(self) -> None:
         """One more jump with the ship's current drive (caller holds the lock)."""
         seen = self._drive_by_ship.get(tuple(self._jump_ship or ()))
@@ -359,6 +410,7 @@ class LiveTracker:
             if ev in ("LoadGame", "Loadout") and e.get("ShipID") is not None:
                 self._fuel_ship(e)
                 self._drive_count(e)
+                self._calib_ship(e)
             elif ev == "Cargo" and e.get("Vessel", "Ship") == "Ship" and e.get("Count") is not None:
                 s["ship"]["cargo_t"] = e.get("Count")        # SK2: the mass of a jump
             handler = _FEED.get(ev)
@@ -457,6 +509,7 @@ class LiveTracker:
                 s["jumps"].append(_jump_point(s["ship"], float(d), float(u), e.get("FuelLevel")))
                 del s["jumps"][:-60]
                 self._drive_jump()
+                self._calib_jump(s["jumps"][-1], ts)
         s["jumping"] = None
         s["ship_target"] = None      # a lock never survives a jump
         if s["target"] and s["target"].get("id64") == new_id:

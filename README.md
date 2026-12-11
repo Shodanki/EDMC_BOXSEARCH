@@ -392,8 +392,8 @@ risk turns amber and below what a step "hardly pays".
 **Windows** — on top, system map, route every body (always), whether a
 finished system still gets the full tour (on by default; off: no route
 where nothing is left, the panel says *all done here*), start at the
-arrival star, plan with the bodies where they are now (5.3, off by default:
-the positions at the scan), map size; the panel's route line, fuel and queue
+arrival star, plan with the bodies where they are now (5.3, on by default;
+off: the route uses the positions at the scan), map size; the panel's route line, fuel and queue
 counters, jump range.
 
 **FIS** — start, open in the browser, start together with EDMC.
@@ -1374,7 +1374,8 @@ Since 5.3 that is a choice. The FIS SYSTEM view has **Positions: scan time |
 now** and takes *now* by itself only once the orbit check (STATISTICS ›
 LEARNING STATUS › *Orbit model hits*) has 10 later sightings and 90 % of them
 within 1 % of their orbit; the plugin's route moves the bodies on only with
-*plan with the bodies where they are now* (Windows tab, off by default).
+*plan with the bodies where they are now* (Windows tab, on by default; off,
+the route uses the positions at the scan).
 
 **How much does it actually matter?** Measured across every body on record:
 
@@ -3289,7 +3290,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 ### Planets where they are now
 * **Orbit model hits** in FIS › STATISTICS › LEARNING STATUS: every later scan of a body in your journals (a second visit, a rescan, the EDDiscovery archive) is a check of the Kepler model carried forward in time - the share within 1 % of the body's own orbit, with the count. On the developer's data: 832 sightings in 268 systems, 95.7 %, steady from one day to a year.
 * **Positions: scan time | now** in the bar of FIS › SYSTEM: *scan time* shows each body where its scan saw it, *now* carries all orbits to the present, moons with their planet. Each device keeps its choice; without one the FIS takes *now* only once the orbit check has 10 sightings and 90 % of them hit. The tooltip shows the current rate. The FIS route follows the switch. No time slider, no animation - for that see [Works well with](#works-well-with).
-* The plugin's route window has its own setting (Windows tab, **off by default**): *plan with the bodies where they are now*. Off, the route uses the positions at the scan.
+* The plugin's route window has its own setting (Windows tab, **on by default**): *plan with the bodies where they are now*. Off, the route uses the positions at the scan.
 
 ### Works well with
 * A new README section [Works well with](#works-well-with) links community tools for what SHBOXSEARCH does not build (trade, engineering, BGS, voice, a live orrery, galaxy maps). The FIS shows a quiet *Works well with* line at the foot of TRADE, SHIP › MATERIALS, COLONISATION and SYSTEM. Plain links: fixed addresses, a new tab, nothing loaded before a click, nothing sent.
@@ -3302,12 +3303,13 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * SYSTEM says why its map is empty: no body scanned yet. The discovery scan only counts the bodies, and after a carrier jump not even the arrival star is scanned - resolve them in the FSS, or scan the nav beacon when the system has one (every body at once).
 * Fuel with a full hold: the warning priced the longest jump at the range of the empty ship, a jump a laden ship cannot make, and said "fuel low - 3 jumps" with the tank 94 % full. The longest jump now costs what the drive burns at most in one jump - laden or empty, at least what your dearest jump used (a guardian FSD booster bends the curve) - and the range left counts the shorter laden jumps.
 * Fuel from the ship's modules: the drive's own formula - its size and rating, the optimal mass and max fuel per jump from the engineering, the guardian booster - prices every jump from the first one on, laden or empty. The size-8 SCO Mk II has its own constants. A drive without engineering (the journal names no optimal mass) is calibrated on its own jumps from the second one on - plain drive, SCO or SCO with a booster. Checked exact on the developer's ships; after a refit it is judged only on the jumps made with the new drive, and where it misses them by more than 5 % the learnt curve stays. Jumps supercharged by FSD injection or a neutron star are not learnt. FIS ship bar and STATISTICS › LEARNING STATUS say which one is in use.
+* **Fuel use: calibrating / calibrated.** As long as the fuel figures rest on assumptions - a new ship, a new or refitted drive, a ship not flown yet - the overlay's left line says "CALIBRATING FUEL USE - 1 of 2 jumps" in flight and the FIS ship bar "calibrating 1/2" next to FUEL (the full sentence in its tooltip). The jump that calibrates a ship and drive for the first time shows "FUEL USE CALIBRATED" (overlay) and "calibrated ✓" (FIS) once for 20 seconds. After that it stays calibrated - short hops, a missed check, a restart, a swap back or a refit back to a fit flown before bring nothing back; only a ship or drive not calibrated yet does. A drive from the Loadout needs 2 jumps with at least 0.5 t burnt; a drive the fuel model has no formula for needs 4 jumps of its own (the learnt curve). The plugin keeps calibrated ships and drives in its database, the FIS reads them there. Fuel warnings and the ship reminders go first; EDMC's start shows nothing.
 * **A ship without a fuel scoop** is never sent to a scoop star any more: the fuel warning, the overlay line ("NO SCOOP: DOCK TO REFUEL"), the plotted route ("FUEL LOW by jump 4 - no scoop: dock to refuel first"), the panel's scoop button, the task flow and the FIS (NEXT HOP, the emergency checklist, the route, the cockpit display) say to refuel at a station or carrier. The Loadout says whether a scoop is fitted; with one, everything is as before.
 * Fuel after a ship swap: the new ship showed the old ship's level ("fuel 15/128t" with a full tank) until the game sent its status. The level is now unknown until then, and the tank at login comes from the game's LoadGame.
 
 **New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
 
-**Updating to 5.3.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay, nothing switches on by itself: the task flow and the cockpit displays stay off until you turn them on.
+**Updating to 5.3.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay. The task flow and the cockpit displays stay off until you turn them on. One setting does switch on: the plugin's route plans with the bodies where they are now (Windows tab); a choice of "off" saved before 5.3 is not carried over - switch it off again to keep the positions at the scan.
 
 ## Releasing (for whoever maintains this)
 

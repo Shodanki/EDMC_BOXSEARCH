@@ -260,10 +260,12 @@ def _fuel_on_jump(ev: str, entry: Dict[str, Any], state: Any = None) -> None:
             pass
     if ev == "FSDJump" and entry.get("FuelUsed") is not None:
         try:
-            ST.fuel.feed(entry, ts=journalscan.event_time(entry))
+            ts = journalscan.event_time(entry)
+            ST.fuel.feed(entry, ts=ts)
             why, ST.fuel.suspect = ST.fuel.suspect, None
             if why:
                 shipsync.foreign_jump(why, entry, state, _resynced_loadout)
+            fuelguard.calib_after_jump()               # CAL1: this jump calibrated the drive
             w = ST.fuel.warning()
             if w:
                 logger.info("fuel | %s", w)
@@ -838,7 +840,8 @@ def _wayfinder_off(why: str) -> None:
 
 def _state_overlay(entry: Dict[str, Any]) -> None:
     """The left line: out of supercruise gear, lights, hardpoints still out
-    in the ship, SRV or Nomad (shipstate, setting "overlay_state"); on foot
+    in the ship, SRV or Nomad (shipstate, setting "overlay_state"), then
+    CALIBRATING FUEL USE while the fuel model is not calibrated (CAL1); on foot
     in heat or cold the suit's health and time left (suittemp, setting
     "overlay_suit"); first of all life support off (lifesupport, R8); when
     nothing else is to say, credits short of the rebuy (rebuywarn, RB1,
@@ -858,6 +861,8 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
             lines = _SUIT.feed(time.time(), entry.get("Flags2"), entry.get("Health"), entry.get("Temperature"))
         if not lines and ov.enabled and "ship" in use and cfg_bool(CFG["overlay_state"], True):
             lines = shipstate.reminder_lines(entry.get("Flags"), _VEHICLE.kind)
+        if not lines and ov.enabled and "fuel" in use:       # CAL1: fuel use still assumed
+            lines = fuelguard.calib_lines(entry.get("Flags"))
         if not lines and ov.enabled and "wayfinder" in use:  # WF3: WAYFINDER on / goal reached / hint
             mark = permitmarks.here_or_target(ST.cur_system, ST.cur_id64)     # WF4
             lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked or mark, panelsweep.panel_ly(), marked=mark)
