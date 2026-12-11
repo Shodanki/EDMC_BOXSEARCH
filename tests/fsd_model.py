@@ -392,5 +392,48 @@ class Calibration(unittest.TestCase):
         self.assertEqual(fs.calibration()["since"], 1060.0)
 
 
+def unknown_drive_jumps():
+    """Five jumps of a Panther with an SCO Mk II of size 7 (no formula in
+    fsdmodel): (dist, used, mass before), burning as a size-7 drive would."""
+    out = []
+    for d in (18.0, 22.0, 26.0, 30.0, 24.0):
+        m = 1857.0 + 64.0
+        out.append((d, 1.2e-12 * (d * m) ** 2.75, m))
+    return out
+
+
+class CalibrationUnknownDrive(unittest.TestCase):
+    """Round 2: a drive the model does not know is not "calibrating" forever -
+    the learnt curve is its model, calibrated once fitted (MIN_FIT jumps)."""
+
+    def test_learnt_curve_calibrates_once(self):
+        fs = ds.FuelState()
+        fs.feed(panther(mods=(), booster=False, item="int_hyperdrive_overcharge_size7_class5_overchargebooster_mkii"),
+                "Cmdr")
+        self.assertIsNone(fs.drive)
+        need = ds.FuelState.MIN_FIT
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": need, "since": None})
+        flips = []
+        for i, (d, u, m) in enumerate(unknown_drive_jumps()):
+            before = fs.calibration()
+            fs.add_jump(d, u, m, ts=100.0 + i)
+            after = fs.calibration()
+            if before["state"] == "assumed" and after["state"] == "calibrated":
+                flips.append(after["since"])
+            if i < need - 1:
+                self.assertEqual((after["state"], after["k"], after["need"]), ("assumed", i + 1, need))
+        self.assertEqual(fs.learned()["source"], "fit")
+        self.assertEqual(flips, [100.0 + need - 1], "exactly one flip, at the MIN_FIT-th jump")
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": need, "need": need, "since": 103.0})
+
+    def test_no_loadout_is_still_assumed(self):
+        """Without a Loadout nothing is known of the drive: the learnt curve
+        alone does not count as calibrated."""
+        fs = ds.FuelState()
+        for i, (d, u, m) in enumerate(unknown_drive_jumps()):
+            fs.add_jump(d, u, m, ts=100.0 + i)
+        self.assertEqual(fs.calibration()["state"], "assumed")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

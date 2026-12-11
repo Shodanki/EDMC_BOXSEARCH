@@ -310,23 +310,25 @@ class FuelState:
         self.jumps = []
 
     # -- the fitted curve ---------------------------------------------------
-    def _points(self) -> Tuple[List[Tuple[float, float]], bool]:
+    def _points(self, jumps: Optional[Sequence[Any]] = None) -> Tuple[List[Tuple[float, float]], bool]:
         """(x, used) for the fit: x = dist * mass when at least MIN_FIT jumps
-        carry a mass, else dist alone. True when it is the mass."""
-        massed = [(j[0] * j[2], j[1]) for j in self.jumps
+        carry a mass, else dist alone. True when it is the mass. jumps:
+        these instead of the ship's (CAL1: when the fit first held)."""
+        js = self.jumps if jumps is None else jumps
+        massed = [(j[0] * j[2], j[1]) for j in js
                   if len(j) > 2 and j[2] and j[0] > 0.5 and j[1] > 0.0]
         if len(massed) >= self.MIN_FIT:
             return massed, True
-        return [(j[0], j[1]) for j in self.jumps if j[0] > 0.5 and j[1] > 0.0], False
+        return [(j[0], j[1]) for j in js if j[0] > 0.5 and j[1] > 0.0], False
 
     def _fit(self) -> Optional[Tuple[float, float]]:
         fit = self._fit_full()
         return (fit[0], fit[1]) if fit else None
 
-    def _fit_full(self) -> Optional[Tuple[float, float, bool, float, int]]:
+    def _fit_full(self, jumps: Optional[Sequence[Any]] = None) -> Optional[Tuple[float, float, bool, float, int]]:
         """(a, b, with mass, rms scatter as a factor - 1, n), None below
-        MIN_FIT jumps or for an implausible power."""
-        pts, massed = self._points()
+        MIN_FIT jumps or for an implausible power (jumps: as in _points)."""
+        pts, massed = self._points(jumps)
         if len(pts) < self.MIN_FIT:
             return None
         xs = [math.log(x) for x, _ in pts]
@@ -426,17 +428,34 @@ class FuelState:
         model does not know. k: the jumps made towards it (below need while
         assumed), since: Unix time of the jump that calibrated this ship and
         drive (None while assumed or without the jumps' times). For the
-        overlay, the panel and the FIS alike."""
-        need = fsdmodel.Calibrated.MIN_JUMPS
+        overlay, the panel and the FIS alike.
+        A drive the model does not know (the Loadout named one, fsdmodel has
+        no formula for it): the learnt curve is the model - "calibrated" once
+        it is fitted (source "fit"), k of MIN_FIT jumps learnt (round 2)."""
         lm = self.learned()
+        if self._unknown_drive():
+            need = self.MIN_FIT
+            if lm["source"] == "fit":
+                return {"state": "calibrated", "k": need, "need": need, "since": self._calibrated_since()}
+            return {"state": "assumed", "k": min(len(self._points()[0]), need - 1), "need": need, "since": None}
+        need = fsdmodel.Calibrated.MIN_JUMPS
         if lm["source"] == "drive" and int(lm.get("n") or 0) >= need:
             return {"state": "calibrated", "k": need, "need": need, "since": self._calibrated_since()}
         k = sum(1 for j in self._drive_jumps() if len(j) > 2 and j[2] and j[1] > fsdmodel.Calibrated.MIN_T)
         return {"state": "assumed", "k": min(k, need - 1), "need": need, "since": None}
 
+    def _unknown_drive(self) -> bool:
+        """The ship's Loadout named a drive fsdmodel has no formula for (seen,
+        no signature); not before its Loadout."""
+        seen = self._drive_seen.get(self.ship)
+        return self.drive is None and seen is not None and seen[0] is None
+
     def _calibrated_on(self, jumps: Sequence[Any]) -> bool:
-        """Would the state be "calibrated" with just these jumps of the drive?"""
+        """Would the state be "calibrated" with just these jumps of the drive?
+        For a drive the model does not know: is the curve fitted on them?"""
         d = self.drive
+        if self._unknown_drive():
+            return self._fit_full(jumps) is not None
         dm = d.calibrate(list(jumps)) if hasattr(d, "calibrate") else d
         if dm is None:
             return False
@@ -454,13 +473,13 @@ class FuelState:
         got = self._cal_since.get(key)
         if got is not None and (got[1] is not None or got[0] == seen[1]):
             return got[1]
-        js = self._drive_jumps()
+        unknown = self._unknown_drive()          # the learnt curve: all the ship's jumps count
+        js = list(self.jumps) if unknown else self._drive_jumps()
+        first = self.MIN_FIT if unknown else fsdmodel.Calibrated.MIN_JUMPS
         times = list(seen[2] or [])[-len(js):] if js else []
-        found = None
-        if len(times) == len(js):
-            m = next((m for m in range(fsdmodel.Calibrated.MIN_JUMPS, len(js) + 1)
-                      if self._calibrated_on(js[:m])), None)
-            found = float(times[m - 1]) if m is not None and times[m - 1] is not None else None
+        times = [None] * (len(js) - len(times)) + times      # jumps before the Loadout have no time here
+        m = next((m for m in range(first, len(js) + 1) if self._calibrated_on(js[:m])), None)
+        found = float(times[m - 1]) if m is not None and times[m - 1] is not None else None
         self._cal_since[key] = (seen[1], found)
         return found
 

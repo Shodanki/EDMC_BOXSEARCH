@@ -151,6 +151,26 @@ check(not c.shown("state") and not c.notices(), "no line, no notice at the start
 fly(jump(2, 30))
 check(not c.notices(), "the next live jump: still no notice")
 
+print("a drive the model does not know: the learnt curve, k of 4 jumps, one notice")
+ov, c = fresh()
+mk2 = kestrel(ship_id=9)
+mk2["Modules"] = [{"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size4_class5_overchargebooster_mkii"}]
+fly(mk2)
+need = deepspace.FuelState.MIN_FIT
+status(IN_SHIP | SUPERCRUISE)
+check(c.shown("state") == ["CALIBRATING FUEL USE - 0 of %d jumps" % need], "unknown drive: %s" % c.shown("state"))
+for i, d in enumerate((16.0, 19.0, 22.0, 25.0, 18.0)):
+    used = 2.926 * (d / 20.61) ** 2.3
+    fly({"event": "FSDJump", "timestamp": "2026-12-11T11:%02d:00Z" % i, "StarSystem": "U %d" % i,
+         "JumpDist": d, "FuelUsed": round(used, 3), "FuelLevel": round(16.0 - used, 3)})
+    if i == need - 2:
+        status(IN_SHIP | SUPERCRUISE | (1 << 3 if i % 2 else 0))
+        check(c.shown("state") == ["CALIBRATING FUEL USE - %d of %d jumps" % (need - 1, need)],
+              "one jump short: %s" % c.shown("state"))
+status(IN_SHIP | SUPERCRUISE)
+check(c.notices() == [("FUEL USE CALIBRATED", 20)], "fitted: exactly one notice (%s)" % c.notices())
+check(not c.shown("state"), "fitted: no calibrating line")
+
 print("a fuel warning goes first")
 ov, c = fresh()
 fly(kestrel())
