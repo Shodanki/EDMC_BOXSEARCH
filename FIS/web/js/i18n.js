@@ -2216,7 +2216,7 @@ const DE = /*DE*/{
   "Bounty vouchers": "Kopfgeld-Gutscheine",
   "Combat bonds": "Kampfanleihen",
   "Codex vouchers": "Codex-Gutscheine",
-  "Not redeemed since {d}: lost if the ship is destroyed. Bounties and bonds at the faction's station (or Interstellar Factors), codex vouchers at Universal Cartographics.": "Nicht eingelöst seit {d}: verloren, wenn das Schiff zerstört wird. Kopfgelder und Anleihen bei der Station der Fraktion (oder Interstellar Factors), Codex-Gutscheine bei Universal Cartographics.",
+  "Not redeemed since {d}: lost if the ship is destroyed. Bounties and bonds at any Administrative Contact (station or fleet carrier services), codex vouchers at Universal Cartographics.": "Nicht eingelöst seit {d}: verloren, wenn das Schiff zerstört wird. Kopfgelder und Anleihen bei jedem Administrative Contact (Stations- oder Flottenträger-Dienste), Codex-Gutscheine bei Universal Cartographics.",
   "Vouchers": "Gutscheine",
   "all redeemed": "alle eingelöst",
   "Last lost at a death on {d}: {c}.": "Zuletzt verloren bei einem Tod am {d}: {c}.",
