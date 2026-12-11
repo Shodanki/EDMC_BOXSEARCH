@@ -312,6 +312,21 @@ class TestLampsPage(unittest.TestCase):
         moved = dict(live, status={"ts": 6.0, "flags": (1 << 24) | (1 << 3)})
         self.assertNotIn("gear", [p["key"] for p in flowdisplay._ship_lamps(app, moved, {}, 102.0)["panel"] if p["on"]])
 
+    def test_hardpoints_dark_in_supercruise(self):
+        """L1 (live flight 11.12.): in supercruise bit 6 is the DSS or another
+        analysis tool, not weapons - LAMPS keeps HARDPOINTS dark, as SHIP does."""
+        import types
+        lo = {"timestamp": "2026-12-11T10:00:00Z", "Modules": []}
+        app = self._lamps_app(types.SimpleNamespace(events=lambda fid=None: [], rev=1, current_loadout=lambda: lo))
+        ship, hp, sc = 1 << 24, 1 << 6, 1 << 4
+
+        def lit(flags):
+            live = {"status": {"ts": float(flags), "flags": flags}, "loadout": lo}
+            return [x["key"] for x in flowdisplay.page_lamps(flowdisplay._ship_lamps(app, live, {}, 100.0))["lamps"]
+                    if x["on"]]
+        self.assertNotIn("hardpoints", lit(ship | sc | hp), "supercruise and bit 6: dark")
+        self.assertIn("hardpoints", lit(ship | hp), "normal space: weapons out")
+
     def test_errors_logged(self):
         """Review 11.12.: a failing panel is logged, not passed off as "no ship status"."""
         import types
