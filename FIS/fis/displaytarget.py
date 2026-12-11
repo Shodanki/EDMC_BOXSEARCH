@@ -349,7 +349,7 @@ def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any, Any], name: An
     # beacon, a RES, a USS or a carrier - a body only when the names agree
     row = _body(db, sys_, body_id) if sys_ == here else None
     at = {"body": row["name"]} if row is not None else {"body_id": body_id or None}
-    if construction_site(name):
+    if construction_site(name) or construction_site(key):
         return dict(base, kind="construction", **at)
     if CALLSIGN.search(str(name or "")):
         return dict(base, kind="place", type="carrier", **at)      # T6: "carrier?"

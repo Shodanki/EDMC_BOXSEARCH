@@ -720,6 +720,10 @@ class TestTargetPage(unittest.TestCase):
         got = self.dt.lines({"order": ["station"], "station": site})
         self.assertEqual(got, [("active", "DESTINATION · Orbital Construction Site: Vega Ring · construction site · "
                                           "place at Beta 3"), ("na", "Details after the first docking.")])
+        # review 1 #2: live.py keeps Name_Localised as the name - the key is in name_key
+        loc = self.station(22, {"system": 22, "body": 3, "name": "System Colonisation Ship",
+                                "name_key": "$EXT_PANEL_ColonisationShip:#index=1;"})
+        self.assertEqual((loc["kind"], loc["name"]), ("construction", "System Colonisation Ship"), "by its key")
         far = self.station(22, {"system": 22, "body": 77, "name": "$EXT_PANEL_ColonisationShip:#index=2;"})
         self.assertEqual((far["kind"], far["body_id"]), ("construction", 77), "no body in the database: its id")
 
