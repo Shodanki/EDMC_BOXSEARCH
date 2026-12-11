@@ -3259,6 +3259,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING Â
 ### Community goals and colonies (FIS)
 * **CG** is a tab of its own - a goal can be trade, combat, data or anything else: the goals you joined from the journal, tier, your contribution and percentile, time left, the system to copy; ended goals stay a few days.
 * **COLONISATION** in STATISTICS: systems you scanned that would make good colonies, with the reasons and their points (Earth-like, water and ammonia worlds, terraformable bodies, rings, life in gas giants, signals, landable bodies, size) - from your own data only.
+* **CMDR STATUS** in STATISTICS: your own record after the game's 4.5 "Law & Disorder" update - the legal state now, the system's security and government, fines, bounties and payoffs, smuggling and on-foot offences from the game's Statistics event (for the period and in all), the crimes and payments in your journals, and a short note on what 4.5 changed. Zeros stay quiet; read from the journals only.
 
 ### The overlay follows the scene
 * **In flight** everything as before. **Docked** (carrier or station): the route and the next jump only while a sphere is active - for trading or other work you use other tools; warnings stay; a briefing chosen while docked waits and shows on undock. **On foot aboard** (hangar, social area, taxi, multicrew): the suit line and notices. **On a planet** (landed, SRV, Nomad, on foot): compass, bio, ground mining and the TASKS of the body. Only the overlay hides blocks; the FIS shows everything.

@@ -95,8 +95,20 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # first footfall (unsold data: the x5 bonus is paid only there)
           "Disembark",
           # 5.3 Z1: the community goals you joined (fis/cgoals.py)
-          "CommunityGoal", "CommunityGoalDiscard")
+          "CommunityGoal", "CommunityGoalDiscard",
+          # CMDR STATUS (5.3.0): your crimes, beside the fines and bounties paid
+          "CommitCrime")
 _NEEDLES = tuple(('"event":"%s"' % e).encode() for e in EVENTS)
+
+# CMDR STATUS (5.3.0): game 4.5 reworked crime and may start to log more of
+# it (a crime tier, notoriety). Events whose name holds one of these words
+# are kept too - slim, name and time only - so STATISTICS can say when new
+# crime data appears (stats.crime_status).
+CRIME_WORDS = ("Crime", "Fine", "Bounty", "Notoriety", "Wanted", "Prison", "Surrender", "Payoff", "Piracy",
+               "Demand", "Smuggl")
+CRIME_WORD = re.compile("|".join(CRIME_WORDS))
+_CRIME_EVENT = re.compile(rb'"event":"\w*(?:' + "|".join(CRIME_WORDS).encode() + rb')')
+_CRIME_HEAD = 200          # bytes: "event" is the second key, after "timestamp"
 
 # carrier tritium per jump: 5 + ly * (load + tritium + BASE) / DIV, rounded.
 # Fitted on 12 of the commander's own jumps (35-500 ly, 4300-8400 t load):
@@ -1067,12 +1079,15 @@ class Archive:
             if b'"event"' not in raw:
                 continue
             compact = raw.replace(b" ", b"")
-            if not any(n in compact for n in _NEEDLES):
+            seen_only = not any(n in compact for n in _NEEDLES)
+            if seen_only and not _CRIME_EVENT.search(compact, 0, _CRIME_HEAD):
                 continue
             try:
                 e = json.loads(raw.decode("utf-8", errors="replace"))
             except ValueError:
                 continue
+            if seen_only:                       # CMDR STATUS: a crime event the FIS does not read yet
+                e = {"event": e.get("event"), "timestamp": e.get("timestamp")}
             fid = Archive._take(e, fid, out)
         last = b""
         if end:

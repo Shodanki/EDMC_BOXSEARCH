@@ -244,6 +244,17 @@ def _numbers(d: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in d.items() if isinstance(v, (int, float)) and not isinstance(v, bool)}
 
 
+def baseline(stats: List[Dict[str, Any]], days: Optional[float], now: float) -> Dict[str, Any]:
+    """The period's baseline: the last Statistics event at or before the
+    start of the period (all time: the oldest one in the journals)."""
+    if days:
+        since = now - days * 86400
+        older = [e for e in stats if (parse_ts(e.get("timestamp")) or 0) <= since]
+        if older:
+            return older[-1]
+    return stats[0]
+
+
 def build_statistics(archive: fl.Archive, days: Optional[float] = None,
                      now: Optional[float] = None) -> Dict[str, Any]:
     """The STATISTICS view from the game's Statistics events: ranks,
@@ -256,13 +267,7 @@ def build_statistics(archive: fl.Archive, days: Optional[float] = None,
     last = stats[-1]
     out: Dict[str, Any] = {"ts": parse_ts(last.get("timestamp")), "days": days,
                            "first_ts": parse_ts(stats[0].get("timestamp")), "count": len(stats)}
-    # the baseline: the last Statistics at or before the start of the period
-    # (all: the oldest one in the journals)
-    base = stats[0]
-    if days:
-        since = now - days * 86400
-        older = [e for e in stats if (parse_ts(e.get("timestamp")) or 0) <= since]
-        base = older[-1] if older else stats[0]
+    base = baseline(stats, days, now)
     out["since_ts"] = parse_ts(base.get("timestamp"))
     sections: Dict[str, Any] = {}
     delta: Dict[str, Any] = {}
@@ -294,3 +299,109 @@ def build_statistics(archive: fl.Archive, days: Optional[float] = None,
     out["first_discoveries"] = first_discoveries(evs)
     out["dss"] = dss_tiles(evs, now - days * 86400 if days else None)
     return out
+
+
+# CMDR STATUS (5.3.0): the own crime record after game 4.5 "Law & Disorder".
+# The Statistics fields the view shows, in its order.
+CRIME_KEYS = ("Fines", "Total_Fines", "Bounties_Received", "Total_Bounties", "Highest_Bounty",
+              "PP2_Fines", "PP2_Total_Fines", "PP2_Bounties_Received", "PP2_Total_Bounties", "PP2_Highest_Bounty",
+              "pfb_received", "pfb_total", "pfb_highest",
+              "Total_Cleared_Unclaimed_Bounties", "Total_Cleared_Unclaimed_Crimes",
+              "Payoff_shipscan_Count", "Payoff_shipscan_Total", "Payoff_contact_Count", "Payoff_contact_Total",
+              "Payoff_underworld_Count", "Payoff_underworld_Total",
+              "Piracy_Demands_Total", "Piracy_Demands_Trustworthy")
+ON_FOOT_KEYS = ("Total_Murders", "Citizens_Murdered", "Omnipol_Murdered", "Guards_Murdered",
+                "Data_Stolen", "Goods_Stolen", "Sample_Stolen", "Total_Stolen",
+                "Turrets_Destroyed", "Turrets_Overloaded", "Turrets_Total", "Malware_Uploaded",
+                "Settlements_State_Shutdown", "Production_Sabotage", "Production_Theft", "Profiles_Cloned",
+                "Value_Stolen_StateChange")
+_GOODS = ("Profits", "Qty", "Highest_Single_Transaction", "Highest_ProfitPerItem", "Average_Profit")
+SMUGGLING_KEYS = (("Black_Markets_Traded_With",) + tuple("stolenGoods_" + k for k in _GOODS)
+                  + tuple("illegalGoods_" + k for k in _GOODS))
+SMUGGLING_OLD = ("Black_Markets_Profits", "Resources_Smuggled", "Average_Profit", "Highest_Single_Transaction")
+CRIME_LOG = ("CommitCrime", "PayFines", "PayBounties", "PayLegacyFines")
+CRIME_LOG_MAX = 50
+# crime events with a reader already: not "new data" (Bounty is a reward, CrimeVictim a crime against you)
+CRIME_KNOWN = frozenset(CRIME_LOG + ("Bounty", "CrimeVictim") + fl.EVENTS)
+
+
+def _num(v: Any) -> Optional[float]:
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _figures(cur: Dict[str, Any], old: Dict[str, Any], keys: Any) -> Dict[str, Dict[str, Any]]:
+    """Each key: the latest value ("total") and its growth over the period;
+    None where the event lacks the field. A highest or average value is no
+    sum: no growth for it."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for k in keys:
+        v, b = _num(cur.get(k)), _num(old.get(k))
+        summed = "highest" not in k.lower() and "average" not in k.lower()
+        out[k] = {"total": v, "period": v - b if summed and v is not None and b is not None else None}
+    return out
+
+
+def crime_history(evs: List[Dict[str, Any]], keep: int = CRIME_LOG_MAX) -> List[Dict[str, Any]]:
+    """Crimes (CommitCrime) and what was paid for them (PayFines,
+    PayBounties, PayLegacyFines), newest first, at most `keep`; each with
+    the system you were in. Bounty events are rewards, not crimes."""
+    rows: List[Dict[str, Any]] = []
+    where = None
+    for e in evs:
+        ev = e.get("event")
+        if ev in ("FSDJump", "Location"):
+            where = e.get("StarSystem") or where
+        elif ev in CRIME_LOG:
+            rows.append({"ts": parse_ts(e.get("timestamp")), "event": ev,
+                         "crime": e.get("CrimeType_Localised") or e.get("CrimeType"),
+                         "faction": e.get("Faction_Localised") or e.get("Faction"),
+                         "fine": _num(e.get("Fine")), "bounty": _num(e.get("Bounty")),
+                         "amount": _num(e.get("Amount")), "system": where})
+    rows.sort(key=lambda r: r["ts"] or 0, reverse=True)
+    return rows[:keep]
+
+
+def crime_events_seen(evs: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Discovery for later: journal events about crime the FIS does not read
+    yet (fleet.CRIME_WORDS in the name), with how often they were seen."""
+    out: Dict[str, int] = {}
+    for e in evs:
+        ev = e.get("event") or ""
+        if ev not in CRIME_KNOWN and fl.CRIME_WORD.search(ev):
+            out[ev] = out.get(ev, 0) + 1
+    return out
+
+
+def crime_status(evs: List[Dict[str, Any]], days: Optional[float] = None,
+                 now: Optional[float] = None) -> Dict[str, Any]:
+    """
+    STATISTICS > CMDR STATUS (5.3.0): the commander's own crime record -
+    the Statistics event's Crime and Smuggling fields, latest and over the
+    period (the same baseline as the other sections), the on-foot offences
+    (on_foot_clean: every one the game writes is 0), the crimes and payments
+    in the journals and crime events not read yet. Reads the journal only.
+    """
+    now = time.time() if now is None else now
+    stats = [e for e in evs if e.get("event") == "Statistics"]
+    last = stats[-1] if stats else {}
+    base = baseline(stats, days, now) if stats else {}
+    crime, old = last.get("Crime") or {}, base.get("Crime") or {}
+    smug, old_smug = last.get("Smuggling") or {}, base.get("Smuggling") or {}
+    foot = _figures(crime, old, ON_FOOT_KEYS)
+    written = [r["total"] for r in foot.values() if r["total"] is not None]
+    return {"has_stats": bool(stats), "ts": parse_ts(last.get("timestamp")),
+            "since_ts": parse_ts(base.get("timestamp")),
+            "crime": _figures(crime, old, CRIME_KEYS), "on_foot": foot,
+            "on_foot_clean": bool(written) and not any(written),
+            "smuggling": _figures(smug, old_smug, SMUGGLING_KEYS + tuple(k for k in SMUGGLING_OLD if k in smug)),
+            "history": crime_history(evs), "new_events": crime_events_seen(evs)}
+
+
+def crime_live(live: Dict[str, Any]) -> Dict[str, Any]:
+    """CMDR STATUS: the legal state now (Status.json), the security and
+    government of the system you are in (the game's own words, from the
+    last FSDJump / Location) and Status.json crime keys not read yet."""
+    st = live.get("status") or {}
+    sysd = live.get("system") or {}
+    return {"legal": st.get("legal"), "security": sysd.get("security"), "government": sysd.get("government"),
+            "system": sysd.get("name"), "status_keys": dict(st.get("legal_extra") or {})}
