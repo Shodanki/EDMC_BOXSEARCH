@@ -500,7 +500,7 @@ const SERVICE = { refuel: N_("Refuel"), repair: N_("Repair"), rearm: N_("Rearm")
   materialtrader: N_("Material trader"), techbroker: N_("Technology broker"), engineer: N_("Engineer"),
   pioneersupplies: N_("Pioneer Supplies"), missions: N_("Missions") };
 // game 4.5: a scanned ship's bounties and fines by scope (displaytarget.FINES)
-const FINE = { global_bounty: N_("global bounty"), global_fine: N_("global fine"),
+const FINE = { global_bounty: N_("reward on kill"), global_fine: N_("global fine"),
   unconfirmed_faction_bounty: N_("unconfirmed bounty (faction)"), unconfirmed_faction_fine: N_("unconfirmed fine (faction)"),
   unconfirmed_power_bounty: N_("unconfirmed bounty (power)"), unconfirmed_power_fine: N_("unconfirmed fine (power)") };
 const PILOT = { cmdr: N_("CMDR"), npc: N_("NPC") };

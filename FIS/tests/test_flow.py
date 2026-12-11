@@ -771,7 +771,7 @@ class TestTargetPage(unittest.TestCase):
         got = [(ln["state"], ln["text"]) for ln in flowdisplay.lines(None, p)]
         self.assertTrue(got[0][1].startswith("SHIP · Python · CMDR Jameson (CMDR)"), got)
         self.assertEqual(got[0][0], "warn", "Wanted: the caution mark")
-        self.assertIn(("open", "global bounty 5,000 Cr"), got, "no alarm for a bounty")
+        self.assertIn(("open", "reward on kill 5,000 Cr"), got, "no alarm for a bounty (N1: the GlobalBounty)")
         self.assertIn(("na", "Details after the first docking."), got)
         self.assertTrue(any(x[1].startswith("DESTINATION · Ray Port") for x in got), got)
         none = self.dt.page_target(_target_app([]), {}, {})

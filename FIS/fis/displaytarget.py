@@ -39,7 +39,7 @@ SERVICES = (("refuel", "refuel"), ("repair", "repair"), ("rearm", "rearm"), ("ou
             ("techbroker", "technology broker"), ("engineer", "engineer"), ("pioneersupplies", "Pioneer Supplies"),
             ("missions", "missions"))
 # game 4.5: a scanned ship's bounties and fines by scope (live.SHIP_TARGET_45)
-FINES = (("global_bounty", "global bounty"), ("global_fine", "global fine"),
+FINES = (("global_bounty", "reward on kill"), ("global_fine", "global fine"),
          ("unconfirmed_faction_bounty", "unconfirmed bounty (faction)"),
          ("unconfirmed_faction_fine", "unconfirmed fine (faction)"),
          ("unconfirmed_power_bounty", "unconfirmed bounty (power)"),

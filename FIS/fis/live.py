@@ -148,8 +148,9 @@ def legal_extra(st: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in st.items() if k != "LegalState" and _LEGAL_KEY.search(k)}
 
 
-# 5.4.0: game 4.5's bounties and fines of a scanned ship, by scope (ShipTargeted
-# stage 3) - kept beside the older Bounty, which 4.5 may no longer write
+# 5.4.0: game 4.5's bounties and fines of a scanned ship, by scope (ShipTargeted:
+# the local unconfirmed ones from stage 2, the global ones from stage 3); the
+# older Bounty field is gone since 4.5 and is read only should it still come
 SHIP_TARGET_45 = (("global_bounty", "GlobalBounty"), ("global_fine", "GlobalFine"),
                   ("unconfirmed_faction_bounty", "LocalUnconfirmedFactionBounty"),
                   ("unconfirmed_faction_fine", "LocalUnconfirmedFactionFine"),
@@ -663,10 +664,16 @@ class LiveTracker:
     @staticmethod
     def _ship_target(e: Dict[str, Any], prev: Optional[Dict[str, Any]],
                      ts: Optional[float]) -> Optional[Dict[str, Any]]:
-        """ShipTargeted -> what the scan has revealed so far. The game sends
-        one event per scan stage (0: ship, 1: pilot and rank, 2: shield and
-        hull, 3: faction, legal state, bounty, subsystem); later stages of
-        the same ship keep what earlier ones told."""
+        """ShipTargeted -> what the scan has revealed so far. Game 4.5 sends
+        one event per scan stage:
+
+          1  the ship and its Faction
+          2  shield and hull, LegalStatus, LocalUnconfirmedFaction{Fine,Bounty}
+             (police may give the PilotName here already)
+          3  PilotName, PilotRank, GlobalFine, GlobalBounty
+
+        The older Bounty field is gone. Later stages of the same ship keep
+        what earlier ones told; a lower stage is another ship (T4)."""
         if not e.get("TargetLocked"):
             return None
         ship_key = e.get("Ship")
@@ -692,7 +699,7 @@ class LiveTracker:
         for key, src in (("shield", "ShieldHealth"), ("hull", "HullHealth")):
             if e.get(src) is not None:
                 out[key] = float(e.get(src)) / 100.0       # journal: 0..100
-        for key, src in SHIP_TARGET_45:                    # game 4.5: by scope, stage 3
+        for key, src in SHIP_TARGET_45:                    # game 4.5: by scope, stages 2 and 3
             if isinstance(e.get(src), (int, float)) and not isinstance(e.get(src), bool):
                 out[key] = e.get(src)
         if e.get("Subsystem"):

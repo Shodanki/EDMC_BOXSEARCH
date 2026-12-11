@@ -2435,7 +2435,7 @@ const DE = /*DE*/{
   "Material trader": "Materialhändler",
   "Technology broker": "Technologiehändler",
   "Engineer": "Ingenieur",
-  "global bounty": "globales Kopfgeld",
+  "reward on kill": "Belohnung bei Abschuss",
   "global fine": "globale Strafe",
   "unconfirmed bounty (faction)": "unbestätigtes Kopfgeld (Fraktion)",
   "unconfirmed fine (faction)": "unbestätigte Strafe (Fraktion)",
