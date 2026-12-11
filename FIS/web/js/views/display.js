@@ -510,7 +510,8 @@ const STATION_TYPE = { Coriolis: N_("Coriolis starport"), Orbis: N_("Orbis starp
   Outpost: N_("outpost"), AsteroidBase: N_("asteroid base"), MegaShip: N_("megaship"), FleetCarrier: N_("fleet carrier"),
   CraterOutpost: N_("surface outpost"), CraterPort: N_("surface port"), OnFootSettlement: N_("settlement"),
   SurfaceStation: N_("surface station"), PlanetaryConstructionDepot: N_("planetary construction site"),
-  SpaceConstructionDepot: N_("orbital construction site"), Dodec: N_("Dodec starport") };
+  SpaceConstructionDepot: N_("orbital construction site"), Dodec: N_("Dodec starport"),
+  SquadronCarrier: N_("squadron carrier"), carrier: N_("carrier?") };
 const STATION_STATE = { UnderRepairs: N_("under repairs"), Damaged: N_("damaged"), Construction: N_("under construction"),
   UnderAttack: N_("under attack") };
 // T3: the USS types in plain words, by the destination key (displaytarget.USS_TYPES); an unknown one keeps its name

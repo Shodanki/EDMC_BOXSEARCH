@@ -52,12 +52,16 @@ STATION_TYPES = (("Coriolis", "Coriolis starport"), ("Orbis", "Orbis starport"),
                  ("FleetCarrier", "fleet carrier"), ("CraterOutpost", "surface outpost"),
                  ("CraterPort", "surface port"), ("OnFootSettlement", "settlement"),
                  ("SurfaceStation", "surface station"), ("PlanetaryConstructionDepot", "planetary construction site"),
-                 ("SpaceConstructionDepot", "orbital construction site"), ("Dodec", "Dodec starport"))
+                 ("SpaceConstructionDepot", "orbital construction site"), ("Dodec", "Dodec starport"),
+                 ("SquadronCarrier", "squadron carrier"),
+                 ("carrier", "carrier?"))     # T6: not a game type - a callsign in the name, no FSS signal
 # T1/T6: FSSSignalDiscovered's SignalType of a station -> its StationType (STATION_TYPES); any
 # other "Station<Type>" whose <Type> is in STATION_TYPES is that type
 SIGNAL_STATION = {"StationBernalSphere": "Ocellus", "StationONeilOrbis": "Orbis", "StationAsteroid": "AsteroidBase",
                   "StationMegaShip": "MegaShip", "Megaship": "MegaShip", "Outpost": "Outpost",
-                  "FleetCarrier": "FleetCarrier"}
+                  "FleetCarrier": "FleetCarrier", "SquadronCarrier": "SquadronCarrier"}
+# T6: a carrier's callsign at the end of its name ("NAME XXX-XXX")
+CALLSIGN = re.compile(r"(?:^|\s)[A-Z0-9]{3}-[A-Z0-9]{3}$")
 ARRIVAL = ("FSDJump", "Location", "CarrierJump")
 # T3: the USS types in plain words, by the destination key "$USS_<Type>;" - every USS is named
 # "Unidentified signal source"; display.js words them (USS_TYPE), an unknown one keeps that name
@@ -318,8 +322,9 @@ def station_block(index: Dict[str, Any], evs: List[Dict[str, Any]], live: Dict[s
 def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any, Any], name: Any, sys_: Any, body_id: Any,
              pad: Any, here: Any) -> Optional[Dict[str, Any]]:
     """A destination not in the docking history: a signal source, a station
-    never docked at (its type from the FSS), a body, a place never docked at
-    (with its body id) - or a system (None: the jump block shows it).
+    or carrier never docked at (its type from the FSS), a body, a place never
+    docked at (with its body id; "carrier?" by a callsign in its name) - or a
+    system (None: the jump block shows it).
     `ctx`: the database, the time the destination was picked, the MarketID
     of a drop there (drop_market), the destination's raw key (a USS's type, T3)."""
     db, picked, mid, key = ctx
@@ -328,14 +333,19 @@ def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any, Any], name: An
     uss = uss_type(key)
     if threat is not None or uss:
         return dict(base, kind="signal", threat=threat, **({"uss": uss} if uss in dict(USS_TYPES) else {}))
-    if mid is not None:
-        return dict(base, kind="station", market_id=mid, type=fss_station(evs, sys_, name))
+    # T1: a drop there with a MarketID; T6: a station or carrier of that exact
+    # name among the signals found here (a carrier's name has no type in it)
+    typ = fss_station(evs, sys_, name) if sys_ == here else None
+    if mid is not None or typ:
+        return dict(base, kind="station", type=typ, **({"market_id": mid} if mid is not None else {}))
     # T2: Status.json's Body is the PARENT body of a site, a settlement, a
     # beacon, a RES, a USS or a carrier - a body only when the names agree
     row = _body(db, sys_, body_id) if sys_ == here else None
     at = {"body": row["name"]} if row is not None else {"body_id": body_id or None}
     if construction_site(name):
         return dict(base, kind="construction", **at)
+    if CALLSIGN.search(str(name or "")):
+        return dict(base, kind="place", type="carrier", **at)      # T6: "carrier?"
     if row is not None and str(row["name"]).lower() == str(name).lower():
         return dict(base, kind="body", body=row["name"], dist_ls=row["arrival_ls"])
     if sys_ != here and not body_id and not pad:

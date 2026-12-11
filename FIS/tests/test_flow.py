@@ -689,6 +689,34 @@ class TestTargetPage(unittest.TestCase):
         far = self.station(22, {"system": 22, "body": 77, "name": "$EXT_PANEL_ColonisationShip:#index=2;"})
         self.assertEqual((far["kind"], far["body_id"]), ("construction", 77), "no body in the database: its id")
 
+    def test_carriers(self):
+        """T6 (live flight 11.12.): a carrier's name ("NAME XXX-XXX", "NAME | TAG")
+        has no type - found by exact name among the signals of this system;
+        without one a callsign says "carrier?"."""
+        arrive = {"event": "FSDJump", "timestamp": "2026-12-11T10:00:00Z", "SystemAddress": 22}
+
+        def sig(name, typ, **kw):
+            return dict({"event": "FSSSignalDiscovered", "timestamp": "2026-12-11T10:00:01Z", "SystemAddress": 22,
+                         "SignalName": name, "SignalType": typ}, **kw)
+        evs = [arrive, sig("Night Owl Q2X-7KD", "FleetCarrier", IsStation=True),
+               sig("Ember Hall | EMBR", "SquadronCarrier", IsStation=True),
+               sig("Vega Ring", "StationBernalSphere", IsStation=True), sig("Nav Beacon", "NavBeacon")]
+
+        def pick(name):
+            live = {"system": {"id64": 22}, "status": {"destination": {"system": 22, "body": 3, "name": name}}}
+            st = self.dt.station_block(self.dt.station_index(evs), evs, live, FakeTargetDb())
+            return st, self.dt.lines({"order": ["station"], "station": st})[0][1]
+        st, line = pick("Night Owl Q2X-7KD")
+        self.assertEqual((st["kind"], st["type"], line), ("station", "FleetCarrier", "STATION · Night Owl Q2X-7KD · fleet carrier"))
+        self.assertEqual(pick("Ember Hall | EMBR")[1], "STATION · Ember Hall | EMBR · squadron carrier")
+        self.assertEqual(pick("Vega Ring")[1], "STATION · Vega Ring · Ocellus starport")
+        st, line = pick("Lone Wolf Z9Z-0AA")
+        self.assertEqual((st["kind"], st["type"], line),
+                         ("place", "carrier", "DESTINATION · Lone Wolf Z9Z-0AA · carrier? · place at Beta 3"))
+        self.assertEqual(pick("Nav Beacon")[0]["kind"], "place", "a beacon is no station")
+        self.assertNotIn("type", pick("Quiet | TAG")[0], "no match, no callsign: no type")
+        self.assertNotIn("type", pick("Ray Port")[0], "Ray Port is no carrier")
+
     def test_bernal_is_ocellus(self):
         """T5: Location (and Market.json) say "Bernal" where Docked says "Ocellus" - worded alike."""
         evs = [{"event": "Location", "timestamp": "2026-12-11T08:00:00Z", "StarSystem": "Delta", "SystemAddress": 44,
@@ -767,7 +795,7 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual([k for k, _ in self.dt.STATION_TYPES],
                          ["Coriolis", "Orbis", "Ocellus", "Bernal", "Outpost", "AsteroidBase", "MegaShip", "FleetCarrier",
                           "CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
-                          "PlanetaryConstructionDepot", "SpaceConstructionDepot", "Dodec"])
+                          "PlanetaryConstructionDepot", "SpaceConstructionDepot", "Dodec", "SquadronCarrier", "carrier"])
 
     def test_knowledge_cached(self):
         """Review 11.12.: the jump target's database reads once per database state."""

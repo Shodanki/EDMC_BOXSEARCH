@@ -544,7 +544,11 @@ the commander switches to them.
     `body` is that destination's kind only when the names agree; a `place`
     or `construction` with a known parent has its name in `body` ("place at"). A drop at the destination with a MarketID makes it a station
     even when the commander never docked there: `known` false, `market_id`,
-    and `type` from the signals the FSS found here. `last_docked` is a unix time. `pad` is the landing pad granted, as
+    and `type` from the signals the FSS found here. A station or carrier the
+    FSS found here under that exact name is a station as well (a carrier's
+    name carries no type: `FleetCarrier`, `SquadronCarrier`); a name ending
+    in a carrier callsign (`XXX-XXX`) without such a signal is a `place`
+    with `type` `carrier` ("carrier?"). `last_docked` is a unix time. `pad` is the landing pad granted, as
     the SHIP view has it. `threat` comes from the drop at the destination
     after it was picked; before the drop, from the signal sources of that type
     found since the arrival, and only when they all agree. The time of the

@@ -2485,6 +2485,8 @@ const DE = /*DE*/{
   "surface station": "Oberflächenstation",
   "planetary construction site": "planetare Baustelle",
   "orbital construction site": "orbitale Baustelle",
+  "squadron carrier": "Geschwaderträger",
+  "carrier?": "Träger?",
   "construction site": "Baustelle",
   "place at {body}": "Ort bei {body}",
   "High grade emissions": "Hochwertige Emissionen",
