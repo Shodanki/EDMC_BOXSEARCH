@@ -549,7 +549,10 @@ the commander switches to them.
     after it was picked; before the drop, from the signal sources of that type
     found since the arrival, and only when they all agree. The time of the
     pick is kept while the FIS runs: after a FIS restart the destination
-    counts as just picked.
+    counts as just picked. Every USS is named "Unidentified signal source";
+    its type is only in the destination's key (`$USS_<Type>;`), so a USS is
+    a `signal` with `uss`, that type, when the FIS has a word for it, and its
+    threat is found by the key and the type the FSS saw under it.
 - `surface` (PLANET CLOSE): `here` is true on or near a body (Status.json
   has its name and a latitude); then `body` (as PLANET names it), `heading`
   and `near`, the nearest open bio mark: the closest earlier sample of a

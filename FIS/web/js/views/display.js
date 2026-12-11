@@ -512,6 +512,12 @@ const STATION_TYPE = { Coriolis: N_("Coriolis starport"), Orbis: N_("Orbis starp
   SpaceConstructionDepot: N_("orbital construction site"), Dodec: N_("Dodec starport") };
 const STATION_STATE = { UnderRepairs: N_("under repairs"), Damaged: N_("damaged"), Construction: N_("under construction"),
   UnderAttack: N_("under attack") };
+// T3: the USS types in plain words, by the destination key (displaytarget.USS_TYPES); an unknown one keeps its name
+const USS_TYPE = { HighGradeEmissions: N_("High grade emissions"), DegradedEmissions: N_("Degraded emissions"),
+  ConvoyDispersalPattern: N_("Convoy dispersal pattern"), WeaponsFire: N_("Weapons fire"), PowerEmissions: N_("Power emissions"),
+  EncodedEmissions: N_("Encoded emissions"), Distress: N_("Distress call"), DistressSignal: N_("Distress call"),
+  Ceremonial: N_("Ceremonial comms"), TradingBeacon: N_("Trading beacon"), MissionTarget: N_("Mission target"),
+  NonHuman: N_("Non-human signal source") };
 // T2: kinds whose body is the parent body - a place AT it (displaytarget.PLACES)
 const PLACES = ["place", "construction"];
 const has = (v) => v !== null && v !== undefined;
@@ -581,7 +587,7 @@ function tgtStation(st) {
   const svc = (st.services || []).filter((k) => SERVICE[k]).map((k) => t(SERVICE[k]));
   const pads = st.pads ? ["S", "M", "L"].filter((k) => has(st.pads[k])).map((k) => k + " " + st.pads[k]).join(" · ") : "";
   return tgtBlock(st.kind === "station" || st.kind === "settlement" ? t("STATION") : t("DESTINATION"), [
-    el("div", { class: "disp-tgt-name", text: st.name || "?" }),
+    el("div", { class: "disp-tgt-name", text: st.uss && USS_TYPE[st.uss] ? t(USS_TYPE[st.uss]) : st.name || "?" }),
     st.pad ? el("div", { class: "disp-tgt-pad", text: padWords(st.pad) }) : null,
     el("div", { class: "disp-kv" },
       st.kind === "construction" ? el("span", { text: t("construction site") }) : null,

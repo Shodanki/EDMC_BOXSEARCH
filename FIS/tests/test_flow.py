@@ -638,6 +638,39 @@ class TestTargetPage(unittest.TestCase):
                          ["Coriolis", "Dodec", "Orbis", "Weird"])
         self.assertIsNone(typ([fss, arrive], 55, "Vega Hub"), "before the arrival: not here now")
 
+    def test_uss_by_its_key(self):
+        """T3 (live flight 11.12.): every USS is "Unidentified signal source";
+        its type is only in the key "$USS_<Type>;" - worded by the table, and
+        its threat found by the key and the USSType the FSS saw under it."""
+        arrive = {"event": "FSDJump", "timestamp": "2026-12-11T10:00:00Z", "SystemAddress": 66}
+
+        def fss(key, typ, loc, thr):
+            return {"event": "FSSSignalDiscovered", "timestamp": "2026-12-11T10:00:01Z", "SystemAddress": 66,
+                    "SignalName": key, "SignalName_Localised": "Unidentified signal source", "SignalType": "USS",
+                    "USSType": typ, "USSType_Localised": loc, "USSThreat": thr}
+        hge = fss("$USS_HighGradeEmissions;", "$USS_Type_ValuableSalvage;", "High grade emissions", 0)
+        weap = fss("$USS_WeaponsFire;", "$USS_Type_WeaponsFire;", "Weapons fire", 4)
+        drop = {"event": "SupercruiseDestinationDrop", "timestamp": "2026-12-11T10:09:00Z",
+                "Type": "$USS_Type_ValuableSalvage;", "Type_Localised": "High grade emissions", "Threat": 2}
+
+        def pick(evs, key, name="Unidentified signal source"):
+            live = {"system": {"id64": 66}, "status": {"destination": {"system": 66, "body": 2, "name": name,
+                                                                       "name_key": key}, "dest_ts": 5.0}}
+            return self.dt.station_block(self.dt.station_index(evs), evs, live, FakeTargetDb())
+        st = pick([arrive, hge, weap], "$USS_HighGradeEmissions;")
+        self.assertEqual((st["kind"], st["uss"], st["threat"]), ("signal", "HighGradeEmissions", 0),
+                         "the weapons fire signal is another USS, not this one")
+        self.assertEqual(self.dt.lines({"order": ["station"], "station": st})[0][1],
+                         "DESTINATION · High grade emissions · threat 0")
+        self.assertEqual(pick([arrive, hge, weap, drop], "$USS_HighGradeEmissions;")["threat"], 2, "the drop's Type")
+        bare = pick([arrive], "$USS_WeaponsFire;")
+        self.assertEqual((bare["kind"], bare["uss"], bare["threat"]), ("signal", "WeaponsFire", None),
+                         "a USS without a threat known yet")
+        odd = pick([arrive], "$USS_Strange;")
+        self.assertEqual((odd["kind"], odd.get("uss"), odd["name"]), ("signal", None, "Unidentified signal source"),
+                         "an unknown type keeps the localised name")
+        self.assertEqual(dict(self.dt.USS_TYPES)["DistressSignal"], dict(self.dt.USS_TYPES)["Distress"])
+
     def test_body_is_the_parent(self):
         """T2 (live flight 11.12.): Status.json's Body of a site, beacon, RES,
         USS or carrier is its PARENT body - "body" only when the names agree."""
@@ -719,6 +752,7 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual(keys("SERVICE"), [k for k, _ in self.dt.SERVICES])
         self.assertEqual(keys("FINE"), [k for k, _ in self.dt.FINES])
         self.assertEqual(keys("STATION_TYPE"), [k for k, _ in self.dt.STATION_TYPES])
+        self.assertEqual(keys("USS_TYPE"), [k for k, _ in self.dt.USS_TYPES])
         self.assertEqual([k for k, _ in self.dt.STATION_TYPES],
                          ["Coriolis", "Orbis", "Ocellus", "Outpost", "AsteroidBase", "MegaShip", "FleetCarrier",
                           "CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",

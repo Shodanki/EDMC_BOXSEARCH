@@ -744,7 +744,9 @@ class LiveTracker:
                    "body_name": st.get("BodyName"),
                    "radius": st.get("PlanetRadius"),
                    "destination": ({"system": dest.get("System"), "body": dest.get("Body"),
-                                    "name": dest.get("Name_Localised") or dest.get("Name")}
+                                    "name": dest.get("Name_Localised") or dest.get("Name"),
+                                    # T3: the raw key - a USS's type is only there ("$USS_<Type>;")
+                                    "name_key": dest.get("Name")}
                                    if dest else None),
                    "legal": st.get("LegalState"), "legal_extra": legal_extra(st),
                    "pips": st.get("Pips"), "cargo": st.get("Cargo"),

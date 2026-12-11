@@ -97,6 +97,11 @@ class TestDestinationTime(unittest.TestCase):
                          "the same destination keeps its time")
         other = {"System": 5, "Body": 3, "Name": "Testia 3"}
         self.assertEqual(self.status(lt, "2026-12-11T10:06:00Z", other)["dest_ts"], parse_ts("2026-12-11T10:06:00Z"))
+        uss = {"System": 5, "Body": 2, "Name": "$USS_HighGradeEmissions;", "Name_Localised": "Unidentified signal source"}
+        d = self.status(lt, "2026-12-11T10:06:30Z", uss)["destination"]
+        self.assertEqual((d["name"], d["name_key"]), ("Unidentified signal source", "$USS_HighGradeEmissions;"),
+                         "T3: the raw key kept - a USS's type is only there")
+        self.assertEqual(self.status(lt, "2026-12-11T10:06:40Z", other)["destination"]["name_key"], "Testia 3")
         st = self.status(lt, "2026-12-11T10:07:00Z", None)
         self.assertIsNone(st["dest_ts"])
         self.assertEqual(st["destination"], None, "the old key unchanged")

@@ -24,6 +24,7 @@ No cAPI, no online lookup. Level 0 always: nothing calls this page up.
 
 from __future__ import annotations
 
+import re
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
@@ -56,6 +57,15 @@ SIGNAL_STATION = {"StationBernalSphere": "Ocellus", "StationONeilOrbis": "Orbis"
                   "StationMegaShip": "MegaShip", "Megaship": "MegaShip", "Outpost": "Outpost",
                   "FleetCarrier": "FleetCarrier"}
 ARRIVAL = ("FSDJump", "Location", "CarrierJump")
+# T3: the USS types in plain words, by the destination key "$USS_<Type>;" - every USS is named
+# "Unidentified signal source"; display.js words them (USS_TYPE), an unknown one keeps that name
+USS_TYPES = (("HighGradeEmissions", "High grade emissions"), ("DegradedEmissions", "Degraded emissions"),
+             ("ConvoyDispersalPattern", "Convoy dispersal pattern"), ("WeaponsFire", "Weapons fire"),
+             ("PowerEmissions", "Power emissions"), ("EncodedEmissions", "Encoded emissions"),
+             ("Distress", "Distress call"), ("DistressSignal", "Distress call"), ("Ceremonial", "Ceremonial comms"),
+             ("TradingBeacon", "Trading beacon"), ("MissionTarget", "Mission target"),
+             ("NonHuman", "Non-human signal source"))
+_USS_KEY = re.compile(r"^\$USS_(\w+);$")
 CONSTRUCTION_KEY = "$EXT_PANEL_ColonisationShip"     # T2: a construction site's destination key
 PLACES = ("place", "construction")                   # T2: kinds whose body is the parent body ("place at")
 # a legal status in the caution colour, as SHIP shows it (ship.js LEGAL_BAD)
@@ -217,14 +227,38 @@ def fss_station(evs: List[Dict[str, Any]], sys_: Any, name: Any) -> Optional[str
     return None
 
 
-def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any = 0) -> Optional[int]:
+def uss_type(key: Any) -> Optional[str]:
+    """T3: the type in a USS destination key "$USS_<Type>;", else None."""
+    m = _USS_KEY.match(str(key or ""))
+    return m.group(1) if m else None
+
+
+def _signal_names(evs: List[Dict[str, Any]], sys_: Any, name: Any, key: Any) -> set:
+    """The names a picked signal source goes by, lower case: its name and
+    key - for a USS (every one is "Unidentified signal source") its key, the
+    USSType the FSS found under that key since the arrival (a drop's Type),
+    and the type's English word (an English game's localised Type)."""
+    typ = uss_type(key)
+    if typ is None:
+        return {str(n).lower() for n in (name, key) if n}
+    want = {str(key).lower()} | ({dict(USS_TYPES)[typ].lower()} if typ in dict(USS_TYPES) else set())
+    for e in _since_arrival(evs):
+        if e.get("event") == "FSSSignalDiscovered" and e.get("SystemAddress") == sys_ and \
+                str(e.get("SignalName") or "").lower() == str(key).lower():
+            want |= {str(n).lower() for n in (e.get("USSType"), e.get("USSType_Localised")) if n}
+    return want
+
+
+def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any = 0,
+                  key: Any = None) -> Optional[int]:
     """The threat of the signal source `name` the commander picked (at time
     `picked`, Status.json's dest_ts), since the arrival in this system: the
     newest SupercruiseDestinationDrop of that type after the pick; without
     one the FSSSignalDiscovered of the type - only when they all agree
     (several sources of different threat: which one is unknown, None).
-    A drop with a MarketID is at a station (T1), never a signal source."""
-    want = str(name or "").lower()
+    A drop with a MarketID is at a station (T1), never a signal source.
+    `key`: the destination's raw key - a USS matches by it (T3)."""
+    want = _signal_names(evs, sys_, name, key)
     seen: set = set()
     for e in reversed(evs):
         ev = e.get("event")
@@ -237,7 +271,7 @@ def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any =
             names, thr = (e.get("Type_Localised"), e.get("Type")), e.get("Threat")
         else:
             continue
-        if not (want and isinstance(thr, int) and want in {str(n).lower() for n in names if n}):
+        if not (want and isinstance(thr, int) and want & {str(n).lower() for n in names if n}):
             continue
         if ev == "FSSSignalDiscovered":
             seen.add(thr)
@@ -276,21 +310,22 @@ def station_block(index: Dict[str, Any], evs: List[Dict[str, Any]], live: Dict[s
     out = _known(index, sys_, name) or (_known(index, sys_, name, mid) if mid is not None else None)
     if out is not None:
         return dict(out, name=out.get("name") or name, known=True, pad=pad)
-    return _unknown(evs, (db, st.get("dest_ts"), mid), name, sys_, dest.get("body"), pad, here)
+    return _unknown(evs, (db, st.get("dest_ts"), mid, dest.get("name_key")), name, sys_, dest.get("body"), pad, here)
 
 
-def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any], name: Any, sys_: Any, body_id: Any,
+def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any, Any], name: Any, sys_: Any, body_id: Any,
              pad: Any, here: Any) -> Optional[Dict[str, Any]]:
     """A destination not in the docking history: a signal source, a station
     never docked at (its type from the FSS), a body, a place never docked at
     (with its body id) - or a system (None: the jump block shows it).
     `ctx`: the database, the time the destination was picked, the MarketID
-    of a drop there (drop_market)."""
-    db, picked, mid = ctx
+    of a drop there (drop_market), the destination's raw key (a USS's type, T3)."""
+    db, picked, mid, key = ctx
     base = {"name": name, "known": False, "pad": pad, "last_docked": None}
-    threat = signal_threat(evs, sys_, name, picked) if sys_ == here else None
-    if threat is not None:
-        return dict(base, kind="signal", threat=threat)
+    threat = signal_threat(evs, sys_, name, picked, key) if sys_ == here else None
+    uss = uss_type(key)
+    if threat is not None or uss:
+        return dict(base, kind="signal", threat=threat, **({"uss": uss} if uss in dict(USS_TYPES) else {}))
     if mid is not None:
         return dict(base, kind="station", market_id=mid, type=fss_station(evs, sys_, name))
     # T2: Status.json's Body is the PARENT body of a site, a settlement, a
@@ -450,7 +485,8 @@ def _lines_ship(sh: Dict[str, Any]) -> List[Tuple[str, str]]:
 def _station_bits(st: Dict[str, Any]) -> List[str]:
     """Name, kind or type, the body (a place AT its parent body, T2), distance, threat."""
     kind = dict(STATION_TYPES).get(st.get("type"), st.get("type"))
-    bits = [str(st.get("name") or "?")] + (["construction site"] if st.get("kind") == "construction" else [])
+    name = dict(USS_TYPES).get(st.get("uss")) or st.get("name") or "?"
+    bits = [str(name)] + (["construction site"] if st.get("kind") == "construction" else [])
     if kind:
         bits.append(str(kind))
     if st.get("body"):
@@ -493,4 +529,4 @@ def lines(page: Dict[str, Any]) -> List[Tuple[str, str]]:
     return out or [("na", "Nothing selected.")]
 
 
-__all__ = ["page_target", "lines", "SERVICES", "FINES", "STATION_TYPES"]
+__all__ = ["page_target", "lines", "SERVICES", "FINES", "STATION_TYPES", "USS_TYPES"]
