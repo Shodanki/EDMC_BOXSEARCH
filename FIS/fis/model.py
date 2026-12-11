@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import calendar
 import math
+import sqlite3
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -1900,10 +1901,7 @@ def _fuel_state(live: Dict[str, Any]):
     # 5.3: the drive's own formula from the Loadout kept by live (older plugins: none)
     mk = getattr(ds, "drive_from_loadout", None)
     if mk is not None and isinstance(live.get("loadout"), dict):
-        if hasattr(fs, "calibration"):          # CAL1 (5.3): the jumps' times say when it got calibrated
-            fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0, times=live.get("drive_jump_ts") or [])
-        else:
-            fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0)
+        fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0)
     # NS1 (10.12.2026): a fuel scoop fitted or not - no scoop advice without one
     sf = getattr(ds, "scoop_fitted", None)
     if sf is not None and isinstance(live.get("loadout"), dict):
@@ -2359,9 +2357,9 @@ def decode_flags(flags: int) -> List[str]:
     return [n for bit, n in FLAGS.items() if flags & (1 << bit)]
 
 
-def build_ship(live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]:
     """The ship's state for the cockpit view: status flags, fuel, ship,
-    location."""
+    location (db: the plugin's database, for the fuel calibrations)."""
     live = live or {}
     st = live.get("status") or {}
     ship = live.get("ship") or {}
@@ -2385,23 +2383,43 @@ def build_ship(live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                            range_ly=_r(fs.range_left, 0), warning=fs.warning(),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
                            model=fs.learned() if hasattr(fs, "learned") else None,
-                           calib=fuel_calibration(fs))
+                           calib=fuel_calibration(live, db))
     return out
 
 
-CALIB_NOTICE_S = 20      # CAL1: s "fuel use calibrated" stays, as the overlay's notice
+CALIB_NOTICE_S = 20      # CAL1: s "calibrated" stays, as the overlay's notice
 
 
-def fuel_calibration(fs: Any, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+def known_calibration(db: Any, key: Optional[str]) -> Tuple[bool, Optional[float]]:
+    """CAL1: (known, Unix time) of a ship + drive key in the plugin's table
+    fuel_calibrations - read only; (False, None) without the table (an older
+    plugin) or the database."""
+    if db is None or not key or not db.has_table("fuel_calibrations"):
+        return False, None
+    try:
+        row = db.one("SELECT ts FROM fuel_calibrations WHERE cal_key=?", (key,))
+    except sqlite3.Error:
+        return False, None
+    return (row is not None), (row["ts"] if row is not None else None)
+
+
+def fuel_calibration(live: Dict[str, Any], db: Any = None, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """CAL1 (5.3, user 11.12.2026): does the fuel model still work with
-    assumptions? deepspace's calibration() - state "assumed" / "calibrated",
-    k of need jumps, since (Unix time of the jump that calibrated it) - and
-    age, the seconds since then by the server's clock: the browser shows
-    "fuel use calibrated" for CALIB_NOTICE_S after the jump and never again
+    assumptions? The live replay's CalibrationBook state (state "assumed" /
+    "calibrated", k of need jumps, since: the journal time of the jump that
+    calibrated this ship + drive), calibrated too when the plugin's database
+    knows the key - a restart that replays fewer journals, a refit back. The
+    database's time is the first one. age: seconds since by the server's
+    clock; the browser shows "calibrated" for notice_s after it, never again
     on a reload. None with an older plugin."""
-    if not hasattr(fs, "calibration"):
+    c = (live or {}).get("calib")
+    if not c:
         return None
-    c = dict(fs.calibration())
+    c = dict(c)
+    known, ts = known_calibration(db, c.get("key"))
+    if known:
+        c.update(state="calibrated", k=c["need"], since=ts)
+    c.pop("key", None)
     now = time.time() if now is None else now
     c["age"] = round(now - c["since"], 1) if c.get("since") is not None else None
     c["notice_s"] = CALIB_NOTICE_S

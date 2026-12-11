@@ -259,7 +259,7 @@ def _fuel_on_jump(ev: str, entry: Dict[str, Any], state: Any = None) -> None:
             why, ST.fuel.suspect = ST.fuel.suspect, None
             if why:
                 shipsync.foreign_jump(why, entry, state, _resynced_loadout)
-            fuelguard.calib_notice(ts)                 # CAL1: this jump calibrated the drive
+            fuelguard.calib_after_jump()               # CAL1: this jump calibrated the drive
             w = ST.fuel.warning()
             if w:
                 logger.info("fuel | %s", w)

@@ -312,28 +312,39 @@ class ForeignJumps(unittest.TestCase):
 
 
 KESTREL_SCO4A = "int_hyperdrive_overcharge_size4_class5"
+MK2_4 = "int_hyperdrive_overcharge_size4_class5_overchargebooster_mkii"     # no formula in fsdmodel
+MK2_6 = "int_hyperdrive_overcharge_size6_class5_overchargebooster_mkii"
 # (dist, fuel used, mass before the jump) - Kestrel Mk II, SCO 4A without engineering, full tank 16 t
 KESTREL = [(20.61, 2.926, 372.4), (21.12, 3.048, 369.9), (19.82, 2.675, 372.4)]
 
 
-def kestrel(ship_id=7, unladen=356.4, max_jump=17.82):
+def kestrel(ship_id=7, unladen=356.4, max_jump=17.82, item=KESTREL_SCO4A):
     """A Kestrel Mk II's Loadout: SCO 4A, no engineering - calibrated on its own jumps."""
     return {"event": "Loadout", "Ship": "kestrel_mkii", "ShipID": ship_id, "UnladenMass": unladen,
             "MaxJumpRange": max_jump, "FuelCapacity": {"Main": 16.0, "Reserve": 0.5},
-            "Modules": [{"Slot": "FrameShiftDrive", "Item": KESTREL_SCO4A}]}
+            "Modules": [{"Slot": "FrameShiftDrive", "Item": item}]}
 
 
 def kestrel_jump(fs, i, ts, unladen=356.4):
     """KESTREL[i] as an FSDJump fed at journal time ts; True when learnt."""
-    d, u, m = KESTREL[i]
+    d, u, m = KESTREL[i % len(KESTREL)]
     return fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": u, "FuelLevel": m - unladen - u},
                    "Cmdr", ts)
 
 
+def calibrated_kestrel(**kw):
+    fs = ds.FuelState()
+    fs.feed(kestrel(**kw), "Cmdr")
+    kestrel_jump(fs, 0, 1000.0, kw.get("unladen", 356.4))
+    kestrel_jump(fs, 1, 1060.0, kw.get("unladen", 356.4))
+    return fs
+
+
 class Calibration(unittest.TestCase):
-    """CAL1 (5.3, user 11.12.2026): FuelState.calibration() - "assumed" until
-    the ship's own jumps confirm its drive, then "calibrated" with the time
-    of the jump that did it; another ship or a refit starts again."""
+    """CAL1 (5.3, user 11.12.2026; round 3): FuelState.calibration() through
+    deepspace.CalibrationBook - "assumed" until the ship's own jumps with
+    this drive calibrate it, then "calibrated" for good under its key K
+    (commander, ShipID, drive): one first calibration per K."""
 
     def test_assumed_until_two_jumps(self):
         fs = ds.FuelState()
@@ -345,32 +356,43 @@ class Calibration(unittest.TestCase):
         self.assertEqual(fs.calibration(), {"state": "assumed", "k": 1, "need": 2, "since": None})
         self.assertTrue(kestrel_jump(fs, 1, 1060.0))
         self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 1060.0})
+        self.assertEqual(fs.book.drain(), [(fs.calibration_key(), 1060.0)])
         self.assertTrue(kestrel_jump(fs, 2, 1120.0))
         self.assertEqual(fs.calibration()["since"], 1060.0, "the flip keeps its time")
+        self.assertEqual(fs.book.drain(), [])
 
-    def test_a_refit_starts_again(self):
-        fs = ds.FuelState()
-        fs.feed(kestrel(), "Cmdr")
-        kestrel_jump(fs, 0, 1000.0)
-        kestrel_jump(fs, 1, 1060.0)
-        key = fs.calibration_key()
+    def test_a_refit_starts_again_and_a_refit_back_is_calibrated(self):
+        """I-1: a refit back to a fit flown before - no calibrating, no second first calibration."""
+        fs = calibrated_kestrel()
+        key_a = fs.calibration_key()
         fs.feed(kestrel(unladen=362.1, max_jump=17.31), "Cmdr")       # another module: mass and range
-        self.assertNotEqual(fs.calibration_key(), key)
+        self.assertNotEqual(fs.calibration_key(), key_a)
         self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})
         kestrel_jump(fs, 0, 2000.0, unladen=362.1)
-        self.assertEqual(fs.calibration()["state"], "assumed")
+        kestrel_jump(fs, 1, 2060.0, unladen=362.1)
+        self.assertEqual(fs.calibration()["since"], 2060.0)
+        fs.feed(kestrel(), "Cmdr")                                      # the fit of the morning again
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 1060.0})
+        kestrel_jump(fs, 0, 3000.0)
+        kestrel_jump(fs, 1, 3060.0)
+        self.assertEqual([t for _k, t in fs.book.drain()], [1060.0, 2060.0], "one first calibration per key")
 
     def test_swap_back_to_a_calibrated_ship_is_no_new_flip(self):
-        fs = ds.FuelState()
-        fs.feed(kestrel(), "Cmdr")
-        kestrel_jump(fs, 0, 1000.0)
-        kestrel_jump(fs, 1, 1060.0)
+        fs = calibrated_kestrel()
         fs.feed(type8(), "Cmdr")                                        # another ship, never flown
         self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})
-        fs.feed(kestrel(), "Cmdr")                                      # back: its jumps are known
+        fs.feed(kestrel(), "Cmdr")                                      # back
         self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 1060.0})
         kestrel_jump(fs, 2, 3000.0)
-        self.assertEqual(fs.calibration()["since"], 1060.0)
+        self.assertEqual(len(fs.book.drain()), 1)
+
+    def test_load_game_takes_the_ships_last_key(self):
+        fs = calibrated_kestrel()
+        fs.feed(type8(), "Cmdr")
+        fs.feed({"event": "LoadGame", "Commander": "Cmdr", "ShipID": 7, "FuelLevel": 16.0}, "Cmdr")
+        self.assertEqual(fs.calibration()["state"], "calibrated")
+        fs.feed({"event": "LoadGame", "Commander": "Cmdr", "ShipID": 99, "FuelLevel": 16.0}, "Cmdr")
+        self.assertEqual(fs.calibration()["state"], "assumed", "a ship without a Loadout yet")
 
     def test_engineered_drive_needs_its_jumps_too(self):
         """The Loadout's formula is known, but checked on no jump yet."""
@@ -382,14 +404,54 @@ class Calibration(unittest.TestCase):
             fs.add_jump(d, u, m, ts=500.0 + i)
         self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 501.0})
 
-    def test_without_the_times_no_flip_time(self):
-        """The FIS passes the jumps' times; without them the state stays right."""
-        fs = ds.FuelState(jumps=list(KESTREL[:2]))
-        fs.set_drive(fm.from_loadout(kestrel()), 2)
-        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": None})
-        fs = ds.FuelState(jumps=list(KESTREL[:2]))
-        fs.set_drive(fm.from_loadout(kestrel()), 2, times=[1000.0, 1060.0])
-        self.assertEqual(fs.calibration()["since"], 1060.0)
+    def test_short_hops_keep_it_calibrated(self):
+        """C-1 (the Explorer NX's survey, 29.11.2026): after calibration 25 hops
+        under 0.5 t - the window holds none the drive can be checked on - and
+        the state stays calibrated, without a second first calibration."""
+        fs = ds.FuelState()
+        fs.feed(nx(1554.599976, 48.757774, 5837.5, False), "Cmdr")
+        for i, (d, u, m) in enumerate(NX_PLAIN[:2]):
+            fs.add_jump(d, u, m, ts=100.0 + i)
+        self.assertEqual(fs.calibration()["state"], "calibrated")
+        for i in range(25):
+            fs.add_jump(7.6, 0.31 if i % 3 else 0.0024, 1700.0, ts=200.0 + i)
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 101.0})
+        self.assertEqual(len(fs.book.drain()), 1)
+
+    def test_short_hops_do_not_count(self):
+        fs = ds.FuelState()
+        fs.feed(kestrel(), "Cmdr")
+        for i in range(5):
+            fs.add_jump(4.0, 0.3, 360.0, ts=10.0 + i)
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 2, "since": None})
+
+    def test_a_missed_check_stays_calibrated(self):
+        """M-1: jumps the formula misses by 30 % - the model's accuracy shows
+        elsewhere, the state stays calibrated (no misleading "1 of 2")."""
+        fs = calibrated_kestrel()
+        for i in range(4):
+            fs.add_jump(20.0, 3.4, 372.4, ts=5000.0 + i)
+        self.assertEqual(fs.calibration()["state"], "calibrated")
+
+    def test_loadout_jitter_is_the_same_key(self):
+        """M-3: Loadouts of the same ship jitter in the last digits."""
+        a = ds.cal_key("Cmdr", kestrel(max_jump=17.820043, unladen=356.399994))
+        self.assertEqual(a, ds.cal_key("Cmdr", kestrel(max_jump=17.820035, unladen=356.4)))
+        self.assertEqual(ds.cal_key("Cmdr", kestrel(item=MK2_4, max_jump=17.82)),
+                         ds.cal_key("Cmdr", kestrel(item=MK2_4, max_jump=17.83, unladen=356.45)))
+        self.assertNotEqual(a, ds.cal_key("Cmdr", kestrel(max_jump=17.31, unladen=362.1)))
+        self.assertNotEqual(a, ds.cal_key("Other", kestrel()))
+        self.assertIsNone(ds.cal_key("Cmdr", {"event": "Loadout"}))
+
+    def test_preloaded_from_the_database(self):
+        """I-3: what the plugin's database knows is calibrated at once, with its time."""
+        fs = ds.FuelState()
+        fs.book.preload({ds.cal_key("Cmdr", kestrel()): 42.0})
+        fs.feed(kestrel(), "Cmdr")
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 2, "need": 2, "since": 42.0})
+        kestrel_jump(fs, 0, 1000.0)
+        kestrel_jump(fs, 1, 1060.0)
+        self.assertEqual(fs.book.drain(), [])
 
 
 def unknown_drive_jumps():
@@ -403,8 +465,8 @@ def unknown_drive_jumps():
 
 
 class CalibrationUnknownDrive(unittest.TestCase):
-    """Round 2: a drive the model does not know is not "calibrating" forever -
-    the learnt curve is its model, calibrated once fitted (MIN_FIT jumps)."""
+    """A drive the model does not know is calibrated on the learnt curve -
+    after MIN_FIT jumps made with it, never with older jumps of another drive."""
 
     def test_learnt_curve_calibrates_once(self):
         fs = ds.FuelState()
@@ -415,20 +477,36 @@ class CalibrationUnknownDrive(unittest.TestCase):
         self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": need, "since": None})
         flips = []
         for i, (d, u, m) in enumerate(unknown_drive_jumps()):
-            before = fs.calibration()
             fs.add_jump(d, u, m, ts=100.0 + i)
-            after = fs.calibration()
-            if before["state"] == "assumed" and after["state"] == "calibrated":
-                flips.append(after["since"])
+            flips += fs.book.drain()
             if i < need - 1:
-                self.assertEqual((after["state"], after["k"], after["need"]), ("assumed", i + 1, need))
+                self.assertEqual((fs.calibration()["state"], fs.calibration()["k"]), ("assumed", i + 1))
         self.assertEqual(fs.learned()["source"], "fit")
-        self.assertEqual(flips, [100.0 + need - 1], "exactly one flip, at the MIN_FIT-th jump")
+        self.assertEqual([t for _k, t in flips], [103.0], "exactly one flip, at the MIN_FIT-th jump")
         self.assertEqual(fs.calibration(), {"state": "calibrated", "k": need, "need": need, "since": 103.0})
 
+    def test_refit_known_to_unknown_counts_only_its_own_jumps(self):
+        """I-2: the SCO 4A was calibrated; the Mk II fitted has no jumps of its own."""
+        fs = calibrated_kestrel()
+        kestrel_jump(fs, 2, 1120.0)
+        fs.feed(kestrel(item=MK2_4), "Cmdr")
+        self.assertIsNone(fs.drive)
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 4, "since": None})
+        for i in range(4):
+            kestrel_jump(fs, i, 2000.0 + i)
+        self.assertEqual(fs.calibration(), {"state": "calibrated", "k": 4, "need": 4, "since": 2003.0})
+
+    def test_refit_unknown_to_unknown_starts_again(self):
+        fs = ds.FuelState()
+        fs.feed(kestrel(item=MK2_4), "Cmdr")
+        for i in range(4):
+            kestrel_jump(fs, i, 100.0 + i)
+        self.assertEqual(fs.calibration()["state"], "calibrated")
+        fs.feed(kestrel(item=MK2_6), "Cmdr")
+        self.assertEqual(fs.calibration(), {"state": "assumed", "k": 0, "need": 4, "since": None})
+
     def test_no_loadout_is_still_assumed(self):
-        """Without a Loadout nothing is known of the drive: the learnt curve
-        alone does not count as calibrated."""
+        """Without a Loadout nothing is known of the drive."""
         fs = ds.FuelState()
         for i, (d, u, m) in enumerate(unknown_drive_jumps()):
             fs.add_jump(d, u, m, ts=100.0 + i)

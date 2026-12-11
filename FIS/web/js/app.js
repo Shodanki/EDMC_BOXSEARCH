@@ -325,11 +325,12 @@ function renderShipBar() {
   renderWayfinder(s.wayfinder);
 }
 
-// CAL1 (5.3): next to FUEL, "calibrating fuel use (k/2 jumps)" while the fuel
-// figures stand on assumptions (a new ship, a new or refitted drive, no
-// Loadout yet); "fuel use calibrated" for 20 s after the jump that confirmed
-// them - timed by the server's age of that jump, so a reload repeats nothing;
-// then the cell goes until another ship or a refit. No blinking.
+// CAL1 (5.3): next to FUEL, "calibrating k/n" while the fuel figures stand on
+// assumptions (a new ship, a new or refitted drive, no Loadout yet);
+// "calibrated ✓" for 20 s after the jump that calibrated this ship + drive
+// for the first time - timed by the server's age of that jump, so a reload
+// repeats nothing; then the cell goes until another ship or a refit. Short
+// on purpose (1024 px, tablets): the sentence is in the tooltip. No blinking.
 const calibNote = { since: null, until: 0 };
 function renderFuelCalib(c) {
   const cell = document.getElementById("sb-fuelcal");
@@ -345,8 +346,10 @@ function renderFuelCalib(c) {
   if (cell.hidden) return;
   const v = document.getElementById("sb-fuelcal-v");
   v.className = "v " + (assumed ? "c-amber" : "c-green");
-  v.textContent = assumed ? t("calibrating fuel use ({k}/{n} jumps)", { k: c.k, n: c.need }) : t("fuel use calibrated");
-  cell.title = t("Fuel figures are estimates until the ship's own jumps confirm its drive - after a new ship or a refit.");
+  v.textContent = assumed ? t("calibrating {k}/{n}", { k: c.k, n: c.need }) : t("calibrated ✓");
+  cell.title = assumed
+    ? t("Fuel figures are estimates until {n} of the ship's own jumps confirm its drive ({k}/{n} so far) - after a new ship or a refit.", { k: c.k, n: c.need })
+    : t("Fuel use calibrated on the ship's own jumps - shown again only after another ship or a refit.");
   if (fresh) later("fuelcal", calibNote.until - Date.now() + 50, () => renderFuelCalib(((store.ship || {}).fuel || {}).calib));
 }
 

@@ -7,8 +7,11 @@
 ship made a Caspian look like 6 jumps of fuel); no warning before a jump to
 a scoopable star."""
 
+import json
 import os
+import sqlite3
 import tempfile
+import time
 import unittest
 
 from fis.data import Database
@@ -197,69 +200,151 @@ class TestDriveFormula(unittest.TestCase):
 
 
 class TestCalibration(unittest.TestCase):
-    """CAL1 (5.3, user 11.12.2026): the ship payload says whether the fuel
-    figures are still assumed - state, k of need jumps, since (the journal
-    time of the jump that calibrated the drive) and its age by the server's
-    clock; the browser shows the notice for notice_s after it. A Kestrel Mk II
-    with an SCO 4A drive without engineering."""
+    """CAL1 (5.3, user 11.12.2026; round 3): the ship payload says whether the
+    fuel figures are still assumed - the plugin's CalibrationBook fed by the
+    live replay, calibrated too when the plugin's database knows the ship +
+    drive key; since is the journal time of its first calibration, age its
+    age by the server's clock. A Kestrel Mk II with an SCO 4A drive without
+    engineering."""
 
     LOADOUT = dict(Ship="kestrel_mkii", ShipID=7, MaxJumpRange=17.82, UnladenMass=356.4,
                    FuelCapacity={"Main": 16.0, "Reserve": 0.5},
                    Modules=[{"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size4_class5"}])
+    REFIT = dict(LOADOUT, UnladenMass=362.1, MaxJumpRange=17.31)
     JUMPS = [(20.61, 2.926, 372.4), (21.12, 3.048, 369.9), (19.82, 2.675, 372.4)]
+    FLIP = 1794391800.0       # 2026-11-11T10:10:00Z
 
     def setUp(self):
-        cfg_tmp = tempfile.mkdtemp()
-        make_cfg(fx.make_db(os.path.join(cfg_tmp, "db.sqlite")), cfg_tmp)
+        self.tmp = tempfile.mkdtemp()
+        self.db_path = fx.make_db(os.path.join(self.tmp, "db.sqlite"))
+        make_cfg(self.db_path, self.tmp)
         from fis import model
+        from fis.data import Database
         self.model = model
+        self.db = Database(self.db_path)
         self.lt = LiveTracker(".")
         self.lt.feed(_e("10:00:00", "Commander", FID="F1", Name="Main"))
         self.lt.feed(_e("10:00:01", "Loadout", **self.LOADOUT))
 
-    def _fly(self, i, t, unladen=356.4):
-        d, u, m = self.JUMPS[i]
-        self.lt.feed(_jump(t, d, u, round(m - unladen - u, 3)))
+    def _fly(self, i, t, unladen=356.4, lt=None):
+        d, u, m = self.JUMPS[i % 3]
+        (lt or self.lt).feed(_jump(t, d, u, round(m - unladen - u, 3)))
 
-    def _calib(self, now=None):
-        live = self.lt.snapshot()
-        return self.model.fuel_calibration(self.model._fuel_state(live), now=now), live
+    def _calib(self, now=None, lt=None):
+        live = (lt or self.lt).snapshot()
+        return self.model.fuel_calibration(live, self.db, now=now)
+
+    def _store(self, key, ts):
+        """What the plugin keeps in its database (sysdb fuel_calibrations)."""
+        cx = sqlite3.connect(self.db_path)
+        cx.execute("CREATE TABLE IF NOT EXISTS fuel_calibrations (cal_key TEXT PRIMARY KEY, ts REAL)")
+        cx.execute("INSERT OR IGNORE INTO fuel_calibrations VALUES (?, ?)", (key, ts))
+        cx.commit()
+        cx.close()
 
     def test_assumed_then_calibrated(self):
-        c, live = self._calib()
+        c = self._calib()
         self.assertEqual((c["state"], c["k"], c["need"], c["since"], c["age"]), ("assumed", 0, 2, None, None))
-        self.assertEqual(self.model.build_ship(live)["fuel"]["calib"]["state"], "assumed")
+        self.assertEqual(self.model.build_ship(self.lt.snapshot(), self.db)["fuel"]["calib"]["state"], "assumed")
         self._fly(0, "10:05:00")
-        c, live = self._calib()
-        self.assertEqual((c["state"], c["k"]), ("assumed", 1))
+        self.assertEqual((self._calib()["state"], self._calib()["k"]), ("assumed", 1))
         self._fly(1, "10:10:00")
-        flip = 1794391800.0       # 2026-11-11T10:10:00Z
-        c, live = self._calib(now=flip + 5.0)
-        self.assertEqual(live["drive_jump_ts"], [flip - 300.0, flip])
-        self.assertEqual((c["state"], c["k"], c["since"], c["age"], c["notice_s"]), ("calibrated", 2, flip, 5.0, 20))
+        c = self._calib(now=self.FLIP + 5.0)
+        self.assertEqual((c["state"], c["k"], c["since"], c["age"], c["notice_s"]),
+                         ("calibrated", 2, self.FLIP, 5.0, 20))
+        self.assertNotIn("key", c)
         self._fly(2, "10:15:00")
-        c, _live = self._calib(now=flip + 600.0)
-        self.assertEqual((c["state"], c["since"], c["age"]), ("calibrated", flip, 600.0), "a reload: old, nothing shown")
-        self.assertIn("calib", self.model.build_ship(self.lt.snapshot())["fuel"])
+        c = self._calib(now=self.FLIP + 600.0)
+        self.assertEqual((c["state"], c["since"], c["age"]), ("calibrated", self.FLIP, 600.0), "a reload: nothing shown")
 
-    def test_a_refit_is_assumed_again(self):
+    def test_refit_and_refit_back(self):
+        """A refit is assumed again; back to the first fit it is calibrated
+        with the first time (I-1) - as in the plugin."""
         self._fly(0, "10:05:00")
         self._fly(1, "10:10:00")
-        self.lt.feed(_e("10:20:00", "Loadout", **dict(self.LOADOUT, UnladenMass=362.1, MaxJumpRange=17.31)))
-        c, live = self._calib()
-        self.assertEqual((c["state"], c["k"], c["since"]), ("assumed", 0, None))
-        self.assertEqual(live["drive_jump_ts"], [])
+        self.lt.feed(_e("10:20:00", "Loadout", **self.REFIT))
+        self.assertEqual((self._calib()["state"], self._calib()["k"]), ("assumed", 0))
+        self.lt.feed(_e("10:30:00", "Loadout", **self.LOADOUT))
+        self._fly(0, "10:35:00")
+        c = self._calib(now=self.FLIP + 1500.0)
+        self.assertEqual((c["state"], c["since"]), ("calibrated", self.FLIP))
+
+    def test_short_hops_stay_calibrated(self):
+        """C-1: 25 hops under 0.5 t after the calibration."""
+        self._fly(0, "10:05:00")
+        self._fly(1, "10:10:00")
+        for i in range(25):
+            self.lt.feed(_jump("11:%02d:00" % i, 7.6, 0.31, 12.0))
+        c = self._calib(now=self.FLIP + 4000.0)
+        self.assertEqual((c["state"], c["since"]), ("calibrated", self.FLIP))
+
+    def test_restart_with_the_key_in_the_database(self):
+        """I-3: the FIS restarts with only newer journals (the Kestrel's jumps
+        lie further back) - the plugin's database knows the key: calibrated,
+        old, nothing shown; without the database it would say 0/2."""
+        jd = tempfile.mkdtemp()
+        with open(os.path.join(jd, "Journal.2026-12-05T100000.01.log"), "w", encoding="utf-8") as fh:
+            for e in (_e("09:00:00", "Commander", FID="F1", Name="Main"), _e("09:00:01", "Loadout", **self.LOADOUT)):
+                fh.write(json.dumps(e) + "\n")
+        lt = LiveTracker(jd)
+        lt.prime()
+        c = self._calib(lt=lt)
+        self.assertEqual((c["state"], c["k"]), ("assumed", 0), "the replay alone does not know")
+        key = self.model.plugin().deepspace.cal_key("Main", dict(self.LOADOUT, event="Loadout"))
+        self._store(key, self.FLIP)
+        c = self._calib(now=self.FLIP + 86400.0 * 24, lt=lt)
+        self.assertEqual((c["state"], c["since"]), ("calibrated", self.FLIP))
+        self.assertGreater(c["age"], c["notice_s"])
+
+    def test_plugin_and_fis_agree(self):
+        """The same events through the plugin's FuelState and the FIS's live replay."""
+        ds = self.model.plugin().deepspace
+        fs = ds.FuelState()
+        fs.feed({"event": "Loadout", **self.LOADOUT}, "Main")
+        events = [("j", 0, "10:05:00", 356.4), ("j", 1, "10:10:00", 356.4), ("l", self.REFIT, "10:20:00", 0),
+                  ("j", 0, "10:25:00", 362.1), ("l", self.LOADOUT, "10:30:00", 0), ("j", 2, "10:35:00", 356.4),
+                  ("l", self.REFIT, "10:40:00", 0), ("j", 1, "10:45:00", 362.1)]
+        for kind, x, t, unladen in events:
+            if kind == "l":
+                self.lt.feed(_e(t, "Loadout", **x))
+                fs.feed({"event": "Loadout", **x}, "Main")
+            else:
+                self._fly(x, t, unladen)
+                d, u, m = self.JUMPS[x]
+                fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": u, "FuelLevel": round(m - unladen - u, 3)},
+                        "Main", ts=self.model.calendar.timegm(time.strptime("2026-11-11T%sZ" % t,
+                                                                            "%Y-%m-%dT%H:%M:%SZ")))
+            mine = {k: v for k, v in self._calib().items() if k in ("state", "k", "need", "since")}
+            self.assertEqual(mine, fs.calibration(), (kind, t))
+
+    def test_without_the_plugin_modules(self):
+        """M-6: no plugin folder (a broken install): the modules alone sign
+        the drive, and there is no calibration cell."""
+        from fis import live as live_mod
+        real = self.model.plugin
+        self.model.plugin = lambda: (_ for _ in ()).throw(ImportError("no plugin"))
+        try:
+            self.assertEqual(live_mod._model_sig({"event": "Loadout", **self.LOADOUT}), "")
+            self.assertIsNone(live_mod._calibration_book())
+            lt = LiveTracker(".")
+            lt.feed(_e("10:00:01", "Loadout", **self.LOADOUT))
+            self.assertIsNone(self.model.fuel_calibration(lt.snapshot(), self.db))
+        finally:
+            self.model.plugin = real
+        self.assertTrue(live_mod._model_sig({"event": "Loadout", **self.LOADOUT}).startswith("|("))
 
     def test_browser_texts(self):
-        """The header cell's texts, English and German (i18n.js)."""
+        """The header cell's short texts and the tooltip, English and German (i18n.js)."""
         from .test_i18n import german
-        app = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "app.js"),
-                   encoding="utf-8").read()
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "app.js"),
+                  encoding="utf-8") as fh:
+            app = fh.read()
         de = german()
-        for en, want in (("calibrating fuel use ({k}/{n} jumps)", "Treibstoffverbrauch wird kalibriert ({k}/{n} Sprünge)"),
-                         ("fuel use calibrated", "Treibstoffverbrauch kalibriert")):
+        for en, want in (("calibrating {k}/{n}", "kalibriere {k}/{n}"), ("calibrated ✓", "kalibriert ✓")):
             self.assertIn('t("%s"' % en, app)
             self.assertEqual(de[en], want)
+        tip = "Fuel figures are estimates until {n} of the ship's own jumps confirm its drive ({k}/{n} so far)"
+        self.assertTrue(any(k.startswith(tip) for k in de))
         self.assertIn("renderFuelCalib(f.calib)", app)
 
 

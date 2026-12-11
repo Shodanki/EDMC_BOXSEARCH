@@ -142,9 +142,11 @@ class Calibrated:
         self.unladen, self.max_jump = float(unladen), float(max_jump)
 
     def signature(self) -> tuple:
-        """Like Drive.signature: a refit (another unladen mass or range) starts a new calibration."""
-        return ("calibrated", self.size, self.cls, self.sco, self.mk2, round(self.unladen, 1),
-                round(self.max_jump, 3), self.boost)
+        """Like Drive.signature: a refit (another unladen mass or range) starts a new calibration.
+        The mass to 1 t and the range to 0.5 ly: the same ship's Loadouts jitter in the last
+        digits (44.103043 / 44.103035 ly, 11.12.2026), which must not restart it (CAL1)."""
+        return ("calibrated", self.size, self.cls, self.sco, self.mk2, float(round(self.unladen)),
+                round(self.max_jump * 2.0) / 2.0, self.boost)
 
     def _solve(self, dist: float, used: float, mass: float) -> Optional[Tuple[float, float]]:
         """(A, max fuel) from one jump and MaxJumpRange: a jump reaches

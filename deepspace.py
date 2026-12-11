@@ -98,6 +98,119 @@ def mass_tier(unladen: Optional[float]) -> Optional[int]:
     return int(round(u / MASS_TIER_T)) if u > 0 else None
 
 
+def _step(v: Any, step: float) -> Optional[float]:
+    """v rounded to a multiple of step, None when it is no number."""
+    try:
+        return round(float(v) / step) * step
+    except (TypeError, ValueError):
+        return None
+
+
+def cal_key(cmdr: Any, e: Any) -> Optional[str]:
+    """CAL1 (5.3): the calibration key K of a Loadout - commander, ShipID and
+    the drive: fsdmodel's signature for a drive it models, else the FSD
+    module, the unladen mass to 1 t and the jump range to 0.5 ly (Loadouts
+    of the same ship jitter in the last digits). None without a ShipID.
+    A string, so the plugin's database and the FIS keep the same."""
+    if not isinstance(e, dict) or e.get("ShipID") is None:
+        return None
+    d = fsdmodel.from_loadout(e)
+    if d is not None:
+        dk: Any = d.signature()
+    else:
+        item = next((str(m.get("Item") or "").lower() for m in e.get("Modules") or []
+                     if isinstance(m, dict) and m.get("Slot") == "FrameShiftDrive"), "")
+        dk = ("unmodelled", item, _step(e.get("UnladenMass"), 1.0), _step(e.get("MaxJumpRange"), 0.5))
+    return repr((cmdr, e.get("ShipID"), dk))
+
+
+class CalibrationBook:
+    """
+    CAL1 (5.3, user 11.12.2026): which ship + drive (calibration key K,
+    cal_key) has had its fuel use calibrated on its own jumps.
+
+    K becomes calibrated after Calibrated.MIN_JUMPS (2) checked jumps made
+    with it (a mass and at least 0.5 t burnt) for a drive fsdmodel models,
+    or after FuelState.MIN_FIT (4) jumps made with it for one it does not
+    (the learnt curve) - only jumps made with K count. Once calibrated, K
+    stays so: short hops, the 20-jump window or a missed check never bring
+    "calibrating" back (how good the model is shows elsewhere). A refit back
+    to an earlier K or a swap back is calibrated at once, without a new
+    flip. `new` collects each first calibration for the plugin's database
+    and the notice; `preload` takes what the database already knows.
+    """
+
+    def __init__(self) -> None:
+        self.key: Optional[str] = None
+        self.modelled = True
+        self.done: Dict[str, Optional[float]] = {}      # K -> journal time of the calibrating jump
+        self.new: List[Tuple[str, Optional[float]]] = []
+        self._count: Dict[str, int] = {}
+        self._ships: Dict[Any, Tuple[str, bool]] = {}   # (cmdr, ShipID) -> its last K
+        self._ship: Any = None
+
+    def need(self) -> int:
+        """Jumps that calibrate the current drive."""
+        return fsdmodel.Calibrated.MIN_JUMPS if self.modelled else FuelState.MIN_FIT
+
+    def loadout(self, cmdr: Any, e: Dict[str, Any]) -> None:
+        """A Loadout names the ship and its drive: its K is the current one."""
+        k = cal_key(cmdr, e)
+        if k is None:
+            return
+        self.key, self.modelled = k, fsdmodel.from_loadout(e) is not None
+        self._ship = (cmdr, e.get("ShipID"))
+        self._ships[self._ship] = (k, self.modelled)
+
+    def ship(self, cmdr: Any, ship_id: Any) -> None:
+        """LoadGame: this ship's last K (None until its first Loadout)."""
+        s = (cmdr, ship_id)
+        if s != self._ship:
+            self._ship = s
+            self.key, self.modelled = self._ships.get(s, (None, True))
+
+    def _checks(self, dist: Any, used: Any, mass: Any) -> bool:
+        """Does this jump count towards the calibration of the current drive?"""
+        try:
+            d, u = float(dist or 0.0), float(used or 0.0)
+            m = float(mass or 0.0)
+        except (TypeError, ValueError):
+            return False
+        if self.modelled:
+            return m > 0 and u >= fsdmodel.Calibrated.MIN_T
+        return d > 0.5 and u > 0.0
+
+    def jump(self, dist: Any, used: Any, mass: Any, ts: Optional[float]) -> bool:
+        """A learnt jump with the current drive; True when it calibrated K."""
+        k = self.key
+        if k is None or k in self.done or not self._checks(dist, used, mass):
+            return False
+        self._count[k] = self._count.get(k, 0) + 1
+        if self._count[k] < self.need():
+            return False
+        self.done[k] = ts
+        self.new.append((k, ts))
+        return True
+
+    def preload(self, known: Dict[str, Optional[float]]) -> None:
+        """Calibrations already known (the plugin's database)."""
+        for k, ts in (known or {}).items():
+            self.done.setdefault(k, ts)
+
+    def drain(self) -> List[Tuple[str, Optional[float]]]:
+        """The first calibrations since the last call."""
+        out, self.new = self.new, []
+        return out
+
+    def state(self) -> Dict[str, Any]:
+        """{"state": "assumed" | "calibrated", "k", "need", "since"}."""
+        need = self.need()
+        if self.key is not None and self.key in self.done:
+            return {"state": "calibrated", "k": need, "need": need, "since": self.done[self.key]}
+        k = self._count.get(self.key, 0) if self.key is not None else 0
+        return {"state": "assumed", "k": min(k, need - 1), "need": need, "since": None}
+
+
 class FuelState:
     """
     How far the ship can go before it has to scoop.
@@ -149,11 +262,8 @@ class FuelState:
         # per ship the drive last seen and the jumps learnt since (its check window)
         self.drive: Any = None
         self._cal: Tuple[Any, Any] = (None, None)      # (calibration key, its fsdmodel.Drive)
-        # per ship [drive signature, jumps since, their times (the last 20)]
         self._drive_seen: Dict[Any, List[Any]] = {}
-        # CAL1 (5.3, user 11.12.2026): when each ship + drive became calibrated
-        # (jumps since the drive when looked for, Unix time or None)
-        self._cal_since: Dict[Any, Tuple[int, Optional[float]]] = {}
+        self.book = CalibrationBook()          # CAL1: calibrated ship + drive keys
         # S3: why the last jump was not learnt (it fits not this ship), until read
         self.suspect: Optional[str] = None
         # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
@@ -196,7 +306,9 @@ class FuelState:
         v = e.get("event")
         if v == "Loadout":
             self._loadout(e, cmdr)
+            self.book.loadout(cmdr, e)
         elif v == "LoadGame" and e.get("ShipID") is not None:
+            self.book.ship(cmdr, e.get("ShipID"))
             if self.set_ship((cmdr, e.get("ShipID"))):
                 self.scoop = None                  # the next Loadout tells
             if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
@@ -297,9 +409,8 @@ class FuelState:
             seen = self._drive_seen.get(self.ship)
             if seen is not None:
                 seen[1] += 1
-                seen[2].append(ts)
-                del seen[2][:-20]
             del self.jumps[:-60]
+            self.book.jump(d, u, m, ts)
             return True
         return False
 
@@ -310,25 +421,23 @@ class FuelState:
         self.jumps = []
 
     # -- the fitted curve ---------------------------------------------------
-    def _points(self, jumps: Optional[Sequence[Any]] = None) -> Tuple[List[Tuple[float, float]], bool]:
+    def _points(self) -> Tuple[List[Tuple[float, float]], bool]:
         """(x, used) for the fit: x = dist * mass when at least MIN_FIT jumps
-        carry a mass, else dist alone. True when it is the mass. jumps:
-        these instead of the ship's (CAL1: when the fit first held)."""
-        js = self.jumps if jumps is None else jumps
-        massed = [(j[0] * j[2], j[1]) for j in js
+        carry a mass, else dist alone. True when it is the mass."""
+        massed = [(j[0] * j[2], j[1]) for j in self.jumps
                   if len(j) > 2 and j[2] and j[0] > 0.5 and j[1] > 0.0]
         if len(massed) >= self.MIN_FIT:
             return massed, True
-        return [(j[0], j[1]) for j in js if j[0] > 0.5 and j[1] > 0.0], False
+        return [(j[0], j[1]) for j in self.jumps if j[0] > 0.5 and j[1] > 0.0], False
 
     def _fit(self) -> Optional[Tuple[float, float]]:
         fit = self._fit_full()
         return (fit[0], fit[1]) if fit else None
 
-    def _fit_full(self, jumps: Optional[Sequence[Any]] = None) -> Optional[Tuple[float, float, bool, float, int]]:
+    def _fit_full(self) -> Optional[Tuple[float, float, bool, float, int]]:
         """(a, b, with mass, rms scatter as a factor - 1, n), None below
-        MIN_FIT jumps or for an implausible power (jumps: as in _points)."""
-        pts, massed = self._points(jumps)
+        MIN_FIT jumps or for an implausible power."""
+        pts, massed = self._points()
         if len(pts) < self.MIN_FIT:
             return None
         xs = [math.log(x) for x, _ in pts]
@@ -357,18 +466,14 @@ class FuelState:
         sig = drive.signature() if drive is not None else None
         seen = self._drive_seen.get(self.ship)
         if seen is None or seen[0] != sig:
-            self._drive_seen[self.ship] = [sig, 0, []]
+            self._drive_seen[self.ship] = [sig, 0]
 
-    def set_drive(self, drive: Any, jumps_since: Optional[int] = None,
-                  times: Optional[Sequence[Optional[float]]] = None) -> None:
+    def set_drive(self, drive: Any, jumps_since: Optional[int] = None) -> None:
         """The drive's formula from outside (the FIS, which keeps the Loadout
-        and counts the jumps made with this drive; times: when they were
-        made, the last 20, for calibration())."""
+        and counts the jumps made with this drive)."""
         self._set_drive(drive)
         if jumps_since is not None:
             self._drive_seen[self.ship][1] = max(0, int(jumps_since))
-        if times is not None:
-            self._drive_seen[self.ship][2] = list(times)[-20:]
 
     def _drive_jumps(self) -> List[Any]:
         """This ship's jumps since it got this drive (the last 20 at most)."""
@@ -391,13 +496,9 @@ class FuelState:
         """(median miss as a share, n) of the drive's formula on this ship's
         jumps since it got this drive (the last 20 at most) with a mass;
         (0.0, 0) without any."""
-        return self._fit_on(self._formula(), self._drive_jumps())
-
-    @staticmethod
-    def _fit_on(dm: Any, jumps: Sequence[Any]) -> Tuple[float, int]:
-        """_drive_fit for one formula on these jumps."""
         errs = []
-        for j in (jumps if dm is not None else []):
+        dm = self._formula()
+        for j in (self._drive_jumps() if dm is not None else []):
             if len(j) > 2 and j[2] and j[1] > 0.5:
                 f = dm.fuel(j[0], j[2])
                 if f:
@@ -413,75 +514,16 @@ class FuelState:
             return None
         return dm if self._drive_fit()[0] <= self.DRIVE_TOL else None
 
-    def calibration_key(self) -> Tuple[Any, Any]:
-        """The ship and its drive (fsdmodel signature): another ship or a
-        refit is another calibration."""
-        d = self.drive
-        return self.ship, (d.signature() if d is not None else None)
-
     def calibration(self) -> Dict[str, Any]:
         """CAL1 (5.3, user 11.12.2026): do the fuel figures stand on
-        assumptions? "calibrated" once the drive's own formula (source
-        "drive") is confirmed by at least Calibrated.MIN_JUMPS of this
-        ship's jumps with this drive; "assumed" otherwise - a new ship, a new
-        or refitted drive, a ship never flown, no Loadout yet, a drive the
-        model does not know. k: the jumps made towards it (below need while
-        assumed), since: Unix time of the jump that calibrated this ship and
-        drive (None while assumed or without the jumps' times). For the
-        overlay, the panel and the FIS alike.
-        A drive the model does not know (the Loadout named one, fsdmodel has
-        no formula for it): the learnt curve is the model - "calibrated" once
-        it is fitted (source "fit"), k of MIN_FIT jumps learnt (round 2)."""
-        lm = self.learned()
-        if self._unknown_drive():
-            need = self.MIN_FIT
-            if lm["source"] == "fit":
-                return {"state": "calibrated", "k": need, "need": need, "since": self._calibrated_since()}
-            return {"state": "assumed", "k": min(len(self._points()[0]), need - 1), "need": need, "since": None}
-        need = fsdmodel.Calibrated.MIN_JUMPS
-        if lm["source"] == "drive" and int(lm.get("n") or 0) >= need:
-            return {"state": "calibrated", "k": need, "need": need, "since": self._calibrated_since()}
-        k = sum(1 for j in self._drive_jumps() if len(j) > 2 and j[2] and j[1] > fsdmodel.Calibrated.MIN_T)
-        return {"state": "assumed", "k": min(k, need - 1), "need": need, "since": None}
+        assumptions? {"state": "assumed" | "calibrated", "k" of "need"
+        jumps, "since": journal time of the jump that calibrated this ship +
+        drive} - see CalibrationBook. For the overlay and the FIS alike."""
+        return self.book.state()
 
-    def _unknown_drive(self) -> bool:
-        """The ship's Loadout named a drive fsdmodel has no formula for (seen,
-        no signature); not before its Loadout."""
-        seen = self._drive_seen.get(self.ship)
-        return self.drive is None and seen is not None and seen[0] is None
-
-    def _calibrated_on(self, jumps: Sequence[Any]) -> bool:
-        """Would the state be "calibrated" with just these jumps of the drive?
-        For a drive the model does not know: is the curve fitted on them?"""
-        d = self.drive
-        if self._unknown_drive():
-            return self._fit_full(jumps) is not None
-        dm = d.calibrate(list(jumps)) if hasattr(d, "calibrate") else d
-        if dm is None:
-            return False
-        miss, n = self._fit_on(dm, jumps)
-        return n >= fsdmodel.Calibrated.MIN_JUMPS and miss <= self.DRIVE_TOL
-
-    def _calibrated_since(self) -> Optional[float]:
-        """When this ship and drive became calibrated: the time of the first
-        jump with which its jumps since the drive (the last 20) confirmed it.
-        Found once and kept per calibration key - a later miss and a new
-        confirmation keep the first time; not found (no times), it is looked
-        for again only after another jump."""
-        key = self.calibration_key()
-        seen = self._drive_seen.get(self.ship) or [None, 0, []]
-        got = self._cal_since.get(key)
-        if got is not None and (got[1] is not None or got[0] == seen[1]):
-            return got[1]
-        unknown = self._unknown_drive()          # the learnt curve: all the ship's jumps count
-        js = list(self.jumps) if unknown else self._drive_jumps()
-        first = self.MIN_FIT if unknown else fsdmodel.Calibrated.MIN_JUMPS
-        times = list(seen[2] or [])[-len(js):] if js else []
-        times = [None] * (len(js) - len(times)) + times      # jumps before the Loadout have no time here
-        m = next((m for m in range(first, len(js) + 1) if self._calibrated_on(js[:m])), None)
-        found = float(times[m - 1]) if m is not None and times[m - 1] is not None else None
-        self._cal_since[key] = (seen[1], found)
-        return found
+    def calibration_key(self) -> Optional[str]:
+        """The current calibration key K (cal_key), None before a Loadout."""
+        return self.book.key
 
     def learned(self) -> Dict[str, Any]:
         """What the model stands on, for the panel and the FIS: source
