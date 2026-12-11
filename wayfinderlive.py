@@ -8,9 +8,12 @@ WAYFINDER navigation, live (NH2, 5.2.0): the plugin side of wayfinder.py.
 
 Where the galaxy map can select nothing (a wrong permit, Col 132 Sector,
 05.12.) systems are selected in the cockpit's NAVIGATION panel. The game
-then writes FSDTarget with no NavRoute. After WATCH_TARGETS such selections
-in a row the galaxy map seems blocked; a plotted route (NavRoute with more
-than one hop) ends that. No region is hard-coded.
+then writes FSDTarget with no NavRoute - and without RemainingJumpsInRoute,
+which the game adds to every target on a plotted route. After WATCH_TARGETS
+such selections of different systems in a row the galaxy map seems blocked;
+a plotted route (NavRoute with more than one hop, or a target on a route)
+ends that. The same system selected again (the game repeats FSDTarget, e.g.
+after leaving a station) does not count. No region is hard-coded.
 
 WF3 (5.2.0, user 05.12.): that count never switches WAYFINDER on - it only
 gives a hint. WAYFINDER works while its mode is on (wayfindermode, switched
@@ -51,6 +54,7 @@ class Way:
 
     def __init__(self) -> None:
         self.unrouted = 0               # FSDTargets since the last plotted route
+        self.last_target: Optional[int] = None  # SystemAddress of the last panel selection
         self.goal: Optional[Dict[str, Any]] = None
         self.rating: Dict[str, str] = {}  # target name -> rating line
         self.next: Optional[str] = None   # "select in NAV panel ..." after a jump
@@ -79,11 +83,23 @@ WAY = Way()
 
 
 def note_event(ev: str, entry: Dict[str, Any]) -> None:
-    """Main thread, cheap: count panel selections; a plotted route ends the region."""
+    """Main thread, cheap: count panel selections; a plotted route ends the region.
+
+    W1 (5.3.0, live flight 11.12.): a target on a plotted route carries
+    RemainingJumpsInRoute and is no panel selection; the same system selected
+    again is not a new one - a trade loop showed "galaxy map blocked here?"."""
     if ev == "FSDTarget":
-        WAY.unrouted += 1
+        if entry.get("RemainingJumpsInRoute") is not None:
+            WAY.unrouted = 0
+            WAY.last_target = None
+            return
+        addr = entry.get("SystemAddress")
+        if addr is None or addr != WAY.last_target:
+            WAY.unrouted += 1
+        WAY.last_target = addr
     elif ev == "NavRoute" and len(entry.get("Route") or []) > 1:
         WAY.unrouted = 0
+        WAY.last_target = None
         WAY.next = None
 
 
