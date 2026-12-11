@@ -18,6 +18,7 @@ overlay client is a recorder, the database a temporary one.
     python tests/fuel_calib.py      (from the plugin folder)
 """
 import json
+import sqlite3
 import os
 import sys
 import tempfile
@@ -212,6 +213,17 @@ check(ST.db.fuel_calibrations() == {ST.fuel.calibration_key(): 1796983320.0}, "a
 check(not line(c) and not c.notices(), "no line, no notice at the start")
 fly(jump(2, 30))
 check(not c.notices(), "the next live jump: still no notice")
+
+print("review 3: a failed read of the stored calibrations still replays the journals")
+ov, c = fresh(booted=False)
+_real_read = ST.db.fuel_calibrations
+ST.db.fuel_calibrations = lambda: (_ for _ in ()).throw(sqlite3.OperationalError("database is locked"))
+try:
+    survey._bootstrap_fuel()
+finally:
+    ST.db.fuel_calibrations = _real_read
+check(fuelguard.BOOT.is_set(), "the bootstrap ended")
+check(ST.fuel.calibration()["state"] == "calibrated", "the replay still ran and calibrated the drive")
 
 print("I-3: a restart with only newer journals - the database knows the drive")
 for f in os.listdir(jd):

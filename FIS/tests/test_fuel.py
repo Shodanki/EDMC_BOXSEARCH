@@ -333,6 +333,13 @@ class TestCalibration(unittest.TestCase):
             self.model.plugin = real
         self.assertTrue(live_mod._model_sig({"event": "Loadout", **self.LOADOUT}).startswith("|("))
 
+    def test_cell_never_squeezed(self):
+        # browser check 11.12.: at 768 px the ship bar squeezed "kalibriere 1/2" to "kalibr…";
+        # the cell keeps its width, the system name gives way
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "css", "fis.css"),
+                  encoding="utf-8") as fh:
+            self.assertIn(".sb-fuelcal { flex-shrink: 0; }", fh.read())
+
     def test_browser_texts(self):
         """The header cell's short texts and the tooltip, English and German (i18n.js)."""
         from .test_i18n import german

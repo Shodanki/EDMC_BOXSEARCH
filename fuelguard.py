@@ -209,8 +209,12 @@ def calib_preload() -> None:
     journals are replayed."""
     if ST.db is None or ST.fuel is None:
         return
-    with ST.lock:
-        known = ST.db.fuel_calibrations()
+    try:
+        with ST.lock:
+            known = ST.db.fuel_calibrations()
+    except Exception as exc:        # review 3: a bad read must not cost the fuel replay
+        logger.warning("fuel | stored calibrations not read: %s", exc)
+        return
     ST.fuel.book.preload(known)
 
 
