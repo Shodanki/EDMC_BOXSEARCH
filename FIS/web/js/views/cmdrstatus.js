@@ -21,13 +21,13 @@ const LEGAL = { Clean: N_("Clean"), IllegalCargo: N_("illegal cargo aboard"), Sp
 // [label, [[Statistics key, kind], ...]] - kinds: n number · cr credits · t tonnes
 const CRIME_ROWS = [
   [N_("fines"), [["Fines", "n"], ["Total_Fines", "cr"]]],
-  [N_("bounties"), [["Bounties_Received", "n"], ["Total_Bounties", "cr"]]],
-  [N_("highest bounty"), [["Highest_Bounty", "cr"]]],
+  [N_("bounties on you"), [["Bounties_Received", "n"], ["Total_Bounties", "cr"]]],
+  [N_("highest bounty on you"), [["Highest_Bounty", "cr"]]],
   [N_("Powerplay fines"), [["PP2_Fines", "n"], ["PP2_Total_Fines", "cr"]]],
-  [N_("Powerplay bounties"), [["PP2_Bounties_Received", "n"], ["PP2_Total_Bounties", "cr"]]],
-  [N_("highest Powerplay bounty"), [["PP2_Highest_Bounty", "cr"]]],
-  [N_("Pilots' Federation bounties"), [["pfb_received", "n"], ["pfb_total", "cr"]]],
-  [N_("highest Pilots' Federation bounty"), [["pfb_highest", "cr"]]],
+  [N_("Powerplay bounties on you"), [["PP2_Bounties_Received", "n"], ["PP2_Total_Bounties", "cr"]]],
+  [N_("highest Powerplay bounty on you"), [["PP2_Highest_Bounty", "cr"]]],
+  [N_("Pilots' Federation bounties on you"), [["pfb_received", "n"], ["pfb_total", "cr"]]],
+  [N_("highest Pilots' Federation bounty on you"), [["pfb_highest", "cr"]]],
   [N_("unconfirmed bounties escaped"), [["Total_Cleared_Unclaimed_Bounties", "n"]]],
   [N_("unconfirmed crimes escaped"), [["Total_Cleared_Unclaimed_Crimes", "n"]]],
   [N_("paid when scanned"), [["Payoff_shipscan_Count", "n"], ["Payoff_shipscan_Total", "cr"]]],
@@ -84,8 +84,10 @@ function cellText(F, keys, part) {
   return vals.map(([v, kind]) => num(v, kind)).join(" · ");
 }
 
-/** label | in the period | total; a row the game does not write is left
- * out, a row of zeros is dimmed. */
+/** label | in the period | total. Every row whose keys the server sends
+ * shows - CRIME_KEYS and the 4.5 smuggling keys always come, "–" where the
+ * event lacks them; only the older smuggling rows are left out when the
+ * game no longer writes them. A row of zeros is dimmed. */
 function figTable(F, rows) {
   const trs = rows.filter(([, keys]) => keys.some(([k]) => F[k])).map(([label, keys]) => {
     const quiet = keys.every(([k]) => !(F[k] || {}).total);
@@ -100,6 +102,12 @@ function figTable(F, rows) {
 const since = (C) => C.since_ts ? t("since {d}", { d: day(C.since_ts) }) : "";
 const line = (label, value, cls) => el("div", { class: "st-row" },
   el("span", { class: "c-dim", text: label }), el("span", { class: "num " + (cls || ""), text: value }), el("span"));
+
+/** A Statistics frame before the game wrote any Statistics event. */
+function noStats(title) {
+  return frame(title, "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
+    el("span", { class: "c-dim", text: t("The game writes them at every login.") })), OPTS);
+}
 
 /** The legal state now and where you are; new crime data the game writes. */
 export function cmdrNow(C) {
@@ -118,7 +126,8 @@ export function cmdrNow(C) {
 
 /** Fines, bounties and payoffs from the Statistics event. */
 export function crimeRecord(C) {
-  if (!C || !C.has_stats) return null;
+  if (!C) return null;
+  if (!C.has_stats) return noStats(t("CRIME RECORD"));
   return frame(t("CRIME RECORD"), since(C), [figTable(C.crime, CRIME_ROWS),
     el("div", { class: "c-dim small", text: t("From the game's Statistics event. – : not in it (written before game 4.5).") })], OPTS);
 }
@@ -135,7 +144,8 @@ export function onFoot(C) {
 }
 
 export function smuggling(C) {
-  if (!C || !C.has_stats) return null;
+  if (!C) return null;
+  if (!C.has_stats) return noStats(t("SMUGGLING"));
   return frame(t("SMUGGLING"), since(C), figTable(C.smuggling || {}, SMUGGLING_ROWS), OPTS);
 }
 
@@ -159,7 +169,7 @@ export function crimeLog(C) {
       el("td", { class: "num", text: amount }));
   });
   return frame(t("CRIMES & PAYMENTS"), t("newest {n}", { n: H.length }), el("table", { class: "mine-table st-crime-log" },
-    el("tr", {}, ...[t("date"), t("what"), t("system"), t("faction"), t("amount")].map(h => el("th", { text: h }))), ...rows), OPTS);
+    el("tr", {}, ...[t("date"), t("what"), t("system"), t("faction"), t("paid")].map(h => el("th", { text: h }))), ...rows), OPTS);
 }
 
 /** What game 4.5 changed, in short, with the source. */

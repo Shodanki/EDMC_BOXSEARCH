@@ -221,6 +221,52 @@ class CrimeViewTest(unittest.TestCase):
         for f in ("cmdrNow", "crimeRecord", "onFoot", "smuggling", "crimeLog", "lawNotes"):
             self.assertIn(f + ": () => ", js)
 
+    def _read(self, *parts):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "web", *parts), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_reachable_without_statistics(self):
+        """Review 11.12.: with no Statistics event STATISTICS stops at "NO
+        STATISTICS YET" - CMDR STATUS still shows (history, live, the 4.5
+        note); the Statistics frames say there is none yet."""
+        js = self._read("js", "views", "statistics.js")
+        start = js.index("if (!data || data.empty) {")
+        empty = js[start:js.index("    return;\n  }", start)]
+        self.assertIn('pane("cmdrstatus")', empty)
+        self.assertIn("data.crime", empty)
+        view = self._read("js", "views", "cmdrstatus.js")
+        for f in ("crimeRecord", "smuggling"):
+            body = view[view.index("export function " + f + "("):]
+            body = body[:body.index("\n}\n")]
+            self.assertIn("!C.has_stats", body)
+            self.assertIn("noStats(", body)
+        self.assertIn('t("NO STATISTICS YET")', view)
+
+    def test_wording(self):
+        """Review 11.12.: bounties ON the commander, not rewards; the credits
+        column is "paid" ("amount" is a quantity in German); German says
+        Strafen, as the older texts do."""
+        from tests.test_i18n import german
+        view = self._read("js", "views", "cmdrstatus.js")
+        de = german()
+        for en, want in (("bounties on you", "Kopfgelder auf dich"),
+                         ("highest bounty on you", "höchstes Kopfgeld auf dich"),
+                         ("Powerplay bounties on you", "Powerplay-Kopfgelder auf dich"),
+                         ("highest Powerplay bounty on you", "höchstes Powerplay-Kopfgeld auf dich"),
+                         ("Pilots' Federation bounties on you", "Kopfgelder der Pilots' Federation auf dich"),
+                         ("highest Pilots' Federation bounty on you", "höchstes Kopfgeld der Pilots' Federation auf dich"),
+                         ("paid", "Betrag"), ("CRIME RECORD", "STRAFEN & KOPFGELDER")):
+            self.assertIn('"%s"' % en, view)
+            self.assertEqual(de[en], want)
+        for old in ('N_("bounties")', 'N_("highest bounty")', 'N_("Powerplay bounties")', 't("amount")'):
+            self.assertNotIn(old, view)
+        self.assertEqual(de["amount"], "Menge")                 # the other tables keep it
+        self.assertNotIn("Bußgeld", " ".join(de.values()))
+        self.assertIn("1 Strafen", de["Crime tiers: 0 clean · 1 fines · 2 low: pay at once when scanned · 3 medium: "
+                                      "surrender and prison, or a fight · 4 high: combat at once · 5 extreme: combat "
+                                      "and reinforcements."])
+
 
 if __name__ == "__main__":
     unittest.main()

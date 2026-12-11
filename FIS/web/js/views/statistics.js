@@ -150,8 +150,10 @@ function render() {
   if (!root) return;
   root.replaceChildren();
   if (!data || data.empty) {
-    root.append(frame(t("STATISTICS"), "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
-      el("span", { class: "c-dim", text: t("The game writes them at every login.") }))));
+    const none = frame(t("STATISTICS"), "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
+      el("span", { class: "c-dim", text: t("The game writes them at every login.") })));
+    // review 11.12.: CMDR STATUS needs no Statistics event - the history, the legal state and the 4.5 note
+    root.append(data && data.crime ? el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, none, pane("cmdrstatus"))) : none);
     const lr = data && learning();
     if (lr) root.append(el("div", { class: "stat-wrap" }, el("div"), el("div", { class: "stat-side scroll" }, lr)));
     return;

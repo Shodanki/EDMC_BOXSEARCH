@@ -321,7 +321,9 @@ SMUGGLING_KEYS = (("Black_Markets_Traded_With",) + tuple("stolenGoods_" + k for 
 SMUGGLING_OLD = ("Black_Markets_Profits", "Resources_Smuggled", "Average_Profit", "Highest_Single_Transaction")
 CRIME_LOG = ("CommitCrime", "PayFines", "PayBounties", "PayLegacyFines")
 CRIME_LOG_MAX = 50
-# crime events with a reader already: not "new data" (Bounty is a reward, CrimeVictim a crime against you)
+# crime events that are not "new data": the list above, Bounty (a reward) and every fleet.EVENTS entry.
+# CrimeVictim (a crime against you) has no reader: the archive keeps it slim (fleet.CRIME_WORDS) and it is
+# never counted as new
 CRIME_KNOWN = frozenset(CRIME_LOG + ("Bounty", "CrimeVictim") + fl.EVENTS)
 
 
@@ -363,7 +365,9 @@ def crime_history(evs: List[Dict[str, Any]], keep: int = CRIME_LOG_MAX) -> List[
 
 def crime_events_seen(evs: List[Dict[str, Any]]) -> Dict[str, int]:
     """Discovery for later: journal events about crime the FIS does not read
-    yet (fleet.CRIME_WORDS in the name), with how often they were seen."""
+    yet (fleet.CRIME_WORDS in the name), with how often they were seen. The
+    archive keeps such events slim (name and time); those in CRIME_KNOWN -
+    CrimeVictim among them, which nothing reads - are not counted as new."""
     out: Dict[str, int] = {}
     for e in evs:
         ev = e.get("event") or ""

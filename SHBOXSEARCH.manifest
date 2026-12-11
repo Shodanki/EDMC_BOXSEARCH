@@ -66,7 +66,7 @@ e4f77b3aad5d0e69ab8424b1ec31bdeca8d5b8fc454090bb3ea9b9f5a1a3c07c  FIS/fis/region
 6f0aab304d6a309786bfd62c6e8376a87f9a75aa62a8fc2851c3d25dedcc964c  FIS/fis/setup.py
 d67526bda65da6a9a87601c4cb8831dbd1ea16ea8ed3b1cb1096b998ef4ab900  FIS/fis/shipview.py
 bb9bd07050f688aa33ccb9b0876a0250a06d05fa16886f6a882518ebf255b64e  FIS/fis/statement.py
-c55fd3e4a4651e6b5a8d7ce088dea33069ca3b5e12ef77edc571935d7f212a9a  FIS/fis/stats.py
+66bb0ac0eddcdc45e86619759d31833de68e817b4e96a48909f68c424331c19c  FIS/fis/stats.py
 169b367d342ce0be7c1193946bc90ed8693277f0e41f98cf86521de32b29a7e8  FIS/fis/synthesis.py
 4486cd6bc663e49c51b954951cf860adf1945cdaafb94903aea819566bef0aec  FIS/fis/systime.py
 f1643ad56ce52f2f713f34376a9790167ed275aa03ae6fda24b60c195a9c91b6  FIS/fis/trade.py
@@ -88,7 +88,7 @@ ae4df40da8065c54b2dc152d5bda240352011fee34973d723f2dfbb0c2bfadb0  FIS/web/js/app
 eac5fba4c1e9ffb3df9befe95be89e5bc13d9b1ebfb3b67c82937c50fc952b0d  FIS/web/js/carriermoney.js
 0c7908f2a468230129f4d0796d4c170a8fd2b13c80e46b898b1e49755d522128  FIS/web/js/displayer.js
 5ffb2f461a0c4eb44c4e0f356eeedca5d7a0634a75ba1657e7cc22d00e9e2d52  FIS/web/js/fullscreen.js
-fd1e2712fcf8c39419145a2b89de24455eacbd4e1a27650b22af4d55140e8d61  FIS/web/js/i18n.js
+df7a5516c919b2e8bc8afb01e9020a7b6a2793fdb3ec73171e95cdf1edf7b08d  FIS/web/js/i18n.js
 86bce0a66756e1bc33f88754f6ce5d571183da8e4a0d396bf162173483a1e564  FIS/web/js/layout.js
 6cffe2c46e26f0b5f9f22f613f2ffd250f548b8166f53595b27d592380c96769  FIS/web/js/ledgerbook.js
 61a759ebeea43e7ebe1c65e973f84246412c7fd5c866cf5433906ca9661418cf  FIS/web/js/theme-boot.js
@@ -99,7 +99,7 @@ f31a23617774955a7d5855b8c3721b5e3428e8a7675f261cd8abc77f448cfc76  FIS/web/js/vie
 1cc1b30109c03109b4af874ae5a39594a8554e819d637da693dc729def4db8a1  FIS/web/js/views/carrier.js
 3bf812803f981d928b3f5d2c5882b20c1a163bfe90c4d292417c099987100549  FIS/web/js/views/cg.js
 ae09c0d09ad61d2fefaa3d80873ec26b8097dcc5fca049e88a9b31808905b8d1  FIS/web/js/views/cgcard.js
-a008d9c8022edf189f1574c80662ec958063dcbb6c19e7a664e12b7512aed06b  FIS/web/js/views/cmdrstatus.js
+d64d8964f7bbf24173ec2aa0e7a29ebf7088bfa3ed3e8ea419dc93420bdf3212  FIS/web/js/views/cmdrstatus.js
 589edc496068c228c592f5a4881ef5c9b5ccd73d2215ff9595d88d2102f43b03  FIS/web/js/views/cockpit.js
 2f6a6ffee20d2e533f38b5e05281ea10598e1a2e58d94799675804b56516c7a7  FIS/web/js/views/colony.js
 2af033acd480935d2f1a063a3949bd18a51ca8ebc3f069f2f047b7031c8ececc  FIS/web/js/views/display.js
@@ -118,7 +118,7 @@ bb0d0f5b7c32ab047e53094ebae4b9569d1969bc243d99f535a12394f6cdecdd  FIS/web/js/vie
 1731d4a02b3a9264af5cf390a42a225e55763bf86c49b3ca110e3b41f92b744d  FIS/web/js/views/scene.js
 acf19382b3f4f1121438ae3dd0e5ebb3a52947f093e10d3504f7863c548183d4  FIS/web/js/views/settings.js
 4795a7ad431b20e8243cae91340b7afcf5fad84e6f212145b16a3512dca4e48b  FIS/web/js/views/ship.js
-fb8eb8603761c0809a9931dfe6c4964cba28e6bd586a04991524fbf2a5a41a50  FIS/web/js/views/statistics.js
+7d176e57113573c4a6f123071d3da82052a3de8df356ef5e616cb1ffc53505e6  FIS/web/js/views/statistics.js
 1b137626e6c3dd45ab99f0a1726ccbe65052269d05a6472ae11e78a05c69d366  FIS/web/js/views/surface.js
 79835189ad21ab19021f376fc862a9bdb9cf63efb4c6e8f980447ebc477e2bd8  FIS/web/js/views/tactical.js
 2a839a8e17657e18300d0515a5b4756b9fa6054da34ddb98466a1710700ddee0  FIS/web/js/views/trade.js
