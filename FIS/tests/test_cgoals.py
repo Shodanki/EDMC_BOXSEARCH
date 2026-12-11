@@ -6,6 +6,7 @@
 """COMMUNITY GOALS (Z1): the joined goals from the journal - none, one
 expired, several, joined / rewarded / left, and the route."""
 
+import json
 import os
 import unittest
 
@@ -150,6 +151,26 @@ class CgTabTest(unittest.TestCase):
     def test_time_left_does_not_wrap(self):
         # browser check 06.12.: "3 d 23 h left" broke after "23" on a phone
         self.assertIn('.replace(/ /g, "\\u00a0")', _src("js", "views", "cgcard.js"))
+
+    def test_note_says_journal_only_and_joined_only(self):
+        # user 11.12.: say on the CG page when data appears - only from the
+        # journal, and only for a goal you signed up for (a running goal you
+        # have not joined is not in the journal) - with goals shown or not
+        card, view = _src("js", "views", "cgcard.js"), _src("js", "views", "cg.js")
+        self.assertIn("export function cgNote(", card)
+        self.assertIn("cgNote(data)", card)
+        self.assertIn("cgNote(data)", view)
+        note = "Only from your journal: a goal appears here once you have signed up for it at a station."
+        self.assertIn(note, card)
+        # framed like the SYSTEM map note (tac-note), readable in every theme
+        self.assertIn('class: "cg-note small"', card)
+        self.assertIn(".cg-note { color: var(--amber); border: 1px dashed", _src("css", "fis.css"))
+        i18n = _src("js", "i18n.js")
+        for key in (note, "Goals you have not joined are not in the journal, so a running goal only shows here "
+                          "after you join it.",
+                    "The game then updates it when you log in or open its panel at a station; \"as of\" says when. "
+                    "Ended goals stay {d} days."):
+            self.assertIn(json.dumps(key) + ":", i18n)
 
     def test_full_width_and_tab_bar_wraps(self):
         # browser check 06.12. at 1024 px: CG sat in a narrow column, and the
