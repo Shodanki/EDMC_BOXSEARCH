@@ -539,7 +539,9 @@ the commander switches to them.
     commander's own docking history only. `known` tells whether there is any.
     `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or
     `place` (never docked there, with `body_id` when the destination has a
-    body). `last_docked` is a unix time. `pad` is the landing pad granted, as
+    body). A drop at the destination with a MarketID makes it a station
+    even when the commander never docked there: `known` false, `market_id`,
+    and `type` from the signals the FSS found here. `last_docked` is a unix time. `pad` is the landing pad granted, as
     the SHIP view has it. `threat` comes from the drop at the destination
     after it was picked; before the drop, from the signal sources of that type
     found since the arrival, and only when they all agree. The time of the

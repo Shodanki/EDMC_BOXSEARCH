@@ -25,7 +25,7 @@ No cAPI, no online lookup. Level 0 always: nothing calls this page up.
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from .live import parse_ts
 
@@ -50,6 +50,11 @@ STATION_TYPES = (("Coriolis", "Coriolis starport"), ("Orbis", "Orbis starport"),
                  ("CraterPort", "surface port"), ("OnFootSettlement", "settlement"),
                  ("SurfaceStation", "surface station"), ("PlanetaryConstructionDepot", "planetary construction site"),
                  ("SpaceConstructionDepot", "orbital construction site"), ("Dodec", "Dodec starport"))
+# T1/T6: FSSSignalDiscovered's SignalType of a station -> its StationType (STATION_TYPES); any
+# other "Station<Type>" whose <Type> is in STATION_TYPES is that type
+SIGNAL_STATION = {"StationBernalSphere": "Ocellus", "StationONeilOrbis": "Orbis", "StationAsteroid": "AsteroidBase",
+                  "StationMegaShip": "MegaShip", "Megaship": "MegaShip", "Outpost": "Outpost",
+                  "FleetCarrier": "FleetCarrier"}
 ARRIVAL = ("FSDJump", "Location", "CarrierJump")
 # a legal status in the caution colour, as SHIP shows it (ship.js LEGAL_BAD)
 LEGAL_BAD = ("Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid")
@@ -146,9 +151,11 @@ def station_index(evs: List[Dict[str, Any]]) -> Dict[str, Any]:
     return {"by_market": by_market, "by_name": {k: v["mid"] for k, v in by_name.items()}}
 
 
-def _known(index: Dict[str, Any], sys_: Any, name: Any) -> Optional[Dict[str, Any]]:
-    """The details of the station `name` in system `sys_`, from the history."""
-    mid = index["by_name"].get((sys_, str(name or "").lower()))
+def _known(index: Dict[str, Any], sys_: Any, name: Any, mid: Any = None) -> Optional[Dict[str, Any]]:
+    """The details of the station `name` in system `sys_` (or of MarketID
+    `mid`, when given), from the history."""
+    if mid is None:
+        mid = index["by_name"].get((sys_, str(name or "").lower()))
     slot = index["by_market"].get(mid) if mid is not None else None
     if not slot:
         return None
@@ -165,12 +172,56 @@ def _known(index: Dict[str, Any], sys_: Any, name: Any) -> Optional[Dict[str, An
     return out
 
 
+def _since_arrival(evs: List[Dict[str, Any]]) -> Iterator[Dict[str, Any]]:
+    """The events since the last arrival in a system, newest first."""
+    for e in reversed(evs):
+        if e.get("event") in ARRIVAL:
+            return
+        yield e
+
+
+def drop_market(evs: List[Dict[str, Any]], name: Any) -> Any:
+    """T1: the MarketID of the newest SupercruiseDestinationDrop at `name`
+    since the arrival - a drop at a station names the station as its Type,
+    with Threat 0 and its MarketID. None without one."""
+    want = str(name or "").lower()
+    for e in _since_arrival(evs):
+        if e.get("event") == "SupercruiseDestinationDrop" and e.get("MarketID") is not None and want and \
+                want in {str(n).lower() for n in (e.get("Type"), e.get("Type_Localised")) if n}:
+            return e["MarketID"]
+    return None
+
+
+def _signal_station(e: Dict[str, Any]) -> Optional[str]:
+    """The StationType of an FSSSignalDiscovered, None for no station."""
+    sig = str(e.get("SignalType") or "")
+    if sig in SIGNAL_STATION:
+        return SIGNAL_STATION[sig]
+    if sig.startswith("Station") and sig[7:] in dict(STATION_TYPES):
+        return sig[7:]
+    return sig if e.get("IsStation") and sig else None
+
+
+def fss_station(evs: List[Dict[str, Any]], sys_: Any, name: Any) -> Optional[str]:
+    """T1/T6: the StationType of the station or carrier `name` (exact name)
+    from the FSSSignalDiscovered of system `sys_` since the arrival; None
+    when no station of that name was found."""
+    for e in _since_arrival(evs):
+        if e.get("event") == "FSSSignalDiscovered" and e.get("SystemAddress") == sys_ and name and \
+                name in (e.get("SignalName"), e.get("SignalName_Localised")):
+            typ = _signal_station(e)
+            if typ:
+                return typ
+    return None
+
+
 def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any = 0) -> Optional[int]:
     """The threat of the signal source `name` the commander picked (at time
     `picked`, Status.json's dest_ts), since the arrival in this system: the
     newest SupercruiseDestinationDrop of that type after the pick; without
     one the FSSSignalDiscovered of the type - only when they all agree
-    (several sources of different threat: which one is unknown, None)."""
+    (several sources of different threat: which one is unknown, None).
+    A drop with a MarketID is at a station (T1), never a signal source."""
     want = str(name or "").lower()
     seen: set = set()
     for e in reversed(evs):
@@ -180,7 +231,7 @@ def signal_threat(evs: List[Dict[str, Any]], sys_: Any, name: Any, picked: Any =
         if ev == "FSSSignalDiscovered" and e.get("SystemAddress") == sys_:
             names, thr = (e.get("USSType_Localised"), e.get("USSType"), e.get("SignalName_Localised"),
                           e.get("SignalName")), e.get("USSThreat")
-        elif ev == "SupercruiseDestinationDrop":
+        elif ev == "SupercruiseDestinationDrop" and e.get("MarketID") is None:
             names, thr = (e.get("Type_Localised"), e.get("Type")), e.get("Threat")
         else:
             continue
@@ -217,22 +268,29 @@ def station_block(index: Dict[str, Any], evs: List[Dict[str, Any]], live: Dict[s
         return None
     if pad and str(pad.get("station") or "").lower() != str(name).lower():
         pad = None
-    out = _known(index, sys_, name)
+    # T1: a drop at the destination with a MarketID - a station, found by its
+    # MarketID in the history even under another name (a renamed carrier)
+    mid = drop_market(evs, name) if sys_ == here else None
+    out = _known(index, sys_, name) or (_known(index, sys_, name, mid) if mid is not None else None)
     if out is not None:
         return dict(out, name=out.get("name") or name, known=True, pad=pad)
-    return _unknown(evs, (db, st.get("dest_ts")), name, sys_, dest.get("body"), pad, here)
+    return _unknown(evs, (db, st.get("dest_ts"), mid), name, sys_, dest.get("body"), pad, here)
 
 
-def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any], name: Any, sys_: Any, body_id: Any,
+def _unknown(evs: List[Dict[str, Any]], ctx: Tuple[Any, Any, Any], name: Any, sys_: Any, body_id: Any,
              pad: Any, here: Any) -> Optional[Dict[str, Any]]:
-    """A destination not in the docking history: a signal source, a body, a
-    place never docked at (with its body id) - or a system (None: the jump
-    block shows it). `ctx`: the database and the time the destination was picked."""
-    db, picked = ctx
+    """A destination not in the docking history: a signal source, a station
+    never docked at (its type from the FSS), a body, a place never docked at
+    (with its body id) - or a system (None: the jump block shows it).
+    `ctx`: the database, the time the destination was picked, the MarketID
+    of a drop there (drop_market)."""
+    db, picked, mid = ctx
     base = {"name": name, "known": False, "pad": pad, "last_docked": None}
     threat = signal_threat(evs, sys_, name, picked) if sys_ == here else None
     if threat is not None:
         return dict(base, kind="signal", threat=threat)
+    if mid is not None:
+        return dict(base, kind="station", market_id=mid, type=fss_station(evs, sys_, name))
     row = _body(db, sys_, body_id) if sys_ == here else None
     if row is not None:
         return dict(base, kind="body", body=row["name"], dist_ls=row["arrival_ls"])
@@ -391,7 +449,7 @@ def _lines_station(st: Dict[str, Any]) -> List[Tuple[str, str]]:
         out.append(("active", "Pad %s" % st["pad"].get("pad")))
     if st.get("last_docked"):
         out.append(("done", "Last docked %s" % _day(st["last_docked"])))
-    elif not st.get("known") and st.get("kind") == "place":
+    elif not st.get("known") and st.get("kind") in ("place", "station"):
         out.append(("na", "Details after the first docking."))
     return out
 

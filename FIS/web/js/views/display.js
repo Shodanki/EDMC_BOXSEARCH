@@ -592,7 +592,8 @@ function tgtStation(st) {
     svc.length ? el("div", { class: "c-dim", text: svc.join(" · ") }) : null,
     pads ? el("div", { class: "c-dim", text: t("pads {p}", { p: pads }) }) : null,
     st.last_docked ? el("div", { class: "c-dim small", text: t("last docked {d}", { d: day(st.last_docked) }) })
-      : st.kind === "place" ? el("div", { class: "c-dim small", text: t("details after the first docking") }) : null]);
+      : !st.known && (st.kind === "place" || st.kind === "station")
+        ? el("div", { class: "c-dim small", text: t("details after the first docking") }) : null]);
 }
 
 // PLANET CLOSE (5.4.0): the PLANET map close up, following you, heading up

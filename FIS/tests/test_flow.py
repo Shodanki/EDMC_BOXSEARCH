@@ -608,6 +608,36 @@ class TestTargetPage(unittest.TestCase):
         only = self.dt.station_block(self.dt.station_index(evs[1:]), evs[1:], live)
         self.assertEqual((only["known"], only["market_id"]), (True, 444))
 
+    def test_station_drop_is_no_signal(self):
+        """T1 (live flight 11.12.): the drop at a station has Threat 0, a
+        MarketID and the station's name as its Type - a station, not a signal
+        source; its type from the FSS, or the history by MarketID."""
+        arrive = {"event": "FSDJump", "timestamp": "2026-12-11T10:00:00Z", "SystemAddress": 55}
+        fss = {"event": "FSSSignalDiscovered", "timestamp": "2026-12-11T10:00:01Z", "SystemAddress": 55,
+               "SignalName": "Vega Hub", "SignalType": "StationBernalSphere", "IsStation": True}
+        drop = {"event": "SupercruiseDestinationDrop", "timestamp": "2026-12-11T10:05:00Z", "Type": "Vega Hub",
+                "Threat": 0, "MarketID": 777}
+        live = {"system": {"id64": 55}, "status": {"destination": {"system": 55, "body": 23, "name": "Vega Hub"},
+                                                   "dest_ts": 1.0}}
+        evs = [arrive, fss, drop]
+        self.assertIsNone(self.dt.signal_threat(evs, 55, "Vega Hub", 0.0), "a drop with a MarketID is no signal")
+        st = self.dt.station_block(self.dt.station_index(evs), evs, live, FakeTargetDb())
+        self.assertEqual((st["kind"], st["known"], st["market_id"], st["type"]), ("station", False, 777, "Ocellus"))
+        self.assertNotIn("threat", st)
+        got = self.dt.lines({"order": ["station"], "station": st})
+        self.assertEqual(got[0][1], "STATION · Vega Hub · Ocellus starport")
+        self.assertIn(("na", "Details after the first docking."), got)
+        docked = {"event": "Docked", "timestamp": "2026-11-01T10:00:00Z", "SystemAddress": 55, "MarketID": 777,
+                  "StationName": "Old Vega", "StationType": "Ocellus", "StationFaction": {"Name": "Vega Co"}}
+        evs = [docked] + evs
+        st = self.dt.station_block(self.dt.station_index(evs), evs, live, FakeTargetDb())
+        self.assertEqual((st["kind"], st["known"], st["faction"]), ("station", True, "Vega Co"), "by MarketID")
+        typ = self.dt.fss_station
+        self.assertEqual([typ([arrive, dict(fss, SignalType=s)], 55, "Vega Hub") for s in
+                          ("StationCoriolis", "StationDodec", "StationONeilOrbis", "Weird")],
+                         ["Coriolis", "Dodec", "Orbis", "Weird"])
+        self.assertIsNone(typ([fss, arrive], 55, "Vega Hub"), "before the arrival: not here now")
+
     def test_place_with_body(self):
         st = self.station(22, {"system": 22, "body": 12, "name": "Nowhere"})
         self.assertEqual((st["kind"], st["body_id"]), ("place", 12))
