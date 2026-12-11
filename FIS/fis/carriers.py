@@ -65,6 +65,16 @@ def own_carrier_ids(evs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
+def own_market_ids(evs: Iterable[Dict[str, Any]]) -> set:
+    """5.4: every CarrierID (= its MarketID) of a fleet carrier the commander
+    owns or owned, from CarrierBuy and CarrierStats only - a jump, a dock or a
+    fuel donation can be someone else's carrier, a squadron carrier is not
+    the commander's."""
+    return {e.get("CarrierID") for e in evs
+            if e.get("event") in ("CarrierBuy", "CarrierStats") and e.get("CarrierID") is not None
+            and e.get("CarrierType", "FleetCarrier") == "FleetCarrier"}
+
+
 class DockTracker:
     """Where the commander is docked, event by event (None = not docked)."""
 

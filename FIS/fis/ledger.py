@@ -10,6 +10,8 @@ journal alone, "like in real life" (user, 17.11.).
 Three kinds of money, kept apart:
 - income: data sold (exobiology, exploration, codex), goods (mining sold at
   AvgPricePaid 0, trade at its full sale price - GV2), rewards;
+  5.4: mined goods belong to the ship that refined them (MiningRefined, first
+  in, first out per commodity), also when another ship sells them later;
 - running costs: the cost of the goods sold in trade (GV2: AvgPricePaid x
   Count, booked at the sale; buying them is only cash), repairs, fuel,
   ammunition and vehicles, limpets, tritium bought for the carrier (GV1: its
@@ -35,9 +37,11 @@ the balance" - more than booked: income, less: costs. Journals missing for
 a stretch show up there too; it is an honest rest, not a guess.
 
 The own carrier: transfers to and from it (CarrierBankTransfer) move money,
-they are neither gain nor loss. Its upkeep (5.0, PL2) comes from the
-carrier's balance (CarrierStats) with the transfers taken out - an estimate,
-shown beside the sums, not in them (fleet.upkeep_between, in the server).
+they are neither gain nor loss - 5.4: so do sales to and purchases from its
+own market (MarketID = an own CarrierID from CarrierBuy / CarrierStats).
+Its upkeep (5.0, PL2) comes from the carrier's balance (CarrierStats) with
+the transfers taken out - an estimate, shown beside the sums, not in them
+(fleet.upkeep_between, in the server).
 
 Plain Python, nothing online.
 """
@@ -45,9 +49,11 @@ Plain Python, nothing online.
 from __future__ import annotations
 
 import time
+from collections import deque
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from .carriers import own_market_ids
 from .live import parse_ts
 
 INCOME, COSTS, INVEST = "income", "costs", "invest"
@@ -85,6 +91,9 @@ class _Ledger:
         # GV2: running costs per (session, ship, week) - session: the LoadGame's time
         self.session: Optional[float] = None
         self.ship_costs: Dict[Tuple[Optional[float], int, str], Dict[str, float]] = {}
+        # 5.4: the own carriers' market ids and the mined stock (who refined what)
+        self.own: set = set()
+        self.mined = _MinedStock()
 
     # ---------------------------------------------------------------- booking
     def book(self, ts: Optional[float], kind: str, key: str, cr: float, ship: Any = "current",
@@ -149,6 +158,12 @@ class _Ledger:
         if side and ts is not None and (self.since is None or ts >= self.since):
             self._item(ts, side, key, abs(float(cr or 0)), None if side.startswith("carrier") else self.ship, text)
 
+    def carrier_stat(self, ts: Optional[float], key: str, cr: float) -> None:
+        """Money paid into ("deposit") or taken out of ("withdraw") the own
+        carrier, inside the period."""
+        if ts is not None and (self.since is None or ts >= self.since):
+            self.carrier[key] += cr
+
     def known_balance(self, ts: Optional[float], bal: Any) -> None:
         """A balance the game states: what the booked events do not explain
         since the last one is the rest "from the balance"."""
@@ -204,6 +219,44 @@ class _Ledger:
             s["type"] = str(typ)
         if name:
             s["name"] = str(name)
+
+
+class _MinedStock:
+    """5.4: the mined tons per commodity, oldest first, as [ship, tons] - which
+    ship refined the rock a later sale, deposit or eject uses up. A cargo
+    transfer leaves it alone: the rock is still the commander's."""
+
+    def __init__(self) -> None:
+        self.queues: Dict[str, deque] = {}
+
+    def add(self, typ: str, ship: Optional[int], tons: float = 1.0) -> None:
+        """Tons refined by a ship (None: not known yet - then the seller's)."""
+        q = self.queues.setdefault(typ, deque())
+        if q and q[-1][0] == ship:
+            q[-1][1] += tons
+        else:
+            q.append([ship, tons])
+
+    def take(self, typ: str, tons: float) -> List[Tuple[Optional[int], float]]:
+        """Up to `tons`, first in first out: [(ship, tons)], fewer when the stock is short."""
+        q = self.queues.get(typ)
+        out: List[Tuple[Optional[int], float]] = []
+        while q and tons > 0:
+            n = min(q[0][1], tons)
+            out.append((q[0][0], n))
+            tons -= n
+            q[0][1] -= n
+            if q[0][1] <= 0:
+                q.popleft()
+        return out
+
+
+def _commodity(typ: Any) -> str:
+    """The plain commodity name: "$tritium_name;" (MiningRefined) -> "tritium", as MarketSell names it."""
+    s = str(typ or "").strip().lower()
+    if s.startswith("$") and s.endswith("_name;"):
+        s = s[1:-len("_name;")]
+    return s
 
 
 def _account() -> Dict[str, Dict[str, List[float]]]:
@@ -276,9 +329,50 @@ def _resurrect(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
                          "cost": cost, "option": e.get("Option")})
 
 
+def _shares(L: _Ledger, typ: str, count: float) -> List[Tuple[Optional[int], float]]:
+    """5.4: tons per ship of a sale of mined goods - the mined stock first in
+    first out, what it does not cover (journals missing) the seller's; one
+    entry per ship, in that order."""
+    got = L.mined.take(typ, count)
+    rest = count - sum(n for _s, n in got)
+    if rest > 0 or not got:
+        got.append((None, rest if rest > 0 else 1.0))
+    per: Dict[Optional[int], float] = {}
+    for sid, n in got:
+        sid = L.ship if sid is None else sid
+        per[sid] = per.get(sid, 0.0) + n
+    return list(per.items())
+
+
+def _split(total: float, shares: List[Tuple[Optional[int], float]]) -> List[float]:
+    """`total` over the shares in proportion to their tons, rounded so the
+    parts add up to `total` exactly."""
+    whole = sum(n for _s, n in shares)
+    parts: List[float] = []
+    cum = done = 0.0
+    for i, (_s, n) in enumerate(shares):
+        cum += n
+        part = total - done if i == len(shares) - 1 else round(total * cum / whole) - done
+        parts.append(part)
+        done += part
+    return parts
+
+
+def _mined_sale(L: _Ledger, e: Dict[str, Any], ts: Optional[float], sale: float) -> None:
+    """Mined goods sold: one income per ship that refined them."""
+    shares = _shares(L, _commodity(e.get("Type")), _num(e, "Count"))
+    for (sid, n), cr in zip(shares, _split(sale, shares)):
+        L.book(ts, INCOME, "mining", cr, sid, _goods(e, n))
+
+
 def _market_sell(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     sale, paid = _num(e, "TotalSale"), _num(e, "AvgPricePaid") * _num(e, "Count")
-    if paid and _tritium(e):
+    if e.get("MarketID") in L.own:
+        # 5.4: the own carrier pays from its bank - a transfer, whatever was paid for the goods
+        L.mined.take(_commodity(e.get("Type")), _num(e, "Count"))
+        L.cash(sale, ts, "carrier_in", "carrier_transfer", _goods(e))
+        L.carrier_stat(ts, "withdraw", sale)
+    elif paid and _tritium(e):
         # GV1: bought tritium was booked as material - its sale is all income
         L.book(ts, INCOME, "trade", sale, text=_goods(e))
     elif paid:
@@ -289,16 +383,15 @@ def _market_sell(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
         L.book(ts, INCOME, "trade", sale, text=_goods(e))
         L.book(ts, COSTS, "cogs", paid, text=_goods(e))
     else:
-        L.book(ts, INCOME, "mining", sale, text=_goods(e))
+        _mined_sale(L, e, ts, sale)
 
 
 def _bank(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
     dep, wd = _num(e, "Deposit"), _num(e, "Withdraw")
     L.cash(-dep, ts, "carrier_out", "carrier_transfer", "carrier")
     L.cash(wd, ts, "carrier_in", "carrier_transfer", "carrier")
-    if ts is not None and (L.since is None or ts >= L.since):
-        L.carrier["deposit"] += dep
-        L.carrier["withdraw"] += wd
+    L.carrier_stat(ts, "deposit", dep)
+    L.carrier_stat(ts, "withdraw", wd)
     L.known_balance(ts, e.get("PlayerBalance"))
 
 
@@ -322,10 +415,10 @@ def _simple(kind: str, key: str, fields: Tuple[str, ...], ship: Any = "current",
     return h
 
 
-def _goods(e: Dict[str, Any]) -> str:
-    """Count and name of the goods of a market event."""
+def _goods(e: Dict[str, Any], count: Optional[float] = None) -> str:
+    """Count (`count`: these tons of it) and name of the goods of a market event."""
     name = str(e.get("Type_Localised") or e.get("Type") or "")
-    count = int(_num(e, "Count"))
+    count = int(round(_num(e, "Count") if count is None else count))
     return ("%d %s" % (count, name[:1].upper() + name[1:])).strip() if count else name
 
 
@@ -345,8 +438,12 @@ def _tritium(e: Dict[str, Any]) -> bool:
 
 
 def _buy_goods(L: _Ledger, e: Dict[str, Any], ts: Optional[float]) -> None:
+    if e.get("MarketID") in L.own:
+        # 5.4: bought from the own carrier's market - money into its bank, a transfer
+        L.cash(-_num(e, "TotalCost"), ts, "carrier_out", "carrier_transfer", _goods(e))
+        L.carrier_stat(ts, "deposit", _num(e, "TotalCost"))
     # GV1: tritium is the carrier's fuel - material used up, not goods to sell
-    if _tritium(e):
+    elif _tritium(e):
         L.book(ts, COSTS, "tritium", _num(e, "TotalCost"), CMDR, _goods(e))
     else:
         L.cash(-_num(e, "TotalCost"), ts, "cash_out", "trade_buy", _goods(e))
@@ -392,8 +489,45 @@ HANDLERS: Dict[str, Callable[[_Ledger, Dict[str, Any], Optional[float]], None]] 
     "PowerplaySalary": _simple(INCOME, "other", ("Amount",), CMDR),
     "CarrierBankTransfer": _bank,
 }
+
+
+# 5.4: events that only move the mined stock - no money, no time (each: ledger, event)
+def _refined(L: _Ledger, e: Dict[str, Any]) -> None:
+    L.mined.add(_commodity(e.get("Type")), L.ship)
+
+
+def _deposit_fuel(L: _Ledger, e: Dict[str, Any]) -> None:
+    # own or someone else's carrier: no booking (bought tritium was a cost already, mined never booked)
+    L.mined.take("tritium", _num(e, "Amount"))
+
+
+def _eject(L: _Ledger, e: Dict[str, Any]) -> None:
+    L.mined.take(_commodity(e.get("Type")), _num(e, "Count"))
+
+
+STOCK: Dict[str, Callable[[_Ledger, Dict[str, Any]], None]] = {
+    "MiningRefined": _refined, "CarrierDepositFuel": _deposit_fuel, "EjectCargo": _eject}
 # the archive keeps these (fleet.EVENTS)
-EVENTS = tuple(HANDLERS)
+EVENTS = tuple(HANDLERS) + tuple(STOCK)
+
+
+def _replay(L: _Ledger, events: Iterable[Dict[str, Any]]) -> Tuple[Optional[float], Optional[float]]:
+    """Every event through its handler; the first and last time of a money event."""
+    first = last = None
+    for e in events:
+        ev = e.get("event")
+        stock = STOCK.get(ev)
+        if stock is not None:
+            stock(L, e)
+            continue
+        h = HANDLERS.get(ev)
+        if h is None:
+            continue
+        ts = parse_ts(e.get("timestamp"))
+        first = ts if first is None else first
+        last = ts if ts is not None else last
+        h(L, e, ts)
+    return first, last
 
 
 def build_ledger(events: Iterable[Dict[str, Any]], days: Optional[float] = None,
@@ -404,16 +538,10 @@ def build_ledger(events: Iterable[Dict[str, Any]], days: Optional[float] = None,
     as an item under "items"."""
     now = time.time() if now is None else now
     since = now - days * 86400 if days else None
+    events = events if isinstance(events, list) else list(events)
     L = _Ledger(since, items)
-    first = last = None
-    for e in events:
-        h = HANDLERS.get(e.get("event"))
-        if h is None:
-            continue
-        ts = parse_ts(e.get("timestamp"))
-        first = ts if first is None else first
-        last = ts if ts is not None else last
-        h(L, e, ts)
+    L.own = own_market_ids(events)
+    first, last = _replay(L, events)
     if balance_now is not None:
         L.known_balance(now, balance_now)
     res = _result(L, since, first, last)
@@ -427,10 +555,7 @@ def unexplained_income(events: Iterable[Dict[str, Any]]) -> List[Tuple[float, fl
     explains - at the balance the game stated next (LoadGame,
     CarrierBankTransfer). A sale the game did not log shows up here."""
     L = _Ledger(None)
-    for e in events:
-        h = HANDLERS.get(e.get("event"))
-        if h is not None:
-            h(L, e, parse_ts(e.get("timestamp")))
+    _replay(L, events)          # the own carrier's market changes no cash flow: not needed here
     return list(L.rises)
 
 
