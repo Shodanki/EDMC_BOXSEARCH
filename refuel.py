@@ -19,7 +19,10 @@ it too) and holds the rules of this task:
   * the plugin database's tables (`SCHEMA_SQL`) and the docked-at points
     near a position (`local_rows`, `carrier_row`; NS3);
   * which points are usable (`usable`) and the nearest ones (`nearest`);
-  * the flight target and the status text (`stop_for`, `point_text`).
+  * the flight target and the status text (`stop_for`, `point_text`);
+  * NS4, the one automatic online lookup: the Spansh request body
+    (`online_body`, `online_radius`), its answer (`parse_online`), the cache
+    cells (`cell`, `cache_fresh`, `online_points`) and the ask gate (`AskGate`).
 
 A refuel point is a dict: market_id, name, kind ("station" | "carrier"),
 system, id64, x, y, z, pad ("S" | "M" | "L" | None), refuel, services, ts
@@ -31,13 +34,14 @@ import calendar
 import json
 import math
 import sqlite3
+import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 if __package__:
-    from .fuelsafe import STOP_JUMPS
+    from .fuelsafe import STOP_JUMPS, WARN_JUMPS
 else:                                      # run on its own / from the FIS
-    from fuelsafe import STOP_JUMPS  # type: ignore
+    from fuelsafe import STOP_JUMPS, WARN_JUMPS  # type: ignore
 
 SERVICE = "spansh_fuel"       # the netgate service of the one automatic query (NS4)
 LIST_N = 10                   # usable points kept, nearest first
@@ -48,6 +52,7 @@ CELL_LY = 50.0                # edge of a cache cell
 CACHE_S = 86400               # an online answer is fresh this long
 CACHE_CELLS = 64              # cache rows kept
 ONLINE_SIZE = 50              # rows asked of Spansh
+SPANSH_STATIONS = "https://spansh.co.uk/api/stations/search"
 
 PAD_RANK = {"S": 1, "M": 2, "L": 3}
 
@@ -368,3 +373,119 @@ def nearest(points: Iterable[dict], pos: Sequence[float], reach: float, need: st
             out.append(dict(p, dist=round(d, 2)))
     out.sort(key=lambda q: q["dist"])
     return out[:n]
+
+
+# --------------------------------------------------------------------------
+# NS4: the one automatic online lookup (Spansh stations/search)
+# --------------------------------------------------------------------------
+
+def cell(pos: Sequence[float]) -> str:
+    """The cache cell of a position: "ix:iy:iz", each floor(c / CELL_LY)."""
+    return ":".join(str(int(math.floor(float(c) / CELL_LY))) for c in pos)
+
+
+def online_radius(reach: float) -> float:
+    """The radius asked online: `reach` rounded up to 50 ly, 50 to 500 ly."""
+    try:
+        r = math.ceil(float(reach) / 50.0) * 50.0
+    except (TypeError, ValueError, OverflowError):
+        r = 50.0
+    return min(500.0, max(50.0, r))
+
+
+def online_body(pos: Sequence[float], radius: float) -> dict:
+    """The request body: the working H2 body of the FIS ("carriers near me",
+    FIS/fis/online.py CarrierLookup.nearby) without its type filter - the
+    ONLINE_SIZE nearest stations within `radius`. No pad, service or access
+    filter is sent (their names are not verified); refuel, pad and access are
+    judged here from the answer's rows (parse_online)."""
+    return {"filters": {"distance": {"min": "0", "max": str(int(radius))}},
+            "sort": [{"distance": {"direction": "asc"}}], "size": ONLINE_SIZE, "page": 0,
+            "reference_coords": {"x": float(pos[0]), "y": float(pos[1]), "z": float(pos[2])}}
+
+
+def _num(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _online_row(r: dict, now: float) -> Optional[dict]:
+    """One Spansh station row as a refuel point; None without coordinates.
+    The pad comes from the pad counts, else the type, else None."""
+    xyz = (r.get("system_x"), r.get("system_y"), r.get("system_z"))
+    if not all(_num(v) for v in xyz):
+        return None
+    kind_t = r.get("type")
+    names = [str(s.get("name")).lower() for s in (r.get("services") or []) if isinstance(s, dict) and s.get("name")]
+    mid, ts = r.get("market_id"), _epoch(r.get("updated_at"))
+    return {"market_id": mid if _num(mid) else None, "name": r.get("name"),
+            "kind": "carrier" if _norm(kind_t) in CARRIER_TYPES else "station",
+            "system": r.get("system_name"), "id64": r.get("system_id64"),
+            "x": float(xyz[0]), "y": float(xyz[1]), "z": float(xyz[2]),
+            "pad": max_pad(r, kind_t), "refuel": "refuel" in names, "services": names,
+            "ts": now if ts is None else ts, "source": "Spansh", "access": r.get("carrier_docking_access") or None}
+
+
+def parse_online(data: Any, now: float) -> List[dict]:
+    """The refuel points of a Spansh stations/search answer (source "Spansh",
+    ts from updated_at, else `now`). Rows without coordinates are dropped;
+    anything that is not a dict with a `results` list gives []. Never raises."""
+    rows = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return []
+    out = []
+    for r in rows:
+        p = _online_row(r, now) if isinstance(r, dict) else None
+        if p is not None:
+            out.append(p)
+    return out
+
+
+def cache_fresh(ts: Any, radius: Any, need: float, now: float) -> bool:
+    """A stored answer counts: younger than CACHE_S and asked with a radius
+    of at least `need` (the cell is the row's key)."""
+    return _num(ts) and _num(radius) and now - ts < CACHE_S and radius >= need
+
+
+def online_points(rows: Iterable[Sequence[Any]], now: float) -> List[dict]:
+    """The points of the fresh cache rows ((ts, rows_json) pairs), each with
+    `checked` (the time of the answer). The plugin and the FIS use it."""
+    out: List[dict] = []
+    for ts, text in rows:
+        if not _num(ts) or now - ts >= CACHE_S:
+            continue
+        try:
+            points = json.loads(text) if text else []
+        except (TypeError, ValueError):
+            continue
+        out += [dict(p, checked=ts) for p in points if isinstance(p, dict)] if isinstance(points, list) else []
+    return out
+
+
+class AskGate:
+    """At most one online lookup per warning phase ("low") and per plotted
+    route ("route:<key>"). A phase opens at jumps_left <= WARN_JUMPS and
+    ends when jumps_left rises above it, is None (after a refuel) or the
+    ship changes. A failed lookup still counts for its phase."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._done: set = set()
+        self._ship: Any = None
+
+    def phase(self, ship_key: Any, jumps_left: Optional[int]) -> None:
+        """Note the ship and its fuel; a closed phase may be asked again."""
+        low = jumps_left is not None and jumps_left <= WARN_JUMPS
+        with self._lock:
+            if ship_key != self._ship or not low:
+                self._done.discard("low")
+            self._ship = ship_key
+
+    def due(self, key: str) -> bool:
+        """True when `key` was not asked yet (in its phase)."""
+        with self._lock:
+            return key not in self._done
+
+    def mark(self, key: str) -> None:
+        """`key` was asked (whatever the answer)."""
+        with self._lock:
+            self._done.add(key)

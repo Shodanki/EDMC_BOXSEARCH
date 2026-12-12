@@ -2187,6 +2187,24 @@ class SystemDB:
         self.cx.commit()
         return 1 if cur.rowcount > 0 else 0
 
+    def keep_refuel_online(self, cell: str, ts: float, ref: Sequence[float], radius: float,
+                           points: List[dict], keep: int = refuel.CACHE_CELLS) -> None:
+        """NS4: the answer of the online refuel lookup for its cache cell
+        (refuel.cell) - one row per cell, the newest wins; at most `keep`
+        rows stay, the oldest go first."""
+        self.cx.execute(
+            "INSERT OR REPLACE INTO refuel_online (cell, ts, ref_x, ref_y, ref_z, radius, rows) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (str(cell), float(ts), float(ref[0]), float(ref[1]), float(ref[2]), float(radius), json.dumps(points)))
+        self.cx.execute("DELETE FROM refuel_online WHERE cell NOT IN "
+                        "(SELECT cell FROM refuel_online ORDER BY ts DESC LIMIT ?)", (int(keep),))
+        self.cx.commit()
+
+    def refuel_online_get(self, cell: str) -> Optional[Tuple[float, float, str]]:
+        """NS4: (ts, radius, rows_json) of the stored answer for a cache cell, or None."""
+        row = self.cx.execute("SELECT ts, radius, rows FROM refuel_online WHERE cell = ?", (str(cell),)).fetchone()
+        return (row[0], row[1], row[2]) if row else None
+
     def has_own_scans(self, fid: Optional[str], sys_id64: int) -> bool:
         """True when this commander has scanned a body of the system."""
         return bool(self.cx.execute("SELECT 1 FROM cmdr_bodies WHERE fid=? AND sys_id64=? AND scanned=1 LIMIT 1",

@@ -132,6 +132,8 @@ def _tab_data(r: _Rows) -> None:
     r.check("spansh", "src_spansh", True, "Spansh")
     r.check("edsm", "src_edsm", True, "EDSM")
     r.check("offline", "offline", False, "offline - no online requests at all (EDSM, Spansh, update check)")
+    r.check("refuel_online", "refuel_online", True,
+            "fuel stops online: one Spansh lookup when a ship without a fuel scoop runs low (own cap 50 a day)")
     _p["eddpath"] = tk.StringVar(value=cfg_str(CFG["edd_path"]))
     row = nb.Frame(r.f)
     nb.EntryMenu(row, textvariable=_p["eddpath"], width=30).grid(row=0, column=0, sticky=tk.W)
@@ -325,6 +327,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["src_spansh"], bool(_p["spansh"].get()))
         cfg_set(CFG["src_edsm"], bool(_p["edsm"].get()))
         cfg_set(CFG["offline"], bool(_p["offline"].get()))
+        cfg_set(CFG["refuel_online"], bool(_p["refuel_online"].get()))
         ST.net.offline = bool(_p["offline"].get())
         cfg_set(CFG["edd_path"], _p["eddpath"].get())
         cfg_set(CFG["journal_dir"], _p["journaldir"].get().strip())

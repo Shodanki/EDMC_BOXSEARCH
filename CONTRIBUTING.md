@@ -31,6 +31,14 @@ The rules were last checked on 05.12.2026, against EDMC 6.1.2 and the pre-releas
   Never call `requests`, `urllib` or a socket to the internet anywhere else.
   The FIS, a program of its own without EDMC's `requests`, sends through the same gateway with the standard library's `urllib` as its transport (`FIS/fis/online.py`).
 * **Local first.** Ask the network only for what the journal, the database and EDDiscovery's file cannot answer. Keep answers and do not ask twice.
+* **One automatic request.** Apart from the survey's shells, a click and the daily update check, the fuel stop lookup (5.4) is the one request the plugin starts on its own:
+  * service `spansh_fuel` in `netgate.py`, with its own cap of 50 per UTC day and Spansh's pause (`PACE_WITH`);
+  * the switch `refuel_online` in the settings (on by default); the offline switch always wins;
+  * local first: only for a ship without a fuel scoop at 5 jumps or fewer, and only when no own refuel point is in reach;
+  * at most once per low-fuel phase, and a failed request counts too;
+  * the answer is cached per 50 ly cell for 24 h (64 cells at most); a failed answer is never cached.
+
+  A new automatic request needs the same: its own service and cap, a switch, local first, a gate and a cache.
 * **Public APIs only, never scraping.** Use EDSM `api-v1`, the Spansh `api/...` endpoints and the GitHub REST API. Never parse a web page. A new service needs its API, its fair-use terms, a pause and a daily cap in `netgate.py`.
 * **User-Agent:** EDMC's `config.user_agent` first, then `SHBOXSEARCH/<version> (+repository)`.
 * There is no lookup of first discoverers at EDSM. Discovery comes from the commander's own journal.
@@ -170,7 +178,7 @@ exists and runs in CI, and that no row is dropped.
 | E17 | Localisation through `L10n/*.strings`, when used (Localisation) | audit - not used, the FIS is bilingual |
 | E18 | ZIP of the plugin folder with its dependencies, no `.pyc` (Distribution) | `tests/manifest.py`, `tests/integrity.py`, `tests/doc_links.py` |
 | R01 | Read and display only; nothing sent to the game (section 1) | `tests/release_audit.py`, audit |
-| R02 | One door to the internet, 50 a day per service, offline switch, local first (section 1) | `tests/netgate_selftest.py`, `tests/call_count.py`, `tests/localfirst_flow.py`, `tests/release_audit.py` |
+| R02 | One door to the internet, 50 a day per service, offline switch, local first (section 1) | `tests/netgate_selftest.py`, `tests/call_count.py`, `tests/localfirst_flow.py`, `tests/release_audit.py`, `tests/refuel_online.py` |
 | R03 | No first-discoverer lookups, no scraping (section 1) | audit |
 | R04 | Least privilege: ZIP only what runs, no new packages, files read only where they belong (section 3) | `tests/manifest.py`, `tests/release_audit.py`, audit |
 | R05 | The FIS: localhost by default, the home network only with the token (section 3) | `FIS/tests/test_api.py` |

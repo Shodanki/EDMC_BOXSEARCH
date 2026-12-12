@@ -255,8 +255,8 @@ on first run and is **your data** - never overwrite it on an update.
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
-| `refuel.py` | 370 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one (5.4.0) | `fuelsafe` |
-| `refuelguard.py` | 136 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
+| `refuel.py` | 491 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache (5.4.0) | `fuelsafe` |
+| `refuelguard.py` | 230 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`), in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
@@ -379,7 +379,8 @@ boxel maximum, empty probes on/off, queue outstanding scans on/off, carrier
 start on/off, what counts as needing a visit.
 
 **Data** — EDDiscovery / Spansh / EDSM individually switchable, offline,
-path to `EDDSystem.sqlite` with a file picker, the journal folder (empty = the
+fuel stops online (5.4, on by default: the one Spansh lookup for a ship
+without a fuel scoop, see section 7), path to `EDDSystem.sqlite` with a file picker, the journal folder (empty = the
 game's default folder; EDMC's own setting is not read), per-source status line; read
 NavRoute, read target selection, auto-copy; the update check; the main
 commander when several fly on this PC.
@@ -851,9 +852,24 @@ absent. A name EDSM knows without a position is certain to exist: it
 becomes a flight target at the centre of its boxel (the galaxy map finds it
 by name).
 
+*Fuel stops (5.4).* This is the first request the fuel state starts on
+its own - not a survey shell, not a click, not the daily update check. It
+happens when a ship without a fuel scoop runs low (5 full-range jumps or fewer) and no station or carrier it can
+land at is known in reach from your own journal or the FIS's known carriers.
+It is ONE Spansh `stations/search` for the 50 stations nearest to you
+within the fuel's reach (at most 500 ly). The request has a service of its
+own in the gateway, `spansh_fuel`, with its own cap of 50 a UTC day, so it
+never uses up the survey's Spansh requests; it keeps Spansh's 1 s pause.
+It asks at most once per low-fuel phase: the phase ends when you refuel or
+change ship, and a failed request counts too. The answer is kept for 24 h
+per 50 ly cell, and a refuel stop it gives is always shown with its age.
+*fuel stops online* in the plugin's settings (on by default) switches it
+off; *offline* always wins.
+
 *Limits.* At most 50 requests per service and UTC day (a 50 ly survey needs
 about five), at most 20 Spansh pages (10 000 systems) per shell. The
-statistics window shows *external today: EDSM n of 50 · Spansh n of 50*.
+statistics window shows *external today: EDSM n of 50 · Spansh n of 50 ·
+Spansh fuel n of 50*.
 *offline* in the plugin's settings sends nothing at all - not even the
 update check.
 
@@ -1320,6 +1336,14 @@ The panel switches to a warning when it gets tight:
 FUEL CRITICAL - 1 full-range jumps left, scoop now
 fuel low - 4 full-range jumps left, find a KGBFOAM star
 ```
+
+A ship without a fuel scoop (5.4) is sent to a station or carrier with a
+pad it fits, never to a star. The stations and carriers you docked at, your
+own carrier and the FIS's known carriers come first. Only when none of them
+is in reach at 5 jumps or fewer does the plugin ask Spansh once, over its
+own capped service `spansh_fuel` (see *Fuel stops* in section 7). An answer
+with no station the ship fits says so: *no fitting station in the online
+answer (Spansh, n h ago)*.
 
 ### Tritium
 

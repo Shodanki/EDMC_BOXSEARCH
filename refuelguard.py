@@ -9,7 +9,7 @@ points first (refuel.py holds the rules).
 
 Runs in the fuel worker thread (fuelguard.refresh, "SHBOX-fuel") only; it
 never touches Tk - fuelguard hands the panel update to uithread._ui. Where a
-scoopless ship can refuel, local only, nothing online here:
+scoopless ship can refuel, local first:
 
 * the stations and carriers the commander docked at (the plugin database's
   refuel_points, one short query under ST.lock);
@@ -23,6 +23,13 @@ commander's carrier - a fresh sighting count (refuel.usable). refresh()
 returns the nearest one; fuelguard keeps it in WATCH.refuel, so this module
 imports neither fuelguard nor panel.
 
+NS4 (5.4): when the fuel is low (fuelsafe.WARN_JUMPS) and nothing local is
+in reach, ONE online lookup (_maybe_ask): Spansh stations/search over the
+gateway's own service "spansh_fuel" (cap 50 a day, Spansh's pace) - only
+without a fuel scoop, with the setting "refuel_online" on, never offline,
+at most once per warning phase (refuel.AskGate), and from the cell cache
+(table refuel_online) for 24 h. A failed lookup is not cached.
+
 Read and display only - nothing goes to the game.
 """
 
@@ -33,17 +40,19 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from .state import ST, logger
+from .state import CFG, ST, cfg_bool, logger
 from . import fuelsafe
 from . import refuel
 
 FAV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "FIS", "favourites.json")
 
 # what the last check found: where, the pad needed, the usable points nearest
-# first; "online" (NS4) and "plan" (NS5) are filled by later steps
+# first; "online" (NS4): the online answer used by the last check - its cell,
+# time, radius, rows and whether one fits - or None; "plan" (NS5) comes later
 STATE: Dict[str, Any] = {"pos": None, "need": None, "near": [], "online": None, "plan": None}
+GATE = refuel.AskGate()     # NS4: at most one online lookup per warning phase / route
 
-__all__ = ["FAV_FILE", "STATE", "local_points", "refresh", "best", "fact"]
+__all__ = ["FAV_FILE", "STATE", "GATE", "local_points", "refresh", "best", "fact", "no_fit_text"]
 
 
 def _now() -> float:
@@ -97,27 +106,102 @@ def local_points(pos: Any, reach: float) -> List[dict]:
     return rows + refuel.points_from_favourites(_favourites(), fid, _now())
 
 
+def _ship_key(fs: Any) -> Any:
+    """The ship a warning phase belongs to: (commander, ShipID) and its type."""
+    ship = getattr(fs, "ship", None)
+    return (tuple(ship[:2]) if isinstance(ship, (list, tuple)) else ship, getattr(fs, "ship_type", None))
+
+
 def refresh() -> Optional[dict]:
-    """Worker: the nearest usable refuel point the fuel still reaches, from
-    the local points; logs one line while the fuel is low. Returns the
-    point (with dist) or None."""
+    """Worker: the nearest usable refuel point the fuel still reaches - the
+    local points first; while the fuel is low and none of them is in reach,
+    the online answer (NS4, _maybe_ask). Logs one line while the fuel is
+    low. Returns the point (with dist) or None."""
     fs, pos = ST.fuel, ST.cur_pos
     if ST.db is None or not pos or fs is None:
         return None
     now = _now()
     need = refuel.pad_for(getattr(fs, "ship_type", None))
     reach = fuelsafe.safe_range(fs)
+    GATE.phase(_ship_key(fs), fs.jumps_left)
+    STATE["online"] = None
     near = refuel.nearest(local_points(pos, reach), pos, reach, need, now, own_callsign=_own_callsign())
-    STATE.update(pos=pos, need=need, near=near)
     lvl = fuelsafe.level_of(fs.jumps_left)
+    if lvl and not near:
+        online = _maybe_ask(pos, refuel.online_radius(reach), "low")
+        near = refuel.nearest(online, pos, reach, need, now, own_callsign=_own_callsign())
+        if STATE["online"] is not None:
+            STATE["online"]["fit"] = bool(near)
+    STATE.update(pos=pos, need=need, near=near)
     if lvl:
-        if near:
-            logger.info("fuel | %s, %s jumps left, no fuel scoop, refuel at %s", lvl, fs.jumps_left,
-                        refuel.point_text(near[0], now))
-        else:
-            logger.info("fuel | %s, %s jumps left, no fuel scoop, no refuel stop known within %.0f ly (%s pad)",
-                        lvl, fs.jumps_left, reach, need)
+        _log(lvl, fs.jumps_left, near, reach, need, now)
     return near[0] if near else None
+
+
+def _log(lvl: str, jumps_left: Any, near: List[dict], reach: float, need: str, now: float) -> None:
+    """The one log line of a check while the fuel is low."""
+    if near:
+        logger.info("fuel | %s, %s jumps left, no fuel scoop, refuel at %s", lvl, jumps_left,
+                    refuel.point_text(near[0], now))
+        return
+    why = no_fit_text(now, here=False) or "no refuel stop known within %.0f ly" % reach
+    logger.info("fuel | %s, %s jumps left, no fuel scoop, %s (%s pad)", lvl, jumps_left, why, need)
+
+
+def _cached(cell: str, radius: float, now: float) -> Optional[List[dict]]:
+    """The points of a fresh stored answer for the cell that was asked with
+    at least `radius`, else None (one short query under ST.lock)."""
+    with ST.lock:
+        row = ST.db.refuel_online_get(cell)
+    if row is None or not refuel.cache_fresh(row[0], row[1], radius, now):
+        return None
+    STATE["online"] = {"cell": cell, "ts": row[0], "radius": row[1], "cached": True}
+    return refuel.online_points([(row[0], row[2])], now)
+
+
+def _ask(pos: Any, radius: float, cell: str, now: float) -> List[dict]:
+    """The lookup itself, through the gateway (service refuel.SERVICE). On
+    HTTP 200 with readable JSON the answer is kept for its cell; a failed
+    one is not."""
+    from . import planning                  # late: planning's imports lead back to this module
+    resp = ST.net.request(refuel.SERVICE, "POST", refuel.SPANSH_STATIONS, "stations/search",
+                          json=refuel.online_body(pos, radius), timeout=20)
+    planning._flush_net_log()
+    if resp is None or getattr(resp, "status_code", 0) != 200:
+        logger.info("fuel | online refuel lookup: no answer (%s)", getattr(resp, "status_code", "not sent"))
+        return []
+    try:
+        data = resp.json()
+    except ValueError:
+        logger.info("fuel | online refuel lookup: the answer is unreadable")
+        return []
+    points = refuel.parse_online(data, now)
+    with ST.lock:
+        ST.db.keep_refuel_online(cell, now, pos, radius, points)
+    STATE["online"] = {"cell": cell, "ts": now, "radius": radius, "cached": False}
+    logger.info("fuel | online refuel lookup: %d stations within %.0f ly (Spansh)", len(points), radius)
+    return [dict(p, checked=now) for p in points]
+
+
+def _maybe_ask(pos: Any, radius: float, key: str) -> List[dict]:
+    """NS4, worker: the online refuel points around `pos` - only for a ship
+    without a fuel scoop, with the setting on and not offline. A fresh
+    stored answer for the cell is used without asking; otherwise Spansh is
+    asked once per `key` ("low": the warning phase; "route:<key>": NS5).
+    The caller has made sure nothing local is in reach. [] when nothing
+    may or could be asked."""
+    if getattr(ST.fuel, "scoop", None) is not False or not cfg_bool(CFG["refuel_online"], True) \
+            or ST.net.offline or ST.db is None:
+        return []
+    now = _now()
+    cell = refuel.cell(pos)
+    hit = _cached(cell, radius, now)
+    if hit is not None:
+        return hit
+    if not GATE.due(key):
+        return []
+    GATE.mark(key)                          # a failed lookup still counts for its phase
+    return _ask(pos, radius, cell, now)
 
 
 def best() -> Optional[dict]:
@@ -125,6 +209,16 @@ def best() -> Optional[dict]:
     still where it was made; else None."""
     near = STATE["near"]
     return near[0] if near and STATE["pos"] == ST.cur_pos else None
+
+
+def no_fit_text(now: float, here: bool = True) -> Optional[str]:
+    """When the last check's online answer held no fitting station: "no
+    fitting station in the online answer (Spansh, <h> h ago)" - for the
+    panel (only while the ship is still where it was made) and the log."""
+    o = STATE["online"]
+    if not o or o.get("fit") is not False or (here and STATE["pos"] != ST.cur_pos):
+        return None
+    return "no fitting station in the online answer (Spansh, %d h ago)" % max(0, int((now - o["ts"]) // 3600))
 
 
 def fact() -> Any:

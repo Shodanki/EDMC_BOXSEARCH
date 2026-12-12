@@ -34,6 +34,7 @@ from . import miningwin
 from . import overlayscene
 from . import probewin
 from . import refuel
+from . import refuelguard
 from . import routewin
 from . import skin
 from . import spherepause
@@ -331,7 +332,8 @@ def _refresh_queue() -> None:
 def _fuel_text() -> str:
     """The fuel warning ("" when fine), with where to scoop (SG2) - or,
     without a fuel scoop (NS3), the refuel point: station, system, distance,
-    pad and the age of an online answer."""
+    pad and the age of an online answer; NS4: or that the online answer
+    held no station the ship fits."""
     warn = ST.fuel.warning() or ""
     here = fuelguard.WATCH.pos == ST.cur_pos
     if not warn or not here:
@@ -339,7 +341,10 @@ def _fuel_text() -> str:
     head = warn.split(",")[0]
     if getattr(ST.fuel, "scoop", None) is False:
         p = fuelguard.WATCH.refuel
-        return "%s, no fuel scoop | refuel: %s" % (head, refuel.point_text(p, time.time())) if p else warn
+        if p:
+            return "%s, no fuel scoop | refuel: %s" % (head, refuel.point_text(p, time.time()))
+        no_fit = refuelguard.no_fit_text(time.time())
+        return "%s, no fuel scoop | %s" % (head, no_fit) if no_fit else warn
     near = fuelguard.WATCH.near
     return "%s | %s" % (head, fuelsafe.scoop_text(near)) if near else warn
 

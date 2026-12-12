@@ -60,6 +60,7 @@ CFG = {
     "src_spansh": "%s_src_spansh" % PLUGIN_NAME,
     "src_edsm": "%s_src_edsm" % PLUGIN_NAME,
     "offline": "%s_offline" % PLUGIN_NAME,
+    "refuel_online": "%s_refuel_online" % PLUGIN_NAME,       # NS4 (5.4): the one automatic Spansh lookup
     "edd_path": "%s_edd_path" % PLUGIN_NAME,
     # E-01 (5.2.0): the journal folder is the plugin's own setting - EDMC's keys are not read
     "journal_dir": "%s_journal_dir" % PLUGIN_NAME,
