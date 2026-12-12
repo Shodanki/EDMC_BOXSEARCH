@@ -176,15 +176,23 @@ def request() -> None:
 
 
 def _worker() -> None:
-    """The fuel worker: checks until no request came in during the last one."""
+    """The fuel worker: checks until no request came in during the last one.
+    A BaseException (SystemExit, KeyboardInterrupt - _guarded catches only
+    Exception) frees the worker slot before it goes on (final review D1), so
+    the next request() starts a new worker."""
     global _busy, _again
-    while True:
-        _guarded()
+    try:
+        while True:
+            _guarded()
+            with _REQ_LOCK:
+                if not _again:
+                    _busy = False
+                    return
+                _again = False
+    except BaseException:
         with _REQ_LOCK:
-            if not _again:
-                _busy = False
-                return
-            _again = False
+            _busy = _again = False
+        raise
 
 
 def _guarded() -> None:

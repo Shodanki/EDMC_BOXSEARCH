@@ -297,6 +297,14 @@ try:
     g.phase("ship", 7)
     g.phase("ship", 5)
     check(g.take("low") is True, "a new phase: once more")
+    print("final review D2: a route's key expires after refuel.CACHE_S, the phase's never does")
+    g = refuel.AskGate()
+    check(g.take("route:x", 1000.0) is True and g.take("route:x", 1000.0 + refuel.CACHE_S - 1) is False,
+          "the same route within 24 h: not again")
+    check(g.take("route:x", 1000.0 + refuel.CACHE_S) is True and g.take("route:x", 1000.0 + refuel.CACHE_S) is False,
+          "24 h later: once more")
+    g.phase("ship", 5)
+    check(g.take("low", 0.0) is True and g.take("low", 10 * refuel.CACHE_S) is False, "low: only a new phase opens it")
     g, got = refuel.AskGate(), []
     gate = __import__("threading").Barrier(8)
 
@@ -311,7 +319,7 @@ try:
     check(got.count(True) == 1, "8 threads at once: one take (%s)" % got)
     with open(os.path.join(os.path.dirname(HERE_DIR), "refuelguard.py"), encoding="utf-8") as fh:
         rg = fh.read()
-    check("GATE.take(key)" in rg and "GATE.due(" not in rg, "_maybe_ask uses take")
+    check("GATE.take(key, now)" in rg and "GATE.due(" not in rg, "_maybe_ask uses take (with the check's time)")
 
     print("NS4: fuel checks coalesce behind a slow one (review M3)")
     import threading as _th
@@ -336,6 +344,20 @@ try:
         fuelguard.refresh = orig_refresh
     check(len(calls) == 2, "six requests during a slow check: two checks (%d)" % len(calls))
     check(len(workers) == 1, "one fuel worker thread (%d)" % len(workers))
+
+    print("final review D1: a BaseException in the fuel worker never leaves it marked busy")
+
+    def stop():
+        raise SystemExit("stop")
+    fuelguard.refresh, fuelguard._busy, fuelguard._again = stop, True, False
+    try:
+        fuelguard._worker()
+    except SystemExit:
+        pass
+    finally:
+        fuelguard.refresh = orig_refresh
+    check(fuelguard._busy is False, "after SystemExit: not busy - the next request starts a worker")
+    fuelguard._busy = False
 
     print("NS4: its own cap, Spansh's pace")
     check(netgate.DAILY_CAP["spansh_fuel"] == 50 and netgate.MIN_INTERVAL["spansh_fuel"] == 1.0,

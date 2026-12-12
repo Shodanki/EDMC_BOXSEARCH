@@ -518,11 +518,13 @@ class AskGate:
     """At most one online lookup per warning phase ("low") and per plotted
     route ("route:<key>"). A phase opens at jumps_left <= WARN_JUMPS and
     ends when jumps_left rises above it, is None (after a refuel) or the
-    ship changes. A failed lookup still counts for its phase."""
+    ship changes. A route's key counts for CACHE_S (final review D2: the
+    same route plotted again a day later may ask again). A failed lookup
+    still counts."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._done: set = set()
+        self._done: Dict[str, float] = {}     # key -> when it was taken
         self._ship: Any = None
 
     def phase(self, ship_key: Any, jumps_left: Optional[int]) -> None:
@@ -530,16 +532,20 @@ class AskGate:
         low = jumps_left is not None and jumps_left <= WARN_JUMPS
         with self._lock:
             if ship_key != self._ship or not low:
-                self._done.discard("low")
+                self._done.pop("low", None)
             self._ship = ship_key
 
-    def take(self, key: str) -> bool:
-        """True for exactly one caller per `key` (in its phase): checks and
-        marks it asked at once, under the lock, whatever the answer."""
+    def take(self, key: str, now: Optional[float] = None) -> bool:
+        """True for exactly one caller per `key` (in its phase; a route's
+        key again after CACHE_S): checks and marks it asked at once, under
+        the lock, whatever the answer. `now`: epoch seconds (default the
+        clock)."""
+        t = time.time() if now is None else float(now)
         with self._lock:
-            if key in self._done:
+            when = self._done.get(key)
+            if when is not None and not (key.startswith("route:") and t - when >= CACHE_S):
                 return False
-            self._done.add(key)
+            self._done[key] = t
             return True
 
 

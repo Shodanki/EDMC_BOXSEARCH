@@ -244,7 +244,7 @@ def _maybe_ask(pos: Any, radius: float, key: str) -> Online:
     hit = _cached(cell, radius, now)
     if hit is not None:
         return hit
-    if not ST.net.offline and GATE.take(key):      # a failed lookup still counts for its phase
+    if not ST.net.offline and GATE.take(key, now):     # a failed lookup still counts for its phase
         got = _ask(pos, radius, cell, now)
         if got[1] is not None:
             return got

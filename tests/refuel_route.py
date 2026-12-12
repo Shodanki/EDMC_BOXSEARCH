@@ -412,9 +412,17 @@ try:
     db.cx.execute("DELETE FROM refuel_online")
     refuelguard.refresh_route()
     check(len(sess.sent) == 1, "the same route without the cache: still one request (%d)" % len(sess.sent))
+    db.cx.execute("DELETE FROM refuel_online")
+    refuelguard._now = lambda: fx.NOW + refuel.CACHE_S
+    try:
+        refuelguard.refresh_route()
+    finally:
+        refuelguard._now = lambda: fx.NOW
+    check(len(sess.sent) == 2, "final review D2: the same route 24 h later: asked again (%d)" % len(sess.sent))
+    db.cx.execute("DELETE FROM refuel_online")         # that answer is "from the future" for the clock below
     ST.navroute = navroute(fx.ROUTE[:5])
     refuelguard.refresh_route()
-    check(len(sess.sent) == 2, "another route: one more request (%d)" % len(sess.sent))
+    check(len(sess.sent) == 3, "another route: one more request (%d)" % len(sess.sent))
     db, gw, sess = fresh(online=True)
     ST.fuel = fx.panther_fs(75.0)
     gw.offline = True
