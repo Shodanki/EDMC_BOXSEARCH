@@ -502,6 +502,44 @@ class TestRefuelRoute(unittest.TestCase):
         d = self._display(self.db, _live(10.0), refuel=None)       # a plugin older than 5.4
         self.assertIn("No fuel scoop: refuel at a station or carrier", self._fuel_items(d))
 
+    def test_collect_route_step(self):
+        """Review I2: emergency.collect computes the route plan and answers fuel.6n."""
+        class Archive:
+            def events(self):
+                return []
+
+            def current_loadout(self):
+                return None
+
+            def commander(self):
+                return ("F1", "Cmdr Fixture")
+
+        def fuel_steps(live):
+            out = em.collect(self.db, Archive(), live, {"ship": {"hull": 1.0}}, None)
+            return {s["id"]: s for s in next(x for x in out["lists"] if x["key"] == "fuel")["steps"]}
+        by = fuel_steps(_route_live())
+        self.assertEqual(by["fuel.6n"]["answer"],
+                         {"state": "ok", "text": "Refuel before jump 2: Fixture Rock, Fixture A, +18 ly detour, L pad"})
+        self.assertNotIn("fuel.6n", fuel_steps(_route_live(loadout=SCOOP)))
+
+    def test_briefing_marks_refuel_stop(self):
+        """Review I2: build_briefing passes db, evs and fav on; the navpoint beside the stop is marked."""
+        b = model.build_briefing(self.db, _route_live(), evs=[], fav=None)
+        self.assertIn("refuel", b["fuel_route"])
+        marked = [p["n"] for p in b["navroute"] if p.get("refuel_stop")]
+        self.assertEqual(marked, [1])
+
+    def test_briefing_inputs_only_without_scoop(self):
+        """Review I2: /api/briefing reads the archive and the favourites for a ship without a scoop only."""
+        from types import SimpleNamespace
+        from fis.server import Handler
+        evs, fav = [{"event": "Docked"}], {"commanders": {}}
+        app = SimpleNamespace(model=model, archive=SimpleNamespace(events=lambda: evs),
+                              fuel_favourites=lambda: fav)
+        h = SimpleNamespace(app=app)
+        self.assertEqual(Handler._no_scoop_inputs(h, _route_live()), (evs, fav))
+        self.assertEqual(Handler._no_scoop_inputs(h, _route_live(loadout=SCOOP)), (None, None))
+
     def test_readme_54_refuel(self):
         with open(os.path.join(fx.PLUGIN_DIR, "README.md"), encoding="utf-8") as fh:
             text = fh.read()
