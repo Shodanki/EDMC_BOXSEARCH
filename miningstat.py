@@ -50,7 +50,10 @@ MIN_LIMPETS = 5            # kept back: one more rock (15.11.2026: 1.2 prospecto
 #                            collectors per rock mined)
 SPARE_WHEN = 0.25          # spare limpets are named once the free space is down to this share
 EVENTS = ("MiningRefined", "ProspectedAsteroid", "LaunchDrone", "AsteroidCracked", "Loadout", "Docked")
-MINING_TOOLS = ("hpt_mininglaser", "hpt_mining_", "hpt_mrascanner", "int_refinery")
+# what makes a mining ship: a tool that takes ore out of a rock, or a refinery.
+# Not the Pulse Wave Analyser alone - explorers fit it too (live flight 12.12.2026:
+# an Anaconda explorer with one and a cargo rack got the HOLD line)
+MINING_TOOLS = ("hpt_mininglaser", "hpt_mining_", "int_refinery")
 PLACE = ("SupercruiseExit", "SupercruiseEntry", "FSDJump", "Location")
 COLOURS = {"head": "#3EF2E0", "data": "#7CFF6B", "warn": "#FFB23E", "new": "#B57CFF", "dim": "#8FA3A6"}
 

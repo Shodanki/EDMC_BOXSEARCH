@@ -52,6 +52,16 @@ def _selftest() -> int:
                    "Modules": [{"Item": "int_dronecontrol_collection_size1_class5"}]})
     explorer.feed({"timestamp": t0 % 1, "event": "LaunchDrone", "Type": "Collection"})
     explorer_idle = not explorer.active(now)
+    # 12.12.2026: an explorer with a Pulse Wave Analyser and a cargo rack is no mining ship -
+    # no HOLD line in flight; a Pulse Wave Analyser next to a mining laser still is one
+    pwa = MiningTracker()
+    pwa.feed({"event": "Loadout", "CargoCapacity": 128,
+              "Modules": [{"Item": "hpt_mrascanner_size0_class5"}, {"Item": "int_cargorack_size7_class1"}]})
+    pwa.flying = True
+    pwa_no_miner = pwa.miner is False and pwa.flight_lines() == []
+    pwa.feed({"event": "Loadout", "CargoCapacity": 128,
+              "Modules": [{"Item": "hpt_mrascanner_size0_class5"}, {"Item": "hpt_mininglaser_fixed_small"}]})
+    pwa_miner = pwa.miner is True and len(pwa.flight_lines()) == 1
     # a collector limpet even from a mining ship starts nothing - only a prospector does
     collector = MiningTracker()
     collector.feed({"event": "Loadout", "CargoCapacity": 322, "Modules": [{"Item": "hpt_mininglaser_fixed_small"}]})
@@ -138,6 +148,8 @@ def _selftest() -> int:
         (jump_ends, "a jump ends the session"),
         (explorer_idle, "no session out of a ship without mining tools"),
         (collector_idle, "a collector limpet alone starts no session"),
+        (pwa_no_miner, "a Pulse Wave Analyser alone makes no mining ship (no HOLD line)"),
+        (pwa_miner, "with a mining laser it is one"),
         (ring_lines[3][0].startswith("HOTSPOT  Tritium Hotspot targeted"), "hotspot line: " + ring_lines[3][0]),
         (lost[3][0].startswith("HOTSPOT  not targeted"), "hotspot lost: " + lost[3][0]),
         (len(lost) == 5, "still five lines"),
