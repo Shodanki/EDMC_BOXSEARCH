@@ -87,9 +87,10 @@ def _ship_pads() -> Dict[str, str]:
             ("S", "sidewinder eagle hauler adder viper viper_mkiv cobramkiii cobramkiv cobramkv diamondback "
                   "diamondbackxl empire_eagle empire_courier vulture dolphin smallcombat01_nx kestrel_mkii"),
             ("M", "asp asp_scout independant_trader federation_dropship federation_dropship_mkii "
-                  "federation_gunship empire_trader ferdelance mamba python python_nx krait_mkii krait_light "
-                  "type6 type7 type8 typex typex_2 typex_3 mandalay corsair"),
-            ("L", "anaconda cutter federation_corvette type9 type9_military belugaliner orca panthermkii")):
+                  "federation_gunship ferdelance mamba python python_nx krait_mkii krait_light "
+                  "type6 type8 typex typex_2 typex_3 mandalay corsair"),
+            ("L", "anaconda cutter federation_corvette type9 type9_military belugaliner orca panthermkii "
+                  "empire_trader type7")):
         for name in names.split():
             table[name] = pad
     return table

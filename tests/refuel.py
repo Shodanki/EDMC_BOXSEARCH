@@ -31,7 +31,8 @@ def check(ok, what):
 NOW, HERE = fx.NOW, fx.HERE
 
 print("pad_for")
-for ship in ("panthermkii", "type9", "type9_military", "anaconda", "cutter", "federation_corvette", "belugaliner"):
+for ship in ("panthermkii", "type9", "type9_military", "anaconda", "cutter", "federation_corvette", "belugaliner",
+             "empire_trader", "type7"):     # final review C1: Imperial Clipper and Type-7 need an L pad
     check(refuel.pad_for(ship) == "L", "%s: L" % ship)
 check(refuel.pad_for("python") == "M" and refuel.pad_for("krait_mkii") == "M", "python, krait_mkii: M")
 check(refuel.pad_for("sidewinder") == "S", "sidewinder: S")
