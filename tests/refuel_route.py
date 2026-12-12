@@ -453,6 +453,15 @@ try:
               % (events[-1]["StationName"] if events else "none", mine[:1], theirs[:1], want))
         check(len(sess.sent) == 0, "offline: nothing asked")
 
+    print("NS6 review M3: no route plan while the current system is not on the plotted route")
+    db, gw, sess = fresh(fx.docked_events())
+    ST.fuel = fx.panther_fs(75.0)
+    ST.cur_system = "Fixture Elsewhere"
+    refuelguard.refresh_route()
+    check(refuelguard.STATE["plan"] is None, "off the route: no plan")
+    ST.cur_system = "Fixture Here"
+    refuelguard.refresh_route()
+    check(refuelguard.STATE["plan"] is not None, "back on it: a plan")
 finally:
     try:
         ST.db.cx.close()

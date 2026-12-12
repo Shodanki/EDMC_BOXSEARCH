@@ -293,11 +293,14 @@ def current_plan() -> Optional[dict]:
 def _route_rest(route: List[tuple]) -> List[tuple]:
     """The hops of the plotted route `route` (ST.navroute) still ahead as
     (name, pos), counted from the current system as cockpit._scoop_plan
-    does; [] when a hop has no position."""
-    start = 0
+    does; [] when a hop has no position or the current system is not on
+    the route (review M3: no plan from a stale route)."""
+    start = None
     for i, h in enumerate(route):
         if h[0] == ST.cur_system:
             start = i + 1
+    if start is None:
+        return []
     rest = [(h[0], h[2]) for h in route[start:]]
     return rest if all(p is not None for _n, p in rest) else []
 

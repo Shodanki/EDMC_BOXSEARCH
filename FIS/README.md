@@ -495,7 +495,8 @@ the age in seconds of a Spansh answer, or of a carrier sighting.
   - `last_safe` `{"n", "pos", "idx"}`;
   - `stops` `[{"n", "idx", "point", "detour_ly"}]` (at most 3), a refuel
     point within 20 ly of the route before the critical jump; the jump
-    `n + 1` leaves its route point;
+    `n + 1` leaves its route point, and a stop's `point.dist` is measured
+    from that stop's route point (for `back` and `alt` from here);
   - `back`, a refuel point within reach behind you when there is no stop;
   - `one_way`, `alt` (the nearest refuel point known) and `rats` (one-way
     with no point known).
@@ -513,7 +514,8 @@ the age in seconds of a Spansh answer, or of a carrier sighting.
   - the FUEL LOW list ends with `fuel.6n` (check `route`). It answers from
     `fuel_route.refuel` with `ok` (enough fuel, a refuel stop, a station
     behind you), `bad` (one-way, with the best alternative or the Fuel Rats)
-    or `open` (no route plotted).
+    or `open` without a plan, saying why: no route plotted, not on it, fewer
+    than 2 jumps ahead, no fuel curve yet, or a plugin older than 5.4.
 
   `stranded` is true only with no jump left and no such station or carrier
   in reach.

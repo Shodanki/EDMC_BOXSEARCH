@@ -304,12 +304,32 @@ def _route_one_way(route: Dict[str, Any]) -> Dict[str, Any]:
     return {"state": "bad", "text": text}
 
 
-def _route_check(route: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def _route_none(live: Dict[str, Any]) -> Dict[str, Any]:
+    """Review M4: why there is no route plan - an older plugin, no route,
+    not on it, fewer than 2 jumps ahead, else no fuel curve yet."""
+    from .model import plugin
+    if getattr(plugin(), "refuel", None) is None:
+        why = "no route plan (plugin older than 5.4)"
+    else:
+        names = [h.get("name") for h in (live or {}).get("navroute") or []]
+        cur = ((live or {}).get("system") or {}).get("name")
+        if not names:
+            why = "no route plotted"
+        elif cur not in names:
+            why = "not on the plotted route"
+        elif names[::-1].index(cur) < 2:              # hops after the last mention of here
+            why = "no route of 2 or more jumps ahead"
+        else:
+            why = "no fuel curve yet"
+    return {"state": "open", "text": why}
+
+
+def _route_check(route: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """NS6: the plotted route of a ship without a fuel scoop (model.fuel_route's
     "refuel", the plugin's refuel.route_plan): enough, a refuel stop before
-    jump k, a station behind us, or one-way; "no route plotted" without one."""
+    jump k, a station behind us, or one-way; without one, why (_route_none)."""
     if not isinstance(route, dict):
-        return {"state": "open", "text": "no route plotted"}
+        return _route_none(live or {})
     if route.get("ok"):
         return {"state": "ok", "text": "Fuel enough – arrive with %.0f t (%d jumps left)"
                 % (float(route.get("arrive_t") or 0.0), int(route.get("jumps_left_end") or 0))}
@@ -380,7 +400,7 @@ def build(ship: Dict[str, Any], live: Dict[str, Any], fs: Dict[str, Any], lo: Di
                    limpets=limpets(lo, ((ship.get("logistics") or {}).get("limpets"))))
     if fs.get("scoop") is False:
         answers["refuel"] = _refuel_check(fs)
-        answers["route"] = _route_check(route)
+        answers["route"] = _route_check(route, live)
     lists = []
     for key in LISTS:
         steps = []

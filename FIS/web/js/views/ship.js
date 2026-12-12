@@ -247,7 +247,9 @@ const QRH_PAT = [
 const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
   N_("no fuel scoop fitted - refuel at a station or carrier"),
   N_("no recipe for this made yet"), N_("nothing known nearby - ask online"),
-  N_("No refuel stop known – the Fuel Rats help for free"), N_("no route plotted")];
+  N_("No refuel stop known – the Fuel Rats help for free"), N_("no route plotted"),
+  N_("no route of 2 or more jumps ahead"), N_("not on the plotted route"), N_("no fuel curve yet"),
+  N_("no route plan (plugin older than 5.4)")];
 
 function qrhAnswer(text) {
   return String(text || "").split(" · ").map((part) => {

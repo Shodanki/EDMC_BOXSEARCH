@@ -540,6 +540,56 @@ class TestRefuelRoute(unittest.TestCase):
         self.assertEqual(Handler._no_scoop_inputs(h, _route_live()), (evs, fav))
         self.assertEqual(Handler._no_scoop_inputs(h, _route_live(loadout=SCOOP)), (None, None))
 
+    def test_no_plan_off_the_route(self):
+        """Review M3: while the current system is not on the plotted route, no refuel plan."""
+        live = _route_live()
+        live["system"] = dict(live["system"], name="Fixture Elsewhere", pos=[0.0, 100.0, 0.0])
+        fr = model.fuel_route(live, self.db, [])
+        self.assertNotIn("refuel", fr or {})
+
+    def test_qrh_route_why_none(self):
+        """Review M4: without a plan the answer says why."""
+        def answer(live):
+            fs = {"jumps_left": 5, "level": "low", "reach_ly": 220.0, "near": None, "scoop": False,
+                  "refuel": {"pad": "L", "near": [], "online_checked": None}}
+            out = em.build({"ship": {"hull": 1.0}}, live, fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+            fuel = next(x for x in out["lists"] if x["key"] == "fuel")
+            return {s["id"]: s for s in fuel["steps"]}["fuel.6n"]["answer"]
+        self.assertEqual(answer(_live()), {"state": "open", "text": "no route plotted"})
+        one = _route_live()
+        one["navroute"] = one["navroute"][:2]
+        self.assertEqual(answer(one), {"state": "open", "text": "no route of 2 or more jumps ahead"})
+        off = _route_live()
+        off["system"] = dict(off["system"], name="Fixture Elsewhere")
+        self.assertEqual(answer(off), {"state": "open", "text": "not on the plotted route"})
+        self.assertEqual(answer(_route_live()), {"state": "open", "text": "no fuel curve yet"})
+        with mock.patch.object(model.plugin(), "refuel", None):
+            self.assertEqual(answer(_route_live()), {"state": "open", "text": "no route plan (plugin older than 5.4)"})
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "i18n.js"), encoding="utf-8") as fh:
+            de = fh.read()
+        with open(os.path.join(web, "views", "ship.js"), encoding="utf-8") as fh:
+            ship = fh.read()
+        for key in ("no route of 2 or more jumps ahead", "not on the plotted route", "no fuel curve yet",
+                    "no route plan (plugin older than 5.4)"):
+            self.assertIn('"%s":' % key, de, key)
+            self.assertIn('N_("%s")' % key, ship, key)
+
+    def test_route_de_uses_ly(self):
+        """Review M5: the German QRH route answers say "ly", as step 3n does."""
+        from tests.test_i18n import german
+        de = german()
+        for key in ("Refuel before jump {k}: {station}, {system}, +{d} ly detour, {p} pad",
+                    "Refuel first: {station}, {system}, {d} ly back", "Best alternative: {station}, {system}, {d} ly"):
+            self.assertIn(" ly", de[key], key)
+            self.assertNotIn("Lj", de[key], key)
+
+    def test_readme_route_point_dist(self):
+        """Review M6: FIS/README says where a stop's dist is measured from."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+                  encoding="utf-8") as fh:
+            self.assertIn("`point.dist` is measured from that stop's route point", " ".join(fh.read().split()))
+
     def test_readme_54_refuel(self):
         with open(os.path.join(fx.PLUGIN_DIR, "README.md"), encoding="utf-8") as fh:
             text = fh.read()

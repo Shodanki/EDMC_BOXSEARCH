@@ -2034,7 +2034,9 @@ def fuel_route(live: Dict[str, Any], db: Any = None, evs: Optional[List[Dict[str
     if plan is None:
         return None
     here = (live.get("system") or {}).get("pos") or (route[start - 1].get("pos") if start else None)
-    rp = _refuel_route(db, fs, here, [(h.get("name"), h.get("pos")) for h in rest], start, evs, fav)
+    # review M3: no refuel plan from a route the current system is not on (as the plugin)
+    rp = _refuel_route(db, fs, here, [(h.get("name"), h.get("pos")) for h in rest], start, evs, fav) \
+        if start else None
     if rp is not None:
         plan["refuel"] = rp
     for m in plan["latest"]:
