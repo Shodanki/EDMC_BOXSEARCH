@@ -125,6 +125,31 @@ def at(level, pos=fx.HERE):
     return ST.fuel.jumps_left
 
 
+def docs_both_triggers(root, readme, sec1, flat):
+    """Final review I4/M10: the docs name both triggers and say what the switch hides."""
+    print("final review I4/M10: the docs name both triggers and say what the switch hides")
+    with open(os.path.join(root, "prefs.py"), encoding="utf-8") as fh:
+        prefs = " ".join(fh.read().split()).replace('" "', "")      # joined string literals
+    with open(os.path.join(root, "FIS", "README.md"), encoding="utf-8") as fh:
+        fisreadme = " ".join(fh.read().split())
+    flat1 = " ".join(sec1.split())
+    for where, text in (("CONTRIBUTING section 1", flat1), ("README", flat)):
+        check("once per low-fuel phase" in text and "once per plotted route" in text and "whatever the fuel" in text,
+              "%s: the low-fuel and the plotted-route trigger" % where)
+    check("runs low or its plotted route is one-way" in prefs, "prefs: the setting's label names both triggers")
+    check("off, no online answer is shown" not in flat1 and "the FIS cannot see the switch" in flat1,
+          "CONTRIBUTING: the switch hides answers in the plugin; the FIS shows stored ones up to 24 h")
+    check("the time of the last `Docked` for a journal station" in fisreadme, "FIS/README: age_s of a journal station")
+    check("the nearest of the points loaded for the plan" in fisreadme, "FIS/README: alt is the nearest loaded point")
+    table = dict(re.findall(r"^\| `(\w+\.py)` \| (\d+) \|", readme, re.M))
+    for mod in ("refuel.py", "refuelguard.py", "fuelguard.py", "fuelsafe.py", "netgate.py", "sysdb.py", "prefs.py",
+                "cockpit.py", "cockpitinfo.py", "panel.py", "state.py", "taskstrip.py", "planning.py", "deepspace.py",
+                "systasks.py"):                       # every plugin module the NS work touched (5.4)
+        with open(os.path.join(root, mod), encoding="utf-8") as fh:
+            n = len(fh.read().splitlines())
+        check(table.get(mod) == str(n), "README module table: %s %s lines (file %d)" % (mod, table.get(mod), n))
+
+
 try:
     print("NS4: the request body is the working H2 body minus the type filter")
     body = refuel.online_body(fx.HERE, 250.0)
@@ -435,6 +460,8 @@ try:
     flat = " ".join(readme.split())
     check("shown with its age in the panel, the log and the FIS" in flat, "README: where the age is shown")
     check("a stored answer is still shown" in flat, "README: offline still shows a stored answer")
+
+    docs_both_triggers(root, readme, sec1, flat)
 finally:
     try:
         ST.db.cx.close()

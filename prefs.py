@@ -133,7 +133,8 @@ def _tab_data(r: _Rows) -> None:
     r.check("edsm", "src_edsm", True, "EDSM")
     r.check("offline", "offline", False, "offline - no online requests at all (EDSM, Spansh, update check)")
     r.check("refuel_online", "refuel_online", True,
-            "fuel stops online: one Spansh lookup when a ship without a fuel scoop runs low (own cap 50 a day)")
+            "fuel stops online: one Spansh lookup when a ship without a fuel scoop runs low or its plotted route "
+            "is one-way (own cap 50 a day)")
     _p["eddpath"] = tk.StringVar(value=cfg_str(CFG["edd_path"]))
     row = nb.Frame(r.f)
     nb.EntryMenu(row, textvariable=_p["eddpath"], width=30).grid(row=0, column=0, sticky=tk.W)

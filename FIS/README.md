@@ -483,7 +483,9 @@ are the plugin's (`refuel.py`); the FIS reads your journals, the plugin's
 database and the known carriers, and never asks online. A refuel point is
 `{"name", "system", "dist", "pad", "kind", "source", "age_s"}`. `kind` is
 `station` or `carrier`, and `source` is `journal` or `Spansh`. `age_s` is
-the age in seconds of a Spansh answer, or of a carrier sighting.
+the age in seconds: of the Spansh answer for a Spansh station, else of the
+point's own time - the time of the last `Docked` for a journal station or
+carrier, the sighting for a Spansh carrier; `null` when unknown.
 
 - `/api/briefing` - `fuel_route.refuel` is the plan of the plotted route.
   It is only there without a fuel scoop, with a route of two jumps or more,
@@ -498,8 +500,10 @@ the age in seconds of a Spansh answer, or of a carrier sighting.
     `n + 1` leaves its route point, and a stop's `point.dist` is measured
     from that stop's route point (for `back` and `alt` from here);
   - `back`, a refuel point within reach behind you when there is no stop;
-  - `one_way`, `alt` (the nearest refuel point known) and `rats` (one-way
-    with no point known).
+  - `one_way`, `alt` (the nearest of the points loaded for the plan - the
+    docked-at ones in the box along the route and within reach, the
+    journals', the known carriers and the stored online answers - at any
+    range) and `rats` (one-way with no point known).
 
   `n` counts route points from here (0); `idx` is the route index the
   `navroute` entries carry as `n`. A navpoint beside a stop has

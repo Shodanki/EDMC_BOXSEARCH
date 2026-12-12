@@ -244,7 +244,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 873 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 397 | The plugin's page in EDMC's settings | the plugin layer |
+| `prefs.py` | 398 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 3868 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
@@ -256,9 +256,9 @@ on first run and is **your data** - never overwrite it on an update.
 | `deepspace.py` | 990 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
 | `fuelsafe.py` | 307 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
-| `fuelguard.py` | 324 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |
-| `refuel.py` | 645 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache, the plotted route: enough fuel, a refuel stop or one-way (5.4.0) | `fuelsafe` |
-| `refuelguard.py` | 412 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`); the plan of the plotted route; in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
+| `fuelguard.py` | 339 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |
+| `refuel.py` | 674 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache, the plotted route: enough fuel, a refuel stop or one-way (5.4.0) | `fuelsafe` |
+| `refuelguard.py` | 421 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`); the plan of the plotted route; in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
@@ -855,24 +855,29 @@ absent. A name EDSM knows without a position is certain to exist: it
 becomes a flight target at the centre of its boxel (the galaxy map finds it
 by name).
 
-*Fuel stops (5.4).* This is the first request the fuel state starts on
-its own - not a survey shell, not a click, not the daily update check. It
-happens when a ship without a fuel scoop runs low (5 full-range jumps or
-fewer) and no station or carrier it can land at is known in reach from
-your own journal or the FIS's known carriers. It is ONE Spansh
-`stations/search` for the 50 stations nearest to you within the fuel's
-reach (at most 500 ly). The request has a service of its own in the
-gateway, `spansh_fuel`, with its own cap of 50 a UTC day, so it never uses
-up the survey's Spansh requests; it keeps Spansh's 1 s pause, and while
-Spansh asks the plugin to wait, it waits too. It asks at most once per
-low-fuel phase: the phase ends when you refuel or change ship, and a failed
-request counts too. The answer is kept for 24 h per 50 ly cell and still
-counts after a jump into the next cell; a refuel stop it gives is always
-shown with its age in the panel, the log and the FIS. *fuel stops online*
-in the plugin's settings (on by default) switches it off, and then the
-plugin shows no online answer at all. The FIS cannot see that switch: it
-still shows a stored answer for up to 24 h after it was asked, marked with
-its age. *offline* sends nothing; a stored answer is still shown.
+*Fuel stops (5.4).* This is the first request the fuel state starts on its
+own - not a survey shell, not a click, not the daily update check. It
+happens only for a ship without a fuel scoop, in two cases. **Low fuel:**
+the ship runs low (5 full-range jumps or fewer) and no station or carrier
+it can land at is known in reach from your own journal or the FIS's known
+carriers - at most once per low-fuel phase. **A plotted route:** a route
+of two jumps or more is one-way with everything known (no refuel stop
+beside it, no station behind you) - whatever the fuel, at most once per
+plotted route; the same route plotted again asks again only after 24 h. It
+is ONE Spansh `stations/search` for the 50 stations nearest to you within
+the fuel's reach (at most 500 ly) - for a route, those within two
+full-range jumps of its last safe point. The request has a service of its
+own in the gateway, `spansh_fuel`, with its own cap of 50 a UTC day, so it
+never uses up the survey's Spansh requests; it keeps Spansh's 1 s pause,
+and while Spansh asks the plugin to wait, it waits too. A low-fuel phase
+ends when you refuel or change ship; a failed request counts too. The
+answer is kept for 24 h per 50 ly cell and still counts after a jump into
+the next cell; a refuel stop it gives is always shown with its age in the
+panel, the log and the FIS. *fuel stops online* in the plugin's settings
+(on by default) switches it off, and then the plugin shows no online
+answer at all. The FIS cannot see that switch: it still shows a stored
+answer for up to 24 h after it was asked, marked with its age. *offline*
+sends nothing; a stored answer is still shown.
 
 *Limits.* At most 50 requests per service and UTC day (a 50 ly survey needs
 about five), at most 20 Spansh pages (10 000 systems) per shell. The
@@ -1346,13 +1351,14 @@ fuel low - 4 full-range jumps left, find a KGBFOAM star
 ```
 
 A ship without a fuel scoop (5.4) is sent to a station or carrier with a
-pad it fits, never to a star. The stations and carriers you docked at, your
-own carrier and the FIS's known carriers come first; with WAYFINDER on,
-*in reach* means the NAV panel's 20 ly, in the plugin and the FIS alike.
-Only when none of them is in reach at 5 jumps or fewer does the plugin ask
-Spansh once, over its
-own capped service `spansh_fuel` (see *Fuel stops* in section 7). An answer
-with no station the ship fits says so: *no fitting station in the online
+pad it fits, never to a star. The stations and carriers you docked at,
+your own carrier and the FIS's known carriers come first; with WAYFINDER
+on, *in reach* means the NAV panel's 20 ly, in the plugin and the FIS
+alike. Only when none of them is in reach at 5 jumps or fewer does the
+plugin ask Spansh once - and once per plotted route that is one-way with
+what is known, at any fuel level - over its own capped service
+`spansh_fuel` (see *Fuel stops* in section 7). An answer with no station
+the ship fits says so: *no fitting station in the online
 answer (Spansh, n h ago)*.
 
 ### Tritium
@@ -3281,7 +3287,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * **Fuel without a fuel scoop:** a ship without a fuel scoop is sent to a station or carrier with a landing pad it fits, never to a star.
   * **The pad:** each ship type needs its pad size; a ship the plugin does not know counts as large. Outposts have medium pads and carriers large ones; a station whose largest pad is unknown is never recommended.
   * **Your own refuel points first:** the stations and carriers you docked at that sell fuel, your own carrier where it is parked now, and the FIS's known carriers. Another commander's carrier counts for 7 days after it was seen, and only if it is open to all or you docked there.
-  * **One Spansh lookup:** only when none of them is in reach at 5 full-range jumps or fewer, the plugin asks Spansh once per low-fuel phase, over its own capped service (50 a UTC day). The answer is kept for 24 h. *fuel stops online* in the plugin's settings (on by default) switches it off, and *offline* always wins. See *Fuel stops* in section 7.
+  * **One Spansh lookup:** only when none of them is in reach at 5 full-range jumps or fewer, the plugin asks Spansh once per low-fuel phase, and once per plotted route that is one-way with what is known (at any fuel level), over its own capped service (50 a UTC day). The answer is kept for 24 h. *fuel stops online* in the plugin's settings (on by default) switches it off, and *offline* always wins. See *Fuel stops* in section 7.
   * **Low fuel:** the overlay's fuel line reads `FUEL LOW ~5 JUMPS - REFUEL <system> <n> LY` (or FUEL CRITICAL); only the system name is shortened to fit. The station, its pad, the source and the age of an online answer are in the panel, the log and the FIS. At 2 jumps or fewer the refuel point is the flight target.
   * **A plotted route** of two jumps or more, planned with a reserve of two full-range jumps: `FUEL OK`, `REFUEL before jump k` at a station or carrier within 20 ly of the route, `REFUEL FIRST` at one behind you, or `ONE-WAY: fuel ends at jump k`. Your own refuel points come first; a stored Spansh answer counts only when they give no stop beside the route. One-way, the plugin asks Spansh once for that route. The overlay's route line shows no age; the log line and the FIS show it.
   * **FIS:** the QRH's FUEL LOW and STRANDED lists ask for a station or carrier with a fitting pad instead of a scoop star, and FUEL LOW ends with the plotted route. BRIEFING › NAVPOINTS shows the route's refuel stop or ONE-WAY, with the best alternative or the Fuel Rats. The cockpit displays' FUEL LOW list names the refuel point. The FIS never asks online: it reads your journals, the plugin's database and the known carriers, and shows the plugin's stored Spansh answers for up to 24 h (also while the plugin's switch is off).
