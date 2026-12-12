@@ -918,6 +918,10 @@ class TestSituation(unittest.TestCase):
         empty = flowdisplay.situation({}, [], False, "")
         self.assertEqual((empty["ship_locked"], empty["fsd_target"]), (None, None))
 
+    def test_situation_mining_follows_the_gate_not_the_page(self):
+        self.assertIs(flowdisplay.situation({}, [{"id": "mining", "mining": None}], False, "")["mining"], False)
+        self.assertIs(flowdisplay.situation({}, [{"id": "mining", "mining": {}}], True, "")["mining"], True)
+
 
 class TestDisplayApi(unittest.TestCase):
     @classmethod
@@ -993,6 +997,7 @@ class TestDisplayApi(unittest.TestCase):
         keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "ship_locked", "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertIs(d["auto_external"], False)
+        self.assertIs(d["situation"]["mining"], False)
 
     def test_schema_v1(self):
         """E8c: /api/display follows schema v1 as FIS/README.md describes it."""

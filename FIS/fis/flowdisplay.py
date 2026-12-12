@@ -427,7 +427,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
         p["lines"] = lines(st, p)
-    out["situation"] = situation(live, out["pages"], any(p["id"] == "mining" for p in out["pages"]),
+    out["situation"] = situation(live, out["pages"], bool(facts.get("mining")),
                                  "%s:%s" % (app.current_id64(), app.db.mtime()))
     top = max(out["pages"], key=lambda p: p["level"])
     out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
