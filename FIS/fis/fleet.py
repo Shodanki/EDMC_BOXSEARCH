@@ -1252,11 +1252,18 @@ class Archive:
                         names[str(e[k]).lower()] = loc
         return names
 
-    def _memo(self, name: str, build: Any) -> Any:
+    def memo(self, name: str, build: Callable[[], Any], clone: Callable[[Any], Any] = copy.deepcopy) -> Any:
         """OP1 (5.1.0): ``build()`` once per journal state (revision, commander,
         EDDiscovery archive) - MINING, CARRIER and STATISTICS each asked for
         fleet() and carrier() anew, 0.3-0.4 s apiece with the archive on.
-        Every caller gets its own copy, so none can change another's."""
+        Every caller gets its own copy (``clone``, a deep copy unless the
+        caller says otherwise), so none can change another's.
+
+        F8 (5.4): open to every replay of the archive alone that several
+        pages share. ``build`` must read nothing but this archive's events
+        (anything else - files, the database, the time - belongs outside or
+        in the caller's own key). Two requests at once may both build; each
+        result is whole, the later one stays."""
         key = (self.rev, self.commander()[0], (self.edd_state or {}).get("state"))
         with self._lock:
             hit = self._memos.get(name)
@@ -1264,12 +1271,33 @@ class Archive:
             hit = (key, build())
             with self._lock:
                 self._memos[name] = hit
-        return copy.deepcopy(hit[1])
+        return clone(hit[1])
+
+    def known_carriers(self) -> Dict[str, Dict[str, Any]]:
+        """F8 (5.4): carriers.known_carriers of events() once per journal
+        state (SYSTEM, the cockpit display, SHIP, GALAXY and KNOWN CARRIERS
+        each replayed it, 0.4-0.6 s apiece); a deep copy for every caller."""
+        from . import carriers
+        return self.memo("known_carriers", lambda: carriers.known_carriers(self.events()))
+
+    def positions(self) -> Dict[str, List[float]]:
+        """F8 (5.4): system name -> StarPos from events(), the newest one,
+        once per journal state (galaxy._positions). The caller gets its own
+        dict; the positions in it are shared, read them only."""
+        return self.memo("positions", self._positions, dict)
+
+    def _positions(self) -> Dict[str, List[float]]:
+        pos: Dict[str, List[float]] = {}
+        for e in self.events():
+            p = star_pos(e.get("StarPos"))
+            if p and e.get("StarSystem"):
+                pos[e["StarSystem"]] = p
+        return pos
 
     def fleet(self) -> Dict[str, Any]:
         """Every ship you own: where it is, its last known fitting and roles
         (cached per journal state)."""
-        return self._memo("fleet", self._fleet)
+        return self.memo("fleet", self._fleet)
 
     def _fleet(self) -> Dict[str, Any]:
         evs = self.events()
@@ -1326,7 +1354,11 @@ class Archive:
                 "ts": last.get("timestamp")}
 
     def organic_values(self) -> Dict[str, Dict[str, int]]:
-        """Species -> value and first-logged bonus, from your own sales of organic data."""
+        """Species -> value and first-logged bonus, from your own sales of
+        organic data. F8 (5.4): once per journal state, a copy per caller."""
+        return self.memo("organic_values", self._organic_values)
+
+    def _organic_values(self) -> Dict[str, Dict[str, int]]:
         out: Dict[str, Dict[str, int]] = {}
         for e in self.events():
             if e["event"] != "SellOrganicData":
@@ -1350,16 +1382,23 @@ class Archive:
         """events() without the CarrierJumps of someone else's carrier: riding
         along on a stranger's carrier (docked or aboard on foot) writes a
         CarrierJump too, and that moved "your" carrier in CARRIER and GALAXY
-        - for a commander without a carrier it even invented one."""
-        from .carriers import own_jump_flags
+        - for a commander without a carrier it even invented one.
+
+        F8 (5.4): once per journal state (CARRIER and GALAXY asked twice per
+        answer); every caller gets its own list of the shared events, as
+        from events()."""
+        return self.memo("own_carrier_events", self._own_carrier_events, list)
+
+    def _own_carrier_events(self) -> List[Dict[str, Any]]:
+        from . import carriers
         evs = self.events()
-        return [e for e, foreign in zip(evs, own_jump_flags(evs)) if not foreign]
+        return [e for e, foreign in zip(evs, carriers.own_jump_flags(evs)) if not foreign]
 
     def carrier(self) -> Optional[Dict[str, Any]]:
         """The own carrier from the journals: stats, location, fuel, load, jump
         history, a pending jump with its tritium, upkeep and changed
         services (cached per journal state)."""
-        return self._memo("carrier", self._carrier)
+        return self.memo("carrier", self._carrier)
 
     def _carrier(self) -> Optional[Dict[str, Any]]:
         c = _CarrierLog()

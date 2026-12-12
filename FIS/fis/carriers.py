@@ -127,6 +127,14 @@ def known_carriers(evs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
     return book.out
 
 
+def known_of(archive: Any) -> Dict[str, Dict[str, Any]]:
+    """known_carriers of the archive's events: F8 (5.4) the archive's own
+    memo, once per journal state (a copy that is the caller's own); a
+    stand-in archive without one replays its events."""
+    memo = getattr(archive, "known_carriers", None)
+    return memo() if callable(memo) else known_carriers(archive.events())
+
+
 class _CarrierBook:
     """known_carriers' replay: every carrier but your own, from the journal."""
 
@@ -303,8 +311,8 @@ def build_known(archive: Any, store: Any, live: Optional[Dict[str, Any]] = None,
     favourites stay (user 19.11.).
     """
     fid, name = archive.commander()
+    known = known_of(archive)                  # F8: the replay once per journal state
     evs = archive.events()
-    known = known_carriers(evs)
     saved = store.get(fid) if store is not None else {"favourites": {}, "markets": {}}
     favs, markets = saved["favourites"], saved["markets"]
     _with_online(known, saved.get("online") or {})

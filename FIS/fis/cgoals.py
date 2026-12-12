@@ -71,8 +71,9 @@ def _blank(cid: Any) -> Dict[str, Any]:
             "percentile": None, "bonus": None, "seen": None, "joined": None, "reward": None, "left": None}
 
 
-def _collect(events: List[Dict[str, Any]]) -> Dict[Any, Dict[str, Any]]:
-    """Per CGID the newest status, with join, reward and discard."""
+def collect(events: List[Dict[str, Any]]) -> Dict[Any, Dict[str, Any]]:
+    """Per CGID the newest status, with join, reward and discard - the
+    journal's part of build(); from_goals() adds the time's."""
     goals: Dict[Any, Dict[str, Any]] = {}
     for e in events:
         ev = e.get("event")
@@ -111,10 +112,17 @@ def state_of(d: Dict[str, Any], now: float) -> str:
 def build(events: List[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
     """The community-goal card: active goals first (soonest expiry first),
     then ended ones of the last KEEP_DAYS (newest first, at most MAX_ENDED)."""
+    return from_goals(collect(events), now)
+
+
+def from_goals(goals: Dict[Any, Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
+    """build() from collect()'s goals (F8, 5.4: kept per journal state by
+    the server): their state at ``now``. The goals' dicts are changed and
+    used in the answer - hand over a copy of your own."""
     now = time.time() if now is None else now
     active: List[Dict[str, Any]] = []
     ended: List[Dict[str, Any]] = []
-    for d in _collect(events).values():
+    for d in goals.values():
         d["state"] = state_of(d, now)
         d["left_s"] = round(d["expiry"] - now) if d.get("expiry") is not None else None
         if d["state"] == "active":

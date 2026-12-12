@@ -75,12 +75,17 @@ def flight_path(archive: fl.Archive, since: Optional[float] = None) -> List[Dict
 
 def _positions(archive: fl.Archive, db: Optional[Database] = None):
     """name -> (x, y, z): from the journals, else from the plugin database
-    (systems the carrier went to without you)."""
-    pos: Dict[str, Any] = {}
-    for e in archive.events():
-        p = star_pos(e.get("StarPos"))
-        if p and e.get("StarSystem"):
-            pos[e["StarSystem"]] = p
+    (systems the carrier went to without you). F8 (5.4): the journal's
+    positions are read once per journal state (Archive.positions); the
+    database is asked anew by every finder, as before."""
+    if hasattr(archive, "positions"):
+        pos: Dict[str, Any] = archive.positions()
+    else:                                              # a stand-in archive (tests)
+        pos = {}
+        for e in archive.events():
+            p = star_pos(e.get("StarPos"))
+            if p and e.get("StarSystem"):
+                pos[e["StarSystem"]] = p
 
     def find(name: Optional[str]):
         if not name:
@@ -88,7 +93,8 @@ def _positions(archive: fl.Archive, db: Optional[Database] = None):
         if name not in pos and db is not None:
             rows = db.query("SELECT x, y, z FROM systems WHERE name = ? AND x IS NOT NULL LIMIT 1", (name,))
             pos[name] = [rows[0]["x"], rows[0]["y"], rows[0]["z"]] if rows else None
-        return pos.get(name)
+        p = pos.get(name)
+        return list(p) if p is not None else None       # the remembered list stays as it is
     return find
 
 

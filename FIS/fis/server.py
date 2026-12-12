@@ -1154,7 +1154,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, "bad callsign")
         app = self.app
         fid = app.archive.commander()[0]
-        info = carriers.known_carriers(app.archive.events()).get(cs)
+        info = carriers.known_of(app.archive).get(cs)
         note = body.get("note")
         try:
             fav = app.favourites.set_favourite(fid, cs, bool(body.get("on", True)),
@@ -2270,15 +2270,20 @@ class Handler(BaseHTTPRequestHandler):
                                             edd_path=app.archive.edd_source()))
 
     def _get_cgoals(self, qs: Dict[str, Any]) -> None:
-        """COMMUNITY GOALS (Z1): the goals you joined, from the journal."""
+        """COMMUNITY GOALS (Z1): the goals you joined, from the journal. F8
+        (5.4): the journal's goals once per journal state; their state
+        against the time is worked out on every call."""
         from . import cgoals
-        return self._json(cgoals.build(self.app.archive.events()))
+        ar = self.app.archive
+        return self._json(cgoals.from_goals(ar.memo("cgoals", lambda: cgoals.collect(ar.events()))))
 
     def _get_engineers(self, qs: Dict[str, Any]) -> None:
         """ENGINEERS (5.4, experimental): what is left on the ship, what the
-        Remote Workshop can do, the trip to the workshops - journal only."""
+        Remote Workshop can do, the trip to the workshops - journal only.
+        F8 (5.4): built once per journal state (it reads the journal alone)."""
         from . import engineers
-        return self._json(engineers.build(self.app.archive.events()))
+        ar = self.app.archive
+        return self._json(ar.memo("engineers", lambda: engineers.build(ar.events())))
 
     def _get_colony(self, qs: Dict[str, Any]) -> None:
         """COLONY CANDIDATES (Z2): scanned systems scored for colonisation."""

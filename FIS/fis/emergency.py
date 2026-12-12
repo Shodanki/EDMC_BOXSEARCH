@@ -171,12 +171,17 @@ def _nearest_station(evs: List[Dict[str, Any]], pos: Optional[List[float]]) -> O
 
 
 def help_nearby(evs: List[Dict[str, Any]], pos: Optional[List[float]],
-                own_carrier: Optional[Tuple[float, float, float]]) -> Dict[str, Any]:
+                own_carrier: Optional[Tuple[float, float, float]],
+                known: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The nearest carrier and the nearest station with repair, refuel or
-    rearm that the journal knows (docked there before), with distances."""
+    rearm that the journal knows (docked there before), with distances.
+    ``known``: carriers.known_carriers(evs) when the caller has it already
+    (F8, 5.4: the archive's memo), else it is replayed here."""
     from .carriers import known_carriers
     best = _nearest_station(evs, pos)
-    cars = [tuple(c["pos"]) for c in known_carriers(evs).values() if c.get("pos")]
+    if known is None:
+        known = known_carriers(evs)
+    cars = [tuple(c["pos"]) for c in known.values() if c.get("pos")]
     if own_carrier:
         cars.append(tuple(own_carrier))
     c_ly = min((math.dist(pos, c) for c in cars), default=None) if pos else None
@@ -455,7 +460,9 @@ def collect(db: Any, archive: Any, live: Dict[str, Any], ship: Dict[str, Any],
     lo = live.get("loadout") or archive.current_loadout() or {}
     recipes = (ship.get("synthesis") or {}).get("recipes") or []
     cur = live.get("system") or {}
-    helpn = help_nearby(evs, cur.get("pos"), _own_carrier(db) if db is not None else None)
+    from .carriers import known_of
+    helpn = help_nearby(evs, cur.get("pos"), _own_carrier(db) if db is not None else None,
+                        known=known_of(archive))
     try:
         cmdr = archive.commander()[1]
     except Exception:

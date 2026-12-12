@@ -108,5 +108,11 @@ def ship_locker(journal_dir: Optional[str]) -> Optional[Dict[str, Any]]:
 
 
 def build_inventory(archive: Any, journal_dir: Optional[str], now: float) -> Dict[str, Any]:
-    """MATERIALS: ship materials and the ship locker, with counts."""
-    return {"generated": now, "ship": ship_materials(archive.events()), "locker": ship_locker(journal_dir)}
+    """MATERIALS: ship materials and the ship locker, with counts. F8 (5.4):
+    the ship's materials once per journal state (the archive's memo)."""
+    memo = getattr(archive, "memo", None)
+    if callable(memo):
+        ship = memo("ship_materials", lambda: ship_materials(archive.events()))
+    else:                                      # a stand-in archive
+        ship = ship_materials(archive.events())
+    return {"generated": now, "ship": ship, "locker": ship_locker(journal_dir)}
