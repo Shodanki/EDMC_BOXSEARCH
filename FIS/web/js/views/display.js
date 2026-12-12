@@ -173,6 +173,16 @@ function ring() {
   return r.length ? r : ["tasks"];
 }
 
+/** The Displayer pages the device's ring `r` (fix round 4): its own fallbacks (a cause over, CLR) then land on
+ *  its first page - TASKS on a device without SYSTEM. A SYSTEM page shown where SYSTEM went (WebGL failed,
+ *  3D off) moves there too, nothing acknowledged. */
+export function fitRing(d, r, sysShown) {
+  d.ring = r.length ? [...r] : ["tasks"];
+  if (!sysShown && d.cur === "system") d.cur = d.ring[0];
+  if (!sysShown && d.back === "system") d.back = d.ring[0];
+  return d.ring;
+}
+
 /** The pages the situation layer may show (spec 12.6): every page the device can, not only the ring -
  *  the ring is for paging by hand. */
 export function layerAvail(sysShown) { return devicePages(PAGE_IDS, sysShown); }
@@ -216,9 +226,9 @@ const env = { local: true, autoExternal: false };    // mount() sets local from 
 
 function setProfile(p) {
   prof = p;
-  disp = new Displayer(p.pages, p.role, p.auto, p.side);
   shownSig = "";
-  setLayer();
+  setLayer();                                        // sysOk first: the Displayer gets the device's ring
+  disp = new Displayer(ring(), p.role, p.auto, p.side);
   wake();
 }
 
@@ -229,6 +239,7 @@ function setLayer() {
   sysOk = systemAvailable({ tablet, no3d: prof.no3d, webgl: webgl === true });
   layer = new SituationLayer(layerAvail(sysOk), prof.lampsAuto, sysOk);
   if (!sysOk && sysView) { sysView.destroy(); sysView = null; sysHost = null; }
+  if (disp) fitRing(disp, ring(), sysOk);            // WebGL failed or 3D off: SYSTEM leaves the Displayer's ring
 }
 
 // create3D threw: no WebGL on this device for this visit - SYSTEM goes, the base page is TASKS
@@ -343,7 +354,7 @@ function step(dir) {
 }
 
 // CLR: acknowledge the page that called itself up and go back
-function clr() { if (disp.pushed !== null) goto(disp.back || prof.pages[0]); }
+function clr() { if (disp.pushed !== null) goto(disp.back || ring()[0]); }
 
 // keep the screen awake (an option): the browser allows it only on this PC or over HTTPS
 async function wake() {

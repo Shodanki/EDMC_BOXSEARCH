@@ -2206,6 +2206,33 @@ const out = {
     const halfH = f.d * Math.tan(22.5 * Math.PI / 180);       // the vertical half-field at distance d (fov 45)
     return { d: f.d, halfW: halfH * Math.min(1, aspect) };
   }),
+  // fix round 4: a phone with pages=system,tasks,jump - the Displayer pages the device's ring, so its own
+  // fallbacks (CLR, a cause over) land on TASKS, not on the SYSTEM hint
+  fit: (() => {
+    const d = new layer.Displayer(["system", "tasks", "jump"], "main", true, false);
+    const r = view.fitRing(d, view.devicePages(["system", "tasks", "jump"], false), false);
+    const start = d.cur;
+    d.tick({ fuel: [{ key: "fuel-low", level: 3 }] }, 100);
+    const called = [d.cur, d.back];
+    d.go(d.back || r[0], 101);                                    // CLR, as clr() does
+    const clr = d.cur;
+    d.tick({ fuel: [{ key: "fuel-low", level: 3 }, { key: "fuel-out", level: 3 }] }, 102);
+    d.tick({}, 103);                                              // the cause over: back to the page before
+    return { ring: d.ring, start, called, clr, over: d.cur };
+  })(),
+  // WebGL fails (or 3D off) while SYSTEM is shown: the first page of the ring, nothing acknowledged
+  lost: (() => {
+    const d = new layer.Displayer(["tasks", "system"], "main", true, false);
+    d.turn("system");
+    view.fitRing(d, ["tasks"], false);
+    return { cur: d.cur, ring: d.ring, acked: d.acked.size, seen: d.seen.size, touched: d.touched };
+  })(),
+  kept: (() => {
+    const d = new layer.Displayer(["tasks", "system"], "main", true, false);
+    d.turn("system");
+    view.fitRing(d, ["tasks", "system"], true);
+    return d.cur;
+  })(),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -2327,6 +2354,36 @@ class TestSystemPage(unittest.TestCase):
             body = body[:body.index("\n}\n")]
             self.assertIn("ring()", body, fn)
             self.assertNotIn("prof.pages", body, fn)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_displayer_ring_without_system(self):
+        """Fix round 4 (Review Focus 4): a phone with pages=system,tasks,jump - the Displayer's ring starts
+        with TASKS, so a called-up page and CLR (or its cause over) land on TASKS, not on the SYSTEM hint."""
+        g = self.run_js()
+        f = g["fit"]
+        self.assertEqual(f["ring"], ["tasks", "jump"])
+        self.assertEqual(f["start"], "tasks", "the first page shown")
+        self.assertEqual(f["called"], ["fuel", "tasks"])
+        self.assertEqual(f["clr"], "tasks", "CLR goes back to TASKS")
+        self.assertEqual(f["over"], "tasks", "the cause over: back to TASKS")
+        self.assertEqual(g["lost"], {"cur": "tasks", "ring": ["tasks"], "acked": 0, "seen": 0, "touched": None},
+                         "SYSTEM lost while shown: TASKS, nothing acknowledged, no touch")
+        self.assertEqual(g["kept"], "system", "SYSTEM still shown where it can")
+
+    def test_display_gives_the_displayer_the_device_ring(self):
+        """Fix round 4: display.js builds and fits the Displayer with ring(), and CLR falls back to ring()[0]."""
+        js = self._read("js", "views", "display.js")
+
+        def body(fn):
+            b = js[js.index(fn):]
+            return b[:b.index("\n}\n")]
+        self.assertIn("new Displayer(ring(),", body("function setProfile(p)"))
+        self.assertNotIn("new Displayer(p.pages", js)
+        self.assertIn("fitRing(disp, ring(), sysOk)", body("function setLayer()"), "WebGL failure and 3D off go through here")
+        self.assertIn("setLayer();", body("function webglFailed()"))
+        clr = body("function clr()")
+        self.assertIn("ring()[0]", clr)
+        self.assertNotIn("prof.pages", clr)
 
     def test_system_texts_i18n(self):
         i18n = self._read("js", "i18n.js")
