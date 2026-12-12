@@ -236,6 +236,7 @@ class CockpitOverlay:
         self._client = client
         self._tried = client is not None
         self._drawn: Dict[str, int] = {}     # group -> number of lines on screen
+        self._until: Dict[str, float] = {}   # group -> when its time on screen ends
         self.enabled = True
         self.position = "top-left"
         self.size = "small"
@@ -376,11 +377,23 @@ class CockpitOverlay:
                     y -= (MAX_LINES + 1) * lh
             else:
                 y += max(down, BRIEFING_GAP * lh // 2)
-                if group in ("nav", "mine"):
+                if group == "mine":
+                    return x, self._mine_y(y, lh)
+                if group == "nav":
                     y += NAV_BELOW_BIO * lh        # room for the bio distance line
-                if group == "mine" and self._drawn.get("nav"):
-                    y += (self._drawn["nav"] + 1) * lh     # 4.12: below the compass (Rhino)
         return x, y
+
+    def _mine_y(self, top: int, lh: int) -> int:
+        """The mining block (blocks at the top), from the top of the briefing
+        place: below the bio distance line, below the compass (Rhino, 4.12)
+        and - live flight 12.12.2026 - below an ARRIVED card on screen, whose
+        4th line the HOLD line covered."""
+        y = top + NAV_BELOW_BIO * lh
+        if self._drawn.get("nav"):
+            y += (self._drawn["nav"] + 1) * lh
+        if self._drawn.get("brief") and time.time() < self._until.get("brief", 0):
+            y = max(y, top + (self._drawn["brief"] + 1) * lh)
+        return y
 
     def _info_origin(self) -> Tuple[int, int]:
         """4.12: the situation column - the corner across from the other
@@ -419,6 +432,7 @@ class CockpitOverlay:
                 c.send_message("%s%s-%d" % (self.PREFIX, group, i), "", COL["dim"],
                                x, y + i * lh, ttl=1, size=self.size)
             self._drawn[group] = len(lines)
+            self._until[group] = time.time() + ttl
             if group == "targets":
                 self._targets_t = time.time()
             return True

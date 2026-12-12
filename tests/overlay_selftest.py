@@ -15,7 +15,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
-from SHBOXSEARCH.overlay import (COL, STATE_ANCHOR, CockpitOverlay, briefing_lines)  # noqa: E402
+from SHBOXSEARCH.overlay import (COL, LINE_H, STATE_ANCHOR, CockpitOverlay, briefing_lines)  # noqa: E402
 from SHBOXSEARCH import shipstate as ss  # noqa: E402
 from SHBOXSEARCH import suittemp as st  # noqa: E402
 
@@ -164,6 +164,24 @@ def _selftest() -> int:
     check(w.feed(142.0, foot, 0.8, 250) == [] and w.samples == [], "own-2: bearable again - gone, rate forgotten")
     check(w.feed(143.0, foot | st.HOT, None, 400) == [] and w.feed(144.0, "x", 1, 1) == [],
           "own-2: without health or with junk: nothing")
+    # live flight 12.12.2026: the HOLD line sat on the 4th line of the ARRIVED card
+    mo = CockpitOverlay(client=Client())
+    mo.position = "top-right"
+    lh = LINE_H.get(mo.size, 16)
+    bx, by = mo._origin("brief")
+    _mx, alone = mo._origin("mine")
+    card = [("ARRIVED > X", COL["head"])] + [("line %d" % i, COL["data"]) for i in range(5)]
+    mo.draw("brief", card, ttl=30)
+    _mx, under = mo._origin("mine")
+    check(under >= by + (len(card) + 1) * lh > alone,
+          "MO2: the mining block goes below an ARRIVED card on screen (%d, card %d..%d)"
+          % (under, by, by + len(card) * lh))
+    mo._until["brief"] = 0                         # the card's time on screen is over
+    check(mo._origin("mine")[1] == alone, "MO2: card gone - the mining block back at its place")
+    mo.position = "bottom-left"
+    mo.draw("brief", card, ttl=30)
+    _bx, bby = mo._origin("brief")
+    check(mo._origin("mine")[1] + 5 * lh <= bby, "MO2: blocks at the bottom - mining stays above the card")
     print("failures: %d" % fails)
     return fails
 
