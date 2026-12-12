@@ -235,7 +235,7 @@ function overviewKey() {
 // a tile: the page title and its first two lines, the border by the page's level (3 red, 2 amber)
 function tile(id, page) {
   const lvl = page && page.level >= 3 ? " disp-tile-3" : page && page.level === 2 ? " disp-tile-2" : "";
-  const lines = ((page && page.lines) || []).slice(0, 2).map((l) => el("div", { class: "disp-tile-line st-" + (l.state || "open") }, el("span", { class: "disp-mark", text: l.mark || "" }), " " + (l.text || "")));
+  const lines = ((page && page.lines) || []).slice(0, 2).map((l) => el("div", { class: "disp-tile-line st-" + (l.state || "open") }, el("span", { class: "disp-mark", text: l.mark || "" }), " " + tm(l.text)));
   return el("button", { class: "disp-tile" + lvl, onclick: () => goto(id) }, el("span", { class: "disp-tile-title", text: t(PAGE_TITLE[id]) }), lines);
 }
 

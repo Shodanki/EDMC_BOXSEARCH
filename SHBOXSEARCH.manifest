@@ -111,7 +111,7 @@ ec31e06cd33e2cd1ecf39bcb4c47d9e8b678975c37e8759d6ffbad952f86bd13  FIS/web/js/vie
 d64d8964f7bbf24173ec2aa0e7a29ebf7088bfa3ed3e8ea419dc93420bdf3212  FIS/web/js/views/cmdrstatus.js
 173a7f33a140991219e37bc6445b94bbecfdec39ea6afaa1a88465689dc467ee  FIS/web/js/views/cockpit.js
 2f6a6ffee20d2e533f38b5e05281ea10598e1a2e58d94799675804b56516c7a7  FIS/web/js/views/colony.js
-9b3a176e3121ef584952dd407b7f148a289829d903a7963513bd13f8695a5556  FIS/web/js/views/display.js
+1fe9398f27e173ce63f53b1f312aa9e3daefa154848872b10f2466ece14c2160  FIS/web/js/views/display.js
 cee6eb2e9ec5e2827ae8010a18919f6b6f9265f207b6136a17e9b2662d8d52bf  FIS/web/js/views/engineers.js
 aaf8a9ebc3086c8754cdf56eca3bc136931381786a88b6d104efe9c4482ad5c4  FIS/web/js/views/equipment.js
 7dbd651476b0b1b605f7600a1616278d2bb960f37c8178bd96bb313ae2880797  FIS/web/js/views/galaxy.js

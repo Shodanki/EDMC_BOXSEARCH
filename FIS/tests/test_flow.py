@@ -1651,6 +1651,13 @@ class TestDisplayFullscreen(unittest.TestCase):
                         ("Start with the overview", "Mit der Übersicht starten")):
             self.assertIn('"%s": "%s' % (key, de), i18n)
 
+    def test_tile_lines_translated(self):
+        """Tile lines are server texts (message + arguments): they go through tm() like the pages' lines."""
+        js = self._read("js", "views", "display.js")
+        body = js[js.index("function tile(id, page)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("tm(l.text", body)
+
     def test_tile_text_not_smaller_than_pages(self):
         """Spec 10: tile text is at least as large as the cockpit pages' (title like .disp-title, lines >= 1em)."""
         import re
