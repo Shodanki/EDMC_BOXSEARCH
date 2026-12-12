@@ -1594,10 +1594,13 @@ MFD_FLOWS = {
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 11],
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 12], ["clr", 13],
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 24]],
-    # the overview: the layer leaves it alone; a page that calls itself up closes it
+    # the overview: the base page alone leaves it alone; a page that calls itself up closes it
     "overview_stays_then_pushed": {"overview": True, "ops": [
-        ["poll", {}, {}, 1], ["poll", {}, {"surface": True}, 2], ["poll", {}, {"surface": True}, 30],
-        ["poll", {"fuel": [["fuel", 3]]}, {"surface": True}, 31]]},
+        ["poll", {}, {}, 1], ["poll", {}, {}, 2], ["poll", {}, {}, 30], ["poll", {"fuel": [["fuel", 3]]}, {}, 31]]},
+    # spec 5: a touch pauses the layer IDLE_S - then a situation page closes the overview and shows
+    "overview_closes_after_idle": {"overview": True, "ops": [
+        ["touch", 0], ["poll", {}, {"surface": True}, 1], ["poll", {}, {"surface": True}, 5],
+        ["clock", {}, {"surface": True}, 9], ["clock", {}, {"surface": True}, 10]]},
     # the gear panel open: nothing ticks, nothing turns; closed: the layer turns
     "panel_holds_everything": [["poll", {}, {}, 1], ["panel", True], ["poll", {"fuel": [["fuel", 3]]}, {"surface": True}, 2],
                                ["panel", False], ["poll", {}, {"surface": True}, 3]],
@@ -1732,7 +1735,13 @@ class TestAdvisoriesYield(unittest.TestCase):
     def test_overview_stays_then_pushed(self):
         got = self.out("overview_stays_then_pushed")
         self.assertEqual([g[3] for g in got], [True, True, True, False], "a page that calls itself up leaves the overview")
+        self.assertEqual(got[2][0], "tasks", "the base page alone does not close the overview")
         self.assertEqual(got[3][:2], ["fuel", ["fuel"]])
+
+    def test_overview_closes_after_idle(self):
+        got = self.out("overview_closes_after_idle")
+        self.assertEqual([g[3] for g in got], [True, True, True, False], "open while touched, closed after IDLE_S")
+        self.assertEqual(got[-1][0], "surface")
 
     def test_panel_holds_everything(self):
         got = self.out("panel_holds_everything")

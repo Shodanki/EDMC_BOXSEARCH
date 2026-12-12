@@ -124,10 +124,22 @@ function syncOverview(disp, view) {
   view.pushedKey = key;
 }
 
+// the layer's turn; over the overview only for a situation page (busy) after IDLE_S untouched (spec 5) -
+// then the overview closes, also when the page it wants is already the one below; the base page alone keeps it
+function layerTurn(disp, layer, view, sit, t) {
+  if (view.overview && !(layer.busy && t - disp.touched >= IDLE_S)) return;
+  const p = layer.decide(sit, t, disp.cur, disp.pushed !== null, disp.touched);
+  if (p) disp.turn(p);
+  if (view.overview && disp.pushed === null && (p || (!layer.first && layer.want === disp.cur))) {
+    view.overview = false; view.allPages = false;
+  }
+}
+
 /**
  * One tick of a cockpit display (pure; times in seconds): on a clock tick the page turning, the
  * layer's observation (busy now), the Displayer (rules 1-4, advisories held while the layer is
- * busy), the overview, then the situation layer's turn. Nothing while the ⚙ panel is open (null). Returns the Displayer's
+ * busy), the overview, then the situation layer's turn - which closes the overview for a situation
+ * page after IDLE_S untouched. Nothing while the ⚙ panel is open (null). Returns the Displayer's
  * {page, back, chips} after the turn. The reference is systasks.tick_display.
  */
 export function tickDisplay(disp, layer, prof, view, sit, causes, t, clock = false) {
@@ -138,9 +150,6 @@ export function tickDisplay(disp, layer, prof, view, sit, causes, t, clock = fal
   disp.holdAdvisories = on && layer.busy;
   disp.tick(causes, t);
   syncOverview(disp, view);
-  if (on && !view.overview) {
-    const p = layer.decide(sit, t, disp.cur, disp.pushed !== null, disp.touched);
-    if (p) disp.turn(p);
-  }
+  if (on) layerTurn(disp, layer, view, sit, t);
   return { page: disp.cur, back: disp.back, chips: disp.chips(disp.causes) };
 }

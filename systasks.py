@@ -1082,6 +1082,19 @@ def _sync_overview(disp: Displayer, view: Dict[str, Any]) -> None:
     view["pushed_key"] = key
 
 
+def _layer_turn(disp: Displayer, layer: SituationLayer, view: Dict[str, Any], sit: Dict[str, Any], t: float) -> None:
+    """The layer's turn; over the overview only for a situation page (busy) after IDLE_S untouched
+    (spec 5) - then the overview closes, also when the page it wants is already the one below; the
+    base page alone keeps it."""
+    if view["overview"] and not (layer.busy and t - disp.touched >= IDLE_S):
+        return
+    p = layer.decide(sit, t, disp.cur, disp.pushed is not None, disp.touched)
+    if p:
+        disp.turn(p)
+    if view["overview"] and disp.pushed is None and (p or (not layer._first and layer.want == disp.cur)):
+        view["overview"], view["all_pages"] = False, False
+
+
 def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[str, Any], view: Dict[str, Any],
                  sit: Dict[str, Any], causes: Dict[str, List[Dict[str, Any]]], t: float,
                  clock: bool = False) -> Optional[Dict[str, Any]]:
@@ -1089,7 +1102,7 @@ def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[st
     One tick of a cockpit display, the reference of situation.js tickDisplay (pure; times in
     seconds): on a clock tick the page turning, the layer's observation (busy now), the Displayer
     (rules 1-4, advisories held while the layer is busy), the overview, then the situation layer's
-    turn. Nothing while the
+    turn - which closes the overview for a situation page after IDLE_S untouched. Nothing while the
     gear panel is open (None). Returns the Displayer's page, back and chips after the turn.
     """
     if view.get("panel"):
@@ -1102,10 +1115,8 @@ def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[st
     disp.hold_advisories = bool(on and layer.busy)
     disp.tick(causes, t)
     _sync_overview(disp, view)
-    if on and not view["overview"]:
-        p = layer.decide(sit, t, disp.cur, disp.pushed is not None, disp.touched)
-        if p:
-            disp.turn(p)
+    if on:
+        _layer_turn(disp, layer, view, sit, t)
     return {"page": disp.cur, "back": disp.back, "chips": disp.chips(disp._causes)}
 
 
