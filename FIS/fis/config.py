@@ -112,6 +112,8 @@ class Config:
         # FG1 (4.12): show the game's key bindings in SHIP - reads
         # Options\Bindings only while on; off by default
         self.show_controls = False
+        self.displays = False       # FL (5.3.0): the cockpit displays (view `display`), off by default
+        self.hint_off: List[str] = []   # E7 (5.3.0): planet classes whose profile hint is "don't ask again"
         # 5.0: learn from the older journals EDDiscovery keeps (EDDUser.sqlite,
         # read only, fis/eddarchive.py); off by default
         self.edd_archive = False
@@ -205,6 +207,8 @@ class Config:
         self.main_cmdr = (s.get("main_cmdr", "") or "").strip()
         self.set_unsold_limits({k: s.get("unsold_" + k) for k in UNSOLD_LIMITS})
         self.show_controls = _bool(s.get("show_controls", "false"))
+        self.displays = _bool(s.get("displays", "false"))
+        self.hint_off = [c.strip() for c in s.get("hint_off", "").split("|") if c.strip()]
         self.edd_archive = _bool(s.get("edd_archive", "false"))
         if self.lan:
             self.host = "0.0.0.0"
@@ -272,6 +276,8 @@ class Config:
         }
         vals.update({"unsold_" + k: str(v) for k, v in self.unsold.items()})
         vals["show_controls"] = "true" if self.show_controls else "false"
+        vals["displays"] = "true" if self.displays else "false"
+        vals["hint_off"] = "|".join(self.hint_off)
         vals["edd_archive"] = "true" if self.edd_archive else "false"
         for k, v in vals.items():
             cp.set("fis", k, v)

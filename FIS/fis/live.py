@@ -129,6 +129,23 @@ FIX_EVENTS = {"ApproachBody", "SupercruiseExit", "Touchdown", "Liftoff",
               "ApproachSettlement", "LeaveBody"}
 
 
+def _populated(e: Dict[str, Any]) -> bool:
+    """FL (5.3.0): people live in the system (Population of the arrival)."""
+    try:
+        return int(e.get("Population") or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+_LEGAL_KEY = re.compile("Crime|Notoriety|Wanted|Legal")
+
+
+def legal_extra(st: Dict[str, Any]) -> Dict[str, Any]:
+    """CMDR STATUS (5.3.0): Status.json keys about crime the FIS does not
+    read yet (anything but LegalState) - shown as "new data seen"."""
+    return {k: v for k, v in st.items() if k != "LegalState" and _LEGAL_KEY.search(k)}
+
+
 def empty_state() -> Dict[str, Any]:
     """The live state before the first journal line: no commander, ship,
     system, target ..."""
@@ -151,6 +168,8 @@ def empty_state() -> Dict[str, Any]:
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
         "jumping": None,        # StartJump hyperspace until FSDJump
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
+        "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
+        "calib": None,          # CAL1 (5.3): the plugin's CalibrationBook state + "key", None without it
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
@@ -187,6 +206,45 @@ def suit_from(e: Dict[str, Any]) -> Dict[str, Any]:
             "loadout": e.get("LoadoutName"), "weapons": weapons}
 
 
+def _drive_sig(e: Dict[str, Any]) -> str:
+    """What makes the drive burn as it does: the FSD with its engineering and
+    the guardian booster, from a Loadout (5.3)."""
+    out = []
+    for m in e.get("Modules") or []:
+        it = str((m or {}).get("Item") or "").lower() if isinstance(m, dict) else ""
+        if it and (m.get("Slot") == "FrameShiftDrive" or "guardianfsdbooster" in it):
+            eng = m.get("Engineering") if isinstance(m.get("Engineering"), dict) else {}
+            mods = sorted((str(x.get("Label")), str(x.get("Value"))) for x in eng.get("Modifiers") or []
+                          if isinstance(x, dict))
+            out.append(repr((it, mods)))
+    return "|".join(sorted(out)) + _model_sig(e)
+
+
+def _model_sig(e: Dict[str, Any]) -> str:
+    """CAL1 (5.3): the plugin's own drive signature (fsdmodel) - a drive
+    calibrated on its jumps is another one after a refit that changes the
+    ship's mass or range, as in the plugin's deepspace.FuelState; '' where
+    the plugin's modules are not loaded (then the modules alone count)."""
+    try:
+        from .model import plugin
+        mk = getattr(plugin().deepspace, "drive_from_loadout", None)
+        d = mk(e) if mk is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install): the modules alone
+        return ""
+    return "|" + repr(d.signature()) if d is not None else ""
+
+
+def _calibration_book() -> Any:
+    """CAL1 (5.3): a new deepspace.CalibrationBook of the plugin, None where
+    the plugin's modules are not loaded or older than 5.3."""
+    try:
+        from .model import plugin
+        book = getattr(plugin().deepspace, "CalibrationBook", None)
+        return book() if book is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install)
+        return None
+
+
 def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> List[float]:
     """One jump for the fuel model: [ly, t] and, with the Loadout's unladen
     mass, the ship's mass before the jump (unladen + fuel before + cargo, SK2)."""
@@ -196,6 +254,24 @@ def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> L
     except (TypeError, ValueError):
         pass
     return [d, u]
+
+
+def _target_bounties(e: Dict[str, Any]) -> Dict[str, Any]:
+    """Game 4.5 (Law & Disorder): ShipTargeted stage 3 no longer sends
+    "Bounty". It sends GlobalBounty, GlobalFine and the local unconfirmed
+    faction and power values instead. -> {"bounty", "fine", "unconfirmed"},
+    only the keys the event carries; an old "Bounty" keeps its place."""
+    out: Dict[str, Any] = {}
+    if e.get("Bounty") is None and isinstance(e.get("GlobalBounty"), (int, float)):
+        out["bounty"] = e["GlobalBounty"]
+    if isinstance(e.get("GlobalFine"), (int, float)):
+        out["fine"] = e["GlobalFine"]
+    local = [e[k] for k in ("LocalUnconfirmedFactionBounty", "LocalUnconfirmedFactionFine",
+                            "LocalUnconfirmedPowerBounty", "LocalUnconfirmedPowerFine")
+             if isinstance(e.get(k), (int, float))]
+    if local:
+        out["unconfirmed"] = sum(local)
+    return out
 
 
 class LiveTracker:
@@ -219,7 +295,9 @@ class LiveTracker:
         self._replaying = False
         self.errors = 0
         self._jumps_by_ship: Dict[Any, List[Any]] = {}     # fuel model per ship
+        self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since]
         self._jump_ship: Any = None
+        self._book: Any = False            # CAL1: the CalibrationBook, made at the first Loadout
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
         # before prime(); jumps before a ship's reset are not learnt
         self.fuel_since: Dict[Any, float] = {}
@@ -253,6 +331,50 @@ class LiveTracker:
         self.state["fuel_ship"] = list(key)
         self.state["jumps"] = list(self._jumps_by_ship.get(key, []))
 
+    def _drive_count(self, e: Dict[str, Any]) -> None:
+        """5.3: the jumps made since the ship's drive (the FSD, its engineering,
+        the guardian booster) last changed - the window the drive's formula is
+        judged on, as the plugin's deepspace.FuelState does; older jumps of
+        the same ship would condemn a new drive (caller holds the lock)."""
+        key = tuple(self._jump_ship or ())
+        seen = self._drive_by_ship.get(key)
+        if e.get("event") == "Loadout":
+            sig = _drive_sig(e)
+            if seen is None or seen[0] != sig:
+                seen = self._drive_by_ship[key] = [sig, 0]
+        self.state["drive_jumps"] = seen[1] if seen else 0
+
+    def _calib_ship(self, e: Dict[str, Any]) -> None:
+        """CAL1: a Loadout or LoadGame for the calibration book - the same
+        rules as the plugin (deepspace.CalibrationBook; caller holds the lock)."""
+        if self._book is False:
+            self._book = _calibration_book()
+        if self._book is None:
+            return
+        cmdr = self.state.get("commander")
+        if e.get("event") == "Loadout":
+            self._book.loadout(cmdr, e)
+        else:
+            self._book.ship(e.get("Commander") or cmdr, e.get("ShipID"))
+        self._calib_state()
+
+    def _calib_jump(self, point: List[float], ts: Optional[float]) -> None:
+        """CAL1: one learnt jump for the calibration book (caller holds the lock)."""
+        if self._book:
+            self._book.jump(point[0], point[1], point[2] if len(point) > 2 else None, ts)
+            self._book.drain()               # the plugin stores first calibrations, not the FIS
+            self._calib_state()
+
+    def _calib_state(self) -> None:
+        self.state["calib"] = dict(self._book.state(), key=self._book.key)
+
+    def _drive_jump(self) -> None:
+        """One more jump with the ship's current drive (caller holds the lock)."""
+        seen = self._drive_by_ship.get(tuple(self._jump_ship or ()))
+        if seen is not None:
+            seen[1] += 1
+            self.state["drive_jumps"] = seen[1]
+
     def reset_fuel(self, ts: float) -> Optional[List[Any]]:
         """SK3: forget the fuel jumps of the current ship; returns its key
         (None without a ship)."""
@@ -284,6 +406,8 @@ class LiveTracker:
             s["last_event"], s["last_event_ts"] = ev, ts
             if ev in ("LoadGame", "Loadout") and e.get("ShipID") is not None:
                 self._fuel_ship(e)
+                self._drive_count(e)
+                self._calib_ship(e)
             elif ev == "Cargo" and e.get("Vessel", "Ship") == "Ship" and e.get("Count") is not None:
                 s["ship"]["cargo_t"] = e.get("Count")        # SK2: the mass of a jump
             handler = _FEED.get(ev)
@@ -357,7 +481,11 @@ class LiveTracker:
         new_id = e.get("SystemAddress")
         changed = new_id != s["system"].get("id64")
         s["system"] = {"name": e.get("StarSystem"), "id64": new_id,
-                       "pos": star_pos(e.get("StarPos")), "ts": ts}
+                       "pos": star_pos(e.get("StarPos")), "ts": ts,
+                       "populated": _populated(e),        # FL (5.3.0): the bubble needs no tasks
+                       # CMDR STATUS (5.3.0): the game's own words for the security and government
+                       "security": e.get("SystemSecurity_Localised") or e.get("SystemSecurity"),
+                       "government": e.get("SystemGovernment_Localised") or e.get("SystemGovernment")}
         if changed or ev == "FSDJump":
             s["panel_marked"] = []        # WF2: a new place, a new panel sweep
         if ev == "FSDJump":
@@ -365,9 +493,12 @@ class LiveTracker:
                 s["fuel"]["main"] = e.get("FuelLevel")
             d, u = e.get("JumpDist"), e.get("FuelUsed")
             cut = self.fuel_since.get(tuple(self._jump_ship or ()))
-            if d and u and not (cut is not None and ts is not None and ts < cut):
+            # a supercharged jump (FSD injection, neutron star) is not the drive's own burn
+            if d and u and not e.get("BoostUsed") and not (cut is not None and ts is not None and ts < cut):
                 s["jumps"].append(_jump_point(s["ship"], float(d), float(u), e.get("FuelLevel")))
                 del s["jumps"][:-60]
+                self._drive_jump()
+                self._calib_jump(s["jumps"][-1], ts)
         s["jumping"] = None
         s["ship_target"] = None      # a lock never survives a jump
         if s["target"] and s["target"].get("id64") == new_id:
@@ -604,6 +735,7 @@ class LiveTracker:
                          ("squadron", "SquadronID")):
             if e.get(src) is not None:
                 out[key] = e.get(src)
+        out.update(_target_bounties(e))
         if out.get("pilot") is None and out.get("pilot_key"):
             out["pilot"] = out["pilot_key"]
         for key, src in (("shield", "ShieldHealth"), ("hull", "HullHealth")):
@@ -664,7 +796,7 @@ class LiveTracker:
                    "destination": ({"system": dest.get("System"), "body": dest.get("Body"),
                                     "name": dest.get("Name_Localised") or dest.get("Name")}
                                    if dest else None),
-                   "legal": st.get("LegalState"),
+                   "legal": st.get("LegalState"), "legal_extra": legal_extra(st),
                    "pips": st.get("Pips"), "cargo": st.get("Cargo"),
                    "balance": st.get("Balance"), "fire_group": st.get("FireGroup"),
                    # on foot (Odyssey): suit oxygen and health 0..1, temperature K, gravity g

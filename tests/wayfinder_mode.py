@@ -119,8 +119,8 @@ def switching(d):
         wl.WAY.__init__()
         journal._wayfinder_mode()
         check(not wm.active() and not wl.WAY.active, "default: off")
-        wl.note_event("FSDTarget", {})
-        wl.note_event("FSDTarget", {})
+        wl.note_event("FSDTarget", {"SystemAddress": 21})
+        wl.note_event("FSDTarget", {"SystemAddress": 22})
         journal._wayfinder_mode()
         check(wl.WAY.blocked and not wm.active(), "picks without a route: blocked, still off")
         check(wm.state_lines(True, 20.0, now=100.0)[0][0] == "galaxy map blocked here? WAYFINDER (experimental): FIS > GALAXY",

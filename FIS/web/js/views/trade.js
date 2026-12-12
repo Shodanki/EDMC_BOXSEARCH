@@ -10,6 +10,7 @@
 
 import { getJSON } from "../api.js";
 import { el, frame, fmt, withPopout } from "../ui.js";
+import { toolLinks } from "../toollinks.js";
 import { t, N_ } from "../i18n.js";
 
 let root = null, data = null, busy = false;
@@ -74,5 +75,5 @@ function render() {
     : el("div", { class: "empty", text: t("Nothing sold, mined or carried yet.") });
   const tag = rows.length ? t("{n} commodities · {e} Cr from {s} sales", { n: rows.length, e: cr(data.earned), s: fmt(data.sales || 0, 0) }) : "";
   root.append(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll trade-grid" },
-    withPopout(frame(t("TRADE"), tag, [table, ...notes], { appear: false }), "trade"))));
+    withPopout(frame(t("TRADE"), tag, [table, ...notes, toolLinks("trade")], { appear: false }), "trade"))));
 }

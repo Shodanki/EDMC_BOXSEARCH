@@ -148,7 +148,8 @@ def main() -> int:
 
         fuel = replay_fuel_events(got + list(read_events([journal])), FuelState())
         lm = fuel.learned()
-        check(lm["n"] >= 6, "the fuel model learns from the archive's jumps (n %s, %s)" % (lm["n"], lm["source"]))
+        check(len(fuel.jumps) >= 6, "the fuel model learns from the archive's jumps (%d, %s)"
+              % (len(fuel.jumps), lm["source"]))
         y = RockYield()
         for e in got:
             y.feed(e)

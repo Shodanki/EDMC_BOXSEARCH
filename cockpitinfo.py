@@ -74,7 +74,7 @@ _unsold_t = 0.0
 _carrier_dist: Optional[float] = None    # ly from the carrier to its destination
 _spot_dest: Optional[tuple] = None       # SP2: the ring hotspot last set as target
 
-GROUPS = {"warn": ("journal", "hazard", "risk"),
+GROUPS = {"warn": ("journal", "ship", "hazard", "risk"),
           "place": ("landing", "system", "spot", "ring", "boxel", "route", "carrier"),
           "session": ("session",)}
 
@@ -481,6 +481,24 @@ def unsold_summary(rows: List[Any], species_value: Dict[str, int]) -> Dict[str, 
     return {"systems": len(systems), "bodies": bodies, "first": first, "species": species, "value": value}
 
 
+def unsold_now(now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """5.3.0 (E5): the unsold summary for a worker thread (the task flow) - the
+    cached one while fresh, else worked out here and cached; never on Tk's
+    thread (it reads the database)."""
+    global _unsold, _unsold_t
+    now = time.time() if now is None else now
+    if _unsold is not None and now - _unsold_t < UNSOLD_CACHE_S:
+        return _unsold
+    if not ST.db:
+        return None
+    with ST.lock:
+        rows = ST.db.unsold_rows(_fid())
+    with _lock:
+        sv = dict(PRICES.species)
+    _unsold, _unsold_t = unsold_summary(rows, sv), now
+    return _unsold
+
+
 def _unsold_worker(why: str) -> None:
     """Worker: sum up what this commander carries unsold."""
     global _unsold, _unsold_t
@@ -579,5 +597,5 @@ def bootstrap() -> None:
                 "in the last journals", len(prices.genus), len(prices.market), len(scans.bodies))
 
 
-__all__ = ["journal", "dashboard", "draw", "tick_start", "bootstrap", "enabled_keys", "unsold_summary",
+__all__ = ["journal", "dashboard", "draw", "tick_start", "bootstrap", "enabled_keys", "unsold_summary", "unsold_now",
            "BOARD"]

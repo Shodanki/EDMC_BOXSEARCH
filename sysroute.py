@@ -75,7 +75,7 @@ __all__ = ["Body", "Stop", "SystemRoute", "plan_route", "DEFAULT_MODEL",
            "CostModel", "group_label", "is_moon", "bodies_from_rows",
            "calibrate_from_journal", "shorten", "resolve_positions",
            "orbit_basis", "orbit_points", "equator_pole", "kepler_check",
-           "check_summary", "CHECK_BAR", "TRUST_BAR"]
+           "check_summary", "CHECK_BAR", "TRUST_BAR", "orbit_recheck", "RECHECK_GAP"]
 
 LS_PER_METRE = 1.0 / 299792458.0
 
@@ -684,6 +684,48 @@ def _kepler_check(rows: List[Dict]) -> Dict[int, Tuple[float, float]]:
         p = sub[r["body_id"]].pos or (0.0, 0.0, 0.0)
         err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - arrival)
         out[r["body_id"]] = (err / (float(sma) * LS_PER_METRE), err / arrival)
+    return out
+
+
+RECHECK_GAP = 3600.0        # Z3c: a later sighting counts from one hour after the stored scan
+
+
+def orbit_recheck(rows: Iterable, seen: Iterable[Tuple[int, float, float]],
+                  min_gap: float = RECHECK_GAP) -> List[Tuple[int, float, float]]:
+    """
+    Z3c (5.3): the orbit model carried forward (or back) in time, against
+    the game.
+
+    `rows` are the stored bodies of one system (elements of the last scan,
+    `scan_ts`); `seen` are other sightings of its bodies: (body_id, unix
+    time, DistanceFromArrivalLS) from Scan events at least `min_gap` away
+    from the stored scan. Every orbit of the system is moved to the time of
+    the sighting - moons with their planet, the arrival star with its own
+    barycentre - and the body's distance to the arrival star is compared
+    with the game's figure. Returns (body_id, seconds between, error / own
+    semi-major axis) per sighting; the same bar as the Kepler watch
+    (CHECK_BAR) says whether the model would have placed it right "now".
+    """
+    rows = [dict(r) for r in rows]
+    by_id = {r.get("body_id"): r for r in rows}
+    full = _build_bodies(rows, None)
+    turns = _pair_turns(full)
+    anchor = _anchor(full)
+    anchor_ids = _chain_ids(full, anchor.body_id) if anchor is not None else []
+    out: List[Tuple[int, float, float]] = []
+    for bid, ts, arrival in seen:
+        r = by_id.get(bid)
+        if r is None or not r.get("sma") or not r.get("period") or not r.get("scan_ts"):
+            continue
+        if not arrival or arrival <= 1.0 or abs(float(ts) - float(r["scan_ts"])) < min_gap:
+            continue
+        ids = set(_chain_ids(full, bid)) | set(anchor_ids)
+        sub = _build_bodies([x for x in _rows_at(rows, float(ts)) if x.get("body_id") in ids], None)
+        _resolve_orbits(sub, turns)
+        _shift_to_arrival(sub)
+        p = sub[bid].pos or (0.0, 0.0, 0.0)
+        err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - float(arrival))
+        out.append((bid, abs(float(ts) - float(r["scan_ts"])), err / (float(r["sma"]) * LS_PER_METRE)))
     return out
 
 

@@ -41,6 +41,15 @@ class TestCombat(unittest.TestCase):
         # analysis HUD without hardpoints: nothing
         self.assertIsNone(combat.combat_state(_live(1 << combat.ANALYSIS), NOW)["level"])
 
+    def test_supercruise_scanner_is_no_hardpoints(self):
+        # L1 (live flight 11.12.): the DSS selected in supercruise sets bit 6
+        sc = 1 << combat.SUPERCRUISE
+        self.assertIsNone(combat.combat_state(_live(HP | sc), NOW)["level"])
+        self.assertIsNone(combat.combat_state(_live(HP | sc | 1 << combat.ANALYSIS), NOW)["level"])
+        # danger in supercruise still counts
+        c = combat.combat_state(_live(HP | sc | 1 << combat.DANGER), NOW)
+        self.assertEqual((c["level"], c["reasons"]), ("alert", ["danger"]))
+
     def test_alert_and_decay(self):
         c = combat.combat_state(_live(0, {"attacked": NOW - 5, "shields_down": NOW - 20}), NOW)
         self.assertEqual((c["level"], c["reasons"], c["until"]), ("alert", ["attacked", "shields_down"], NOW + 25))

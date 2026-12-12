@@ -1,0 +1,404 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+5.3.0 (FL): /api/display - the data of the cockpit displays, schema v1.
+
+Read only. Off until the commander switches the cockpit displays on in
+SETTINGS > COCKPIT DISPLAYS: then the answer says so and carries no data.
+The FIS's own view `display` reads it, and so may devices we do not build
+(an e-ink panel, a button box with a screen): the schema is described in
+FIS/README.md, and a change raises "v".
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any, Dict, List, Optional
+
+from . import flowfacts
+
+SCHEMA = 1
+PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn")    # T7, E3, E6, E1/E8
+SCOOP = "KGBFOAM"
+# E8c: the pages' titles for devices we do not build (the FIS's view has its own)
+TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
+          "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
+          "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL")}
+STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
+
+
+def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[str, Any]] = None
+              ) -> Dict[str, Any]:
+    """NEXT JUMP: name, light years, star class, scoopable, where it comes from,
+    jumps left on the plotted route, and the checks before the jump (E2)."""
+    j = {k: v for k, v in (facts.get("jump") or {}).items() if k not in ("pos", "remaining")}
+    step = next((s for s in (res or {}).get("steps") or [] if s.get("key") == "jump"), None)
+    j["checks"] = (step or {}).get("checks") or []
+    sc = (j.get("star_class") or "")
+    j["scoop"] = bool(sc) and sc[:1].upper() in SCOOP
+    tg = live.get("target") or {}
+    j["remaining"] = tg.get("remaining_jumps") if tg.get("name") == j.get("name") else None
+    return {"id": "jump", "level": 0, "jump": j}
+
+
+def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
+    """FUEL & SAFETY: the tank, full-range jumps left, the plugin's fuel warning."""
+    f = (ship or {}).get("fuel") or {}
+    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning", "scoop")
+    out = {k: f.get(k) for k in keep}
+    out["state"] = fuel_state(out.get("jumps_left"))
+    return {"id": "fuel", "level": 0, "fuel": out}
+
+
+def fuel_state(jumps_left: Any) -> Optional[str]:
+    """'critical' (2 full-range jumps or fewer), 'low' (5 or fewer) - the
+    plugin's own thresholds (deepspace.FuelState.warning) - or None."""
+    try:
+        j = int(jumps_left)
+    except (TypeError, ValueError):
+        return None
+    return "critical" if j <= 2 else "low" if j <= 5 else None
+
+
+def _pos_reader(db: Any) -> Any:
+    """(id64, name) -> position from the plugin's database, or None."""
+    def pos_of(id64: Any, name: Any) -> Optional[list]:
+        try:
+            row = db.system_by_id64(int(id64)) if id64 else None
+            if row is None and name:
+                row = db.system_by_name(str(name).lower())
+            if row is not None and row["x"] is not None:
+                return [row["x"], row["y"], row["z"]]
+        except Exception:
+            return None
+        return None
+    return pos_of
+
+
+def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The facts of the current system from the records the FIS serves."""
+    from . import panelsweep
+    live = app.live_state()
+    id64 = app.current_id64()
+    sysrec = None
+    if id64:
+        try:
+            sysrec = app.system(id64)
+        except Exception:
+            sysrec = None
+    try:
+        survey = app.cached("survey", app.db.mtime(), lambda: app.model.build_survey(app.db))
+    except Exception:
+        survey = None
+    try:
+        sweep = panelsweep.build(live, app.db)
+    except Exception:
+        sweep = None
+    evs = _events(app)
+    return flowfacts.build_facts(sysrec, live, survey, settings, sweep, _pos_reader(app.db),
+                                 session=flowfacts.session_from(evs), mine=_mining(app, live, evs, survey),
+                                 alerts=_alerts(app, live, evs, ship or {}),
+                                 pre=lambda jmp: _prejump(app, jmp, live, ship or {}),
+                                 minutes=_minutes(app, survey), values=_values(app, id64),
+                                 risk_=_risk(app, live, settings))
+
+
+def _risk(app: Any, live: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any]:
+    """E5: unsold data (the SHIP sheet's sum) and the own carrier's distance."""
+    try:
+        from . import emergency
+        cpos = emergency._own_carrier(app.db)
+    except Exception:
+        cpos = None
+    try:
+        unsold = app._unsold_now()
+    except Exception:
+        unsold = None
+    return flowfacts.risk(unsold, (live.get("system") or {}).get("pos"), cpos, settings)
+
+
+def _values(app: Any, id64: Any) -> Dict[Any, Any]:
+    """E4: what each body's scan and map pay (the plugin's bodyvalue)."""
+    bv = getattr(app.model.plugin(), "bodyvalue", None)
+    if not id64 or bv is None or not hasattr(bv, "scan_value"):
+        return {}
+    try:
+        return flowfacts.body_values(app.db.bodies_for(int(id64), app.fid()), bv)
+    except Exception:
+        return {}
+
+
+def _minutes(app: Any, survey: Any) -> List[float]:
+    """E3: minutes per worked system (systime, the same as STATISTICS uses) -
+    the sphere's own once PLAN_MIN_N are learnt there, else all of yours."""
+    sv = survey or {}
+    if not sv.get("active") or not sv.get("center"):
+        return []
+    try:
+        mins = app.forecast_inputs()["minutes"]
+        c = sv["center"]
+        ids = {int(r["id64"]) for r in app.db.systems_in_sphere(c[0], c[1], c[2], sv.get("radius") or 0.0)
+               if r["visited"] and r["id64"] is not None}
+    except Exception:
+        return []
+    own = [v for k, v in mins.items() if k in ids]
+    n = getattr(app.model.plugin().systasks, "PLAN_MIN_N", 5)
+    return own if len(own) >= n else list(mins.values())
+
+
+def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str, Any]) -> Dict[str, Any]:
+    """E2: the facts of the checks before the jump (only with a next system)."""
+    if not jmp.get("name"):
+        return {}
+    try:
+        from . import emergency
+        cpos = emergency._own_carrier(app.db)
+    except Exception:
+        cpos = None
+    scoop = app.model.plugin().deepspace.is_scoopable
+    return flowfacts.prejump(jmp, ship.get("fuel") or {}, live.get("navroute") or [], cpos, scoop, _tritium(app))
+
+
+def _tritium(app: Any) -> Optional[Dict[str, Any]]:
+    """TRITIUM: the carrier's jump plan (CARRIER > JUMP PLAN), only while one
+    is open - what it needs against the carrier's tank and the hold."""
+    try:
+        from . import capi, jumpplan, shipview
+        plan = (app.jumpplans.get(app.archive.commander()[0]) or {}).get("plan")
+        if not plan or not plan.get("hops"):
+            return None
+        car = app.carrier_now()
+        hold = int((shipview.hold_tritium(capi.path_for(app.cfg.plugin_dir), time.time()) or {}).get("t") or 0)
+        out = jumpplan.build(plan, car, app.archive.own_carrier_events(), hold, time.time())
+    except Exception:
+        return None
+    if out.get("arrived") or not out.get("need"):
+        return None
+    have = int((car or {}).get("fuel") or 0) + hold
+    return {"need": int(out["need"]), "have": have,
+            "short": any(r.get("short") for r in out.get("rows") or [] if not r.get("done"))}
+
+
+def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> Dict[str, Any]:
+    """E1: the open emergencies, with what the FIS knows besides - the nearest
+    scoop star (SG2) for fuel, the AFMU (Loadout) and the own carrier for the
+    hull. Those lookups run only while such a list is open."""
+    from .live import parse_ts
+    st = app.model.plugin().systasks
+    now = time.time()
+    al = flowfacts.alerts_from(st, evs, (live.get("status") or {}).get("flags"), now, parse_ts)
+    fuel = (ship or {}).get("fuel") or {}
+    out = al.facts(fuel.get("jumps_left"), fuel.get("scoop"))
+    if "fuel" in out and not out["fuel"].get("no_scoop"):
+        out["fuel"]["scoop"] = _scoop(app, live)
+    if "hull" in out:
+        out["hull"].update(_hull_help(app, live))
+    return out
+
+
+def _scoop(app: Any, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    try:
+        from .fuelsafety import fuel_safety
+        near = fuel_safety(app.db, live).get("near")
+    except Exception:
+        return None
+    return {"name": near["name"], "ly": near.get("dist")} if near else None
+
+
+def _hull_help(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:
+    out: Dict[str, Any] = {}
+    try:
+        from . import emergency
+        lo = live.get("loadout") or app.archive.current_loadout() or {}
+        if lo:
+            out["afmu"] = bool(emergency.afmu(lo).get("have"))
+        cpos, here = emergency._own_carrier(app.db), (live.get("system") or {}).get("pos")
+        if cpos and here:
+            out["carrier_ly"] = flowfacts._dist(cpos, here)
+    except Exception:
+        pass
+    return out
+
+
+def _events(app: Any) -> list:
+    """The commander's journal events (the archive the FIS keeps)."""
+    try:
+        return app.archive.events()
+    except Exception:
+        return []
+
+
+def _mining(app: Any, live: Dict[str, Any], evs: list, survey: Any) -> Optional[Dict[str, Any]]:
+    """Mining facts - only after a prospector report of the last minutes or with
+    a hotspot as target (the hold is read only then)."""
+    from .live import parse_ts
+    prospect = flowfacts.recent_prospect(evs, time.time(), parse_ts)
+    dest = ((live.get("status") or {}).get("destination") or {}).get("name") or ""
+    if not prospect["prospected"] and "hotspot" not in str(dest).lower():
+        return None
+    try:
+        from . import mining
+        hold = mining.build_live(app.archive, live, app.cfg.journal_dir, db=app.db)
+    except Exception:
+        hold = None
+    return flowfacts.mining(prospect, hold, bool((survey or {}).get("carrier")))
+
+
+def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+    """E6/E7: the last systems, the session, one profile hint - from the
+    journal archive (fis/debrief.py), cached while the journals stand still."""
+    from . import debrief, hazards
+    from .live import parse_ts
+    p = app.model.plugin()
+    st = p.systasks
+    prof = st.profile_of({"profile": settings.get("custom") or settings.get("profile") or "full"})
+    evs = _events(app)
+    now = time.time() if now is None else now
+    sig = (len(evs), evs[-1].get("timestamp") if evs else None, prof.get("name"), tuple(prof.get("dss") or ()),
+           tuple(app.cfg.hint_off), int(now // 60))
+
+    def make() -> Dict[str, Any]:
+        try:
+            prices = app.archive.organic_values()
+        except Exception:
+            prices = {}
+        return debrief.build(evs, st, prof, parse_ts, getattr(p, "bodyvalue", None),
+                             getattr(p.sysroute, "VALUABLE", ()), prices, hazards.LEVEL, app.cfg.hint_off, now)
+    return {"id": "debrief", "level": 0, "debrief": app.cached("debrief", sig, make)}
+
+
+def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+    """The /api/display answer."""
+    now = time.time() if now is None else now
+    st = app.model.plugin().systasks
+    out: Dict[str, Any] = {"v": SCHEMA, "generated": now, "available": st is not None,
+                           "enabled": bool(app.cfg.displays), "settings": settings}
+    if st is None or not out["enabled"]:
+        return out
+    live = app.live_state()
+    try:
+        ship = app.model.build_ship(live)
+    except Exception:
+        ship = {}
+    facts = gather(app, settings, ship)
+    res = st.build(facts, now)
+    out["system"] = res.get("system")
+    out["tasks"] = res
+    deb = page_debrief(app, settings, now)
+    out["pages"] = [{"id": "tasks", "level": 0, "tasks": res}, page_jump(facts, live, res), page_fuel(ship),
+                    {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
+                    {"id": "nn", "level": 0, "nn": res.get("nn") or []}]
+    _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
+    for p in out["pages"]:
+        p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
+        p["lines"] = lines(st, p)
+    top = max(out["pages"], key=lambda p: p["level"])
+    out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
+    return out
+
+
+def _ln(state: str, text: Any) -> Dict[str, Any]:
+    return {"state": state, "mark": STATE_MARK.get(state, "○"), "text": str(text)}
+
+
+def lines(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """E8c: a page as plain English lines with a state (done/active/open/part/
+    na/warn) - for a device that shows text only (e-ink, a button box)."""
+    fn = _LINES.get(page.get("id"))
+    try:
+        return fn(st, page) if fn else []
+    except Exception:
+        return []
+
+
+def _lines_tasks(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    r = page.get("tasks") or {}
+    out = [_ln("warn", st.render(x.get("title"))) for x in r.get("nn") or []]
+    for s in r.get("steps") or []:
+        c = s.get("count")
+        part = c and s.get("state") != "done" and 0 < c[0] < c[1]
+        cnt = " %d/%d" % (c[0], c[1]) if c and s.get("state") != "done" else ""
+        out.append(_ln("part" if part and s.get("state") == "open" else s.get("state") or "open",
+                       st.render(s.get("label")) + cnt))
+    nxt = (r.get("next") or {}).get("text")
+    if nxt:
+        out.append(_ln("active", "Next: " + st.render(nxt)))
+    return out
+
+
+def _lines_jump(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    j = page.get("jump") or {}
+    if not j.get("name"):
+        return [_ln("na", "No target selected and no route plotted.")]
+    ly = "%.1f" % j["ly"] if j.get("ly") is not None else "–"
+    scoop = " · scoopable" if j.get("scoop") else ""
+    head = "%s · %s ly · star %s%s" % (j["name"], ly, j.get("star_class") or "?", scoop)
+    out = [_ln("active", head)]
+    for c in j.get("checks") or []:
+        state = "done" if c.get("state") == "done" else "warn" if c.get("warn") else "open"
+        out.append(_ln(state, st.render(c.get("text"))))
+    return out
+
+
+def _lines_fuel(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    f = page.get("fuel") or {}
+    if f.get("main") is None:
+        return [_ln("na", "Fuel unknown.")]
+    jl = f.get("jumps_left")
+    text = "%.1f t of %s t · %s full jumps" % (f["main"], f.get("capacity") or "?", "?" if jl is None else jl)
+    out = [_ln("warn" if f.get("state") else "done", text)]
+    if f.get("state"):
+        out.append(_ln("warn", "Fuel %s" % f["state"]))
+    return out
+
+
+def _lines_plan(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    p = page.get("plan")
+    if not p:
+        return [_ln("na", "No active sphere.")]
+    return [_ln("done" if p.get("done") == p.get("total") else "part",
+                "Sphere %s/%s · %s" % (p.get("done"), p.get("total"), st.eta_text(p.get("hours"))))]
+
+
+def _lines_debrief(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    d = page.get("debrief") or {}
+    s = d.get("session")
+    out = []
+    if s:
+        out.append(_ln("done" if s.get("closed") else "active", "Session: %d systems · %.1f ly · %s min · %d first"
+                       % (s.get("systems") or 0, s.get("ly") or 0, s.get("minutes") if s.get("minutes") is not None
+                          else "–", s.get("first") or 0)))
+    for r in d.get("systems") or []:
+        dss = r.get("dss") or [0, 0]
+        out.append(_ln("active" if r.get("open") else "done", "%s · FSS %s · DSS %d/%d · bio %d"
+                       % (r.get("name") or "?", "✓" if r.get("fss") else "–", dss[0], dss[1], r.get("bio") or 0)))
+    return out
+
+
+def _lines_nn(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    out = []
+    for x in page.get("nn") or []:
+        out.append(_ln("warn", st.render(x.get("title"))))
+        out += [_ln("open", st.render(i)) for i in x.get("items") or []]
+    return out
+
+
+_LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
+          "debrief": _lines_debrief, "nn": _lines_nn}
+
+
+def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],
+            deb: Dict[str, Any], fuel_low: bool = False) -> None:
+    """E8: each page's level and causes (systasks.PRIO, the one table) - the
+    display runs the rules (call up, return, acknowledge) in its browser."""
+    s = (deb.get("debrief") or {}).get("session") or {}
+    causes = st.page_causes(res, facts, s.get("last") if s.get("closed") else None, fuel_low)
+    for p in pages:
+        p["causes"] = causes.get(p["id"]) or []
+        p["level"] = st.page_level(p["causes"])
+
+
+__all__ = ["build", "gather", "SCHEMA"]

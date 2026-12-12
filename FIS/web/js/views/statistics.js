@@ -12,6 +12,8 @@ import { getJSON, postJSON } from "../api.js";
 import { el, frame, fmt, hbar, meter, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
+import { colonyFrame, forget as forgetColony } from "./colony.js";
+import * as cmdr from "./cmdrstatus.js";
 
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
 const RANK_LABEL = { Explore: N_("Exploration"), Exobiologist: N_("Exobiology"), Trade: N_("Trade"),
@@ -108,14 +110,25 @@ const PANES = [
   ["craft", N_("ENGINEERING"), [[["engineering"], ["materialsFlow"]]]],
   // ST14 (5.1.0, user 25.11.): a span you pick, on one printable page
   ["trip", N_("TRIP REPORT"), [[["trip"]]]],
+  // CMDR STATUS (5.3.0): the own crime record after game 4.5 (cmdrstatus.js)
+  ["cmdrstatus", N_("CMDR STATUS"), [[["cmdrNow", "crimeRecord", "smuggling"], ["onFoot", "crimeLog", "lawNotes"]]]],
+  // Z2 (5.3): scanned systems that would make good colonies (colony.js)
+  ["colony", N_("COLONISATION"), [[["colony"]]]],
 ];
 let sub = localStorage.getItem("fis.stat.sub") || "overview";
+
+// 5.3: '7A SCO, booster +10.5 ly' in the FIS language (as app.js fuelModelText)
+function driveText(m) {
+  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "")
+    + (m.calibrated ? ", " + t("from its own jumps") : "");      // no engineering: calibrated
+}
 
 export function mount(r) { root = r; root.classList.add("stat-view"); }
 
 export async function update(ctx, reason) {
   if (!root || busy) return;
   if (reason !== "show" && reason !== "data" && data) return;
+  if (reason === "show") forgetColony();          // Z2: read the scans again
   busy = true;
   try { data = await getJSON("/api/statistics" + (days ? "?days=" + days : "")); } catch (e) { data = null; }
   busy = false;
@@ -137,8 +150,10 @@ function render() {
   if (!root) return;
   root.replaceChildren();
   if (!data || data.empty) {
-    root.append(frame(t("STATISTICS"), "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
-      el("span", { class: "c-dim", text: t("The game writes them at every login.") }))));
+    const none = frame(t("STATISTICS"), "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
+      el("span", { class: "c-dim", text: t("The game writes them at every login.") })));
+    // review 11.12.: CMDR STATUS needs no Statistics event - the history, the legal state and the 4.5 note
+    root.append(data && data.crime ? el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, none, pane("cmdrstatus"))) : none);
     const lr = data && learning();
     if (lr) root.append(el("div", { class: "stat-wrap" }, el("div"), el("div", { class: "stat-side scroll" }, lr)));
     return;
@@ -166,7 +181,9 @@ const BUILD = { ranks: () => ranks(), overTime: () => overTime(), firstFinds: ()
   carrierMoney: () => carrierMoney(), records: () => records(), regions: () => regions(),
   starsWorlds: () => starsWorlds(), journey: () => journey(), travel: () => travel(), ships: () => shipsFlown(),
   bioCatalogue: () => bioCatalogue(), bioTop: () => bioTop(), playPatterns: () => playPatterns(), engineering: () => engineering(),
-  materialsFlow: () => materialsFlow(), trip: () => tripReport() };
+  materialsFlow: () => materialsFlow(), trip: () => tripReport(), colony: () => colonyFrame(render),
+  cmdrNow: () => cmdr.cmdrNow(data.crime), crimeRecord: () => cmdr.crimeRecord(data.crime), onFoot: () => cmdr.onFoot(data.crime),
+  smuggling: () => cmdr.smuggling(data.crime), crimeLog: () => cmdr.crimeLog(data.crime), lawNotes: () => cmdr.lawNotes() };
 for (const c of CARDS) BUILD[c[0]] = () => card(c);
 
 /** One sub-tab: its rows of columns; empty frames and columns drop out. */
@@ -303,7 +320,7 @@ function findRows(F, line, head) {
 }
 
 // V0: every learning model against your own journals - one error value each
-const REALITY = { kepler: N_("Kepler positions"), kepler_moons: N_("Kepler: double moons"), fuel: N_("Fuel per jump"), route: N_("Time per system vs. route estimate"),
+const REALITY = { kepler: N_("Kepler positions"), kepler_moons: N_("Kepler: double moons"), orbit: N_("Orbit model hits"), fuel: N_("Fuel per jump"), route: N_("Time per system vs. route estimate"),
   work: N_("Surface scan / bio sample"), value: N_("Exploration value vs. sales"), finds: N_("Chance of a find vs. scans"),
   bio: N_("Bio prediction (genera in top 3)"), rocks: N_("Tonnes per rock (mining)"), collectors: N_("Collector lifetime"),
   scoop: N_("Fuel scoop rate per star class"), fields: N_("Field odds before mining (good / poor)"),
@@ -319,10 +336,18 @@ function realityRows(R, head) {
     const mark = r.pending ? "…" : r.good === true ? "✓" : r.good === false ? "✗" : t("thin");
     rows.push(el("div", { class: "st-row" + (r.value ? "" : " c-dim") },
       el("span", { text: t(REALITY[r.key] || r.label) }),
-      el("span", { class: "num", text: (r.value || t(r.pending ? "computing …" : "no data yet")) + (r.n ? " · n " + fmt(r.n, 0) : "") }),
+      el("span", { class: "num", text: realityValue(r) + (r.n ? " · n " + fmt(r.n, 0) : "") }),
       el("span", { class: "num small " + (r.good === true ? "c-green" : r.good === false ? "c-amber" : "c-dim"), text: mark })));
   }
   return rows;
+}
+
+// Z3c: the orbit model's row is worded in the FIS language; the others come as sent
+function realityValue(r) {
+  if (r.key === "orbit" && r.value && r.pct !== undefined)
+    return t("{p} % within 1 % of the orbit · {s} systems · median {d} days later",
+      { p: fmt(r.pct, 1), s: fmt(r.systems, 0), d: fmt(r.days, 1) });
+  return r.value || t(r.pending ? "computing …" : "no data yet");
 }
 
 // B-24: what is still ahead, from your own data - each with "~", range and n
@@ -355,7 +380,10 @@ function modelRows(M, line, head) {
   rows.push(line(t("Surface scan / bio sample"), t("~{d} s · ~{b} s · learned from {n} and {m}",
     { d: fmt(w.dss_s, 0), b: fmt(w.bio_s, 0), n: w.dss_n, m: w.bio_n }), w.dss_n < 3 || w.bio_n < 3), reset("work", w.since));
   const f = M.fuel;
-  if (f) rows.push(line(t("Fuel") + " · " + (f.ship || "?"), f.source === "fit"
+  if (f && f.source === "drive") rows.push(line(t("Fuel") + " · " + (f.ship || "?"), f.n
+    ? t("the drive's formula ({d}) · checked on {n} jumps, ±{s} %", { d: driveText(f), n: f.n, s: fmt(f.spread_pct, 1) })
+    : t("the drive's formula ({d}) · from the ship's modules", { d: driveText(f) }), false), reset("fuel", null));
+  else if (f) rows.push(line(t("Fuel") + " · " + (f.ship || "?"), f.source === "fit"
     ? t("~{x}^{b}, ±{s} % · learned from {n} jumps", { x: f.mass ? t("(distance × mass)") : t("distance"), b: fmt(f.power, 2), s: fmt(f.spread_pct, 1), n: f.n })
     : t("~distance^{b} from the FSD · {n} of 4 jumps", { b: fmt(f.power, 2), n: f.n }), f.source !== "fit"), reset("fuel", null));
   const v = M.value;      // B6

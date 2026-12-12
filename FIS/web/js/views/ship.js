@@ -209,6 +209,7 @@ const QRH_PAT = [
   [/^station in (.+) (\d+) ly \((.+)\)$/, (m) => t("station in {s} {d} ly ({w})", { s: m[1], d: m[2], w: m[3] })],
 ];
 const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
+  N_("no fuel scoop fitted - refuel at a station or carrier"),
   N_("no recipe for this made yet"), N_("nothing known nearby - ask online")];
 
 function qrhAnswer(text) {
@@ -536,8 +537,11 @@ function target() {
   if (sh) {
     rows.push(line(t("Locked"), sh.ship + (sh.pilot ? " · " + sh.pilot : "") + (sh.rank ? " (" + sh.rank + ")" : ""), "c-amber"));
     const bits = [];
-    if (sh.legal) bits.push(el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-red" : "c-green", text: sh.legal }));
+    if (sh.legal) bits.push(el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-red" : sh.legal === "Unknown" ? "c-dim" : "c-green", text: sh.legal }));
     if (sh.bounty) bits.push(el("span", { class: "c-amber", text: " · " + t("bounty {n} Cr", { n: fmt(sh.bounty, 0) }) }));
+    // game 4.5: GlobalFine and the local unconfirmed values (fis/live.py _target_bounties)
+    if (sh.fine) bits.push(el("span", { class: "c-amber", text: " · " + t("fine {n} Cr", { n: fmt(sh.fine, 0) }) }));
+    if (sh.unconfirmed) bits.push(el("span", { class: "c-dim", text: " · " + t("unconfirmed here {n} Cr", { n: fmt(sh.unconfirmed, 0) }) }));
     if (sh.faction) bits.push(el("span", { class: "c-dim", text: " · " + sh.faction }));
     if (sh.power) bits.push(el("span", { class: "c-dim", text: " · " + sh.power }));
     if (bits.length) rows.push(el("div", { class: "pl-line" }, ...bits));

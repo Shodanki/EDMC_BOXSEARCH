@@ -53,7 +53,7 @@ class TestModelStatus(_Base):
         self.assertEqual(m["route"]["since"], 1763380000.0)
         self.assertEqual((m["work"]["dss_n"], m["work"]["bio_n"], m["work"]["since"]), (7, 2, None))
         f = m["fuel"]
-        self.assertEqual((f["source"], f["mass"], f["n"], f["ship"]), ("fit", True, 5, "panthermkii"))
+        self.assertEqual((f["source"], f["mass"], f["n"], f["ship"]), ("drive", True, 5, "panthermkii"))
 
     def test_calibrator_leaves_out_what_came_before_the_reset(self):
         jd = tempfile.mkdtemp(prefix="fis-lr-")

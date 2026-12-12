@@ -90,6 +90,7 @@ def _overlay_keepalive() -> None:
         ov = getattr(ST, "overlay", None)
         if ov is not None and ov.enabled:
             ov.keep_targets()
+            ov.keep_tasks()                  # 5.3.0 (FL): the add-on TASKS block
     except Exception:
         logger.debug("overlay keep-alive failed", exc_info=True)
     finally:
@@ -206,7 +207,8 @@ def _briefing_fuel(info: Dict[str, Any], kind: str) -> None:
     except Exception:
         logger.debug("scoop plan failed", exc_info=True)
     w = ST.fuel.warning() if ST.fuel else None
-    if w and kind == "target" and info.get("scoopable") and "CRITICAL" not in w:
+    if w and kind == "target" and info.get("scoopable") and "CRITICAL" not in w \
+            and getattr(ST.fuel, "scoop", None) is not False:
         w = None                  # a scoopable target: refuel where you arrive
     if w:
         info["fuel_warning"] = w

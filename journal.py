@@ -32,7 +32,9 @@ from . import permitmarks
 from . import oneway
 from . import miningstat
 from . import overlay
+from . import overlayscene
 from . import shipstate
+from . import shipsync
 from . import suittemp
 from . import surfacenav
 from .biopredict import COLONY_RANGE_M, surface_distance_m
@@ -42,11 +44,13 @@ from .sysroute import calibrate_from_journal, leg_distance_ls
 from .state import CFG, POSITION_EVENTS, ST, cfg_bool, logger
 from . import cockpit
 from . import cockpitinfo
+from . import taskstrip
 from . import eddcheck
 from . import findlog
 from . import panel
 from . import planning
 from . import routewin
+from . import spherepause
 from . import survey
 from . import uithread
 
@@ -69,6 +73,19 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         entry = dict(entry, event="Shutdown")
     ev = entry.get("event")
     _track_commander(cmdr, state)
+    shipsync.journal(ev, entry, state, _resynced_loadout)   # 5.3 (S1): a Loadout EDMC lost
+    _dispatch(ev, entry, cmdr, state)
+
+
+def _resynced_loadout(lo: Dict[str, Any]) -> None:
+    """5.3 (S1): a Loadout EDMC did not pass on, read from the journal by
+    shipsync - fed through the plugin like one EDMC passed on (main thread)."""
+    _dispatch("Loadout", dict(lo), ST.cmdr or "", {})
+
+
+def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
+    """Store the event, then hand it to the one handler for its name
+    (_HANDLERS) and the add-ons. Never raises - errors are logged."""
     try:
         if not _before_ingest(ev, entry, state):
             return
@@ -80,7 +97,7 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         survey._measure_work(ev, entry)
         _supercruise_timing(ev, entry)
         _system_time(ev)
-        _fuel_on_jump(ev, entry)
+        _fuel_on_jump(ev, entry, state)
         wayfinderlive.note_event(ev, entry)     # WAYFINDER: panel selections without a route
         _wayfinder_goal(ev, entry)              # WF3: the goal reached switches WAYFINDER off
         handler = _HANDLERS.get(ev)
@@ -89,6 +106,8 @@ def journal_entry(cmdr: str, is_beta: bool, system: str, station: str,
         if ev == "FSDJump":
             wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
+        taskstrip.journal(ev, entry)         # 5.3.0 (FL): the task flow add-on lines / block
+        spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
 
@@ -224,9 +243,10 @@ def _system_time(ev: str) -> None:
         ST._sys_enter = time.time()
 
 
-def _fuel_on_jump(ev: str, entry: Dict[str, Any]) -> None:
+def _fuel_on_jump(ev: str, entry: Dict[str, Any], state: Any = None) -> None:
     """Fuel used per jump with the ship's mass (SK2), the level after it,
-    the hold (Cargo), and a warning when low."""
+    the hold (Cargo), and a warning when low. 5.3 (S3): a jump that fits
+    not this ship is not learnt, and shipsync looks for the right one."""
     if ev == "Cargo":
         try:
             ST.fuel.feed(entry)
@@ -234,7 +254,12 @@ def _fuel_on_jump(ev: str, entry: Dict[str, Any]) -> None:
             pass
     if ev == "FSDJump" and entry.get("FuelUsed") is not None:
         try:
-            ST.fuel.feed(entry, ts=journalscan.event_time(entry))
+            ts = journalscan.event_time(entry)
+            ST.fuel.feed(entry, ts=ts)
+            why, ST.fuel.suspect = ST.fuel.suspect, None
+            if why:
+                shipsync.foreign_jump(why, entry, state, _resynced_loadout)
+            fuelguard.calib_after_jump()               # CAL1: this jump calibrated the drive
             w = ST.fuel.warning()
             if w:
                 logger.info("fuel | %s", w)
@@ -722,9 +747,11 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         except Exception:
             logger.debug("overlay focus failed", exc_info=True)
     try:
+        overlayscene.dashboard(entry)        # 5.3: which blocks the scene shows
         ST.mine.status(entry)                # target hotspot -> material
         ST.ground.status(entry)              # 4.12: the Rhino's load between events
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
+        taskstrip.dashboard(entry)           # 5.3.0 (FL): emergency lists
         journalgap.status_tick()             # 4.12.1: EDMC quiet, the journal not?
         panelsweep.check_fis_file()          # WF2: "panel checked" from the FIS
         _wayfinder_mode()                    # WF3: the FIS's WAYFINDER switch
@@ -807,7 +834,8 @@ def _wayfinder_off(why: str) -> None:
 
 def _state_overlay(entry: Dict[str, Any]) -> None:
     """The left line: out of supercruise gear, lights, hardpoints still out
-    in the ship, SRV or Nomad (shipstate, setting "overlay_state"); on foot
+    in the ship, SRV or Nomad (shipstate, setting "overlay_state"), then
+    CALIBRATING FUEL USE while the fuel model is not calibrated (CAL1); on foot
     in heat or cold the suit's health and time left (suittemp, setting
     "overlay_suit"); first of all life support off (lifesupport, R8); when
     nothing else is to say, credits short of the rebuy (rebuywarn, RB1,
@@ -818,18 +846,22 @@ def _state_overlay(entry: Dict[str, Any]) -> None:
     if ov is None or ("Flags" not in entry and "Flags2" not in entry):
         return
     try:
+        use = overlayscene.state_allowed()           # 5.3: what the scene keeps (docked: warnings only)
         lines: List[Any] = _life_lines(entry, time.time()) if ov.enabled else []
-        if not lines and ov.enabled:
+        lines = lines if "life" in use else []
+        if not lines and ov.enabled and "fuel" in use:
             lines = fuelguard.lines(entry.get("Flags"))      # SG2: fuel low / critical
-        if not lines and ov.enabled and cfg_bool(CFG["overlay_suit"], True):
+        if not lines and ov.enabled and "suit" in use and cfg_bool(CFG["overlay_suit"], True):
             lines = _SUIT.feed(time.time(), entry.get("Flags2"), entry.get("Health"), entry.get("Temperature"))
-        if not lines and ov.enabled and cfg_bool(CFG["overlay_state"], True):
+        if not lines and ov.enabled and "ship" in use and cfg_bool(CFG["overlay_state"], True):
             lines = shipstate.reminder_lines(entry.get("Flags"), _VEHICLE.kind)
-        if not lines and ov.enabled:                 # WF3: WAYFINDER on / goal reached / hint
+        if not lines and ov.enabled and "fuel" in use:       # CAL1: fuel use still assumed
+            lines = fuelguard.calib_lines(entry.get("Flags"))
+        if not lines and ov.enabled and "wayfinder" in use:  # WF3: WAYFINDER on / goal reached / hint
             mark = permitmarks.here_or_target(ST.cur_system, ST.cur_id64)     # WF4
             lines = wayfindermode.state_lines(wayfinderlive.WAY.blocked or mark, panelsweep.panel_ly(), marked=mark)
         rebuy = _REBUY.lines(entry)                  # always fed: Balance is live
-        if not lines and ov.enabled and cfg_bool(CFG["overlay_rebuy"], False):
+        if not lines and ov.enabled and "rebuy" in use and cfg_bool(CFG["overlay_rebuy"], False):
             lines = rebuy
         ov.show_state(lines)
     except Exception:

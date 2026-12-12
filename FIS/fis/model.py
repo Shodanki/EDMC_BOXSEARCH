@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import calendar
 import math
+import sqlite3
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
@@ -84,6 +85,7 @@ def plugin():
         p.deadend = _optional("deadend")           # plugin 5.2+: ONE-WAY? before a boosted jump (SG1)
         p.existmodel = _optional("existmodel")     # plugin 5.2+: where a system exists, learnt (LN1)
         p.permitmarks = _optional("permitmarks")   # plugin 5.2+: own permit marks (WF4)
+        p.systasks = _optional("systasks")         # plugin 5.3+: the task flow (FL)
         _plugin = p
     return _plugin
 
@@ -295,6 +297,24 @@ def nav_beacon(archive: Any, id64: int) -> Optional[Dict[str, Any]]:
     return {"ts": hit.get("timestamp"), "bodies": hit.get("NumBodies")}
 
 
+def map_note(bodies: List[Dict[str, Any]], body_count: Any, poi: Any,
+             beacon: Any) -> Optional[Dict[str, Any]]:
+    """5.3: why the SYSTEM map stays empty - no body of the system scanned yet.
+
+    The FSS discovery scan only counts the bodies; a body's place comes with
+    its Scan (resolved in the FSS, scanned close by, or every body at once
+    from a nav beacon). After a carrier jump not even the arrival star is
+    scanned. None as soon as one body is scanned."""
+    if any(b.get("kind") for b in bodies):
+        return None
+    try:
+        known = max(int(body_count or 0), len(bodies))
+    except (TypeError, ValueError):
+        known = len(bodies)
+    has_beacon = any(p.get("kind") == "beacon" for p in (poi or []))
+    return {"scanned": 0, "known": known, "beacon": bool(has_beacon and not beacon)}
+
+
 def system_poi(db: Database, id64: int, archive: Any = None) -> List[Dict[str, Any]]:
     """
     M10: points of interest of one system, from your own journals and the
@@ -449,8 +469,10 @@ def build_system(db: Database, id64: int, live: Optional[Dict[str, Any]] = None,
                  order_model: Any = None,
                  skip_arrival: bool = False,
                  archive: Any = None,
-                 fid: Optional[str] = None) -> Dict[str, Any]:
+                 fid: Optional[str] = None,
+                 at_scan: bool = False) -> Dict[str, Any]:
     """Everything TAKTIK needs: bodies at Kepler positions, orbits, route, fix.
+    at_scan (Z3a, 5.3): each body where its scan saw it, not moved on to now.
 
     fid (C1): the commander playing - scans, maps, first discoveries and
     species are their own, what is known about the bodies is shared."""
@@ -463,10 +485,15 @@ def build_system(db: Database, id64: int, live: Optional[Dict[str, Any]] = None,
     name = out["name"]
     if not rows:
         out["fix"] = _fix(out, {}, live, now)
+        try:
+            poi = system_poi(db, id64, archive)
+        except Exception:
+            poi = []
+        out["map_note"] = map_note([], out["body_count"], poi, nav_beacon(archive, id64))
         return out
 
     hs_by_ring = _hotspots_by_ring(db, id64)
-    bodies, by_row = _system_bodies(p, db, rows, name, now)
+    bodies, by_row = _system_bodies(p, db, rows, name, None if at_scan else now)
     out["scanned_ts"] = max((r["scan_ts"] or 0 for r in rows), default=0) or None   # SC1
     rt = _system_route(sr, db, bodies, name, filters, cost_model, order_model, skip_arrival, fid, id64)
     if not any(b.pos for b in bodies.values()):
@@ -543,7 +570,7 @@ def _hotspots_by_ring(db: Database, id64: int) -> Dict[str, List[Dict[str, Any]]
     return hs_by_ring
 
 
-def _system_bodies(p: Any, db: Database, rows: Any, name: Optional[str], now: float) -> Tuple[Any, Any]:
+def _system_bodies(p: Any, db: Database, rows: Any, name: Optional[str], now: Optional[float]) -> Tuple[Any, Any]:
     """The plugin's Body objects for the rows (short names, rings, bio
     hints as the plugin builds them) and the rows by body id."""
     sr = p.sysroute
@@ -664,6 +691,7 @@ def _system_places(db: Database, id64: int, archive: Any, rows: Any, out: Dict[s
         for p in out["poi"]:
             p.pop("_dist", None)
     out["nav_beacon"] = nav_beacon(archive, id64)
+    out["map_note"] = map_note(out["bodies"], out.get("body_count"), out["poi"], out["nav_beacon"])
     by_body = {}
     for p in out["poi"]:
         if p["kind"] == "settlement":
@@ -1870,6 +1898,14 @@ def _fuel_state(live: Dict[str, Any]):
     except (TypeError, ValueError):
         pass
     fs.fsd = ship.get("fsd")
+    # 5.3: the drive's own formula from the Loadout kept by live (older plugins: none)
+    mk = getattr(ds, "drive_from_loadout", None)
+    if mk is not None and isinstance(live.get("loadout"), dict):
+        fs.set_drive(mk(live["loadout"]), live.get("drive_jumps") or 0)
+    # NS1 (10.12.2026): a fuel scoop fitted or not - no scoop advice without one
+    sf = getattr(ds, "scoop_fitted", None)
+    if sf is not None and isinstance(live.get("loadout"), dict):
+        fs.scoop = sf(live["loadout"])
     return fs
 
 
@@ -2186,7 +2222,8 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
     fs = _fuel_state(live)
     f = {"level": _r(fs.level, 1), "capacity": _r(fs.capacity, 0),
          "jumps_left": fs.jumps_left, "warning": fs.warning()}
-    if dist and fs.max_jump and dist > fs.max_jump * 1.02:
+    reach = getattr(fs, "full_jump", None) or fs.max_jump    # laden: shorter (06.12.2026)
+    if dist and reach and dist > reach * 1.02:
         # beyond one jump: the game will route it, a per-jump forecast lies
         f["beyond_range"] = True
     elif dist:
@@ -2200,7 +2237,7 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
             f["jumps_after"] = fs2.jumps_left
     # a scoopable target: you refuel where you arrive - no fuel warning
     # as long as the jump itself is covered (11.11.: a G star, 5+ jumps)
-    if f.get("warning") and scoopable and not f.get("beyond_range") \
+    if f.get("warning") and scoopable and not f.get("beyond_range") and getattr(fs, "scoop", None) is not False \
             and (f.get("cost_t") is None or fs.level > f["cost_t"]):
         f["warning"] = None
         f["scoop_at_target"] = True
@@ -2320,9 +2357,9 @@ def decode_flags(flags: int) -> List[str]:
     return [n for bit, n in FLAGS.items() if flags & (1 << bit)]
 
 
-def build_ship(live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]:
     """The ship's state for the cockpit view: status flags, fuel, ship,
-    location."""
+    location (db: the plugin's database, for the fuel calibrations)."""
     live = live or {}
     st = live.get("status") or {}
     ship = live.get("ship") or {}
@@ -2344,9 +2381,49 @@ def build_ship(live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         fs = _fuel_state(live)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
                            range_ly=_r(fs.range_left, 0), warning=fs.warning(),
-                           summary=fs.summary(), samples=fs.samples,
-                           model=fs.learned() if hasattr(fs, "learned") else None)
+                           summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
+                           model=fs.learned() if hasattr(fs, "learned") else None,
+                           calib=fuel_calibration(live, db))
     return out
+
+
+CALIB_NOTICE_S = 20      # CAL1: s "calibrated" stays, as the overlay's notice
+
+
+def known_calibration(db: Any, key: Optional[str]) -> Tuple[bool, Optional[float]]:
+    """CAL1: (known, Unix time) of a ship + drive key in the plugin's table
+    fuel_calibrations - read only; (False, None) without the table (an older
+    plugin) or the database."""
+    if db is None or not key or not db.has_table("fuel_calibrations"):
+        return False, None
+    try:
+        row = db.one("SELECT ts FROM fuel_calibrations WHERE cal_key=?", (key,))
+    except sqlite3.Error:
+        return False, None
+    return (row is not None), (row["ts"] if row is not None else None)
+
+
+def fuel_calibration(live: Dict[str, Any], db: Any = None, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """CAL1 (5.3, user 11.12.2026): does the fuel model still work with
+    assumptions? The live replay's CalibrationBook state (state "assumed" /
+    "calibrated", k of need jumps, since: the journal time of the jump that
+    calibrated this ship + drive), calibrated too when the plugin's database
+    knows the key - a restart that replays fewer journals, a refit back. The
+    database's time is the first one. age: seconds since by the server's
+    clock; the browser shows "calibrated" for notice_s after it, never again
+    on a reload. None with an older plugin."""
+    c = (live or {}).get("calib")
+    if not c:
+        return None
+    c = dict(c)
+    known, ts = known_calibration(db, c.get("key"))
+    if known:
+        c.update(state="calibrated", k=c["need"], since=ts)
+    c.pop("key", None)
+    now = time.time() if now is None else now
+    c["age"] = round(now - c["since"], 1) if c.get("since") is not None else None
+    c["notice_s"] = CALIB_NOTICE_S
+    return c
 
 
 # ---------------------------------------------------------------------------

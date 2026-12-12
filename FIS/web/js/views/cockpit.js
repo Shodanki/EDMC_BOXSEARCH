@@ -12,18 +12,33 @@
 // them relative to this screen and may ignore the position.
 
 import { el } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, N_ } from "../i18n.js";
 
 const KEY = "fis.cockpit";
 // the tab names, as on the tabs (t() finds the German ones where there are)
 const VIEWS = [["briefing", "BRIEFING"], ["surface", "PLANET"], ["tactical", "SYSTEM"], ["galaxy", "GALAXY"],
   ["planet", "PLANET INFO"], ["atlas", "ATLAS"], ["ship", "SHIP"], ["carrier", "CARRIER"], ["mining", "MINING"],
-  ["statistics", "STATISTICS"]];
+  ["statistics", "STATISTICS"], ["display", N_("COCKPIT DISPLAY")]];
 const SCALES = ["0.75", "1", "1.25", "1.5", "2"];
 
 let screens = null;          // ScreenDetailed[] once detected (Chromium)
 let opened = [];             // windows opened from here, to close them again
 let note = "";
+
+// FL (5.3.0): the cockpit displays' links (view `display`): which pages, which size (S 480x320,
+// M 800x480, L 1024x600), which role (E8: main takes warnings, side cautions and advisories, fixed is
+// never taken over). The device keeps its own changes (⚙ on the display) in its browser.
+export const DISPLAY_PRESETS = [["tasks,jump,fuel,flightplan,debrief", "M", N_("main display: tasks · next jump · fuel · plan · debrief (tablet)"), "main"],
+  ["jump,fuel,nn", "M", N_("side display: next jump · fuel · emergency"), "side"],
+  ["tasks", "S", N_("tasks only (small screen)"), "fixed"], ["jump", "S", N_("next jump only"), "fixed"],
+  ["fuel", "S", N_("fuel only"), "fixed"], ["flightplan", "S", N_("flight plan of the sphere only"), "fixed"],
+  ["debrief", "M", N_("debrief: the last systems and the session"), "fixed"]];
+
+/** The display view's own parameters of preset `i` (pages, role, size). */
+export function presetQuery(i) {
+  const [pages, size, , role] = DISPLAY_PRESETS[i] || DISPLAY_PRESETS[0];
+  return "pages=" + pages + "&role=" + role + "&size=" + size;
+}
 
 export function load() {
   try {
@@ -43,6 +58,7 @@ export function clampWin(w) {
     x: n(w.x, 0, -10000, 20000), y: n(w.y, 0, -10000, 20000),
     w: n(w.w, 800, 200, 8000), h: n(w.h, 600, 150, 8000),
     scale: SCALES.includes(String(w.scale)) ? String(w.scale) : "1",
+    preset: Number.isInteger(w.preset) && w.preset >= 0 && w.preset < DISPLAY_PRESETS.length ? w.preset : 0,
   };
 }
 
@@ -108,6 +124,9 @@ export function cockpitRows(urlFor, redraw) {
       num("x", "x"), num("y", "y"), num("w", t("width")), num("h", t("height")),
       el("select", { class: "lay-pick", title: t("Size"), onchange: (e) => change(i, "scale", e.target.value) },
         ...SCALES.map(v => el("option", { value: v, text: Math.round(Number(v) * 100) + " %", selected: v === w.scale ? true : null }))),
+      // FL: which pages a cockpit display window shows
+      w.view === "display" ? el("select", { class: "lay-pick", title: t("Display links"), onchange: (e) => change(i, "preset", Number(e.target.value)) },
+        ...DISPLAY_PRESETS.map(([, , l], k) => el("option", { value: String(k), text: t(l), selected: k === w.preset ? true : null }))) : null,
       el("button", { text: "✕", title: t("remove"), onclick: () => { c.windows.splice(i, 1); save(c); redraw(); } })));
   });
   rows.push(el("div", { class: "row-btns" },

@@ -9,10 +9,13 @@
 
 import { getJSON, postJSON, withToken } from "../api.js";
 import { el, frame, fmt } from "../ui.js";
-import { t } from "../i18n.js";
-import { cockpitRows } from "./cockpit.js";
+import { t, N_ } from "../i18n.js";
+import { cockpitRows, DISPLAY_PRESETS, presetQuery } from "./cockpit.js";
+import { hintBox } from "./display.js";
 
-let root = null, data = null, msg = "", unsoldMsg = "", qrIndex = 0;
+let root = null, data = null, msg = "", unsoldMsg = "", flowMsg = "", qrIndex = 0, dispQr = -1;
+const PAGES = [["general", N_("GENERAL")], ["devices", N_("DEVICES")], ["cockpit", N_("COCKPIT")]];
+let page = localStorage.getItem("fis.set.page") || "general";
 // E6/P7: display links - one view alone, for OBS, a wall screen or a tablet
 const LINK_VIEWS = [["briefing", "BRIEFING"], ["surface", "PLANET"], ["tactical", "SYSTEM"], ["galaxy", "GALAXY"],
   ["planet", "PLANET INFO"], ["atlas", "ATLAS"], ["ship", "SHIP"], ["vehicle", "VEHICLE"], ["carrier", "CARRIER"], ["mining", "MINING"],
@@ -104,15 +107,24 @@ function render() {
     if (data.firewall === "") lanRows.push(el("div", { class: "c-amber small", text: t("No firewall rule lets other devices in - fis_settings.bat can add one (Windows asks for permission).") }));
     else if (data.firewall) lanRows.push(el("div", { class: "c-green small", text: t("Firewall rule: {r}", { r: data.firewall }) }));
   }
-  root.append(el("div", { class: "st-grid" },
-    frame(t("SETTINGS"), t("only on this PC"), rows, { appear: false }),
-    data.unsold ? frame(t("UNSOLD DATA"), t("your risk limits"), unsoldRows(), { appear: false }) : null,
+  // 5.3 (user 06.12.): three pages instead of one long page - general,
+  // devices (home network with QR, display links, app) and cockpit screens
+  const pages = {
+    general: [frame(t("SETTINGS"), t("only on this PC"), rows, { appear: false }),
+      data.unsold ? frame(t("UNSOLD DATA"), t("your risk limits"), unsoldRows(), { appear: false }) : null],
+    devices: [data.lan ? frame(t("HOME NETWORK"), "", lanRows.length ? lanRows : el("div", { class: "c-dim", text: t("Save to create the address.") }), { appear: false })
+      : frame(t("HOME NETWORK"), t("off"), [el("div", { class: "c-dim small", text: t("Switch on \"Home network\" under GENERAL for a tablet or a second PC - then the address, its token and the QR code show here.") })], { appear: false }),
     frame(t("DISPLAY LINKS"), t("one view alone"), linkRows(), { appear: false }),
-    frame(t("APP"), t("only on this PC"), appRows(), { appear: false }),
-    frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale }), render),
-      { appear: false }),
-    data.lan ? frame(t("HOME NETWORK"), "", lanRows.length ? lanRows : el("div", { class: "c-dim", text: t("Save to create the address.") }), { appear: false }) : null,
-    el("div", { class: "c-dim small", text: t("Stored in {f}.", { f: data.ini }) })));
+    frame(t("APP"), t("only on this PC"), appRows(), { appear: false })],
+    cockpit: [frame(t("COCKPIT DISPLAYS"), t("add-on · off by default"), flowRows(), { appear: false }),
+      frame(t("COCKPIT"), t("only on this PC"), cockpitRows((w) => linkUrl({ view: w.view, obs: false, kiosk: true, scale: w.scale })
+        + (w.view === "display" ? "&" + presetQuery(w.preset) : ""), render), { appear: false })],
+  };
+  if (!pages[page]) page = "general";
+  const tabs = el("div", { class: "kc-tabs st-pages" }, ...PAGES.map(([k, label]) => el("button", { class: page === k ? "on" : "",
+    text: t(label), onclick: () => { page = k; localStorage.setItem("fis.set.page", k); render(); } })));
+  root.append(el("div", { class: "st-grid scroll" }, tabs, ...pages[page],
+    el("div", { class: "c-dim small st-ini", text: t("Stored in {f}.", { f: data.ini }) })));
 }
 
 // 5.0: what the EDDiscovery archive delivered
@@ -164,6 +176,67 @@ function unsoldRows() {
     unsoldMsg ? el("div", { class: "c-green small", text: unsoldMsg }) : null,
   ];
 }
+
+// FL (5.3.0): the task flow's add-on cockpit elements - the FIS tabs stay as
+// they are. Overlay block and panel lines are switched in EDMC (shown here,
+// read only); the cockpit displays (view `display`) here.
+function flowRows() {
+  const F = data.flow || {};
+  const onOff = (v) => el("span", { class: v ? "c-green" : "c-dim", text: v ? t("on") : t("off") });
+  const box = el("input", { type: "checkbox", checked: data.displays ? true : null });
+  const save = async () => {
+    try { data = await postJSON("/api/settings", { displays: box.checked }); flowMsg = t("Saved."); }
+    catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
+    render();
+  };
+  return [
+    el("div", { class: "c-dim small", text: t("The task flow of each system as add-on elements: FSS, DSS, panel sweep, bodies, next jump. The FIS tabs stay as they are.") }),
+    el("div", { class: "st-set" }, el("span", { text: t("TASKS block in the overlay") }), onOff(F.overlay)),
+    el("div", { class: "st-set" }, el("span", { text: t("Tasks / Next lines in the EDMC panel") }), onOff(F.panel)),
+    el("div", { class: "st-set" }, el("span", { text: t("What counts") }), el("span", { text: t(PROFILE_NAMES[F.profile] || "full") })),
+    el("div", { class: "st-set" }, el("span", { text: t("Unsold data amber above") }), el("span", { text: t("{n} M Cr", { n: F.risk_mcr || 50 }) })),
+    el("div", { class: "st-set" }, el("span", { text: t("A step hardly pays below") }), el("span", { text: t("{n} k Cr", { n: F.low_kcr || 50 }) })),
+    el("div", { class: "c-dim small", text: F.readable === false ? t("EDMC's settings could not be read - the plugin's defaults are shown.")
+      : t("Switched in EDMC: Settings › SHBOXSEARCH › Overlay › Task flow.") }),
+    el("label", { class: "st-set" }, el("span", { text: t("Cockpit displays (tablet, own screen)") }), box),
+    el("div", { class: "c-dim small", text: t("Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.") }),
+    el("button", { onclick: save, text: t("Save") }),
+    flowMsg ? el("div", { class: "c-green small", text: flowMsg }) : null,
+    // E7: the one profile hint, here too (the profile never changes by itself)
+    data.displays && data.flow_hint ? hintBox(data.flow_hint, async (cls) => {
+      try { data = await postJSON("/api/settings", { hint_off: cls }); flowMsg = t("Saved."); }
+      catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
+      render();
+    }) : null,
+    data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
+    data.displays && !lanOn() ? el("div", { class: "c-dim small", text: t("For a tablet: switch on the home network in SETTINGS - the links then carry its address and a QR code.") }) : null,
+    ...(data.displays ? DISPLAY_PRESETS.map((p, i) => displayLinkRow(p, i)) : []),
+  ];
+}
+
+function lanOn() { return !!(data.lan && data.lan_urls && data.lan_urls.length); }
+
+// One cockpit display link. With the home network on, the shown link and its
+// QR code are the home-network address (with token) - the tablet's way in;
+// "open" stays the address of this PC.
+function displayLinkRow([, , label], i) {
+  const q = presetQuery(i);
+  const local = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&" + q;
+  const lan = lanOn();
+  const shown = lan ? data.lan_urls[Math.min(qrIndex, data.lan_urls.length - 1)] + "&solo=display&kiosk=1&" + q : local;
+  const row = el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: shown }),
+    el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(shown) }),
+    lan ? el("button", { text: "QR", title: t("Show this address as QR code"), onclick: () => { dispQr = dispQr === i ? -1 : i; render(); } }) : null,
+    el("button", { text: t("open"), onclick: () => window.open(local, "fis-display", "popup,width=1024,height=600") }));
+  if (!lan || dispQr !== i) return row;
+  const qr = el("img", { class: "st-qr", alt: t("QR code of the address"), width: "180", height: "180",
+    src: withToken("/api/settings/qr?i=" + Math.min(qrIndex, data.lan_urls.length - 1) + "&q=" + encodeURIComponent("solo=display&kiosk=1&" + q)) });
+  return el("div", {}, row, el("figure", { class: "st-qrbox" }, qr,
+    el("figcaption", { class: "c-dim small", text: t("Scan with the tablet camera") })));
+}
+
+const PROFILE_NAMES = { full: N_("full: valuable, terraformable, bio"), bio: N_("bio hunting"),
+  mapping: N_("mapping: every planet"), quick: N_("quick: the honk only"), custom: N_("custom") };
 
 // M12: install the FIS as an app - own window and taskbar icon, nothing cached
 function appRows() {

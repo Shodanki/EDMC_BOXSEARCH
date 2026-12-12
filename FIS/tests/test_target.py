@@ -41,6 +41,41 @@ class TestShipTargeted(unittest.TestCase):
         self.lt.feed(ev("ShipTargeted", TargetLocked=False))
         self.assertIsNone(self.lt.snapshot()["ship_target"])
 
+    def test_game_45_bounty_fields(self):
+        # Law & Disorder (4.5): stage 3 drops "Bounty" and sends GlobalBounty,
+        # GlobalFine and the local unconfirmed values instead.
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="viper", ScanStage=3,
+                        PilotName="B", PilotRank="Expert", Faction="Some Pirates", LegalStatus="Hunter",
+                        GlobalBounty=52000, GlobalFine=300, LocalUnconfirmedFactionBounty=1500,
+                        LocalUnconfirmedFactionFine=0, LocalUnconfirmedPowerBounty=2000,
+                        LocalUnconfirmedPowerFine=100))
+        t = self.lt.snapshot()["ship_target"]
+        self.assertEqual((t["legal"], t["bounty"], t["fine"], t["unconfirmed"]), ("Hunter", 52000, 300, 3600))
+
+    def test_game_45_zero_values_stay_quiet(self):
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="eagle", ScanStage=3, LegalStatus="Unknown",
+                        GlobalBounty=0, GlobalFine=0, LocalUnconfirmedFactionBounty=0,
+                        LocalUnconfirmedFactionFine=0))
+        t = self.lt.snapshot()["ship_target"]
+        self.assertEqual((t["legal"], t["bounty"], t.get("fine"), t.get("unconfirmed")), ("Unknown", 0, 0, 0))
+
+    def test_old_bounty_field_wins(self):
+        self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="eagle", ScanStage=3, LegalStatus="Wanted",
+                        Bounty=900, GlobalBounty=5))
+        self.assertEqual(self.lt.snapshot()["ship_target"]["bounty"], 900)
+
+    def test_target_card_shows_45_values(self):
+        import os
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "views", "ship.js"), encoding="utf-8") as f:
+            js = f.read()
+        for key in ("sh.fine", "sh.unconfirmed", 't("fine {n} Cr"', 't("unconfirmed here {n} Cr"'):
+            self.assertIn(key, js)
+        with open(os.path.join(web, "i18n.js"), encoding="utf-8") as f:
+            de = f.read()
+        for key in ('"fine {n} Cr":', '"unconfirmed here {n} Cr":'):
+            self.assertIn(key, de)
+
     def test_other_ship_starts_fresh(self):
         self.lt.feed(ev("ShipTargeted", TargetLocked=True, Ship="anaconda", ScanStage=1,
                         PilotName="A", PilotRank="Elite"))

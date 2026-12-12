@@ -74,9 +74,9 @@ def region():
     print("the region: panel selections without a route (WF3: only a hint)")
     wl.WAY.__init__()
     switch(False)
-    wl.note_event("FSDTarget", {})
+    wl.note_event("FSDTarget", {"SystemAddress": 11})
     check(not wl.WAY.blocked and not wl.WAY.active, "one selection: nothing")
-    wl.note_event("FSDTarget", {})
+    wl.note_event("FSDTarget", {"SystemAddress": 12})
     check(wl.WAY.blocked, "two in a row: the galaxy map seems blocked")
     check(not wl.WAY.active and wl.lines("x") == {}, "picks alone never switch WAYFINDER on - no lines")
     switch(True)
@@ -86,6 +86,28 @@ def region():
     wl.note_event("NavRoute", {"Route": [{}, {}, {}]})
     check(not wl.WAY.blocked, "a plotted route ends the blocked region")
     switch(False)
+
+
+def trade_loop():
+    """W1 (live flight 11.12.): a plotted one-jump route, then the game repeats
+    FSDTarget for the same system - no "galaxy map blocked here?"."""
+    print("W1: targets on a route and repeated targets are no panel selections")
+    wl.WAY.__init__()
+    switch(False)
+    hip = {"Name": "HIP 63880", "SystemAddress": 84120965866, "StarClass": "G", "RemainingJumpsInRoute": 1}
+    wl.note_event("NavRoute", {})                  # the journal's NavRoute has no Route
+    wl.note_event("FSDTarget", dict(hip))
+    wl.note_event("FSDTarget", dict(hip))           # 12 minutes later, same system
+    check(not wl.WAY.blocked and wl.WAY.unrouted == 0, "route targets never count")
+    pick = {"Name": "Col 132 Sector KX-V b5-0", "SystemAddress": 5088596861969}
+    wl.note_event("FSDTarget", dict(pick))
+    wl.note_event("FSDTarget", dict(pick))
+    wl.note_event("FSDTarget", dict(pick))
+    check(not wl.WAY.blocked and wl.WAY.unrouted == 1, "the same panel pick three times counts once")
+    wl.note_event("FSDTarget", {"Name": "Col 132 Sector KX-V b5-1", "SystemAddress": 5088596861970})
+    check(wl.WAY.blocked, "two different panel picks: blocked")
+    wl.note_event("FSDTarget", dict(hip))
+    check(not wl.WAY.blocked, "a target on a plotted route ends the blocked region")
 
 
 def rating(rows, ns):
@@ -172,6 +194,7 @@ def wiring():
 def main():
     rows, ns = fixture()
     region()
+    trade_loop()
     rating(rows, ns)
     far_goal(rows)
     briefing()

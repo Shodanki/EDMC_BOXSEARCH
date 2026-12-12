@@ -13,6 +13,13 @@ SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
 * Status.json: the overlay's fuel line (amber at 5 jumps, red at 2) in the
   left column, after "life support off".
 * At 2 jumps or fewer the flight target is the fuel stop (survey.current_flight).
+* CAL1 (5.3, user 11.12.2026): while the fuel figures stand on assumptions
+  (a new ship, a new or refitted drive - deepspace.CalibrationBook) the
+  state line says CALIBRATING FUEL USE in flight; the jump that calibrates
+  a ship + drive for the first time shows FUEL USE CALIBRATED once for
+  20 s. Calibrated keys are kept in the plugin's database (table
+  fuel_calibrations), so neither a restart nor a refit back brings it again;
+  EDMC's start (the journal replay) shows nothing.
 * The panel's "scoop" button copies the nearest scoop star to the clipboard.
 
 Read and display only - nothing goes to the game.
@@ -25,6 +32,7 @@ import time
 from typing import Any, List, Optional
 
 from .boxelplan import Target
+from .overlay import COL
 from .state import ST, logger
 from . import eddstars
 from . import fuelsafe
@@ -37,8 +45,11 @@ K_FUEL = "fuel"
 WATCH = fuelsafe.FuelWatch()
 _SHARE: dict = {}
 _LOCK = threading.Lock()
+CALIB_NOTICE_S = 20         # CAL1: s the "calibrated" notice stays
+BOOT = threading.Event()    # CAL1: set once the fuel bootstrap has replayed the journals
 
-__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop"]
+__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop",
+           "calib_lines", "calib_after_jump", "calib_preload", "calib_booted", "BOOT", "CALIB_NOTICE_S"]
 
 
 def _share() -> dict:
@@ -55,6 +66,16 @@ def _share() -> dict:
 def refresh() -> None:
     """Background: the nearest reachable scoop star from the plugin database."""
     if ST.db is None or not ST.cur_pos or ST.fuel is None:
+        return
+    WATCH.scoop = getattr(ST.fuel, "scoop", None)
+    if WATCH.scoop is False:
+        # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does
+        WATCH.near, WATCH.pos = None, ST.cur_pos
+        lvl = fuelsafe.level_of(ST.fuel.jumps_left)
+        if lvl:
+            logger.info("fuel | %s, %s jumps left, no fuel scoop fitted - refuel at a station or carrier",
+                        lvl, ST.fuel.jumps_left)
+        uithread._ui(panel._refresh)
         return
     with _LOCK:
         reach = fuelsafe.safe_range(ST.fuel)
@@ -125,7 +146,86 @@ def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
     """The overlay's fuel line for a Status.json entry; [] when fine."""
     if ST.fuel is None:
         return []
+    WATCH.scoop = getattr(ST.fuel, "scoop", None)
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
+
+
+def calib_lines(flags: Any) -> List[Any]:
+    """CAL1: the state line while the fuel model works with assumptions -
+    in the ship and away from a pad only, like the fuel warning; [] once
+    calibrated, and [] until the fuel bootstrap has ended (before it, the
+    plugin knows no Loadout yet - no flash at EDMC's start)."""
+    try:
+        f = int(flags or 0)
+    except (TypeError, ValueError):
+        return []
+    if ST.fuel is None or not BOOT.is_set() or not f & fuelsafe.IN_SHIP or f & (fuelsafe.DOCKED | fuelsafe.LANDED):
+        return []
+    c = ST.fuel.calibration()
+    if c["state"] != "assumed":
+        return []
+    return [("CALIBRATING FUEL USE - %d of %d jumps" % (c["k"], c["need"]), fuelsafe.AMBER)]
+
+
+def calib_after_jump() -> bool:
+    """CAL1, after a live jump was fed (main thread): the ship + drive keys
+    this jump calibrated for the first time (deepspace.CalibrationBook) go
+    into the plugin's database (a worker thread) and get the overlay notice
+    FUEL USE CALIBRATED for CALIB_NOTICE_S - once per key, ever: a refit or
+    swap back to a calibrated key is calibrated already. Before the fuel
+    bootstrap has ended they are only kept (the database may know them).
+    True when the notice was shown."""
+    fs = ST.fuel
+    new = fs.book.drain() if fs is not None else []
+    if not new:
+        return False
+    _spawn(_keep_calibrations, new)
+    if not BOOT.is_set():
+        return False
+    logger.info("fuel | fuel use calibrated (%d of %d jumps of this drive)", fs.book.need(), fs.book.need())
+    ov = getattr(ST, "overlay", None)
+    if ov is not None:
+        ov.show_notice([("FUEL USE CALIBRATED", COL["data"])], seconds=CALIB_NOTICE_S)
+    return True
+
+
+def _spawn(fn: Any, *args: Any) -> None:
+    """Run fn(*args) in a daemon worker thread (the database write)."""
+    threading.Thread(target=fn, args=args, daemon=True, name="SHBOX-fuelcal").start()
+
+
+def _keep_calibrations(rows: List[Any]) -> None:
+    """Worker: the calibrated keys into the plugin's database; never raises."""
+    try:
+        if ST.db is not None:
+            with ST.lock:
+                ST.db.keep_fuel_calibrations(rows)
+    except Exception:
+        logger.debug("fuel calibration not stored", exc_info=True)
+
+
+def calib_preload() -> None:
+    """Bootstrap (worker): the calibrations the database knows, before the
+    journals are replayed."""
+    if ST.db is None or ST.fuel is None:
+        return
+    try:
+        with ST.lock:
+            known = ST.db.fuel_calibrations()
+    except Exception as exc:        # review 3: a bad read must not cost the fuel replay
+        logger.warning("fuel | stored calibrations not read: %s", exc)
+        return
+    ST.fuel.book.preload(known)
+
+
+def calib_booted() -> None:
+    """Bootstrap (worker), at its end: what the replay calibrated is stored
+    without a notice; from now on the overlay line and the notice are live."""
+    try:
+        if ST.fuel is not None:
+            _keep_calibrations(ST.fuel.book.drain())
+    finally:
+        BOOT.set()
 
 
 def stop_target() -> Optional[Target]:
@@ -133,6 +233,7 @@ def stop_target() -> Optional[Target]:
     Gone once you arrive (distance 0) or have scooped."""
     if ST.fuel is None or WATCH.pos != ST.cur_pos:
         return None
+    WATCH.scoop = getattr(ST.fuel, "scoop", None)
     stop = WATCH.stop(ST.fuel.jumps_left)
     if not stop:
         return None
@@ -146,6 +247,9 @@ def stop_target() -> Optional[Target]:
 def copy_scoop() -> None:
     """Button: the nearest scoop star the fuel reaches, to the clipboard."""
     from . import survey
+    if ST.fuel is not None and getattr(ST.fuel, "scoop", None) is False:
+        panel._set_status("no fuel scoop fitted - refuel at a station or carrier")
+        return
     n = WATCH.near if WATCH.pos == ST.cur_pos else None
     if n and n["dist"] >= 0.05:
         survey._copy(n["name"])

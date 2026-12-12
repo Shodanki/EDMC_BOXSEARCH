@@ -26,7 +26,7 @@ import time
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import config as config_mod
 from . import __version__, setup
@@ -37,6 +37,12 @@ from .live import Hub, LiveTracker
 
 _RE_SYS = re.compile(r"^/api/system/(\d+)$")
 _RE_BODY = re.compile(r"^/api/body/(\d+)/(\d+)$")
+
+
+def _pos_choice(qs: Dict[str, Any]) -> Optional[str]:
+    """Z3a: the browser's "Positions: scan time | now" (?pos=scan|now), else None."""
+    v = (qs.get("pos") or [""])[0]
+    return v if v in ("scan", "now") else None
 
 
 class App:
@@ -61,6 +67,8 @@ class App:
         self._cache_lock = threading.Lock()
         self._kepler_busy = False
         self._kepler_last: Optional[Dict[str, Any]] = None
+        self._orbit_busy = False
+        self._orbit_last: Optional[Dict[str, Any]] = None
         self._stop = threading.Event()
         from .fleet import Archive
         self.archive = Archive(cfg.journal_dir)
@@ -95,6 +103,9 @@ class App:
         self.wayfinder_path = os.path.join(os.path.dirname(cfg.ini_path), "wayfinder_mode.json")
         self._wayfinder_lock = threading.Lock()
         self.permit_path = os.path.join(os.path.dirname(cfg.ini_path), "permit_marks.json")   # WF4
+        from .returnpoints import ReturnPointStore
+        # 5.3 RETURN POINTS: systems to come back to (FIS-owned file next to fis.ini, per commander)
+        self.return_points = ReturnPointStore(os.path.join(os.path.dirname(cfg.ini_path), "return_points.json"))
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -295,6 +306,44 @@ class App:
         self._kepler_last = val
         return val
 
+    def orbit_check(self, wait: bool = False) -> Optional[Dict[str, Any]]:
+        """Z3c (5.3): the orbit model carried to the time of every other
+        Scan of a body in your journals (orbitnow). Like the Kepler watch it
+        never computes in a request without `wait`: the last result (or
+        {"pending": True}) comes back and the check runs in the background,
+        kept until 25 more Scan events."""
+        from . import fleet, orbitnow
+        seen = self.cached("orbit_seen", (self.archive.rev, (self.archive.edd_state or {}).get("state")),
+                           lambda: orbitnow.sightings(self.archive.events(fleet.ALL_COMMANDERS)))
+        sig = sum(len(v) for v in seen.values()) // 25
+        with self._cache_lock:
+            hit = self._cache.get("orbit_check")
+        if hit and hit[0] == sig:
+            return hit[1]
+
+        def build() -> Optional[Dict[str, Any]]:
+            sr = self.model.plugin().sysroute
+            val = orbitnow.check(seen, self.db.bodies_of, sr.orbit_recheck, getattr(sr, "CHECK_BAR", 0.01))
+            self._orbit_last = val
+            return val
+        if wait:
+            return self.cached("orbit_check", sig, build)
+        with self._cache_lock:
+            busy, self._orbit_busy = self._orbit_busy, True
+        if not busy:
+            def run() -> None:
+                try:
+                    self.cached("orbit_check", sig, build)
+                    self.hub.publish("scan", {"source": "orbit", "ts": time.time()})
+                except Exception:
+                    with self._cache_lock:
+                        self._cache["orbit_check"] = (sig, None)
+                finally:
+                    with self._cache_lock:
+                        self._orbit_busy = False
+            threading.Thread(target=run, name="fis-orbit", daemon=True).start()
+        return self._orbit_last if self._orbit_last is not None else {"pending": True}
+
     def reality(self, stats_out: Dict[str, Any]) -> List[Dict[str, Any]]:
         """V0: one error value per learning model, from what the statistics
         payload already holds plus the fuel and Kepler checks."""
@@ -321,6 +370,10 @@ class App:
             parts["kepler"] = self.kepler_check()
         except Exception:
             parts["kepler"] = None
+        try:
+            parts["orbit"] = self.orbit_check()
+        except Exception:
+            parts["orbit"] = None
         parts.update(self.mining_reality())
         try:
             parts["scoop"] = self.scoop()["reality"]
@@ -420,10 +473,14 @@ class App:
         except Exception:
             return None
 
-    def system(self, id64: int) -> Dict[str, Any]:
+    def system(self, id64: int, pos: Optional[str] = None) -> Dict[str, Any]:
         """The SYSTEM record of a system: bodies with positions, signals,
         carriers and places; cached for 30 s while the database does not
-        change."""
+        change. pos (Z3a): "scan" or "now" as chosen in the browser; without
+        a choice "now" only once the orbit check holds (orbitnow.mode)."""
+        from . import orbitnow
+        orbit = self.orbit_check()
+        mode, auto = orbitnow.mode(pos, orbit)
         live = self.live_state()
         fx = live.get("last_fix") or {}
         cur = live.get("system") or {}
@@ -432,12 +489,14 @@ class App:
                fx.get("body_id"), fx.get("body"),
                int((fx.get("ts") or 0) // 60), id(self.calib.model),
                tuple(self.cfg.filters), self.cfg.skip_arrival, self.archive.rev,
-               self.fid())
+               self.fid(), mode)
         self.calib.maybe_refresh()
         cm, om = self.calib.model, self.calib.order_model
         out = self.cached("sys:%d" % id64, sig, lambda: self.model.build_system(
             self.db, id64, live, self.cfg.filters, cost_model=cm, order_model=om,
-            skip_arrival=self.cfg.skip_arrival, archive=self.archive, fid=self.fid()))
+            skip_arrival=self.cfg.skip_arrival, archive=self.archive, fid=self.fid(), at_scan=mode == "scan"))
+        out = dict(out, positions={"mode": mode, "auto": auto, "default": orbitnow.mode(None, orbit)[0],
+                                   "orbit": orbit if orbit and not orbit.get("pending") else None})
         out = self._with_places(self._with_favourites(self._with_carrier(out, id64)), id64)
         try:
             out = dict(out, time_here=self._time_here(id64))
@@ -886,6 +945,9 @@ class Handler(BaseHTTPRequestHandler):
                 "unsold_defaults": {k: v[0] for k, v in config_mod.UNSOLD_LIMITS.items()},
                 # FG1: the key bindings in SHIP (reads the game's Bindings folder)
                 "show_controls": cfg.show_controls,
+                # FL (5.3.0): the cockpit displays, and the plugin's flow switches (EDMC, read only)
+                "displays": cfg.displays, "flow": self._flow_settings(), "hint_off": list(cfg.hint_off),
+                "flow_hint": self._flow_hint(),
                 # 5.0: the EDDiscovery archive - switch, file, what it added
                 "edd_archive": cfg.edd_archive, "edd": self.app.archive.edd_state}
 
@@ -964,6 +1026,8 @@ class Handler(BaseHTTPRequestHandler):
         cfg.language = lang if lang in config_mod.LANGUAGES else cfg.language
         cfg.open_browser = bool(body.get("open_browser", cfg.open_browser))
         cfg.show_controls = bool(body.get("show_controls", cfg.show_controls))
+        cfg.displays = bool(body.get("displays", cfg.displays))
+        _hint_off(cfg, body.get("hint_off"))
         cfg.edd_archive = bool(body.get("edd_archive", cfg.edd_archive))
         self.app.archive.use_edd(cfg.edd_user_db())
         cfg.lan = bool(body.get("lan", cfg.lan))
@@ -1127,6 +1191,77 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return self._error(500, "could not write the marks")
         return self._get_permit_marks({})
+
+    def _get_return_points(self, qs: Dict[str, Any]) -> None:
+        """5.3 RETURN POINTS: the paused sphere (the plugin's, read only) and the
+        remembered systems, with the distance to you and to the carrier."""
+        from . import returnpoints
+        app = self.app
+        you = (app.live_state().get("system") or {}).get("pos")
+        return self._json(returnpoints.build(app.return_points.get(app.fid()), returnpoints.paused_sphere(app.db),
+                                             you, app.carrier_now()))
+
+    def _post_return_points(self, raw: bytes = b"") -> None:
+        """
+        5.3, POST /api/returnpoints {"action": "add", "name", "id64", "note"}
+        or {"action": "remove", "name", "id64"}: remember / forget a system to
+        come back to (FIS/return_points.json). The position comes from the
+        journals or the plugin database. The FIS page only; with LAN the token.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        body = self._body(raw)
+        if body is None:
+            return self._error(400, "bad request")
+        app = self.app
+        name = str(body.get("name") or "")[:80]
+        try:
+            id64 = int(body["id64"]) if body.get("id64") else None
+        except (TypeError, ValueError):
+            return self._error(400, "bad id64")
+        try:
+            if body.get("action") == "remove":
+                app.return_points.remove(app.fid(), name, id64)
+            elif body.get("action") == "add":
+                app.return_points.add(app.fid(), *self._return_place(name, id64), note=body.get("note"))
+            else:
+                return self._error(400, "action: add or remove")
+        except ValueError as e:
+            return self._error(400, str(e))
+        except OSError:
+            return self._error(500, "could not write the return points")
+        return self._get_return_points({})
+
+    def _return_place(self, name: str, id64: Optional[int]) -> Tuple[str, Optional[int], Any]:
+        """(name, id64, position) of a system to remember: the plugin database
+        first, else the journals' StarPos."""
+        from . import galaxy
+        db = self.app.db
+        row = (db.system_by_id64(id64) if id64 else None) or (db.system_by_name(name) if name else None)
+        if row is None:
+            return name, id64, galaxy._positions(self.app.archive, db)(name)
+        pos = [row["x"], row["y"], row["z"]] if row["x"] is not None else galaxy._positions(self.app.archive, db)(name)
+        return name or row["name"], id64 or row["id64"], pos
+
+    def _post_hint_off(self, raw: bytes = b"") -> None:
+        """
+        E7, POST /api/display/hint_off {"cls": planet class}: "don't ask
+        again" for the profile hint of the cockpit displays (fis.ini). Like a
+        favourite harmless, so the tablet may - the FIS page only, with LAN
+        the token. The profile itself never changes here.
+        """
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (ValueError, UnicodeDecodeError):
+            return self._error(400, "bad request")
+        if not isinstance(body, dict) or not _hint_off(self.app.cfg, body.get("cls")):
+            return self._error(400, "cls missing")
+        self.app.cfg.save()
+        return self._json({"ok": True, "hint_off": list(self.app.cfg.hint_off)})
 
     def _post_wayfinder(self, raw: bytes = b"") -> None:
         """
@@ -1567,6 +1702,11 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             i = 0
         text = urls[i] if 0 <= i < len(urls) else urls[0]
+        # 5.3.0: a cockpit display link - the view's own parameters behind the
+        # token, only the few a display link has
+        extra = _link_query((qs.get("q") or [""])[0])
+        if extra:
+            text += "&" + extra
         return self._send(200, qr_mod.svg(text).encode("utf-8"), "image/svg+xml; charset=utf-8")
 
     def _controls(self) -> Dict[str, Any]:
@@ -1586,7 +1726,7 @@ class Handler(BaseHTTPRequestHandler):
         m = app.model
         mm = _RE_SYS.match(path)
         if mm:
-            return self._json(app.system(int(mm.group(1))))
+            return self._json(app.system(int(mm.group(1)), _pos_choice(qs)))
         mm = _RE_BODY.match(path)
         if mm:
             out = m.build_body(app.db, int(mm.group(1)), int(mm.group(2)), app.archive, fid=app.fid())
@@ -1625,6 +1765,12 @@ class Handler(BaseHTTPRequestHandler):
                            # 4.12: missing or damaged files (relative names only)
                            "files": files.for_browser()})
 
+    def _get_notes(self, qs: Dict[str, Any]) -> None:
+        """5.3 (H1): notes the plugin leaves for a banner - EDMC loses the
+        ship's Loadouts (edmcnote). Read only."""
+        from . import edmcnote
+        return self._json({"loadout": edmcnote.loadout_note(self.app.db)})
+
     def _get_events(self, qs: Dict[str, Any]) -> None:
         """The live event stream (server-sent events)."""
         return self._sse()
@@ -1634,13 +1780,43 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         return self._json(app.live_state())
 
+    def _flow_settings(self) -> Dict[str, Any]:
+        """FL: the plugin's flow switches and profile (EDMC config.toml, read only)."""
+        from . import flowfacts
+        st = self.app.model.plugin().systasks
+        try:
+            raw = self.app.cfg._plugin_settings()
+        except Exception:
+            raw = None
+        return flowfacts.plugin_settings(raw, tuple(st.PROFILES) if st is not None else ("full",), st)
+
+    def _flow_hint(self) -> Optional[Dict[str, Any]]:
+        """E7: the one profile hint for SETTINGS > COCKPIT DISPLAYS, or None."""
+        if not self.app.cfg.displays:
+            return None
+        try:
+            from . import flowdisplay
+            hs = flowdisplay.page_debrief(self.app, self._flow_settings())["debrief"]["hints"]
+        except Exception:
+            return None
+        return hs[0] if hs else None
+
+    def _get_display(self, qs: Dict[str, Any]) -> None:
+        """
+        FL (5.3.0): the data of the cockpit displays (view `display`), read
+        only, schema v1 - for the FIS's own view and for devices we do not
+        build. Off until switched on in SETTINGS > COCKPIT DISPLAYS.
+        """
+        from . import flowdisplay
+        return self._json(flowdisplay.build(self.app, self._flow_settings()))
+
     def _get_system_current(self, qs: Dict[str, Any]) -> None:
         """The SYSTEM record of the current system."""
         app = self.app
         id64 = app.current_id64()
         if not id64:
             return self._error(404, "no current system yet")
-        return self._json(app.system(id64))
+        return self._json(app.system(id64, _pos_choice(qs)))
 
     def _get_briefing(self, qs: Dict[str, Any]) -> None:
         """The BRIEFING of the jump target, with the carriers there."""
@@ -1656,6 +1832,8 @@ class Handler(BaseHTTPRequestHandler):
         out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
+        from . import returnpoints
+        out["sphere_paused"] = returnpoints.paused_sphere(app.db)               # 5.3: the return hint
         return self._json(out)
 
     def _permit_briefing(self, b: Dict[str, Any], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -1736,7 +1914,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         m = app.model
         live = app.live_state()
-        out = m.build_ship(live)
+        out = m.build_ship(live, app.db)                    # CAL1: the plugin's fuel calibrations
         out["server"] = app.server_notice()                 # SV1b: the game rewrote its journal
         wf = live.get("wayfinder") or {}                    # WF3: the header shows WAYFINDER on
         out["wayfinder"] = {"active": bool(wf.get("active")), "note": wf.get("note"),
@@ -1980,6 +2158,16 @@ class Handler(BaseHTTPRequestHandler):
                                             os.path.join(os.path.dirname(app.cfg.ini_path), "market_means.json"),
                                             edd_path=app.archive.edd_source()))
 
+    def _get_cgoals(self, qs: Dict[str, Any]) -> None:
+        """COMMUNITY GOALS (Z1): the goals you joined, from the journal."""
+        from . import cgoals
+        return self._json(cgoals.build(self.app.archive.events()))
+
+    def _get_colony(self, qs: Dict[str, Any]) -> None:
+        """COLONY CANDIDATES (Z2): scanned systems scored for colonisation."""
+        from . import colony
+        return self._json(colony.build(self.app.db))
+
     def _get_statistics(self, qs: Dict[str, Any]) -> None:
         """STATISTICS, with what the FIS has learnt so far."""
         app = self.app
@@ -1987,13 +2175,30 @@ class Handler(BaseHTTPRequestHandler):
         app.archive.refresh()
         # M3: rebuilt only when the database or the journals moved, at most a minute old
         sig = (app.db.mtime(), app.archive.rev, int(time.time() // 60))
-        return self._json(app.cached("statistics:%s" % days, sig, lambda: self._statistics(days)))
+        out = app.cached("statistics:%s" % days, sig, lambda: self._statistics(days))
+        return self._json(self._with_crime_live(out))
+
+    def _with_crime_live(self, out: Dict[str, Any]) -> Dict[str, Any]:
+        """CMDR STATUS (5.3.0): the legal state and the system's security
+        now, beside the cached record (the cached answer stays untouched)."""
+        if not isinstance(out.get("crime"), dict):
+            return out
+        from . import stats
+        try:
+            live = stats.crime_live(self.app.live_state())
+        except Exception:
+            live = None
+        return dict(out, crime=dict(out["crime"], live=live))
 
     def _statistics(self, days: Optional[int]) -> Dict[str, Any]:
         """The STATISTICS answer (cached by _get_statistics)."""
         app = self.app
         from . import stats
         out = stats.build_statistics(app.archive, days)
+        try:                              # CMDR STATUS (5.3.0): the own crime record
+            out["crime"] = stats.crime_status(app.archive.events(), days)
+        except Exception:
+            out["crime"] = None
         try:
             # CT2: the carrier's money over the period
             from . import capi, carriermoney
@@ -2227,9 +2432,37 @@ _POST_ROUTES = {
     "/api/learning/reset": Handler._post_learning_reset,
     "/api/panelsweep/close": Handler._post_panel_sweep,
     "/api/wayfinder": Handler._post_wayfinder,
+    "/api/display/hint_off": Handler._post_hint_off,
     "/api/permitmarks": Handler._post_permit_marks,
+    "/api/returnpoints": Handler._post_return_points,
     "/api/settings": Handler._post_settings,
 }
+
+
+def _hint_off(cfg: Any, cls: Any) -> bool:
+    """E7: one planet class more on the "don't ask again" list (fis.ini)."""
+    if not isinstance(cls, str) or not cls.strip():
+        return False
+    c = cls.strip()[:60].replace("|", "")
+    cfg.hint_off = sorted(set(cfg.hint_off) | {c})[:40]
+    return True
+
+
+# 5.3.0: the parameters a display link may carry in its QR code - nothing
+# else gets into the code (the token comes from fis.ini, never from here)
+_LINK_KEYS = ("solo", "kiosk", "obs", "scale", "pages", "role", "size", "card")
+_LINK_VALUE = re.compile(r"^[A-Za-z0-9,._-]{1,80}$")
+
+
+def _link_query(raw: str) -> str:
+    """The query of a display link for its QR code: known keys, plain values."""
+    if not isinstance(raw, str) or len(raw) > 400:
+        return ""
+    got = parse_qs(raw, keep_blank_values=False)
+    pairs = [(k, got[k][0]) for k in _LINK_KEYS if k in got and _LINK_VALUE.match(got[k][0])]
+    return urlencode(pairs, safe=",")
+
+
 # bodies larger than 4 KiB: only a Spansh route to import
 _POST_LIMITS = {"/api/jumpplan/import": 256 * 1024}
 
@@ -2240,9 +2473,11 @@ _GET_ROUTES = {
     "/api/settings/qr": Handler._get_settings_qr,
     "/api/controls": Handler._get_controls,
     "/api/config": Handler._get_config,
+    "/api/notes": Handler._get_notes,
     "/api/events": Handler._get_events,
     "/api/live": Handler._get_live,
     "/api/system/current": Handler._get_system_current,
+    "/api/display": Handler._get_display,
     "/api/briefing": Handler._get_briefing,
     "/api/ship": Handler._get_ship,
     "/api/vehicle": Handler._get_vehicle,
@@ -2264,10 +2499,13 @@ _GET_ROUTES = {
     "/api/regions": Handler._get_regions,
     "/api/ledger/statement": Handler._get_statement,
     "/api/trade": Handler._get_trade,
+    "/api/cgoals": Handler._get_cgoals,
+    "/api/colony": Handler._get_colony,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
     "/api/permitmarks": Handler._get_permit_marks,
+    "/api/returnpoints": Handler._get_return_points,
     "/api/biotarget": Handler._get_biotarget,
     "/api/survey/export": Handler._get_survey_export,
     "/api/survey": Handler._get_survey,
@@ -2336,6 +2574,7 @@ def main(argv: Optional[list] = None) -> int:
     threading.Thread(target=app.calib.run_once, name="fis-calib", daemon=True).start()
     # R1: the Kepler reality check (seconds) ahead of the first STATISTICS visit
     threading.Thread(target=lambda: app.kepler_check(wait=True), name="fis-kepler0", daemon=True).start()
+    threading.Thread(target=lambda: app.orbit_check(wait=True), name="fis-orbit0", daemon=True).start()
     # ship / fleet / carrier history: one scan of all journals in the background
     threading.Thread(target=lambda: app.archive.refresh(force=True), name="fis-archive",
                      daemon=True).start()

@@ -34,8 +34,14 @@ import math
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+if __package__:
+    from . import fsdmodel
+else:                                      # run on its own / from the FIS
+    import fsdmodel  # type: ignore
+
 __all__ = [
-    "SCOOPABLE", "RING_TRITIUM", "FuelState", "fsd_power", "mass_tier", "ring_summary",
+    "SCOOPABLE", "RING_TRITIUM", "FuelState", "fsd_power", "mass_tier", "ring_summary", "drive_from_loadout",
+    "scoop_fitted",
     "tritium_systems", "score_staging", "best_staging",
 ]
 
@@ -76,6 +82,13 @@ def fsd_power(item: Optional[str]) -> Optional[float]:
     return FSD_POWER.get(int(m.group(1))) if m else None
 
 
+def drive_from_loadout(e: Any) -> Any:
+    """5.3: the drive's own fuel formula from a Loadout (fsdmodel.Drive), a
+    drive to calibrate on the ship's jumps (fsdmodel.Calibrated), or None
+    where it is not known - for the FIS, which keeps the Loadout."""
+    return fsdmodel.from_loadout(e)
+
+
 def mass_tier(unladen: Optional[float]) -> Optional[int]:
     """The unladen-mass step a ship's fuel history belongs to (50 t steps)."""
     try:
@@ -83,6 +96,119 @@ def mass_tier(unladen: Optional[float]) -> Optional[int]:
     except (TypeError, ValueError):
         return None
     return int(round(u / MASS_TIER_T)) if u > 0 else None
+
+
+def _step(v: Any, step: float) -> Optional[float]:
+    """v rounded to a multiple of step, None when it is no number."""
+    try:
+        return round(float(v) / step) * step
+    except (TypeError, ValueError):
+        return None
+
+
+def cal_key(cmdr: Any, e: Any) -> Optional[str]:
+    """CAL1 (5.3): the calibration key K of a Loadout - commander, ShipID and
+    the drive: fsdmodel's signature for a drive it models, else the FSD
+    module, the unladen mass to 1 t and the jump range to 0.5 ly (Loadouts
+    of the same ship jitter in the last digits). None without a ShipID.
+    A string, so the plugin's database and the FIS keep the same."""
+    if not isinstance(e, dict) or e.get("ShipID") is None:
+        return None
+    d = fsdmodel.from_loadout(e)
+    if d is not None:
+        dk: Any = d.signature()
+    else:
+        item = next((str(m.get("Item") or "").lower() for m in e.get("Modules") or []
+                     if isinstance(m, dict) and m.get("Slot") == "FrameShiftDrive"), "")
+        dk = ("unmodelled", item, _step(e.get("UnladenMass"), 1.0), _step(e.get("MaxJumpRange"), 0.5))
+    return repr((cmdr, e.get("ShipID"), dk))
+
+
+class CalibrationBook:
+    """
+    CAL1 (5.3, user 11.12.2026): which ship + drive (calibration key K,
+    cal_key) has had its fuel use calibrated on its own jumps.
+
+    K becomes calibrated after Calibrated.MIN_JUMPS (2) checked jumps made
+    with it (a mass and at least 0.5 t burnt) for a drive fsdmodel models,
+    or after FuelState.MIN_FIT (4) jumps made with it for one it does not
+    (the learnt curve) - only jumps made with K count. Once calibrated, K
+    stays so: short hops, the 20-jump window or a missed check never bring
+    "calibrating" back (how good the model is shows elsewhere). A refit back
+    to an earlier K or a swap back is calibrated at once, without a new
+    flip. `new` collects each first calibration for the plugin's database
+    and the notice; `preload` takes what the database already knows.
+    """
+
+    def __init__(self) -> None:
+        self.key: Optional[str] = None
+        self.modelled = True
+        self.done: Dict[str, Optional[float]] = {}      # K -> journal time of the calibrating jump
+        self.new: List[Tuple[str, Optional[float]]] = []
+        self._count: Dict[str, int] = {}
+        self._ships: Dict[Any, Tuple[str, bool]] = {}   # (cmdr, ShipID) -> its last K
+        self._ship: Any = None
+
+    def need(self) -> int:
+        """Jumps that calibrate the current drive."""
+        return fsdmodel.Calibrated.MIN_JUMPS if self.modelled else FuelState.MIN_FIT
+
+    def loadout(self, cmdr: Any, e: Dict[str, Any]) -> None:
+        """A Loadout names the ship and its drive: its K is the current one."""
+        k = cal_key(cmdr, e)
+        if k is None:
+            return
+        self.key, self.modelled = k, fsdmodel.from_loadout(e) is not None
+        self._ship = (cmdr, e.get("ShipID"))
+        self._ships[self._ship] = (k, self.modelled)
+
+    def ship(self, cmdr: Any, ship_id: Any) -> None:
+        """LoadGame: this ship's last K (None until its first Loadout)."""
+        s = (cmdr, ship_id)
+        if s != self._ship:
+            self._ship = s
+            self.key, self.modelled = self._ships.get(s, (None, True))
+
+    def _checks(self, dist: Any, used: Any, mass: Any) -> bool:
+        """Does this jump count towards the calibration of the current drive?"""
+        try:
+            d, u = float(dist or 0.0), float(used or 0.0)
+            m = float(mass or 0.0)
+        except (TypeError, ValueError):
+            return False
+        if self.modelled:
+            return m > 0 and u >= fsdmodel.Calibrated.MIN_T
+        return d > 0.5 and u > 0.0
+
+    def jump(self, dist: Any, used: Any, mass: Any, ts: Optional[float]) -> bool:
+        """A learnt jump with the current drive; True when it calibrated K."""
+        k = self.key
+        if k is None or k in self.done or not self._checks(dist, used, mass):
+            return False
+        self._count[k] = self._count.get(k, 0) + 1
+        if self._count[k] < self.need():
+            return False
+        self.done[k] = ts
+        self.new.append((k, ts))
+        return True
+
+    def preload(self, known: Dict[str, Optional[float]]) -> None:
+        """Calibrations already known (the plugin's database)."""
+        for k, ts in (known or {}).items():
+            self.done.setdefault(k, ts)
+
+    def drain(self) -> List[Tuple[str, Optional[float]]]:
+        """The first calibrations since the last call."""
+        out, self.new = self.new, []
+        return out
+
+    def state(self) -> Dict[str, Any]:
+        """{"state": "assumed" | "calibrated", "k", "need", "since"}."""
+        need = self.need()
+        if self.key is not None and self.key in self.done:
+            return {"state": "calibrated", "k": need, "need": need, "since": self.done[self.key]}
+        k = self._count.get(self.key, 0) if self.key is not None else 0
+        return {"state": "assumed", "k": min(k, need - 1), "need": need, "since": None}
 
 
 class FuelState:
@@ -108,6 +234,11 @@ class FuelState:
 
     FALLBACK_POWER = 2.75
     MIN_FIT = 4
+    DRIVE_TOL = 0.05    # the drive's formula is dropped when it misses the ship's own jumps by more
+    # S3 (07.12.2026): a jump the drive misses by more than this was made by another
+    # ship (EDMC lost its Loadout) - it is not learnt; smaller burns are not judged
+    FOREIGN_MISS = 0.30
+    FOREIGN_MIN_T = 0.2
 
     def __init__(self, capacity: float = 0.0, level: float = 0.0,
                  max_jump: float = 0.0,
@@ -127,6 +258,17 @@ class FuelState:
         self.fsd: Optional[str] = None     # the FSD module, for the prior power
         # SK2: a reset of the model, per ship: jumps before it are not learned
         self.since: Dict[Any, float] = {}
+        # 5.3: the drive's own formula from the Loadout (fsdmodel), None where unknown;
+        # per ship the drive last seen and the jumps learnt since (its check window)
+        self.drive: Any = None
+        self._cal: Tuple[Any, Any] = (None, None)      # (calibration key, its fsdmodel.Drive)
+        self._drive_seen: Dict[Any, List[Any]] = {}
+        self.book = CalibrationBook()          # CAL1: calibrated ship + drive keys
+        # S3: why the last jump was not learnt (it fits not this ship), until read
+        self.suspect: Optional[str] = None
+        # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
+        # Without one, no scoop star is ever advised (a Panther Mk II was sent to KGBFOAM stars)
+        self.scoop: Optional[bool] = None
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -147,6 +289,7 @@ class FuelState:
             return False
         if self.ship is not None:
             self._by_ship[self.ship] = self.jumps
+        self.drive = None                  # the next Loadout names this ship's drive
         self.ship = full
         self.jumps = list(self._by_ship.get(full, []))
         return True
@@ -157,33 +300,77 @@ class FuelState:
         step, FSD, tank, range), LoadGame (ship), Cargo of the ship (hold)
         and FSDJump (the jump with its mass, the level after). True when a
         jump was learnt. The plugin and the journal replay use the same.
+        A supercharged jump (BoostUsed: FSD injection or a neutron star) is
+        not learnt: it went up to four times as far for the same fuel.
         """
         v = e.get("event")
         if v == "Loadout":
             self._loadout(e, cmdr)
+            self.book.loadout(cmdr, e)
         elif v == "LoadGame" and e.get("ShipID") is not None:
-            self.set_ship((cmdr, e.get("ShipID")))
+            self.book.ship(cmdr, e.get("ShipID"))
+            if self.set_ship((cmdr, e.get("ShipID"))):
+                self.scoop = None                  # the next Loadout tells
+            if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
+                self.level = float(e["FuelLevel"])     # NS7: the tank at login
         elif v == "Cargo" and e.get("Vessel", "Ship") == "Ship" and e.get("Count") is not None:
             self.cargo = float(e["Count"])
         elif v == "FSDJump":
             learnt = False
             if e.get("FuelUsed") is not None:
-                learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"),
-                                       self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel")), ts)
+                mass = self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel"))
+                self.suspect = self.foreign_jump(e, mass)          # S3: only the last jump's
+                if not self.suspect and not e.get("BoostUsed"):
+                    learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"), mass, ts)
             if e.get("FuelLevel") is not None:
                 self.level = float(e["FuelLevel"])
             return learnt
         return False
 
+    def foreign_jump(self, e: Dict[str, Any], mass: Optional[float]) -> Optional[str]:
+        """S3 (07.12.2026): why this FSDJump cannot be this ship's, or None.
+        EDMC had lost four Loadouts and the plugin learnt the jumps of an
+        Eagle, an Asp and a Type-9 as the Panther's. A jump that leaves more
+        fuel than the tank holds, or that the ship's own drive formula misses
+        by more than FOREIGN_MISS, was made by another ship. Supercharged
+        jumps and small burns are not judged."""
+        if e.get("BoostUsed"):
+            return None
+        try:
+            used, level = float(e.get("FuelUsed") or 0.0), float(e.get("FuelLevel") or 0.0)
+            dist = float(e.get("JumpDist") or 0.0)
+        except (TypeError, ValueError):
+            return None
+        if self.capacity and level + used > self.capacity + 0.5:
+            return "%.1f t before the jump, the tank holds %.0f t" % (level + used, self.capacity)
+        dm = self.drive_model()
+        # a formula calibrated on these very jumps does not judge them: a bad
+        # start would lock every later jump out (only the Loadout's formula does)
+        if dm is None or dm.calibrated or not mass or used < self.FOREIGN_MIN_T:
+            return None
+        want = dm.fuel(dist, mass)
+        if want and abs(want / used - 1.0) > self.FOREIGN_MISS:
+            return "%.2f t used, the drive (%s) burns %.2f t for %.1f ly" % (used, dm.label(), want, dist)
+        return None
+
     def _loadout(self, e: Dict[str, Any], cmdr: Any) -> None:
-        """Loadout: ship and mass step, FSD, tank size, jump range."""
+        """Loadout: ship and mass step, FSD, tank size, jump range, fuel scoop.
+        NS7: another ship than before (a swap at the shipyard) has a tank of
+        its own - the level is unknown (0) until Status.json or a jump says."""
         if e.get("ShipID") is not None:
+            before = tuple(self.ship[:2]) if self.ship is not None else None
             self.set_ship((cmdr, e.get("ShipID")), e.get("UnladenMass"))
+            if before is not None and before != (cmdr, e.get("ShipID")):
+                self.level = 0.0
+        fitted = scoop_fitted(e)
+        if fitted is not None:
+            self.scoop = fitted
         for m in e.get("Modules") or []:
             if m.get("Slot") == "FrameShiftDrive":
                 self.fsd = m.get("Item")
         if e.get("MaxJumpRange"):
             self.max_jump = float(e["MaxJumpRange"])
+        self._set_drive(fsdmodel.from_loadout(e))
         fc = e.get("FuelCapacity")
         cap = fc.get("Main") if isinstance(fc, dict) else fc
         if cap:
@@ -219,7 +406,11 @@ class FuelState:
             return False
         if d > 0.1 and u > 0.0:
             self.jumps.append((d, u, m) if m else (d, u))
+            seen = self._drive_seen.get(self.ship)
+            if seen is not None:
+                seen[1] += 1
             del self.jumps[:-60]
+            self.book.jump(d, u, m, ts)
             return True
         return False
 
@@ -267,10 +458,84 @@ class FuelState:
         """The power without a fit: from the FSD, else FALLBACK_POWER."""
         return fsd_power(self.fsd) or self.FALLBACK_POWER
 
+    def _set_drive(self, drive: Any) -> None:
+        """The Loadout's drive; another drive (a swap, a new booster, other
+        engineering) is judged only on the jumps made with it - the older
+        ones of the same ship would condemn it (06.12.2026 replay)."""
+        self.drive = drive
+        sig = drive.signature() if drive is not None else None
+        seen = self._drive_seen.get(self.ship)
+        if seen is None or seen[0] != sig:
+            self._drive_seen[self.ship] = [sig, 0]
+
+    def set_drive(self, drive: Any, jumps_since: Optional[int] = None) -> None:
+        """The drive's formula from outside (the FIS, which keeps the Loadout
+        and counts the jumps made with this drive)."""
+        self._set_drive(drive)
+        if jumps_since is not None:
+            self._drive_seen[self.ship][1] = max(0, int(jumps_since))
+
+    def _drive_jumps(self) -> List[Any]:
+        """This ship's jumps since it got this drive (the last 20 at most)."""
+        k = min(20, (self._drive_seen.get(self.ship) or [None, 0])[1])
+        return self.jumps[-k:] if k else []
+
+    def _formula(self) -> Any:
+        """The drive's fsdmodel.Drive: the Loadout's, or for a drive without
+        engineering the one calibrated on its own jumps (None before two)."""
+        d = self.drive
+        if d is None or not hasattr(d, "calibrate"):
+            return d
+        js = self._drive_jumps()
+        key = (d.signature(), len(js), tuple(js[-1]) if js else None)
+        if self._cal[0] != key:
+            self._cal = (key, d.calibrate(js))
+        return self._cal[1]
+
+    def _drive_fit(self) -> Tuple[float, int]:
+        """(median miss as a share, n) of the drive's formula on this ship's
+        jumps since it got this drive (the last 20 at most) with a mass;
+        (0.0, 0) without any."""
+        errs = []
+        dm = self._formula()
+        for j in (self._drive_jumps() if dm is not None else []):
+            if len(j) > 2 and j[2] and j[1] > 0.5:
+                f = dm.fuel(j[0], j[2])
+                if f:
+                    errs.append(abs(f - j[1]) / j[1])
+        errs.sort()
+        return (errs[len(errs) // 2] if errs else 0.0), len(errs)
+
+    def drive_model(self) -> Any:
+        """5.3: the drive's own formula (fsdmodel.Drive) while it prices this
+        ship's jumps within DRIVE_TOL, else None (the learnt curve)."""
+        dm = self._formula()
+        if dm is None:
+            return None
+        return dm if self._drive_fit()[0] <= self.DRIVE_TOL else None
+
+    def calibration(self) -> Dict[str, Any]:
+        """CAL1 (5.3, user 11.12.2026): do the fuel figures stand on
+        assumptions? {"state": "assumed" | "calibrated", "k" of "need"
+        jumps, "since": journal time of the jump that calibrated this ship +
+        drive} - see CalibrationBook. For the overlay and the FIS alike."""
+        return self.book.state()
+
+    def calibration_key(self) -> Optional[str]:
+        """The current calibration key K (cal_key), None before a Loadout."""
+        return self.book.key
+
     def learned(self) -> Dict[str, Any]:
         """What the model stands on, for the panel and the FIS: source
-        ("fit", "prior" or "none"), power, mass in the curve, scatter in %,
-        and n, the jumps it learnt from."""
+        ("drive", "fit", "prior" or "none"), power, mass in the curve,
+        scatter in %, and n, the jumps it learnt from (or was checked on)."""
+        dm = self.drive_model()
+        if dm is not None:
+            miss, n = self._drive_fit()
+            return {"source": "drive", "power": dm.power, "mass": True,
+                    "spread_pct": round(100.0 * miss, 1) if n else None, "n": n, "drive": dm.label(),
+                    "drive_class": dm.label(booster=False), "boost_ly": dm.boost,
+                    "calibrated": dm.calibrated}
         f = self._fit_full()
         if f is not None:
             return {"source": "fit", "power": round(f[1], 3), "mass": f[2],
@@ -281,8 +546,11 @@ class FuelState:
     def cost_of(self, dist_ly: float, mass_t: Optional[float] = None) -> Optional[float]:
         """Fuel for one jump of that length, in tonnes, at mass_t (default:
         the mass now)."""
-        f = self._fit_full()
         m = mass_t or self.mass_now
+        dm = self.drive_model()
+        if dm is not None and m:
+            return dm.fuel(dist_ly, m)
+        f = self._fit_full()
         if f is None:
             return self._cost_prior(dist_ly, m)
         a, b, massed = f[0], f[1], f[2]
@@ -319,16 +587,74 @@ class FuelState:
         pts = [j[0] for j in self.jumps[-15:]]
         return (sum(pts) / len(pts)) if pts else (self.max_jump or 0.0)
 
+    def _drive_max(self) -> Optional[float]:
+        """The most fuel one jump burns, in tonnes, or None without the
+        unladen mass. MaxJumpRange is quoted for the ship without cargo and
+        with just the fuel of that jump: the curve there - and at least what
+        the ship's dearest jump has used (a guardian FSD booster's fixed
+        light years bend the curve: a Panther Mk II used 14.4 t where the
+        fit said 9.5, 06.12.2026)."""
+        dm = self.drive_model()
+        if dm is not None:
+            return dm.max_fuel
+        if self.unladen <= 0 or not self.max_jump:
+            return None
+        seen = max((j[1] for j in self.jumps if len(j) > 1 and j[1] > 0), default=0.0)
+        c = seen
+        for _ in range(4):           # the fuel is part of the mass: a few rounds settle it
+            nxt = self.cost_of(self.max_jump, self.unladen + c)
+            if not nxt:
+                break
+            c = nxt
+        top = max(seen, c)
+        return top if top > 0 else None
+
+    @property
+    def full_jump_cost(self) -> Optional[float]:
+        """Fuel of the longest jump the ship can make now, in tonnes, or None.
+        The longest jump is the one that burns the drive's maximum, laden or
+        empty - laden it is shorter than MaxJumpRange (06.12.2026: 120 of
+        128 t after a trade hop read '3 jumps left'). The curve alone is not
+        trusted for it: after a laden run it put an empty 42 ly jump at
+        10.1 t, 14.4 real, and read 10 jumps for 7 (LOGCHECK 06.12.). Without
+        an unladen mass (old data) the curve at MaxJumpRange, as up to 5.3."""
+        cap = self._drive_max()
+        if cap:
+            return cap
+        return self.cost_of(self.max_jump) if self.max_jump else None
+
+    @property
+    def full_jump(self) -> float:
+        """The longest jump now, in light years: MaxJumpRange, or shorter
+        where the mass makes that jump dearer than the drive's maximum."""
+        top = float(self.max_jump or 0.0)
+        c = self.cost_of(top) if top > 0 else None
+        full = self.full_jump_cost
+        if not c or not full or c <= full:
+            return top
+        lo, hi = 0.0, top
+        for _ in range(30):
+            mid = (lo + hi) / 2.0
+            cm = self.cost_of(mid)
+            if cm is not None and cm <= full:
+                lo = mid
+            else:
+                hi = mid
+        return lo
+
     @property
     def jumps_left(self) -> Optional[int]:
-        """Worst case: jumping at maximum range."""
-        return self.jumps_at(self.max_jump) if self.max_jump else None
+        """Worst case: jumping at the longest range the ship has now."""
+        c = self.full_jump_cost
+        if not c or c <= 0 or self.level <= 0:
+            return None
+        return int(self.level / c)
 
     @property
     def range_left(self) -> Optional[float]:
         """Light years the tank lasts at the longest jump, or None."""
         j = self.jumps_left
-        return (j * self.max_jump) if (j is not None and self.max_jump) else None
+        return (j * self.full_jump) if (j is not None and self.max_jump) else None
 
     @property
     def pct(self) -> float:
@@ -344,19 +670,30 @@ class FuelState:
         """One line for the panel: fuel, jumps and range left."""
         if self.capacity <= 0:
             return "fuel: unknown"
-        bits = ["fuel %.0f/%.0ft (%.0f%%)" % (self.level, self.capacity, self.pct)]
+        if self.level <= 0:
+            bits = ["fuel ?/%.0ft (level not read yet)" % self.capacity]      # NS7: after a ship swap
+        else:
+            bits = ["fuel %.0f/%.0ft (%.0f%%)" % (self.level, self.capacity, self.pct)]
+        if self.scoop is False:
+            bits.append("no fuel scoop")
         jmax = self.jumps_left
         if jmax is None:
             bits.append("no jump data yet")
             return " | ".join(bits)
-        bits.append("%d jumps at max %.0f ly" % (jmax, self.max_jump))
+        full = self.full_jump
+        bits.append("%d jumps at max %.0f ly" % (jmax, full))
         typ = self.typical_jump
-        if typ > 0.5 and abs(typ - self.max_jump) > 2.0:
+        if typ > 0.5 and abs(typ - full) > 2.0:
             jt = self.jumps_at(typ)
             if jt is not None:
                 bits.append("%d at your usual %.0f ly" % (jt, typ))
         lm = self.learned()
-        if lm["source"] == "fit":
+        if lm["source"] == "drive":
+            bits.append("drive formula %s%s, %.1f t a jump at most (checked on %d jumps%s)"
+                        % (lm["drive"], " from its own jumps" if lm["calibrated"] else "",
+                           self.drive_model().max_fuel, lm["n"],
+                           "" if lm["spread_pct"] is None else ", ±%.1f%%" % lm["spread_pct"]))
+        elif lm["source"] == "fit":
             bits.append("burn ~%s^%.2f, ±%.1f%% (learned from %d jumps)"
                         % ("(dist*mass)" if lm["mass"] else "dist", lm["power"], lm["spread_pct"], lm["n"]))
         else:
@@ -370,10 +707,23 @@ class FuelState:
         if j is None:
             return None
         if j <= 2:
+            if self.scoop is False:
+                return "FUEL CRITICAL - %d full-range jumps left, no fuel scoop: dock now" % j
             return "FUEL CRITICAL - %d full-range jumps left, scoop now" % j
         if j <= 5:
+            if self.scoop is False:
+                return "fuel low - %d full-range jumps left, no fuel scoop: refuel at a station or carrier" % j
             return "fuel low - %d full-range jumps left, find a KGBFOAM star" % j
         return None
+
+
+def scoop_fitted(loadout: Any) -> Optional[bool]:
+    """NS1: whether a Loadout carries a fuel scoop (int_fuelscoop_*), None
+    when it lists no modules."""
+    mods = loadout.get("Modules") if isinstance(loadout, dict) else None
+    if not isinstance(mods, list) or not mods:
+        return None
+    return any(str(m.get("Item") or "").lower().startswith("int_fuelscoop") for m in mods if isinstance(m, dict))
 
 
 def is_scoopable(star_type: Optional[str]) -> bool:
@@ -441,7 +791,9 @@ def scoop_plan(fs: FuelState, hops: Sequence[Tuple[str, Optional[str], float]],
     reserve = min(cap * reserve_frac, max(costs))
     names = [here[0] if here else None] + [h[0] for h in hops]
     classes = [here[1] if here else None] + [h[1] for h in hops]
-    point = [is_scoopable(c) for c in classes]      # refuel possible at position p
+    scoop = getattr(fs, "scoop", None) is not False
+    # refuel possible at position p (NS1: never without a scoop)
+    point = [scoop and is_scoopable(c) for c in classes]
 
     latest: List[Dict[str, Any]] = []
     stranded = None
@@ -472,7 +824,7 @@ def scoop_plan(fs: FuelState, hops: Sequence[Tuple[str, Optional[str], float]],
             gaps.append({"from": a + 1, "to": b, "need": round(need, 1), "cap": round(cap, 1)})
     return {"jumps": n, "latest": latest, "gaps": gaps, "stranded": stranded,
             "arrive": None if stranded else round(max(0.0, lvl), 1),
-            "ok": not latest and stranded is None, "reserve": round(reserve, 1)}
+            "ok": not latest and stranded is None, "reserve": round(reserve, 1), "scoop": scoop}
 
 
 def scoop_line(plan: Optional[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
@@ -481,8 +833,8 @@ def scoop_line(plan: Optional[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
         return None
     if plan["stranded"]:
         s = plan["stranded"]
-        return ("FUEL %s by jump %d - plot via scoop stars"
-                % ("OUT" if s.get("hard") else "LOW", s["n"]), "alert")
+        how = "plot via scoop stars" if plan.get("scoop", True) else "no scoop: dock to refuel first"
+        return ("FUEL %s by jump %d - %s" % ("OUT" if s.get("hard") else "LOW", s["n"], how), "alert")
     if plan["gaps"]:
         g = plan["gaps"][0]
         return ("NO SCOOP STAR jumps %d-%d: %.0f t > tank" % (g["from"], g["to"], g["need"]), "alert")

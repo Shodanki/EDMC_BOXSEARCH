@@ -14,6 +14,7 @@ body, always" routes every body whatever is done.
 import os
 import sys
 import tempfile
+import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
@@ -71,6 +72,24 @@ check(getattr(panel._v_route, "v", "") == "in-system: all done here", "the panel
 cfg[state.CFG["route_all"]] = True
 routewin._rebuild_route()
 check(ST.route.stops and not ST.route_full, "route every body, always: the bodies all the same")
+
+print("Z3a (5.3): the route places the bodies where they are now unless switched to the scan")
+seen_now = []
+_bfr = routewin.bodies_from_rows
+routewin.bodies_from_rows = lambda rows, now=None: seen_now.append(now) or _bfr(rows, now=now)
+cfg.pop(state.CFG["route_now"], None)
+routewin._rebuild_route()
+check(seen_now and seen_now[-1] is not None and abs(seen_now[-1] - time.time()) < 60,
+      "not set (the default, user 11.12.): now")
+check(state.CFG["route_now"].endswith("_route_bodies_now"), "a new stored name: an old saved \"off\" is not kept")
+cfg[state.CFG["route_now"]] = False
+routewin._rebuild_route()
+check(seen_now[-1] is None, "switched off: each body where its scan saw it")
+cfg[state.CFG["route_now"]] = True
+routewin._rebuild_route()
+check(seen_now[-1] is not None and abs(seen_now[-1] - time.time()) < 60, "switched on: now")
+cfg[state.CFG["route_now"]] = False
+routewin.bodies_from_rows = _bfr
 
 print("bio found by the DSS keeps the stop open (test finding k-brain, 17.11.)")
 cfg[state.CFG["route_all"]] = False

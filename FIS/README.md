@@ -220,6 +220,41 @@ and copy or open the address. In OBS: *Sources → + → Browser*, paste the
 address, set width and height. With the home network on, the address
 contains the access token - keep it out of the stream picture.
 
+### Cockpit displays (tablet, own screen)
+
+Optional add-on pages for dedicated screens - a tablet beside the
+HOTAS, a small second monitor, an old phone. They are **off** until you
+switch them on in SETTINGS › COCKPIT DISPLAYS on the game PC, never open by
+themselves and are no tab: the FIS tabs stay as they are.
+
+Pages: **TASKS** (the checklist of this system: FSS, DSS, panel sweep,
+bodies, next jump, with what each step is worth), **NEXT JUMP** (with the
+checks before the jump: fuel, scoop star, carrier, tritium), **FUEL &
+SAFETY**, **FLIGHT PLAN** (the sphere and the time left), **DEBRIEF** (one
+line per system, the session's tally, and at most one hint about the
+profile), **EMERGENCY** (the open emergency lists).
+
+Each display has a ring of pages: the buttons along the edge, a swipe, or
+the arrow keys switch them. A page that matters calls itself up, like an
+airliner's system display: a warning (hull, FSD, ship lost) on the main
+display, a caution (heat, fuel, unsold data above your threshold) and an
+advisory (arrival, a new target, sphere done, session over) on a side
+display if there is one. **CLR** (or Esc) acknowledges and goes back; a chip
+at the edge stays until the cause is over, and it comes back only when it
+gets worse. An advisory waits until the display was left alone for 10 s.
+Nothing blinks and nothing makes a sound.
+
+The settings page lists ready links (main display, side display, single
+pages). For a tablet, switch on the home network first: the links then
+carry its address with the token, and **QR** shows each one as a code for
+the tablet camera. On the game PC, SETTINGS › COCKPIT can open a cockpit
+display in its own window on another screen (view COCKPIT DISPLAY, with
+the pages to show). The **⚙** button on a display sets its own ring, its role (main,
+side or fixed page - a fixed page is never taken over), whether advisories
+switch pages, page turning (off by default) and keeping the screen awake
+(only on this PC or over HTTPS). This is kept in the device's browser,
+nothing is stored on the PC.
+
 ### Files
 
 ```
@@ -245,7 +280,7 @@ folder is copied from the release ZIP again.
 |---|---|---|
 | 1 | **BRIEFING** | the jump target: distance, star and scoopable, its codex region (and *new region* when the jump leaves yours), whether any database knows it - *in no database* only where a source was asked, *inhabited* or *not checked* otherwise -, what the neighbours in its boxel held, fuel after the jump, open boxel candidates, the plotted route; *carriers here*: your own carrier and your favourites last known in this system, with source and age |
 | 2 | **PLANET** | the surface of a body: your track (ship, SRV, on foot), finds, colony circles for exobiology sampling, where the SRV is parked or the ship waits, Rhino mining rigs (Rig 1, 2 ... per launch, with tonnes) |
-| 3 | **SYSTEM** | the current system in 3D at its Kepler positions, the course line in the plugin's order with leg times, your last position fix, biology per body, points of interest from your own journals (stations, settlements with a ⌂ on their body, fleet carriers seen there - the latest eight, with *dockable* or *friends/squadron only* where their access is known, those that refuse you left out -, nav beacons); stations you docked at also in the map beside the body whose distance from the star matches theirs (the game names no parent body; with no match they stay in the list); your own carrier always where the game says it parks, your favourite carriers as long as their newest known position - your journal or the Spansh lookup - is this system (beside their body, else beside the main star), other carriers for a day after docking; *nav beacon scanned - all bodies known* |
+| 3 | **SYSTEM** | the current system in 3D at its Kepler positions, the course line in the plugin's order with leg times, your last position fix, biology per body, points of interest from your own journals (stations, settlements with a ⌂ on their body, fleet carriers seen there - the latest eight, with *dockable* or *friends/squadron only* where their access is known, those that refuse you left out -, nav beacons); stations you docked at also in the map beside the body whose distance from the star matches theirs (the game names no parent body; with no match they stay in the list); your own carrier always where the game says it parks, your favourite carriers as long as their newest known position - your journal or the Spansh lookup - is this system (beside their body, else beside the main star), other carriers for a day after docking; *nav beacon scanned - all bodies known*; **Positions: scan time | now** (5.3) in the bar - *now* by default once the orbit model hits 90 %; a *Works well with* line (GRAVITAS, ORRERY) at the foot |
 | 4 | **GALAXY** | your flight path through the galaxy over time, the carrier's path and where it is now (with a pending jump), the plugin's plot suggestion as a corridor (where a route would run through the most boxels never probed - plotting stays yours), survey spheres with the status of every boxel, visited systems, notable finds; flat map or 3D with a replay of the flight path; starts on your system, a click moves the focus, a double click opens the system as a detail window; the focus names the codex region of a known system; *copy name* copies the focused system for the game's galaxy map (on a tablet over the home network the browser may refuse the clipboard - then the name shows selected, to copy by hand); **WAYFINDER (experimental)** - where the galaxy map shows systems as permit-locked and selects nothing: choose a goal (a system on the map, your carrier, or out of the region) and switch it on; NEXT HOP, the fuel stop and the overlay then work within the cockpit's NAV panel range, and it goes off by itself at the goal. It relies on the NAV panel and on regions where the galaxy map is blocked. Your own permit marks ("the galaxy map shows permit here", for a system or its sector; also "Report as permit locked" in the BRIEFING) shade the map and can be copied as a list for a bug report - nothing is sent |
 | 5 | **PLANET INFO** | datasheet of a body: gravity, temperature, atmosphere, volcanism, materials, rings and hotspots, signals, species, genus forecast; opens on the body of your last fix; under each ring what your prospected rocks held there and what rocks of rings like it held at such hotspots, your tonnes per hour there and what to expect at its hotspots; GROUND MINING: what your Rhino rigs yielded here and on bodies of the same class, tonnes per rig and rigs per hour |
 | 6 | **ATLAS** | everything found, by kind - ring hotspots, body signals, materials picked up, finds on the ground, bio signals - nearest first, within a chosen distance; SYSTEMS lists the survey sphere by state (not visited, visited, surveyed, known to no online source, checked and not existing) and exports it as CSV or JSON |
@@ -253,7 +288,7 @@ folder is copied from the release ZIP again.
 | | **VEHICLE** | the SRV or Nomad out now, or the last trip: edition, state, its own tank and use (against the full tank once a refuel synthesis showed its size), cargo and refined tonnes, position and heading with distance and direction to the ship, switches, bio scans and landings; SYNTHESIS: refuel, ammunition and repair per tier as you made them (learnt from your own synthesis, nothing copied), with how often each can still be made from the materials on board and what limits it |
 | 8 | **CARRIER** | your fleet carrier as a ship's sheet: position and jumps, tritium and range (with the tritium in your ship and - from EDMC's Frontier data - in the carrier's hold, what you mined and the trip to your route's end), hold with its goods, finances, services - and the air wing: every ship in the hangar with role ratings (combat, mining, transport, exploration, passengers, search and rescue); docked at someone else's carrier: what its market buys (what you carry first, tritium next) and sells, from the market you opened; **known carriers** - also without a carrier of your own: the carriers you docked at, started a mission or community goal from, rode along with or saw in the FSS, with their last known system, how old that is and how far from you, what you started there and what their market bought when you last opened it. Mark the ones you want to find again with ☆ (and a note); favourites come first, get a ★ in SYSTEM's points of interest and on the GALAXY map. With a carrier of your own the known carriers have a tab of their own; each shows whether you may dock, the services it offered when you docked, its last market to unfold (with its date), the system name to copy - and *open system* when the plugin database knows that system's bodies |
 | 9 | **MINING** | everything about mining, tritium first: the session (yield per hour, limpets, best and last rock), tritium for the carrier (tank, in your ship, mined, delivered), the best hotspots for you (nearby hotspots ranked by your own tonnes per hour), ring hotspots near you, mining ships, goods with what selling them earned against the carrier's upkeep, every session so far |
-| 0 | **STATISTICS** | the game's own record of you (written at every login): ranks with progress, exploration, exobiology, mining, the carrier, wealth and time played - with the growth over 24 h, 7, 30 or 90 days; *learning status*: how many rocks, mining runs, rigs and analysed bodies the FIS has learnt from, and where it is still thin; *time per system* (5.0): how long each system took and on what (maps, species, landings), against the plugin's first route estimate after your FSS (kept from 5.0 on) |
+| 0 | **STATISTICS** | COLONISATION (5.3): systems you scanned that would make good colonies, with the reasons; the game's own record of you (written at every login): ranks with progress, exploration, exobiology, mining, the carrier, wealth and time played - with the growth over 24 h, 7, 30 or 90 days; *learning status*: how many rocks, mining runs, rigs and analysed bodies the FIS has learnt from, and where it is still thin - with *Orbit model hits* (5.3): the Kepler orbits carried to every later scan of a body; *time per system* (5.0): how long each system took and on what (maps, species, landings), against the plugin's first route estimate after your FSS (kept from 5.0 on) |
 
 Planet, system, galaxy: the same place at three scales. Addresses work with the
 names too (`/#system`, `/#planetinfo`, `/#stats`).
@@ -354,7 +389,9 @@ and MINING > PLACES are shown below with the other pages.
 
 ![TRADE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
 
-**SETTINGS** - language, display links, unsold-data limits, the app.
+**CG** - the community goals you joined: tier, contribution, time left (5.3).
+
+**SETTINGS** - three pages: GENERAL (language, unsold-data limits), DEVICES (home network with QR, display links, the app), COCKPIT.
 
 ![SETTINGS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
 
@@ -434,3 +471,47 @@ FIS under *SHBOX FIS* in every chapter - is in the plugin README,
 journal, live connections and the watchdog (reader alive, last poll, journal
 rewrites, restarts); `/api/config` the language and home-network
 addresses. Tests: `python -m unittest discover -s tests -t .` from this folder.
+
+### /api/display - schema v1
+
+The data of the cockpit displays, for the FIS's own view and for devices
+we do not build (an e-ink panel, a microcontroller screen, a button box with
+a display). Read only, JSON, `GET /api/display`, the same locks as every
+page (127.0.0.1, with the home network the token). Updates: listen to
+`/api/events` (server-sent events) and fetch again on any event but `ping`.
+A change of the schema raises `v`.
+
+Switched off (the default) the answer carries no data:
+`{"v": 1, "generated": <unix time>, "available": true, "enabled": false, "settings": {...}}`.
+
+Switched on, besides those:
+
+| key | what |
+|---|---|
+| `v` | schema version, `"v": 1` |
+| `generated` | unix time of the answer |
+| `available` | the plugin is new enough (5.3 or later) |
+| `enabled` | the displays are switched on |
+| `settings` | the task flow's settings as the plugin keeps them (read only) |
+| `system` | the current system's name |
+| `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn |
+| `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
+
+Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
+`causes` (`[{"key", "level"}]` - what raises it; one key per cause wherever
+it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
+`lines` - the page as plain English text, `[{"state", "mark", "text"}]`
+with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
+device that only shows text needs nothing else. The page's own data follows
+under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`); its texts
+are templates (`{"t", "a"}`) the FIS translates.
+
+What a display does with the levels (rules 1-4: call up, go back, CLR,
+advisories only after 10 s untouched) is up to the device;
+`web/js/displayer.js` is the FIS's own, `systasks.Displayer` its reference.
+
+**Not tested - feedback welcome:** real tablets and phones beyond the
+browser's emulation, e-ink panels, a Raspberry Pi kiosk browser, TV
+browsers, button boxes with displays, the screen wake lock on a device. A
+fault there is fixed as a patch.

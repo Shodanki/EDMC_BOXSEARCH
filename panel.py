@@ -30,11 +30,14 @@ from . import fislaunch
 from . import fuelguard
 from . import fuelsafe
 from . import miningwin
+from . import overlayscene
 from . import probewin
 from . import routewin
 from . import skin
+from . import spherepause
 from . import statswin
 from . import survey
+from . import taskstrip
 from . import uithread
 from . import updater
 
@@ -140,6 +143,7 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
     bar.grid(row=4, column=0, columnspan=2, sticky=tk.EW, pady=(3, 0))
     _btn_start = tk.Button(bar, text="Start", width=6, command=_on_start)
     _btn_start.pack(side=tk.LEFT)
+    spherepause.build_button(bar)               # 5.3: Pause / Resume, right of Start
     radius_pick = ttk.OptionMenu(bar, _radius_var, _radius_var.get(),
                                  *RADIUS_CHOICES)
     radius_pick.pack(side=tk.LEFT, padx=(3, 4))
@@ -190,12 +194,17 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
     _lbl_files.bind("<Button-1>", lambda e: updater._open_release_page())
     _lbl_files.grid_remove()
 
-    # 4.12.1: only while EDMC passes on no journal events (journalgap)
+    # 4.12.1: only while EDMC passes on no journal events (journalgap); 5.3 (H1):
+    # or while EDMC loses the ship's Loadouts (shipsync)
     _v_gap = tk.StringVar(value="")
     _lbl_gap = tk.Label(_frame, textvariable=_v_gap, anchor=tk.W, justify=tk.LEFT,
                         wraplength=360)
     _lbl_gap.grid(row=12, column=0, columnspan=2, sticky=tk.EW)
     _lbl_gap.grid_remove()
+
+    # 5.3.0 (FL): the task flow's add-on lines, below everything (off by default)
+    taskstrip.build_panel(_frame, 13)
+    spherepause.build_panel(_frame, 15)         # 5.3: the paused sphere, only while paused
 
     _refresh()
     theme.update(_frame)
@@ -220,6 +229,8 @@ def _copy_flight_click() -> None:
 def _on_start() -> None:
     if ST.active:
         survey._stop_survey()
+    elif spherepause.paused():
+        spherepause.discard()                   # 5.3: Stop while paused drops the pause
     else:
         survey._start_survey()
 
@@ -236,6 +247,8 @@ def _refresh() -> None:
         _refresh_route_line()
         _refresh_optional_lines()
         _refresh_buttons()
+        spherepause.refresh_panel()
+        overlayscene.apply()             # 5.3: docked, the route follows the sphere
     except Exception:
         logger.exception("UI refresh failed")
 
@@ -249,7 +262,8 @@ def _refresh_targets() -> None:
                                t.detail or LABEL.get(t.kind, "")))
     else:
         _v_target.set("-")
-        _v_kind.set("no flight targets left" if ST.active else "survey inactive")
+        _v_kind.set("no flight targets left" if ST.active
+                    else "survey paused" if spherepause.paused() else "survey inactive")
 
     probewin._probe_window_refresh()
 
@@ -352,6 +366,14 @@ def _refresh_route_line() -> None:
             _lbl_route.grid_remove()
 
 
+def _edmc_warnings() -> str:
+    """The panel's warning line: EDMC passes on no journal events (4.12.1),
+    EDMC loses the ship's Loadouts (5.3, H1) - "" when neither."""
+    parts = (("JOURNAL: " + ST.journal_gap) if ST.journal_gap else "",
+             ("SHIP: " + ST.ship_note) if ST.ship_note else "")
+    return "\n".join(t for t in parts if t)
+
+
 def _refresh_optional_lines() -> None:
     """The update notice, the queue line (if switched on), and the old
     statistics block, which is gone from the panel - it was 12 lines in a
@@ -370,8 +392,9 @@ def _refresh_optional_lines() -> None:
         (_lbl_files.grid() if ST.files_problem else _lbl_files.grid_remove())
 
     if _v_gap is not None and _lbl_gap is not None:
-        _v_gap.set(("JOURNAL: " + ST.journal_gap) if ST.journal_gap else "")
-        (_lbl_gap.grid() if ST.journal_gap else _lbl_gap.grid_remove())
+        warn = _edmc_warnings()
+        _v_gap.set(warn)
+        (_lbl_gap.grid() if warn else _lbl_gap.grid_remove())
 
     if _lbl_queue is not None:
         (_lbl_queue.grid() if cfg_bool(CFG["panel_queue"], False)
@@ -386,7 +409,7 @@ def _refresh_optional_lines() -> None:
 def _refresh_buttons() -> None:
     """Button labels and states."""
     if _btn_start:
-        _btn_start.config(text="Stop" if ST.active else "Start")
+        _btn_start.config(text="Stop" if (ST.active or spherepause.paused()) else "Start")
     if _btn_fc:
         _btn_fc.config(state=tk.NORMAL if ST.carrier else tk.DISABLED)
     # These live in the probe window and vanish when it closes.

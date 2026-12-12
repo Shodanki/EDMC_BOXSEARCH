@@ -22,10 +22,13 @@ import * as galaxy from "./views/galaxy.js";
 import * as statistics from "./views/statistics.js";
 import * as ledger from "./views/ledger.js";
 import * as trade from "./views/trade.js";
+import * as cg from "./views/cg.js";
 import * as mining from "./views/mining.js";
 import * as settings from "./views/settings.js";
+import * as display from "./views/display.js";
 
-const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carrier, galaxy, statistics, ledger, trade, mining, settings };
+// display (FL, 5.3.0): the cockpit displays - no tab, only ?solo=display
+const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carrier, galaxy, statistics, ledger, trade, cg, mining, settings, display };
 // ?solo=ship: one view alone in its own window (second screen, tablet)
 // ?system=<id64> pins another system (detail window from GALAXY, review)
 const PINNED = (/^\d+$/.exec(new URLSearchParams(location.search).get("system") || "") || [null])[0];
@@ -131,6 +134,21 @@ function filesBanner(f) {
   document.body.prepend(b);
 }
 
+// 5.3 (H1): EDMC loses the ship's Loadouts - the plugin read them from the
+// journal, its overlay is right again; the fix is an EDMC setting. The note
+// goes when EDMC passes a Loadout on again (the plugin clears it).
+function notesBanner(n) {
+  const old = document.getElementById("edmc-banner");
+  const lo = n && n.loadout;
+  if (!lo) { if (old) old.remove(); return; }
+  const b = el("div", { id: "edmc-banner", class: "files-banner", role: "alert" });
+  b.append(el("strong", {}, t("EDMC did not pass on the ship's loadout ({n}x, last: {ship}).", { n: lo.n, ship: lo.ship }) + " "),
+    t("SHBOXSEARCH read it from the journal. Fix in EDMC: Settings > Output - switch off 'Ship Loadout' or set an output folder, then restart EDMC."));
+  if (old) old.replaceWith(b); else document.body.prepend(b);
+}
+const loadNotes = () => getJSON("/api/notes").then(notesBanner).catch(() => {});
+loadNotes();
+
 // home network: show where other devices find the page (never the token)
 getJSON("/api/config").then((c) => {
   if (c) filesBanner(c.files);
@@ -191,7 +209,7 @@ function show(name) {
 for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => show(b.dataset.view));
 // hand-edited URL hash / bookmarks (#briefing, #tactical, #planet)
 // the names on the tabs work as addresses too (#system, #planetinfo)
-const ALIAS = { system: "tactical", planetinfo: "planet", stats: "statistics", pnl: "ledger", guv: "ledger", handel: "trade", srv: "vehicle", nomad: "vehicle" };
+const ALIAS = { system: "tactical", planetinfo: "planet", stats: "statistics", pnl: "ledger", guv: "ledger", handel: "trade", communitygoals: "cg", srv: "vehicle", nomad: "vehicle" };
 window.addEventListener("hashchange", () => {
   const name = ALIAS[location.hash.slice(1)] || location.hash.slice(1);
   if (!SOLO && VIEWS[name] && name !== store.view) show(name);
@@ -217,7 +235,9 @@ async function refresh(what) {
   try {
     if (what === "system" || what === "all") {
       // ?system=<id64> pins another system (review, second screen)
-      store.system = await getJSON(PINNED ? "/api/system/" + PINNED : "/api/system/current");
+      // Z3a: "Positions: scan time | now" as chosen on this device (none: the FIS decides)
+      const pos = localStorage.getItem("fis.sys.pos");
+      store.system = await getJSON((PINNED ? "/api/system/" + PINNED : "/api/system/current") + (pos ? "?pos=" + pos : ""));
       if (PINNED && store.system && store.system.name) document.title = store.system.name + " · " + t("DETAIL VIEW") + " · SHBOX FIS";
       if (store.system && (!store.selected || store.selected.id64 !== store.system.id64)) {
         store.selected = null;
@@ -255,10 +275,19 @@ const FOCUS = { "NONE": N_("COCKPIT"), "GALAXY MAP": N_("GALAXY MAP"), "SYSTEM M
   "INTERNAL": N_("INTERNAL"), "EXTERNAL": N_("EXTERNAL"), "COMMS": N_("COMMS"), "ROLE": N_("ROLE"),
   "STATION": "STATION", "ORRERY": "ORRERY", "FSS": "FSS", "SAA": "DSS", "CODEX": N_("CODEX") };
 
+// 5.3: '7A SCO, booster +10.5 ly' in the FIS language
+function driveText(m) {
+  return (m.drive_class || m.drive || "?") + (m.boost_ly ? ", " + t("booster +{b} ly", { b: fmt(m.boost_ly, 1) }) : "")
+    + (m.calibrated ? ", " + t("from its own jumps") : "");      // no engineering: calibrated
+}
+
 // SK2: what the fuel forecast stands on - the ship's own fit with its
 // scatter and the jumps it learnt from, or the FSD's power as a prior
 function fuelModelText(m) {
   if (!m || m.source === "none") return "";
+  if (m.source === "drive") return m.n
+    ? t("fuel model: the drive's formula ({d}) · checked on {n} jumps, ±{s} %", { d: driveText(m), n: m.n, s: fmt(m.spread_pct, 1) })
+    : t("fuel model: the drive's formula ({d}) · from the ship's modules", { d: driveText(m) });
   if (m.source === "fit") return t("fuel model: ~{x}^{b}, ±{s} % · learned from {n} jumps",
     { x: m.mass ? t("(distance × mass)") : t("distance"), b: fmt(m.power, 2), s: fmt(m.spread_pct, 1), n: m.n });
   return t("fuel model: ~distance^{b} from the FSD · {n} of 4 jumps to learn", { b: fmt(m.power, 2), n: m.n });
@@ -279,6 +308,7 @@ function renderShipBar() {
   fv.textContent = txt;
   fv.title = fuelModelText(f.model) || f.summary || "";
   fv.className = "v " + (f.warning ? (f.jumps_left <= 2 ? "c-red" : "c-amber") : "c-green");
+  renderFuelCalib(f.calib);
   const tgt = s.target;
   const tEl = document.getElementById("sb-target");
   if (s.jumping) tEl.textContent = "⟫ " + (s.jumping.name || t("Jump"));
@@ -293,6 +323,34 @@ function renderShipBar() {
   renderCombat(s.combat);
   renderServer(s.server);
   renderWayfinder(s.wayfinder);
+}
+
+// CAL1 (5.3): next to FUEL, "calibrating k/n" while the fuel figures stand on
+// assumptions (a new ship, a new or refitted drive, no Loadout yet);
+// "calibrated ✓" for 20 s after the jump that calibrated this ship + drive
+// for the first time - timed by the server's age of that jump, so a reload
+// repeats nothing; then the cell goes until another ship or a refit. Short
+// on purpose (1024 px, tablets): the sentence is in the tooltip. No blinking.
+const calibNote = { since: null, until: 0 };
+function renderFuelCalib(c) {
+  const cell = document.getElementById("sb-fuelcal");
+  if (!cell) return;
+  const done = !!(c && c.state === "calibrated" && c.since !== null && c.since !== undefined);
+  if (done && c.since !== calibNote.since) {
+    calibNote.since = c.since;
+    calibNote.until = Date.now() + Math.max(0, (c.notice_s || 20) - (c.age || 0)) * 1000;
+  }
+  const fresh = done && Date.now() < calibNote.until;
+  const assumed = !!(c && c.state === "assumed");
+  cell.hidden = !assumed && !fresh;
+  if (cell.hidden) return;
+  const v = document.getElementById("sb-fuelcal-v");
+  v.className = "v " + (assumed ? "c-amber" : "c-green");
+  v.textContent = assumed ? t("calibrating {k}/{n}", { k: c.k, n: c.need }) : t("calibrated ✓");
+  cell.title = assumed
+    ? t("Fuel figures are estimates until {n} of the ship's own jumps confirm its drive ({k}/{n} so far) - after a new ship or a refit.", { k: c.k, n: c.need })
+    : t("Fuel use calibrated on the ship's own jumps - shown again only after another ship or a refit.");
+  if (fresh) later("fuelcal", calibNote.until - Date.now() + 50, () => renderFuelCalib(((store.ship || {}).fuel || {}).calib));
 }
 
 // WF3 (5.2.0): WAYFINDER on - the goal in the header (switched in GALAXY);
@@ -384,6 +442,7 @@ subscribe({
   },
   jump() {
     refresh("all");
+    if (mounted.has("display")) later("display", 800, () => display.update(ctx, "data"));
     if (mounted.has("galaxy") && store.view === "galaxy") later("galaxy", 1500, () => galaxy.update(ctx, "data"));
     if (autoView() && store.view !== "planet") show("tactical");
   },
@@ -399,6 +458,7 @@ subscribe({
     // a jump target also changes Status.json - so the FSDTarget is remembered
     // until the refresh runs, whichever event of the burst came first
     if (data && data.event === "FSDTarget") jumpTargetPending = true;
+    if (mounted.has("display")) later("display", 600, () => display.update(ctx, "data"));
     later("target", 250, async () => {
       await refresh("briefing"); await refresh("ship");
       const jump = jumpTargetPending;
@@ -408,9 +468,14 @@ subscribe({
       }
     });
   },
-  scan() { later("scan", 1200, () => { refresh("system"); refresh("planet"); }); },
+  scan() {
+    later("scan", 1200, () => { refresh("system"); refresh("planet"); });
+    later("notes", 3000, loadNotes);          // H1: the plugin's note comes with its database
+    if (mounted.has("display")) later("display", 1500, () => display.update(ctx, "data"));
+  },
   status(data) {
     later("status", 400, () => refresh("ship"));
+    if (mounted.has("display")) later("display", 2000, () => display.update(ctx, "data"));
     // the ship panel follows Status.json (lamps, pips, fuel) about once a second
     if (mounted.has("ship") && store.view === "ship") later("shipview", 900, () => ship.update(ctx, "data"));
     // V1: the vehicle sheet follows Status.json (tank, position, switches)

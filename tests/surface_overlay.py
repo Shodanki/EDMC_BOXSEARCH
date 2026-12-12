@@ -117,7 +117,7 @@ ST.overlay.mute_route(True, "mining")
 ST.overlay.mute_route(False, "surface")
 check(ST.overlay.mute_targets, "mining still hides the route after the ground let go")
 ST.overlay.mute_route(False, "mining")
-check(not ST.overlay.mute_targets and client.shown("targets"), "both gone: the route is back")
+check(ST.overlay.mute_targets, "both gone, still in the SRV: the 5.3 scene (surface) keeps the route hidden")
 status(SRV)
 check(ST.overlay.mute_targets, "on the ground again: hidden again")
 
@@ -132,6 +132,7 @@ status(SRV)
 clock[0] += 2.0
 status(IN_SHIP, lat=None)
 check(client.shown("nav") == [] and ST._nav_args is None, "away from the body: the compass is gone")
+check(not ST.overlay.mute_targets and client.shown("targets"), "and the route is back (scene flight, no reason left)")
 frame.run()
 check(frame.timers == [], "and no timer left")
 
@@ -151,7 +152,8 @@ FOOT = 1
 e = {"event": "Status", "timestamp": "2027-01-15T09:01:05Z", "Flags": 0, "Flags2": FOOT, "GuiFocus": 0,
      "Latitude": 10.0, "Longitude": 20.0, "Altitude": 0.0, "BodyName": "Test A 1", "PlanetRadius": 1_500_000.0}
 load.dashboard_entry("Cmdr", False, e)
-check(client.shown("nav") == [] and not ST.overlay.mute_targets, "no compass, the route block stays")
+check(client.shown("nav") == [], "no compass in the hangar")
+check(ST.overlay.mute_targets, "5.3: on foot aboard the route steps aside (scene aboard_foot, not the surface)")
 ST.db.ingest_journal_event({"event": "Undocked", "timestamp": "2027-01-15T09:10:00Z", "StationName": "V2L-07J",
                             "StationType": "FleetCarrier", "MarketID": 3712967680})
 check(not ST.db.aboard_station(), "undocked: the surface counts again")

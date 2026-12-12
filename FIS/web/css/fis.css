@@ -268,7 +268,9 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 .brand { font: 700 18px var(--font-display); letter-spacing: .18em; color: var(--text); white-space: nowrap; }
 .brand b { color: var(--cyan); text-shadow: var(--glow); }
 .brand-mark { color: var(--cyan); }
-#tabs { display: flex; gap: 6px; }
+/* 5.3 (browser check 06.12.): the tabs wrap to a second row instead of making
+   the page wider than a 1024 px tablet; the phone keeps one scrolling row */
+#tabs { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 4px; min-width: 0; }
 #tabs button[aria-selected="true"] { background: rgba(var(--cyan-rgb), .18); border-color: var(--cyan); text-shadow: var(--glow); }
 .shipbar { display: flex; gap: 18px; justify-content: flex-end; align-items: center; min-width: 0; }
 .sb-cell { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
@@ -277,6 +279,7 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 .sb-cell .v { overflow: hidden; text-overflow: ellipsis; }
 .sb-target .v { max-width: 32ch; color: var(--amber); }
 .sb-system .v { max-width: 32ch; color: var(--cyan); }
+.sb-fuelcal { flex-shrink: 0; }   /* CAL1: "kalibriere 1/2" stays whole - the system name gives way */
 /* KL1 (5.0.1): below 2560 px the tabs leave the ship bar no room (1600 px:
    "SYS W…", "FUEL 1…", "TARGET D…") - it gets a row of its own, as on a
    tablet; the narrower widths further down keep their own rules */
@@ -373,6 +376,14 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
   clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut)); }
 .tac-gl { position: absolute; inset: 0; display: block; touch-action: none; }
 .tac-overlay { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.tac-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: max-content; max-width: min(520px, 86%);
+  text-align: center; color: var(--amber); border: 1px dashed rgba(var(--white-rgb), .35); padding: 10px 14px;
+  background: rgba(var(--bg-rgb), .75); pointer-events: none; }
+.tac-note[hidden] { display: none; }
+/* CG (user 11.12.): where the goals come from - framed like the SYSTEM map note, so it reads in every theme */
+.cg-note { color: var(--amber); border: 1px dashed rgba(var(--white-rgb), .35); padding: 10px 14px; margin-top: 8px;
+  background: rgba(var(--bg-rgb), .75); }
+.cg-note > div + div { margin-top: 4px; }
 .tac-side { display: flex; flex-direction: column; gap: var(--gap); min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
 .tac-sys { font: 600 17px var(--font-display); letter-spacing: .06em; color: var(--text); }
 .legs-box { max-height: 44vh; }
@@ -391,6 +402,10 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
 .leg.sel { outline: 1px solid var(--line-dim); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; padding: 0 4px; }
 .legend span:last-child { flex-basis: 100%; }
+/* Z5 (5.3): the quiet "works well with" line at the foot of a view */
+.tool-links { padding: 6px 4px 2px; }
+.tool-links a { color: inherit; text-decoration: underline dotted; }
+.tool-links a:hover, .tool-links a:focus-visible { color: var(--cyan); }
 
 /* =====================================================================
    BRIEFING
@@ -692,7 +707,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .kvline { grid-template-columns: auto 1fr; }
 .lay-phone .lg-row { grid-template-columns: 70px 1fr 100px; }
 .lay-phone #top { flex-wrap: wrap; }
-.lay-phone #tabs { overflow-x: auto; }
+.lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
 
 /* desktop: narrow browser window still stacks */
 @media (max-width: 1100px) { .lay-desktop .sh-grid, .lay-desktop .ns-grid { grid-template-columns: 1fr; } }
@@ -731,6 +746,11 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 #foot-settings { color: var(--dim); text-decoration: none; margin-left: 8px; font-size: 14px; }
 #foot-settings:hover { color: var(--cyan); }
 .lay-phone .st-grid { grid-template-columns: 1fr; }
+/* 5.3 (user 06.12.): with COCKPIT DISPLAYS and COCKPIT the settings outgrew the
+   window - the page itself never scrolls, so the grid scrolls inside the view */
+.settings-view .st-grid { max-height: 100%; }
+.st-pages, .st-ini { grid-column: 1 / -1; }   /* SETTINGS pages (5.3): tabs and the ini line span both columns */
+.st-pages { margin: 0; }
 .role-h { cursor: help; text-decoration: underline dotted rgba(var(--cyan-rgb), .4); }
 .sort-h { cursor: pointer; user-select: none; white-space: nowrap; }
 .sort-h:hover { color: var(--cyan); }
@@ -897,9 +917,19 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .row-btns { display: flex; gap: 6px; margin-top: 6px; }
 .row-btns button { font: inherit; font-size: 11px; background: transparent; color: var(--text); border: 1px solid rgba(var(--cyan-rgb), .3); padding: 2px 8px; cursor: pointer; }
 .row-btns button:hover { border-color: var(--cyan); color: var(--cyan); }
+/* 5.3 RETURN POINTS (GALAXY, BRIEFING, SYSTEM) */
+.rp-row { padding: 6px 0; border-bottom: 1px solid rgba(var(--cyan-rgb), .12); overflow-wrap: anywhere; }
+.rp-row:last-of-type { border-bottom: 0; }
+.rp-row .row-btns, .rp-add { flex-wrap: wrap; }
+.rp-note-row { display: flex; align-items: center; gap: 4px; margin-top: 4px; }
+.rp-note { flex: 1; min-width: 0; font-size: 11px; }
+.rp-hint { margin: 2px 0; }
 .lay-tablet .gal-grid { grid-template-columns: 1fr 260px; }
 .lay-tablet.orient-portrait .gal-grid, .lay-phone .gal-grid { grid-template-columns: 1fr; grid-template-rows: 62vh auto; overflow-y: auto; }
 @media (max-width: 1100px) { .lay-desktop .gal-grid { grid-template-columns: 1fr; grid-template-rows: 62vh auto; overflow-y: auto; } }
+/* stacked: the grid scrolls; a scrolling side column under the 62vh map shrank to 0 px and hid every block */
+.lay-tablet.orient-portrait .gal-side, .lay-phone .gal-side { overflow: visible; min-height: auto; }
+@media (max-width: 1100px) { .lay-desktop .gal-side { overflow: visible; min-height: auto; } }
 
 /* PLANET INFO: science report */
 .sr-h { font-size: 10px; letter-spacing: .14em; color: var(--dim); text-transform: uppercase; margin: 8px 0 2px;
@@ -1072,6 +1102,18 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 }
 /* HD1: TRADE - one wide table */
 .trade-grid { grid-template-columns: 1fr; }
+.cg-grid { grid-template-columns: minmax(0, 1fr); }   /* CG tab: one frame, full width */
+/* 5.3 Z1: community goals in TRADE, one block per goal */
+.cg-goal { padding: 6px 0 8px; border-top: 1px solid var(--faint); display: grid; gap: 4px; }
+.cg-goal:first-of-type { border-top: 0; }
+.cg-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cg-meter { display: inline-block; width: 120px; vertical-align: middle; }
+/* 5.3 Z2: colony candidates in STATISTICS */
+.col-ctl { flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.col-q { min-width: 180px; }
+.col-table th.col-sort { cursor: pointer; user-select: none; }
+.col-table th.col-sort.on { color: var(--cyan); }
+.col-why { display: flex; flex-wrap: wrap; gap: 3px; }
 .trade-table th { text-align: left; font-weight: normal; color: var(--dim, inherit); }
 .trade-table td.num { white-space: nowrap; }
 .trade-table th.num { text-align: right; }
@@ -1759,6 +1801,104 @@ button.btn-primary:disabled {
 :root[data-theme="bridge"] button.btn-primary:hover { background: var(--gold); }
 :root[data-theme="bridge"] button.btn-primary:disabled { background: rgba(var(--dim-rgb), .18); color: var(--dim); }
 :root[data-theme="next"] button.btn-primary { box-shadow: none; border-radius: 6px; }
+/* FL (5.3.0): COCKPIT DISPLAYS - the view `display` for dedicated screens and
+   tablets. Large type, the page fills the screen, no blinking; colours from
+   the theme tokens, so all six themes apply. */
+.disp-view { height: 100%; display: flex; flex-direction: column; padding: calc(var(--gap) * 1.2); font-family: var(--font-display); }
+.disp-page { flex: 1; display: flex; flex-direction: column; gap: 1.1em; border: 1px solid var(--line-dim); padding: 1em 1.2em; background: var(--bg-1); }
+.disp-legend { display: flex; align-items: baseline; gap: 1em; border-bottom: 1px solid var(--line-dim); padding-bottom: .4em; }
+.disp-title { color: var(--cyan); letter-spacing: .12em; font-size: 1.25em; }
+.disp-dots { color: var(--dim); letter-spacing: .3em; }
+.disp-sys { margin-left: auto; font-family: var(--font-mono); }
+.disp-head { font-size: .95em; }
+.disp-tasks, .disp-jump, .disp-fuel { flex: 1; display: flex; flex-direction: column; gap: .8em; }
+.disp-list { display: flex; flex-direction: column; gap: .35em; }
+.disp-row { display: grid; grid-template-columns: 1.6em 1fr auto auto 4.2em; align-items: baseline; gap: .5em; font-size: 1.35em; }
+.disp-val { font-family: var(--font-mono); color: var(--gold, var(--text)); font-size: .8em; }
+.disp-row.disp-low, .disp-row.disp-low .disp-val { color: var(--dim); }
+.disp-row .disp-mark { text-align: center; }
+.disp-row.st-done { color: var(--dim); }
+.disp-row.st-done .disp-mark { color: var(--green); }
+.disp-row.st-active { color: var(--text); }
+.disp-row.st-active .disp-mark { color: var(--cyan); }
+.disp-cnt { font-family: var(--font-mono); color: var(--text); }
+.disp-kind { font-size: .6em; color: var(--dim); text-align: right; letter-spacing: .08em; }
+.disp-det { grid-column: 2 / -1; font-size: .72em; color: var(--cyan); }
+.disp-next { margin-top: auto; font-size: 1.3em; border-top: 1px solid var(--line-dim); padding-top: .5em; color: var(--text); }
+.disp-next .disp-mark { color: var(--cyan); margin-right: .4em; }
+.disp-big { font-size: 2.1em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-kv { display: flex; flex-wrap: wrap; gap: .4em 1.4em; font-size: 1.2em; align-items: baseline; }
+.disp-bar { width: 100%; height: 1.4em; }
+.disp-note { margin: auto; text-align: center; max-width: 34em; }
+.disp-note h2 { color: var(--cyan); letter-spacing: .12em; }
+.disp-empty { font-size: 1.2em; margin: auto; }
+.disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
+/* FS2 (user 12.12.): not 100vh - on a phone or tablet that is the height without the address bar,
+   and the keys at the bottom lay under the screen edge. The display fills the body's row (the
+   visible height); a screen too small for it scrolls. */
+body.solo:has(.disp-view) { grid-template-rows: minmax(0, 1fr); overflow: auto; }
+/* E3: the sphere's flight plan above the list, and its own page */
+.disp-plan { display: grid; grid-template-columns: auto 1fr auto; gap: .8em; align-items: center; font-family: var(--font-mono); }
+.disp-plan-k { color: var(--cyan); letter-spacing: .06em; }
+.disp-plan-bar { height: .6em; }
+.disp-plan-eta { color: var(--text); }
+.disp-flight { flex: 1; display: flex; flex-direction: column; gap: .8em; }
+/* E2: the checks before the jump, under JUMP */
+.disp-checks { grid-column: 2 / -1; display: flex; flex-direction: column; gap: .15em; font-size: .75em; }
+.disp-check { color: var(--text); }
+.disp-check.st-done { color: var(--dim); }
+.disp-check .disp-mark { display: inline-block; width: 1.4em; color: var(--green); }
+.disp-check.st-open .disp-mark { color: var(--dim); }
+.disp-jump .disp-checks { font-size: 1.15em; }
+/* E1: an emergency list in front of the normal one (which folds, smaller) */
+.disp-nn { border: 1px solid var(--amber); border-left-width: 4px; padding: .5em .8em; }
+.disp-nn-danger { border-color: var(--red); }
+.disp-nn-title { font-size: 1.5em; letter-spacing: .08em; color: var(--amber); }
+.disp-nn-danger .disp-nn-title { color: var(--red); }
+.disp-nn-item { font-size: 1.2em; color: var(--text); margin-top: .2em; }
+.disp-folded .disp-row { font-size: 1em; }
+.disp-folded .disp-det { display: none; }
+.disp-chips { display: flex; flex-wrap: wrap; gap: .5em; }
+.disp-chip { border: 1px solid var(--line-dim); padding: .1em .6em; color: var(--text); font-size: 1.05em; }
+.disp-chip-warn, .disp-chip-hull { color: var(--amber); }
+.disp-chip-warn { border-color: var(--amber); }
+
+/* E6/E7 (5.3.0): the debrief page - one log line per system, the session above, one hint */
+.disp-debrief { display: flex; flex-direction: column; gap: .5em; }
+.disp-deb-sess { display: flex; gap: .8em; flex-wrap: wrap; align-items: baseline; }
+.disp-deb { display: flex; flex-direction: column; padding: .2em 0; border-bottom: 1px solid var(--line-dim); }
+.disp-deb-name { font-weight: bold; }
+.disp-deb.st-active .disp-deb-name { color: var(--cyan); }
+.disp-hint { border: 1px solid var(--amber); padding: .4em .6em; display: flex; flex-direction: column; gap: .3em; }
+.disp-hint button { align-self: flex-start; }
+
+/* E8 (5.3.0): page ring, buttons at the edge (OSB, >= 48 px for fingers and gloves), edge chips,
+   the frame of a page that called itself up - no blinking, at most 150 ms, none with reduced motion */
+.disp-body { flex: 1; display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.disp-osbs { display: flex; flex-wrap: wrap; gap: .4em; border-top: 1px solid var(--line-dim); padding-top: .5em; }
+.disp-osb { min-height: 48px; min-width: 48px; flex: 1 1 0; padding: .3em .6em; font-size: .9em; letter-spacing: .06em;
+  background: var(--bg-2, var(--bg-1)); color: var(--dim); border: 1px solid var(--line-dim); cursor: pointer; }
+.disp-osb.on { color: var(--cyan); border-color: var(--cyan); }
+.disp-osb.disp-clr { color: var(--amber); border-color: var(--amber); flex: 0 0 auto; }
+.disp-osb.disp-gear { flex: 0 0 auto; }
+.disp-osb.disp-fs { flex: 0 0 auto; font-size: 1.1em; padding: .3em .6em; }   /* FS1: full screen next to the gear */
+.disp-edges { display: flex; gap: .4em; }
+.disp-edge { min-height: 40px; padding: .1em .6em; background: transparent; border: 1px solid var(--amber); color: var(--amber);
+  cursor: pointer; letter-spacing: .06em; }
+.disp-edge-danger { border-color: var(--red); color: var(--red); }
+.disp-page { transition: border-color .12s linear; }
+.disp-called { border-width: 2px; }
+.disp-called-3 { border-color: var(--red); }
+.disp-called-2 { border-color: var(--amber); }
+.disp-called-1 { border-color: var(--cyan); }
+.disp-panel { gap: .7em; }
+.disp-sets { display: flex; flex-wrap: wrap; gap: .3em 1.2em; }
+.disp-set { display: flex; align-items: center; gap: .5em; min-height: 40px; }
+.disp-set-h { color: var(--cyan); letter-spacing: .06em; }
+.disp-XL { font-size: 28px; }
+@media (orientation: portrait) { .disp-osb { flex-basis: 30%; } }
+@media (prefers-reduced-motion: reduce) { .disp-page { transition: none; } }
+
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay

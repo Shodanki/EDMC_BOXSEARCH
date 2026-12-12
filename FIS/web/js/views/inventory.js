@@ -10,6 +10,7 @@
 import { getJSON } from "../api.js";
 import { el, fmt, frame } from "../ui.js";
 import { t, N_ } from "../i18n.js";
+import { toolLinks } from "../toollinks.js";
 
 const CATS = [["Raw", N_("RAW")], ["Manufactured", N_("MANUFACTURED")], ["Encoded", N_("ENCODED")]];
 const LOCKER = { Items: N_("Items"), Components: N_("Components"), Data: N_("Data"), Consumables: N_("Consumables") };
@@ -70,5 +71,5 @@ function draw() {
         el("div", { class: "sr-h", text: t(LOCKER[c]) }), table(L.rows.filter(r => r.cat === c), false)]), { appear: false, cls: "inv-locker" })
     : frame(t("SHIP LOCKER"), "", el("div", { class: "c-dim small", text: t("Nothing in the ship locker.") }), { appear: false });
   box.replaceChildren(head, note, el("div", { class: "inv-grid" }, ...cols, locker),
-    ...(other.length ? [frame(t("OTHER"), "", table(other, true), { appear: false })] : []));
+    ...(other.length ? [frame(t("OTHER"), "", table(other, true), { appear: false })] : []), toolLinks("materials"));
 }

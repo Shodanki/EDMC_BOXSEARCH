@@ -318,13 +318,24 @@ def _bootstrap_last_body() -> None:
 
 
 def _bootstrap_fuel() -> None:
-    """Read ship fuel figures out of the recent journals."""
+    """Read ship fuel figures out of the recent journals; CAL1: the fuel
+    calibrations the database knows first, what the replay calibrated is
+    stored afterwards - without a notice."""
+    try:
+        fuelguard.calib_preload()
+        _replay_fuel()
+    finally:
+        fuelguard.calib_booted()
+
+
+def _replay_fuel() -> None:
+    """The journal replay of _bootstrap_fuel."""
     d = maintenance._journal_dir()
     if not d:
         return
     ST.fuel.since = learnreset.fuel_since(_learn_marks())       # SK3: resets per ship
     files = journalscan.journal_files(d, 6)
-    older = _archive_lines(("Loadout", "Cargo", "FSDJump"), files, "fuel model")
+    older = _archive_lines(("Commander", "LoadGame", "Loadout", "Cargo", "FSDJump"), files, "fuel model")
     journalscan.replay_fuel_events(itertools.chain(older, journalscan.read_events(files)), ST.fuel)
     logger.info("fuel | %s", ST.fuel.summary())
     lm = ST.fuel.learned()

@@ -61,6 +61,7 @@ BRIEFING_GAP = 8          # lines below the targets block where a briefing goes
 MAX_LINES = 8
 NAV_BELOW_BIO = 3         # the compass starts this many lines below the bio line
 MAX_INFO = 9              # 4.12: lines of the situation column
+MAX_TASKS = 4             # 5.3.0 (FL): lines of the add-on TASKS block
 
 Line = Tuple[str, str]    # (text, colour)
 
@@ -235,6 +236,7 @@ class CockpitOverlay:
         self._client = client
         self._tried = client is not None
         self._drawn: Dict[str, int] = {}     # group -> number of lines on screen
+        self._until: Dict[str, float] = {}   # group -> when its time on screen ends
         self.enabled = True
         self.position = "top-left"
         self.size = "small"
@@ -247,6 +249,10 @@ class CockpitOverlay:
         self._last_state: List[Line] = []    # 5.0 (own-3): gear, lights, hardpoints
         self._state_t = 0.0
         self._state_logged: Dict[str, float] = {}   # line -> when it was last logged
+        self._last_tasks: List[Line] = []    # 5.3.0 (FL): the add-on TASKS block
+        self._tasks_t = 0.0
+        self._pending_notice: Optional[Tuple[List[Line], int, float]] = None   # 5.3: spherepause
+        self._scene_off: frozenset = frozenset()   # 5.3: groups the scene leaves out (overlayscene)
 
     # -- game screens ------------------------------------------------------
     def set_focus(self, focus: Optional[int]) -> None:
@@ -269,10 +275,45 @@ class CockpitOverlay:
             return
         if self._last_targets and not self.mute_targets:
             self.draw("targets", self._last_targets, ttl=self.TARGETS_TTL)
+        if self._last_tasks:
+            self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
+        self._flush_brief()
+        pn = self._pending_notice
+        self._pending_notice = None
+        if pn and time.time() - pn[2] <= self.BRIEF_KEEP:
+            self.draw("notice", pn[0], ttl=pn[1])
+
+    def _flush_brief(self) -> None:
+        """Draw a held-back briefing (newest, at most BRIEF_KEEP old) - kept
+        while the scene still leaves the briefing out."""
         pb = self._pending_brief
+        if not pb or "brief" in self._scene_off:
+            return
         self._pending_brief = None
-        if pb and time.time() - pb[2] <= self.BRIEF_KEEP:
+        if time.time() - pb[2] <= self.BRIEF_KEEP:
             self.draw("brief", pb[0], ttl=pb[1])
+
+    # -- scenes (5.3, overlayscene) ----------------------------------------
+    def set_scene(self, off: Iterable[str]) -> None:
+        """The groups the scene leaves out: blanked now and not drawn until
+        the scene lets them back (docked, aboard on foot, on the surface).
+        The route block goes through mute_route (reason "scene") so mining
+        and the surface keep their own reasons; coming back, the route, the
+        TASKS and a held-back briefing are drawn again at once."""
+        off = frozenset(off)
+        if off == self._scene_off:
+            return
+        gone, back = off - self._scene_off, self._scene_off - off
+        self._scene_off = off
+        self.mute_route("targets" in off, "scene")
+        for g in gone - {"targets"}:
+            self.clear(g)
+        if self.hidden:
+            return
+        if "tasks" in back and self._last_tasks:
+            self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
+        if "brief" in back:
+            self._flush_brief()
 
     # -- connection --------------------------------------------------------
     def _get(self):
@@ -310,16 +351,23 @@ class CockpitOverlay:
         self._drawn = {}
         if self._last_targets and not self.mute_targets and not self.hidden:
             self.draw("targets", self._last_targets, ttl=self.TARGETS_TTL)
+        if self._last_tasks and not self.hidden:
+            self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
 
     # -- drawing -----------------------------------------------------------
     def _origin(self, group: str) -> Tuple[int, int]:
         x, y = ANCHORS.get(self.position, ANCHORS["top-left"])
         if group == "info":
             return self._info_origin()
+        if group == "tasks":
+            return self._tasks_origin()
         if group == "state":
             # 5.0 (own-3): left middle (user 18.11.) - the bottom-left corner
             # sat on the cockpit's own orange panels and went unseen
             return STATE_ANCHOR
+        if group == "notice":
+            # 5.3 (spherepause): two lines above the state block, left middle
+            return STATE_ANCHOR[0], STATE_ANCHOR[1] - 2 * LINE_H.get(self.size, 16)
         if group in ("brief", "bio", "nav", "mine"):
             lh = LINE_H.get(self.size, 16)
             down = (self._drawn.get("targets", 0) + 1) * lh
@@ -329,11 +377,23 @@ class CockpitOverlay:
                     y -= (MAX_LINES + 1) * lh
             else:
                 y += max(down, BRIEFING_GAP * lh // 2)
-                if group in ("nav", "mine"):
+                if group == "mine":
+                    return x, self._mine_y(y, lh)
+                if group == "nav":
                     y += NAV_BELOW_BIO * lh        # room for the bio distance line
-                if group == "mine" and self._drawn.get("nav"):
-                    y += (self._drawn["nav"] + 1) * lh     # 4.12: below the compass (Rhino)
         return x, y
+
+    def _mine_y(self, top: int, lh: int) -> int:
+        """The mining block (blocks at the top), from the top of the briefing
+        place: below the bio distance line, below the compass (Rhino, 4.12)
+        and - live flight 12.12.2026 - below an ARRIVED card on screen, whose
+        4th line the HOLD line covered."""
+        y = top + NAV_BELOW_BIO * lh
+        if self._drawn.get("nav"):
+            y += (self._drawn["nav"] + 1) * lh
+        if self._drawn.get("brief") and time.time() < self._until.get("brief", 0):
+            y = max(y, top + (self._drawn["brief"] + 1) * lh)
+        return y
 
     def _info_origin(self) -> Tuple[int, int]:
         """4.12: the situation column - the corner across from the other
@@ -342,10 +402,21 @@ class CockpitOverlay:
         other = "%s-%s" % (side, "right" if edge == "left" else "left")
         return ANCHORS.get(other, ANCHORS["top-right"])
 
+    def _tasks_origin(self) -> Tuple[int, int]:
+        """5.3.0 (FL): the add-on TASKS block - in the situation column's
+        corner, below the column (top) or above it (bottom), so it covers
+        neither the column nor NEXT TARGETS and what goes below it."""
+        x, y = self._info_origin()
+        lh = LINE_H.get(self.size, 16)
+        if self.position.startswith("bottom"):
+            return x, y - (MAX_TASKS + 1) * lh
+        return x, y + (MAX_INFO + 1) * lh
+
     def draw(self, group: str, lines: Sequence[Line], ttl: int) -> bool:
         """Draw one block of lines at its place; lines left over from a longer
-        block before are blanked. True when sent."""
-        if not self.enabled:
+        block before are blanked. True when sent. A group the scene leaves
+        out (set_scene) is not drawn."""
+        if not self.enabled or group in self._scene_off:
             return False
         c = self._get()
         if c is None:
@@ -361,6 +432,7 @@ class CockpitOverlay:
                 c.send_message("%s%s-%d" % (self.PREFIX, group, i), "", COL["dim"],
                                x, y + i * lh, ttl=1, size=self.size)
             self._drawn[group] = len(lines)
+            self._until[group] = time.time() + ttl
             if group == "targets":
                 self._targets_t = time.time()
             return True
@@ -484,11 +556,43 @@ class CockpitOverlay:
             return False
         return self.draw("info", list(lines)[:MAX_INFO], ttl=seconds)
 
+    def show_tasks(self, lines: Sequence[Line]) -> bool:
+        """5.3.0 (FL): the add-on TASKS block (taskstrip); empty lines blank it.
+        Kept like the targets block: drawn again after a game screen closes
+        and before its time on screen runs out (keep_tasks)."""
+        lines = list(lines)[:MAX_TASKS]
+        self._last_tasks = lines
+        if not lines:
+            self.clear("tasks")
+            return False
+        if self.hidden:
+            return False
+        self._tasks_t = time.time()
+        return self.draw("tasks", lines, ttl=self.TARGETS_TTL)
+
+    def keep_tasks(self, now: Optional[float] = None) -> bool:
+        """Send the TASKS block again before its time on screen runs out."""
+        now = time.time() if now is None else now
+        if self.hidden or not self._last_tasks or now - self._tasks_t < self.TARGETS_REFRESH:
+            return False
+        self._tasks_t = now
+        return self.draw("tasks", self._last_tasks, ttl=self.TARGETS_TTL)
+
+    def show_notice(self, lines: Sequence[Line], seconds: int = 20) -> bool:
+        """5.3 (spherepause): a short notice - at most two lines for a while,
+        no answer expected; held back like a briefing while a game screen is
+        in front, and drawn when it closes."""
+        lines = list(lines)[:2]
+        if self.hidden:
+            self._pending_notice = (lines, seconds, time.time())
+            return False
+        return self.draw("notice", lines, ttl=seconds)
+
     def show_briefing(self, info: Dict[str, Any], seconds: int = 10) -> bool:
         """The briefing of a jump target; while a game screen hides the overlay
         only the newest is kept and drawn afterwards."""
         lines = briefing_lines(info)
-        if self.hidden:
+        if self.hidden or "brief" in self._scene_off:    # 5.3: docked / aboard: shown after undocking
             # newest wins: picking several targets in the map shows only
             # the last one once you are back in the cockpit
             self._pending_brief = (lines, seconds, time.time())

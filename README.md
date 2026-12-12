@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.2.0
+# SHBOXSEARCH v5.3.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -45,6 +45,13 @@ are feature-complete. See [What changed in 5.0](#what-changed-in-50).
 systems are from every probe and NAV panel selection, and guides you where the galaxy map is
 blocked (WAYFINDER, experimental). See [What changed in 5.2](#what-changed-in-52).
 
+**5.3** adds the task flow: what is left to do in this system, step by step, with what it is
+worth and what goes first in an emergency - as extra lines in the EDMC panel, an extra overlay
+block and cockpit pages for a tablet or an own screen, all off until you switch them on. The FIS
+tabs stay as they are. Besides: pause a survey sphere and come back to it, return points, a CG
+tab, colonisation candidates, and an overlay that shows only what fits the scene. See
+[What changed in 5.3](#what-changed-in-53).
+
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
 file open under the same licence (files of your own next to it are yours).
@@ -69,7 +76,8 @@ failure that actually hurts.
 
 **Contents**
 
-0. [What you get](#what-you-get) - the plugin and the FIS in short
+0. [What you get](#what-you-get) - the plugin and the FIS in short, and
+   [what works well with it](#works-well-with)
 1. [Operation](#operation) - what you need, install, update, files, first
    start and maintenance, preferences, known limits
 2. [Third-party parts](#third-party-parts) - what is shipped with it, what
@@ -104,6 +112,22 @@ failure that actually hurts.
 - **STATISTICS:** trends, rates, forecasts, and a reality check of every learnt model.
 - **LEDGER and TRADE:** gain and loss like a company's books; your prices against the galactic mean.
 - Six themes, English and German, an OBS source, and it installs as an app.
+
+## Works well with
+
+SHBOXSEARCH stays with exploration, exobiology, mining and the carrier.
+For the rest, these community tools do it well - we link to them instead
+of building them again. They are separate projects with their own terms;
+SHBOXSEARCH sends them nothing.
+
+| For | Tool |
+|---|---|
+| Trade routes, market prices | [Spansh](https://spansh.co.uk/) · [Ardent Insight](https://ardent-insight.com/) |
+| Engineering, materials, Odyssey upgrades | [ED Odyssey Materials Helper](https://github.com/jixxed/ed-odyssey-materials-helper) |
+| BGS, Powerplay, colonisation reports | [BGS-Tally](https://github.com/aussig/BGS-Tally) (EDMC plugin) |
+| Voice announcements | [EDDI](https://github.com/EDCD/EDDI) |
+| A live orrery with planets where they are now | [GRAVITAS](https://gravitasmap.com/) · [ORRERY](https://github.com/TerjeRu/orrery) |
+| Galaxy maps and statistics | [EDAstro](https://edastro.com/mapcharts/) · [EDDiscovery](https://github.com/EDDiscovery/EDDiscovery) |
 
 ---
 
@@ -190,13 +214,13 @@ SHBOX FIS keeps running when EDMC is closed: after an update close its
 window (or end `python -m fis`) so it starts with the new files. Keep
 `FIS/fis.ini`, `FIS/favourites.json`, `FIS/lost_hidden.json`,
 `FIS/vehicle_tanks.json`, `FIS/learn_reset.json`, `FIS/market_means.json`,
-`FIS/jump_plan.json`, `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json` and
-`FIS/permit_marks.json` - your settings, favourites, hidden losses, the tank
-sizes the FIS learnt, when you reset a learnt model (STATISTICS > LEARNING
-STATUS), the galactic mean prices of the markets you opened (TRADE), your
-carrier's jump plan with your "target full" reports (CARRIER > JUMP PLAN),
-your last NAV panel sweep, the WAYFINDER switch and your own permit marks
-(GALAXY).
+`FIS/jump_plan.json`, `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`,
+`FIS/permit_marks.json` and `FIS/return_points.json` - your settings,
+favourites, hidden losses, the tank sizes the FIS learnt, when you reset a
+learnt model (STATISTICS > LEARNING STATUS), the galactic mean prices of the
+markets you opened (TRADE), your carrier's jump plan with your "target full"
+reports (CARRIER > JUMP PLAN), your last NAV panel sweep, the WAYFINDER
+switch, your own permit marks and your return points (GALAXY).
 
 ## Files
 
@@ -207,25 +231,29 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 273 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 316 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 568 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 775 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 587 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 370 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 365 | The panel in EDMC's window | the plugin layer |
-| `routewin.py` | 793 | In-system route and its window with the system map | the plugin layer |
+| `taskstrip.py` | 498 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
+| `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
+| `routewin.py` | 873 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 384 | The plugin's page in EDMC's settings | the plugin layer |
+| `prefs.py` | 386 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 695 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 3047 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
-| `sysroute.py` | 921 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
+| `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 958 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 782 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 300 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
+| `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
@@ -244,6 +272,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 97 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 325 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
+| `systasks.py` | 1008 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
 | `FIS/` | | SHBOX FIS, the flight information system (own Python process, see [FIS/README.md](FIS/README.md)) | the modules above |
@@ -349,13 +378,17 @@ commander when several fly on this PC.
 
 **Overlay** — draw with EDMCModernOverlay or the own window, position, the
 blocks (route targets, briefing, surface compass, mining) and the situation
-column (warnings, places, session tally).
+column (warnings, places, session tally); the task flow (5.3, off by
+default): the TASKS block, the Tasks / Next panel lines, what counts (full,
+bio, mapping, quick or your own choice), from how much unsold data the
+risk turns amber and below what a step "hardly pays".
 
 **Windows** — on top, system map, route every body (always), whether a
 finished system still gets the full tour (on by default; off: no route
 where nothing is left, the panel says *all done here*), start at the
-arrival star, map size; the panel's route line, fuel and queue counters,
-jump range.
+arrival star, plan with the bodies where they are now (5.3, on by default;
+off: the route uses the positions at the scan), map size; the panel's route line, fuel and queue
+counters, jump range.
 
 **FIS** — start, open in the browser, start together with EDMC.
 
@@ -1325,6 +1358,13 @@ it is shut down. The orbital elements in a `Scan` event are a snapshot taken at
 that moment, so every body is now advanced along its orbit by the time elapsed
 since - the scan timestamp is stored per body for exactly that.
 
+Since 5.3 that is a choice. The FIS SYSTEM view has **Positions: scan time |
+now** and takes *now* by itself only once the orbit check (STATISTICS ›
+LEARNING STATUS › *Orbit model hits*) has 10 later sightings and 90 % of them
+within 1 % of their orbit; the plugin's route moves the bodies on only with
+*plan with the bodies where they are now* (Windows tab, on by default; off,
+the route uses the positions at the scan).
+
 **How much does it actually matter?** Measured across every body on record:
 
 | Elapsed | Worst drift | Body |
@@ -1542,6 +1582,7 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
+| 5.3.0 | fuel management from the drive's own formula (modules and engineering, laden or empty, calibrating/calibrated, ships without a scoop, Loadouts EDMC did not pass on); the game's 4.5 Law & Disorder update (target bounty, CMDR STATUS); the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices; pause and return points; CG tab; colonisation candidates; the overlay follows the scene; planets where they are now |
 | 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
 
 ## Fixed since v3.0.8
@@ -3179,6 +3220,90 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 **New user files** (never in the download, keep them when updating): `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`, `FIS/permit_marks.json`.
 
 **Updating to 5.2.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay: the new tables are added on the first start, and the learnt model is built from what the database already holds. If you used EDMCModernOverlay without choosing it in the settings, the plugin's own window now draws instead; choose ModernOverlay in the settings to keep it.
+
+## What changed in 5.3
+
+**The focus of 5.3:** fuel figures you can trust, the game's 4.5 *Law & Disorder* update, and what is left to do in this system.
+
+* **Fuel management:** every jump is priced from the ship's own drive - its modules and engineering - laden or empty, from the first jump on; a new or refitted drive says *calibrating* until its first jumps have confirmed it; a ship without a scoop is sent to a station, never to a star.
+* **Law & Disorder:** checked against real journals from before and after the update; the target's bounty, your own crime record and the new security names read as the game writes them now.
+* **Task flow:** what is left to do in this system, in the order it pays - an add-on of extra panel lines, an overlay block and cockpit pages for a tablet or an own screen. **Every part is off** until you switch it on, and the FIS tabs stay exactly as they were.
+
+### Fuel management
+* **The drive's own formula:** its size and rating, the optimal mass and max fuel per jump from the engineering, the guardian booster - prices every jump from the first one on, laden or empty. The size-8 SCO Mk II has its own constants. A drive without engineering (the journal names no optimal mass) is calibrated on its own jumps from the second one on - plain drive, SCO or SCO with a booster. Checked exact on the developer's ships; after a refit it is judged only on the jumps made with the new drive, and where it misses them by more than 5 % the learnt curve stays. Jumps supercharged by FSD injection or a neutron star are not learnt. FIS ship bar and STATISTICS › LEARNING STATUS say which one is in use.
+* **Fuel use: calibrating / calibrated.** As long as the fuel figures rest on assumptions - a new ship, a new or refitted drive, a ship not flown yet - the overlay's left line says "CALIBRATING FUEL USE - 1 of 2 jumps" in flight and the FIS ship bar "calibrating 1/2" next to FUEL (the full sentence in its tooltip). The jump that calibrates a ship and drive for the first time shows "FUEL USE CALIBRATED" (overlay) and "calibrated ✓" (FIS) once for 20 seconds. After that it stays calibrated - short hops, a missed check, a restart, a swap back or a refit back to a fit flown before bring nothing back; only a ship or drive not calibrated yet does. A drive from the Loadout needs 2 jumps with at least 0.5 t burnt; a drive the fuel model has no formula for needs 4 jumps of its own (the learnt curve). The plugin keeps calibrated ships and drives in its database, the FIS reads them there. Fuel warnings and the ship reminders go first; EDMC's start shows nothing.
+* **A full hold:** the warning priced the longest jump at the range of the empty ship, a jump a laden ship cannot make, and said "fuel low - 3 jumps" with the tank 94 % full. The longest jump now costs what the drive burns at most in one jump - laden or empty, at least what your dearest jump used (a guardian FSD booster bends the curve) - and the range left counts the shorter laden jumps.
+* **A ship without a fuel scoop** is never sent to a scoop star any more: the fuel warning, the overlay line ("NO SCOOP: DOCK TO REFUEL"), the plotted route ("FUEL LOW by jump 4 - no scoop: dock to refuel first"), the panel's scoop button, the task flow and the FIS (NEXT HOP, the emergency checklist, the route, the cockpit display) say to refuel at a station or carrier. The Loadout says whether a scoop is fitted; with one, everything is as before.
+* **After a ship swap:** the new ship showed the old ship's level ("fuel 15/128t" with a full tank) until the game sent its status. The level is now unknown until then, and the tank at login comes from the game's LoadGame.
+* **Ship data EDMC did not pass on.** With EDMC's "Ship Loadout" export switched on but no output folder set, EDMC passes no Loadout on to the plugins, and the overlay kept the old ship's fuel and range. The plugin now reads a missed Loadout from the journal, warns once (log, panel, overlay) and the FIS shows a banner with the fix (EDMC Settings › Output: switch the export off or set a folder). A jump another ship made is no longer learnt as this ship's.
+* Fuel also leads the task flow and the cockpit displays: *fuel low* opens the emergency list, the jump step checks fuel for the plotted jumps and a scoop star on the route (see below).
+
+### Law & Disorder (game 4.5)
+* 5.3 was checked against the game's 4.5 update with real journals from before and after it: no journal event was added or removed; the new fields are read where they matter, the rest is left alone.
+* **Target info:** 4.5 no longer sends a locked ship's `Bounty`; SHIP › TARGET now shows the bounty from the new global value, the fine, and what is still unconfirmed here. The game's new legal state *Unknown* shows dim.
+* **CMDR STATUS** in FIS › STATISTICS: your own record - the legal state now (live from Status.json), the system's security and government in the game's own words (*Low Criminal*, *Criminal* for the former anarchies), fines, bounties and payoffs, smuggling and on-foot offences from the game's Statistics event (for the period and in all), the crimes and payments in your journals, and a short note on what 4.5 changed. Zeros stay quiet; read from the journals only.
+* Bounties handed in after 4.5 (at an Administrative Contact, per faction) clear the vouchers at stake in LEDGER as before; the LEDGER text no longer names Interstellar Factors, which the game removed.
+
+### The task flow
+* **One list per system:** FSS, DSS, panel sweep, bodies, jump - each done ✓, next ▸ or open ○, with the next action spelled out ("DSS: map 3 · terraformable · 512 LS"). Without a sphere it follows free exploration; mining (hotspot, prospector, hold) and the bubble get lists of their own.
+* **What counts** is a profile: *full* (valuable, terraformable, bio), *bio*, *mapping* (every planet), *quick* (the honk only), or your own choice of what DSS counts and whether the honk is enough.
+* **Where it shows**, each switched on its own in EDMC › Settings › SHBOXSEARCH › Overlay › *Task flow*:
+  * **Tasks / Next** at the bottom of the EDMC panel;
+  * the **TASKS** block in the cockpit overlay, at the situation column (below it, above it when the overlay sits low);
+  * the **cockpit displays** of the FIS (below), switched on in FIS › SETTINGS › COCKPIT DISPLAYS.
+
+### Emergencies first
+* Fuel low (the game's own flag), heat, hull, FSD damaged by a jet cone, ship lost: an open emergency list stands in front of the task list - red for danger, amber for caution - with what helps: the nearest scoop star, the AFMU on board or not, the own carrier's distance, a synthesis. The list closes by itself when the cause is over.
+
+### Before the jump
+* The jump step ticks its own checks: fuel for the plotted jumps, a scoop star on the route, the own carrier still in fuel reach after the jump, tritium for an open carrier jump plan. An open check never holds the jump; only fuel is amber.
+
+### Flight plan and worth
+* **SPHERE 37/120 · ~1h52** above the list: systems visited of all known, and the time left from your own minutes per system - shown once five are learnt.
+* **What each step is worth:** the scans and what mapping adds, as an estimate ("~4.2M") from the plugin's body values. A step below the threshold (50 k Cr, your option) is shown dim as "hardly pays" - never skipped, never moved.
+* **Unsold data at stake:** the SHIP sheet's sum and the own carrier's distance as a chip, amber above your threshold (50 M Cr), and in the hull and heat lists.
+
+### Cockpit displays (FIS)
+* **Pages for dedicated screens:** TASKS, NEXT JUMP, FUEL & SAFETY, FLIGHT PLAN, DEBRIEF, EMERGENCY - large type, every theme, English and German, no blinking, no sound.
+* **A ring of pages** per display, switched by the buttons at the edge (big enough for gloves), a swipe or the arrow keys. A page that matters calls itself up, like an airliner's system display: warnings on the main display, cautions and advisories on a side display if there is one; **CLR** acknowledges and goes back, a chip at the edge stays. A fixed page is never taken over.
+* **Each device keeps its own setup** (pages, role, page turning, keeping the screen awake) in its browser - nothing is stored on the PC. The settings page lists ready links.
+* **DEBRIEF:** one line per system ("FSS ✓ · DSS 2/3 (1 skipped) · Bio 3 · 6 min · 2 first · ~7.1M") and the session's tally - from the journals, no new table. After 20 or more planets of a class your profile counts, with at least 80 % skipped, it asks once whether to adjust the profile. It never changes the profile itself; "Don't ask again" is remembered.
+* **For devices we do not build:** `/api/display` (schema v1, read only) gives every page with its level, its causes, titles in English and German and plain text lines - for an e-ink panel or a button box with a screen. Described in [FIS/README.md](FIS/README.md); what we could not test is listed there.
+
+### Pause a sphere, come back to it
+* **Pause** (next to Start in the EDMC panel) keeps the running sphere - centre, radius, mass codes - and stops the survey; **Resume** takes it up again exactly there, without re-centring. Stop while paused discards the pause. For a trip to the bubble, a community goal, a carrier run.
+* **Coming back:** with a carrier, the carrier is the anchor - once it (or your ship with it) is back in the sphere, the panel and the overlay say *Paused sphere reached - continue exploring?*. Without a carrier the first system inside the sphere counts. Only your click resumes; nothing pauses or resumes by itself.
+* **Control hint:** you jump out of the sphere with the ship, the carrier stays behind and no carrier jump is announced - once, the overlay and the panel say so. No question, just the state.
+* **RETURN POINTS (FIS):** remember a system to come back to - in BRIEFING (here or the jump target), SYSTEM and GALAXY. GALAXY lists them with the paused sphere and its distance, and hands one to CARRIER › JUMP PLAN when you have a carrier. Kept per commander in `FIS/return_points.json`.
+
+### Community goals and colonies (FIS)
+* **CG** is a tab of its own - a goal can be trade, combat, data or anything else: the goals you joined from the journal, tier, your contribution and percentile, time left, the system to copy; ended goals stay a few days. The tab says so: a running goal you have not joined is not in the journal, so it is not there.
+* **COLONISATION** in STATISTICS: systems you scanned that would make good colonies, with the reasons and their points (Earth-like, water and ammonia worlds, terraformable bodies, rings, life in gas giants, signals, landable bodies, size) - from your own data only.
+
+### The overlay follows the scene
+* **In flight** everything as before. **Docked** (carrier or station): the route and the next jump only while a sphere is active - for trading or other work you use other tools; warnings stay; a briefing chosen while docked waits and shows on undock. **On foot aboard** (hangar, social area, taxi, multicrew): the suit line and notices. **On a planet** (landed, SRV, Nomad, on foot): compass, bio, ground mining and the TASKS of the body. Only the overlay hides blocks; the FIS shows everything.
+
+### Planets where they are now
+* **Orbit model hits** in FIS › STATISTICS › LEARNING STATUS: every later scan of a body in your journals (a second visit, a rescan, the EDDiscovery archive) is a check of the Kepler model carried forward in time - the share within 1 % of the body's own orbit, with the count. On the developer's data: 832 sightings in 268 systems, 95.7 %, steady from one day to a year.
+* **Positions: scan time | now** in the bar of FIS › SYSTEM: *scan time* shows each body where its scan saw it, *now* carries all orbits to the present, moons with their planet. Each device keeps its choice; without one the FIS takes *now* only once the orbit check has 10 sightings and 90 % of them hit. The tooltip shows the current rate. The FIS route follows the switch. No time slider, no animation - for that see [Works well with](#works-well-with).
+* The plugin's route window has its own setting (Windows tab, **on by default**): *plan with the bodies where they are now*. Off, the route uses the positions at the scan.
+
+### Works well with
+* A new README section [Works well with](#works-well-with) links community tools for what SHBOXSEARCH does not build (trade, engineering, BGS, voice, a live orrery, galaxy maps). The FIS shows a quiet *Works well with* line at the foot of TRADE, SHIP › MATERIALS, COLONISATION and SYSTEM. Plain links: fixed addresses, a new tab, nothing loaded before a click, nothing sent.
+
+### Smaller things
+* FIS SETTINGS in three pages - GENERAL, DEVICES (home network with the QR codes, display links, the app), COCKPIT - and the page scrolls when it is taller than the screen.
+* The tab bar wraps on a tablet instead of cutting off the last tab (one scrolling row on a phone).
+* Cockpit displays over the home network: the links carry the address with the token and show as a QR code; on the game PC a cockpit display opens in a window of its own on another screen.
+* GALAXY stacked on a phone or a tablet held upright: the side column was 0 px high.
+* SYSTEM says why its map is empty: no body scanned yet. The discovery scan only counts the bodies, and after a carrier jump not even the arrival star is scanned - resolve them in the FSS, or scan the nav beacon when the system has one (every body at once).
+* **Cockpit displays on a tablet or phone:** a full-screen key ⛶ next to the gear (display links run without the window control), and the bottom key row stays on screen - on a 10" Android tablet it lay under the address bar, in landscape the whole row.
+* **Mining block only in a mining ship:** a Pulse Wave Analyser alone (explorers fit it too) no longer makes a mining ship - an explorer with one and a cargo rack got the HOLD line. The block also moves below an ARRIVED card that is still on screen instead of covering its last line.
+* **WAYFINDER:** a route target or the same target picked again is no panel selection; the false "galaxy map blocked here?" in a trade loop is gone.
+* **SHIP lamps:** in supercruise the game's hardpoints flag means the analysis scanner (FSS, DSS) - no HARDPOINTS lamp and no *READY · ANALYSIS* for it any more.
+**New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
+
+**Updating to 5.3.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay. The task flow and the cockpit displays stay off until you turn them on. One setting does switch on: the plugin's route plans with the bodies where they are now (Windows tab); a choice of "off" saved before 5.3 is not carried over - switch it off again to keep the positions at the scan.
 
 ## Releasing (for whoever maintains this)
 

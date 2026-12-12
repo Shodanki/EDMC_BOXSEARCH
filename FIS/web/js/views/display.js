@@ -1,0 +1,445 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2025-2026 Shodanki
+//
+// FL (5.3.0): COCKPIT DISPLAYS - the view `display`, an add-on for dedicated
+// screens and tablets (?solo=display&pages=tasks,jump,fuel&size=M). Off until
+// switched on in SETTINGS > COCKPIT DISPLAYS; it never opens by itself and
+// is no tab. The FIS tabs stay as they are. Reads /api/display only.
+//
+// Pages: tasks (the checklist of this system), jump (the next system), fuel,
+// flightplan (the sphere), debrief (the last systems and the session), nn
+// (the open emergency lists). Large type, the page fills the screen; no
+// blinking, no sound, no animation over 150 ms.
+//
+// E8: each display has a ring of pages, switched by the buttons at the edge
+// (OSB), by swiping or by the arrow keys; a page of a higher level calls
+// itself up and the display returns when its cause is over (displayer.js,
+// rules 1-4). The device profile (ring, role, auto ...) lives in this
+// browser's localStorage - no file on the PC; the URL's pages=/role=/auto=
+// set it, the old card=x means pages=x&role=fixed.
+
+import { getJSON, postJSON } from "../api.js";
+import { el, fmt, classDe } from "../ui.js";
+import { t, N_ } from "../i18n.js";
+import { Displayer } from "../displayer.js";
+import * as fullscreen from "../fullscreen.js";
+
+let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
+let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
+
+// every text of the task model (systasks.MSG) - marked here so each has its
+// German entry (tests/test_flow.py checks the list against the plugin)
+export const TEMPLATES = [
+  N_("FSS"), N_("DSS"), N_("Panel"), N_("Bodies"), N_("Jump"), N_("Hotspot"), N_("Prospector"), N_("Cargo"),
+  N_("Carrier"), N_("Honk: discovery scan"), N_("Finish the FSS: {n} bodies open"), N_("Finish the FSS"),
+  N_("DSS: map {body} · {why} · {ls} LS"),
+  N_("Panel sweep: select each system in the NAV panel, then PANEL CHECKED (GALAXY)"),
+  N_("Fly to {body}: {work} · {ls} LS"), N_("System done – jump: {name} · {ly} ly"),
+  N_("System done – pick the next target"), N_("Fly to the hotspot: {name}"), N_("Pick a ring hotspot"),
+  N_("Prospect the rocks"), N_("Fill the hold: {n} t free"), N_("Bring the tritium to the carrier"),
+  N_("Hold full – back to the carrier or a market"), N_("Free flight – no task here"),
+  N_("Free flight – no task here · today: {n} systems, {ly} ly"), N_("terraformable"), N_("valuable"),
+  N_("bio {n}"), N_("undiscovered"), N_("planet"), N_("{n} selected"), N_("{n} cand."),
+  // E2: before the jump
+  N_("Fuel for {n} jumps"), N_("Fuel for the jump"), N_("Fuel for {have} of {n} jumps"), N_("The target star is scoopable"),
+  N_("A scoop star on the next {n} jumps"), N_("No scoop star known on the next {n} jumps"),
+  N_("Carrier {ly} ly after the jump – in fuel reach"),
+  N_("Carrier {ly} ly after the jump – beyond the fuel reach of {r} ly"),
+  N_("Tritium for the jump plan: {have} of {need} t"), N_("Tritium short for the jump plan: {have} of {need} t"),
+  // E5: unsold data at stake
+  N_("{cr} unsold · {ly} ly from the carrier"), N_("{cr} unsold"),
+  // E1: the emergency lists
+  N_("FUEL LOW"), N_("HEAT"), N_("HULL DAMAGED"), N_("FSD DAMAGED"), N_("SHIP LOST"),
+  N_("{n} full-range jumps left"), N_("Less fuel than one full jump"), N_("Scoop star: {name} · {ly} ly"),
+  N_("Scoop at a KGBFOAM star"), N_("No fuel scoop: refuel at a station or carrier"), N_("Heat damage taken"), N_("The ship is overheating"),
+  N_("More distance to the star cools the ship"), N_("Scooping: throttle back or stop"), N_("Hull {pct} %"),
+  N_("AFMU on board: it repairs modules, not the hull"), N_("No AFMU on board"), N_("Own carrier {ly} ly away"),
+  N_("A station or carrier repairs the hull"), N_("The jet cone damaged the FSD"),
+  N_("Check the FSD in the modules panel"), N_("Synthesis FSD injection: FIS › VEHICLE"),
+  N_("Unsold data lost: {cr} cr"), N_("LOSSES in the FIS lists what was lost"),
+];
+
+const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
+  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY") };
+// the edge chips: what calls a page up (systasks.page_causes keys)
+const CAUSE = { fuel: N_("FUEL"), heat: N_("HEAT"), hull: N_("HULL"), fsd: N_("FSD"), loss: N_("SHIP LOST"),
+  risk: N_("DATA AT STAKE") };
+const ROLE = { main: N_("main display"), side: N_("side display"), fixed: N_("fixed page") };
+const STORE = "fis.display";
+const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
+const MARK = { done: "✓", active: "▸", open: "○", na: "—" };
+const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_("profile mapping"),
+  quick: N_("profile quick"), custom: N_("profile custom") };
+const SOURCE = { target: N_("selected"), sphere: N_("sphere"), route: N_("plotted route") };
+
+/** A text of the task model in the display language: template + arguments. */
+export function tm(m) {
+  if (!m) return "";
+  if (m.raw) return m.t;
+  const a = {};
+  for (const [k, v] of Object.entries(m.a || {})) a[k] = typeof v === "string" ? t(v) : v;
+  return t(m.t, a);
+}
+
+/** The pages this display shows: pages=a,b,c - or the older card=x. */
+export const PAGE_IDS = Object.keys(PAGE_TITLE);
+
+export function pagesFromUrl(search = location.search) {
+  const q = new URLSearchParams(search);
+  const raw = q.get("pages") || q.get("card") || "tasks,jump,fuel";
+  const ids = raw.split(",").map((s) => s.trim()).filter((s) => PAGE_TITLE[s]);
+  return ids.length ? ids : ["tasks"];
+}
+
+/** The device profile: the URL's settings over the stored ones over the defaults. */
+export function profileFrom(search = location.search, stored = null) {
+  const q = new URLSearchParams(search);
+  const st = stored && typeof stored === "object" ? stored : {};
+  const p = { pages: Array.isArray(st.pages) && st.pages.length ? st.pages.filter((x) => PAGE_TITLE[x]) : ["tasks", "jump", "fuel"],
+    role: ["main", "side", "fixed"].includes(st.role) ? st.role : "main", auto: st.auto !== false, side: !!st.side,
+    cycle: [0, 10, 20, 30, 60].includes(st.cycle) ? st.cycle : 0, wake: !!st.wake };
+  if (q.get("pages") || q.get("card")) p.pages = pagesFromUrl(search);
+  if (q.get("card") && !q.get("role")) p.role = "fixed";
+  if (["main", "side", "fixed"].includes(q.get("role"))) p.role = q.get("role");
+  if (q.has("auto")) p.auto = q.get("auto") !== "0";
+  if (q.has("side")) p.side = q.get("side") === "1";
+  if (q.has("cycle")) p.cycle = Math.max(0, parseInt(q.get("cycle"), 10) || 0);
+  if (q.has("wake")) p.wake = q.get("wake") === "1";
+  if (!p.pages.length) p.pages = ["tasks"];
+  return p;
+}
+
+function loadStored() {
+  try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { return null; }
+}
+
+function setProfile(p) {
+  prof = p;
+  disp = new Displayer(p.pages, p.role, p.auto, p.side);
+  shownSig = "";
+  wake();
+}
+
+const now = () => Date.now() / 1000;
+
+export function mount(r) {
+  root = r;
+  root.classList.add("disp-view");
+  const size = (new URLSearchParams(location.search).get("size") || "M").toUpperCase();
+  root.classList.add("disp-" + (["S", "M", "L", "XL"].includes(size) ? size : "M"));
+  setProfile(profileFrom(location.search, loadStored()));
+  root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
+  root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
+  root.addEventListener("touchend", (e) => {
+    const x = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : null;
+    if (swipeX !== null && x !== null && Math.abs(x - swipeX) > 60 && !panel) step(x < swipeX ? 1 : -1);
+    swipeX = null;
+  }, { passive: true });
+  document.addEventListener("keydown", onKey);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+  if (!timer) timer = setInterval(second, 1000);
+}
+
+export async function update(ctx, reason) {
+  if (!root || busy) return;
+  busy = true;
+  try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
+  finally { busy = false; }
+  render(true);
+}
+
+// rule 4 needs a clock: once a second, without fetching
+function second() {
+  if (!root || !data || !data.enabled || panel) return;
+  if (prof.cycle > 0 && disp.pushed === null && now() - lastCycle >= prof.cycle && now() - disp.touched >= prof.cycle) {
+    const i = prof.pages.indexOf(disp.cur);
+    disp.turn(prof.pages[(i + 1) % prof.pages.length]);
+    lastCycle = now();
+  }
+  render(false);
+}
+
+function onKey(e) {
+  if (!root || !data || !data.enabled || panel || e.target && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
+  disp.touch(now());
+  if (e.key === "ArrowRight" || e.key === " ") { step(1); e.preventDefault(); }
+  else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
+  else if (e.key === "Escape") clr();
+  else if (/^[1-9]$/.test(e.key) && prof.pages[+e.key - 1]) goto(prof.pages[+e.key - 1]);
+}
+
+function goto(page) { disp.go(page, now()); render(false); }
+
+function step(dir) {
+  const ring = prof.pages, i = ring.indexOf(disp.cur);
+  goto(ring[((i < 0 ? 0 : i + dir) + ring.length) % ring.length]);
+}
+
+// CLR: acknowledge the page that called itself up and go back
+function clr() { if (disp.pushed !== null) goto(disp.back || prof.pages[0]); }
+
+// keep the screen awake (an option): the browser allows it only on this PC or over HTTPS
+async function wake() {
+  wakeNote = "";
+  if (!prof || !prof.wake) { if (wakeLock) { try { await wakeLock.release(); } catch (e) { /* gone */ } wakeLock = null; } return; }
+  if (!("wakeLock" in navigator) || !window.isSecureContext) {
+    wakeNote = t("Keeping the screen awake works on this PC or over HTTPS only.");
+    return;
+  }
+  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { wakeNote = t("The browser did not keep the screen awake."); }
+}
+
+function note(head, text) {
+  root.replaceChildren(el("div", { class: "disp-note" }, el("h2", { text: head }), el("p", { class: "c-dim", text })));
+}
+
+function render(fresh) {
+  if (!data || data.error) return note(t("COCKPIT DISPLAYS"), t("No connection to the FIS service."));
+  if (!data.available) return note(t("COCKPIT DISPLAYS"), t("The plugin is older than 5.3 - update SHBOXSEARCH."));
+  if (!data.enabled) return note(t("COCKPIT DISPLAYS"), t("Off. Switch them on on the game PC: FIS › SETTINGS › COCKPIT DISPLAYS."));
+  if (panel) return;
+  const pages = Object.fromEntries((data.pages || []).map((p) => [p.id, p]));
+  const r = disp.tick(Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now());
+  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null]);
+  if (!fresh && sig === shownSig) return;
+  shownSig = sig;
+  const id = r.page, page = pages[id];
+  const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
+  root.replaceChildren(el("div", { class: "disp-page" + called },
+    legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
+}
+
+function legend(id, chips) {
+  const ring = prof.pages;
+  return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
+    el("span", { class: "disp-dots", text: ring.map((x) => (x === id ? "●" : "○")).join(" ") }),
+    el("span", { class: "disp-sys c-dim", text: data.system || "" }),
+    chips.length ? el("span", { class: "disp-edges" }, chips.map((c) => el("button", {
+      class: "disp-edge disp-edge-" + (c.level >= 3 ? "danger" : "warn"), text: "▲ " + t(CAUSE[c.key] || PAGE_TITLE[c.page] || c.key),
+      title: t(PAGE_TITLE[c.page] || ""), onclick: () => goto(c.page) }))) : null);
+}
+
+// FS1 (5.3.0, user 11.12.): display links run with kiosk=1, which hides the
+// window control and its ⛶ - so the page carries its own small key. Made
+// once: osb() runs on every redraw and the key listens on the document.
+let fsKey = null;
+
+// the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
+function osb(id) {
+  const keys = prof.pages.map((p) => el("button", { class: "disp-osb" + (p === id ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) }));
+  if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
+  if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
+  keys.push(fsKey);
+  keys.push(el("button", { class: "disp-osb disp-gear", text: "⚙", title: t("this display"), onclick: openPanel }));
+  return el("div", { class: "disp-osbs" }, keys);
+}
+
+// the device profile, kept in this browser only
+function openPanel() {
+  panel = true;
+  const ring = new Set(prof.pages);
+  const boxes = Object.keys(PAGE_TITLE).map((p) => {
+    const b = el("input", { type: "checkbox", checked: ring.has(p) ? true : null });
+    return [p, b, el("label", { class: "disp-set" }, b, el("span", { text: t(PAGE_TITLE[p]) }))];
+  });
+  const role = el("select", {}, Object.keys(ROLE).map((k) => el("option", { value: k, selected: prof.role === k ? true : null, text: t(ROLE[k]) })));
+  const auto = el("input", { type: "checkbox", checked: prof.auto ? true : null });
+  const side = el("input", { type: "checkbox", checked: prof.side ? true : null });
+  const wakeBox = el("input", { type: "checkbox", checked: prof.wake ? true : null });
+  const cycle = el("select", {}, [0, 10, 20, 30, 60].map((n) => el("option", { value: String(n), selected: prof.cycle === n ? true : null,
+    text: n ? t("every {n} s", { n }) : t("off") })));
+  const save = () => {
+    const pages = Object.keys(PAGE_TITLE).filter((p) => boxes.find((x) => x[0] === p)[1].checked);
+    const p = { pages: pages.length ? pages : ["tasks"], role: role.value, auto: auto.checked, side: side.checked,
+      cycle: parseInt(cycle.value, 10) || 0, wake: wakeBox.checked };
+    try { localStorage.setItem(STORE, JSON.stringify(p)); } catch (e) { /* private mode: for this visit only */ }
+    const q = new URLSearchParams(location.search);
+    for (const k of ["pages", "card", "role", "auto", "side", "cycle", "wake"]) q.delete(k);
+    history.replaceState(null, "", location.pathname + "?" + q.toString() + location.hash);
+    setProfile(p);
+    closePanel();
+  };
+  root.replaceChildren(el("div", { class: "disp-page disp-panel" },
+    el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t("THIS DISPLAY") })),
+    el("div", { class: "c-dim", text: t("Kept in this browser only - nothing is stored on the PC.") }),
+    el("div", { class: "disp-set-h", text: t("Pages (the first is the start page)") }),
+    el("div", { class: "disp-sets" }, boxes.map((x) => x[2])),
+    el("label", { class: "disp-set" }, el("span", { text: t("Role") }), role),
+    el("label", { class: "disp-set" }, auto, el("span", { text: t("Advisories switch the page (after 10 s untouched)") })),
+    el("label", { class: "disp-set" }, side, el("span", { text: t("There is a side display (main display: warnings only)") })),
+    el("label", { class: "disp-set" }, el("span", { text: t("Turn the pages") }), cycle),
+    el("label", { class: "disp-set" }, wakeBox, el("span", { text: t("Keep the screen awake") })),
+    wakeNote ? el("div", { class: "c-amber small", text: wakeNote }) : null,
+    el("div", { class: "disp-osbs" }, el("button", { class: "disp-osb", text: t("Save"), onclick: save }),
+      el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
+}
+
+function closePanel() { panel = false; render(true); }
+
+function body(id, page) {
+  if (!page) return el("div", { class: "disp-empty c-dim", text: t("No data yet.") });
+  if (id === "tasks") return tasksPage(page.tasks || {});
+  if (id === "jump") return jumpPage(page.jump || {});
+  if (id === "fuel") return fuelPage(page.fuel || {});
+  if (id === "flightplan") return planPage(page.plan);
+  if (id === "debrief") return debriefPage(page.debrief || {});
+  if (id === "nn") return nnPage(page.nn || []);
+  return el("div");
+}
+
+// E1: an open emergency list stands in front of the normal one, which folds
+// (smaller) and stays; danger red, warn amber - the only place a task is red
+function nnBlock(nn) {
+  return el("div", { class: "disp-nn disp-nn-" + (nn.level === "danger" ? "danger" : "warn") },
+    el("div", { class: "disp-nn-title", text: "⚠ " + tm(nn.title) }),
+    (nn.items || []).map((it) => el("div", { class: "disp-nn-item", text: "· " + tm(it) })));
+}
+
+// E2: the checks before the jump - ticked green, an open one plain (amber for fuel)
+function checkList(checks) {
+  if (!checks || !checks.length) return null;
+  return el("div", { class: "disp-checks" }, checks.map((c) => el("div", { class: "disp-check st-" + c.state + (c.warn ? " c-amber" : "") },
+    el("span", { class: "disp-mark", text: c.state === "done" ? "✓" : "○" }), tm(c.text))));
+}
+
+// E4: an estimate in credits, "~"
+export function crText(v) {
+  if (v === null || v === undefined) return "";
+  if (v >= 1e6) return t("~{v} Mcr", { v: fmt(v / 1e6, 1) });
+  if (v >= 1e3) return t("~{v} kcr", { v: fmt(v / 1e3, 0) });
+  return t("~{v} cr", { v: fmt(v, 0) });
+}
+
+// E3: the sphere above the system's list - systems done, the time left
+function eta(h) {
+  if (h === null || h === undefined) return "–";
+  const m = Math.round(h * 60);
+  return m < 60 ? t("~{m} min", { m }) : "~" + Math.floor(m / 60) + "h" + String(m % 60).padStart(2, "0");
+}
+
+function planHead(p) {
+  if (!p) return null;
+  return el("div", { class: "disp-plan" },
+    el("span", { class: "disp-plan-k", text: t("SPHERE {d}/{n}", { d: p.done, n: p.total }) }),
+    el("div", { class: "bar disp-plan-bar" }, el("i", { style: { width: Math.min(100, p.pct || 0).toFixed(1) + "%" } })),
+    el("span", { class: "disp-plan-eta", text: eta(p.hours) }));
+}
+
+function planPage(p) {
+  if (!p) return el("div", { class: "disp-empty c-dim", text: t("No active sphere.") });
+  return el("div", { class: "disp-flight" },
+    el("div", { class: "disp-big", text: p.done + " / " + p.total }),
+    el("div", { class: "c-dim", text: t("systems of the sphere visited") }),
+    el("div", { class: "bar disp-bar" }, el("i", { style: { width: Math.min(100, p.pct || 0).toFixed(1) + "%" } })),
+    el("div", { class: "disp-kv" },
+      el("span", { class: "disp-big", text: eta(p.hours) }),
+      el("span", { class: "c-dim", text: p.hours === null || p.hours === undefined
+        ? t("time left once {k} systems are learnt (now {n})", { k: 5, n: p.n || 0 })
+        : t("time left · {n} open × {m} min · learnt from {k}", { n: p.open, m: fmt(p.min_per_system, 1), k: p.n }) })));
+}
+
+function tasksPage(r) {
+  const rows = (r.steps || []).filter((s) => s.state !== "na").map((s) => el("div", { class: "disp-row st-" + s.state + (s.low ? " disp-low" : ""),
+    title: s.low ? t("hardly pays - still on the list") : "" },
+    el("span", { class: "disp-mark", text: MARK[s.state] || "○" }),
+    el("span", { class: "disp-lbl", text: tm(s.label) }),
+    el("span", { class: "disp-cnt", text: s.count && s.state !== "done" ? s.count[0] + "/" + s.count[1] : "" }),
+    el("span", { class: "disp-val", text: crText(s.value) }),
+    el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
+    s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
+    s.key === "jump" ? checkList(s.checks) : null));
+  const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
+  const nn = r.nn || [];
+  const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip disp-chip-" + c.key + (c.warn ? " disp-chip-warn" : ""), text: tm(c.text) }));
+  return el("div", { class: "disp-tasks" + (nn.length ? " disp-folded" : "") },
+    nn.map(nnBlock), planHead(r.plan),
+    el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
+    rows.length ? el("div", { class: "disp-list" }, rows) : null,
+    chips.length ? el("div", { class: "disp-chips" }, chips) : null, nn.length ? null : next);
+}
+
+function jumpPage(j) {
+  if (!j.name) return el("div", { class: "disp-empty c-dim", text: t("No target selected and no route plotted.") });
+  return el("div", { class: "disp-jump" },
+    el("div", { class: "disp-big", text: j.name }),
+    el("div", { class: "disp-kv" },
+      el("span", { text: j.ly !== null && j.ly !== undefined ? fmt(j.ly, 1) + " ly" : "– ly" }),
+      el("span", { text: j.star_class ? t("star {c}", { c: j.star_class }) : t("star unknown") }),
+      el("span", { class: j.scoop ? "c-green" : "c-amber", text: j.star_class ? (j.scoop ? t("scoopable") : t("not scoopable")) : "" }),
+      el("span", { class: "c-dim", text: SOURCE[j.source] ? t(SOURCE[j.source]) : "" }),
+      j.remaining ? el("span", { class: "c-dim", text: j.remaining === 1 ? t("1 jump on the route") : t("{n} jumps on the route", { n: j.remaining }) }) : null),
+    checkList(j.checks));
+}
+
+function fuelPage(f) {
+  const pct = f.pct ?? null;
+  const cls = f.state === "critical" ? "alert" : f.state === "low" ? "warn" : "";
+  return el("div", { class: "disp-fuel" },
+    el("div", { class: "bar disp-bar " + cls }, el("i", { style: { width: pct !== null ? Math.min(100, pct).toFixed(1) + "%" : "0" } })),
+    el("div", { class: "disp-kv" },
+      el("span", { class: "disp-big", text: f.main !== null && f.main !== undefined ? fmt(f.main, 1) + " t" : "– t" }),
+      el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" }),
+      el("span", { text: f.jumps_left === null || f.jumps_left === undefined ? "" : f.jumps_left === 1 ? t("1 full jump") : t("{n} full jumps", { n: f.jumps_left }) }),
+      el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
+    f.state ? el("div", { class: f.state === "critical" ? "c-red" : "c-amber",
+      text: f.scoop === false      // NS1: no fuel scoop fitted
+        ? (f.state === "critical" ? t("FUEL CRITICAL - no fuel scoop: dock now") : t("Fuel low - no fuel scoop: refuel at a station or carrier"))
+        : (f.state === "critical" ? t("FUEL CRITICAL - scoop now") : t("Fuel low - find a KGBFOAM star")) }) : null);
+}
+
+// E6: each system folded into one log line, newest first; the session above
+export function sysLine(r) {
+  const parts = [r.fss ? "FSS ✓" : "FSS –"];
+  if (r.dss && r.dss[1]) parts.push("DSS " + r.dss[0] + "/" + r.dss[1] + (r.skipped ? " " + t("({n} skipped)", { n: r.skipped }) : ""));
+  if (r.bio) parts.push(t("Bio {n}", { n: r.bio }));
+  if (r.minutes !== null && r.minutes !== undefined) parts.push(t("{m} min", { m: fmt(r.minutes, 0) }));
+  if (r.first) parts.push(t("{n} first", { n: r.first }));
+  if (r.value) parts.push(crText(r.value));
+  return parts.join(" · ");
+}
+
+function sessionLine(s) {
+  const parts = [s.systems === 1 ? t("1 system") : t("{n} systems", { n: s.systems }), fmt(s.ly || 0, 1) + " ly"];
+  if (s.minutes !== null && s.minutes !== undefined) parts.push(t("{m} min", { m: s.minutes }));
+  if (s.value) parts.push(crText(s.value));
+  if (s.first) parts.push(t("{n} first", { n: s.first }));
+  if (s.skipped) parts.push(t("{n} maps skipped", { n: s.skipped }));
+  parts.push(!s.dangers ? t("no emergencies") : s.dangers === 1 ? t("1 emergency") : t("{n} emergencies", { n: s.dangers }));
+  return parts.join(" · ");
+}
+
+// E7: one hint at most; the profile never changes by itself
+export function hintBox(h, onOff) {
+  if (!h) return null;
+  return el("div", { class: "disp-hint" },
+    el("div", { text: t("You skipped {k} of {n} maps of {cls} - the profile counts them. Adjust the profile?", { k: h.skipped, n: h.cases, cls: classDe(h.cls) }) }),
+    el("div", { class: "c-dim small", text: t("Adjust: EDMC › Settings › SHBOXSEARCH › Overlay › Task flow (What counts).") }),
+    onOff ? el("button", { text: t("Don't ask again"), onclick: () => onOff(h.cls) }) : null);
+}
+
+async function hintOff(cls) {
+  try { await postJSON("/api/display/hint_off", { cls }); } catch (e) { /* the next update shows it again */ }
+  update();
+}
+
+function debriefPage(d) {
+  const s = d.session;
+  const rows = (d.systems || []).map((r) => el("div", { class: "disp-deb" + (r.open ? " st-active" : "") },
+    el("span", { class: "disp-deb-name", text: (r.open ? "▸ " : "") + (r.name || "?") }),
+    el("span", { class: "disp-deb-line c-dim", text: sysLine(r) })));
+  if (!s && !rows.length) return el("div", { class: "disp-empty c-dim", text: t("No jumps in the journals yet.") });
+  return el("div", { class: "disp-debrief" },
+    s ? el("div", { class: "disp-deb-sess" }, el("span", { class: "disp-plan-k", text: s.closed ? t("LAST SESSION") : t("THIS SESSION") }),
+      el("span", { text: sessionLine(s) })) : null,
+    el("div", { class: "disp-list" }, rows),
+    hintBox((d.hints || [])[0], hintOff));
+}
+
+// E1/E8: the open emergency lists as a page of their own
+function nnPage(nn) {
+  if (!nn.length) return el("div", { class: "disp-empty c-dim", text: t("No emergency open.") });
+  return el("div", { class: "disp-tasks" }, nn.map(nnBlock));
+}

@@ -11,6 +11,8 @@ was known before it, and counts how far off it was:
 
 * Kepler positions - each scanned body at its scan time against the
   game's DistanceFromArrivalLS (share within 1 % of its own orbit; SK1);
+* orbit model "now" - the stored orbits carried to the time of every other
+  Scan of the same body, against its distance then (Z3c, orbitnow);
 * fuel - each jump's fuel predicted from the jumps before it (SK2, the
   current ship; median and 90 % of the error);
 * route minutes - your time in a system against the route's estimate
@@ -195,6 +197,16 @@ def build(parts: Dict[str, Any]) -> List[Dict[str, Any]]:
                      dm and "%.1f %% within 1 %% of the orbit beyond their planet's error"
                      % dm["moons_ok_pct"], dm and dm["moons_checked"],
                      (dm["moons_ok_pct"] >= 90.0) if dm and dm["moons_checked"] >= 10 else None))
+    o = parts.get("orbit")
+    o_wait = bool(o and o.get("pending"))
+    o = None if o_wait else o
+    orow = _row("orbit", "Orbit model hits",
+                o and "%.1f %% within 1 %% of the orbit · %d systems · median %.1f days later"
+                % (o["ok_pct"], o["systems"], o["days"]), o and o["n"],
+                (o["ok_pct"] >= 90.0) if o and o["n"] >= 10 else None)
+    if o:
+        orow.update(pct=o["ok_pct"], systems=o["systems"], days=o["days"])
+    rows.append(orow)
     f = parts.get("fuel")
     rows.append(_row("fuel", "Fuel per jump", f and "median %.1f %% off · 90 %% within %.1f %%"
                      % (f["median_pct"], f["p90_pct"]), f and f["n"],
@@ -246,6 +258,8 @@ def build(parts: Dict[str, Any]) -> List[Dict[str, Any]]:
             row["value"], row["good"] = None, None
     if pending:
         rows[0]["pending"] = rows[1]["pending"] = True     # R1: still computing in the background
+    if o_wait:
+        orow["pending"] = True                              # Z3c: likewise
     return rows
 
 

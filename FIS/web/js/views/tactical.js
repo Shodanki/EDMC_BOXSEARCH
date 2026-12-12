@@ -43,6 +43,8 @@ const SYS_LEVEL = { good: "c-green", warn: "c-amber", danger: "c-red", info: "" 
 import { buildScene, drawOverlay, groupBounds, pick } from "./scene.js";
 import { create2D } from "./render2d.js";
 import { handOver } from "./jumpplan.js";
+import { rememberButton } from "./returnpoints.js";
+import { toolLinks } from "../toollinks.js";
 
 let root, stage, overlay, side, ctxRef;
 let renderer = null;
@@ -60,12 +62,14 @@ export function mount(r, ctx) {
   root.classList.add("tac-view");
   stage = el("div", { class: "tac-stage" });
   overlay = el("canvas", { class: "tac-overlay" });
-  stage.append(overlay);
+  // 5.3: why the map is empty - no body scanned yet (model.map_note)
+  stage.append(overlay, el("div", { id: "tac-note", class: "tac-note", hidden: true }));
   side = el("aside", { class: "tac-side" });
   const bar = el("div", { class: "tac-bar" },
     el("button", { id: "tac-mode", onclick: toggleMode, title: t("Distance scale") }),
     el("button", { id: "tac-auto", onclick: toggleAuto, title: t("Focus the planet group of the next stop automatically") }),
     el("button", { onclick: () => renderer && renderer.overview(false), text: t("Overview") }),
+    el("button", { id: "tac-pos", onclick: togglePos }),
     el("span", { id: "tac-engine", class: "c-dim" }),
     el("span", { id: "tac-fix", class: "tac-fix" }));
   root.append(el("div", { class: "tac-main" }, bar, stage), side);
@@ -123,11 +127,33 @@ function syncButtons() {
   if (m) m.textContent = prefs.mode === "log" ? t("Scale: LOG") : t("Scale: LINEAR");
   const a = document.getElementById("tac-auto");
   if (a) { a.textContent = t("Auto focus"); a.setAttribute("aria-pressed", prefs.autofocus ? "true" : "false"); }
+  syncPos();
 }
 function toggleMode() {
   prefs.mode = prefs.mode === "log" ? "lin" : "log";
   localStorage.setItem("fis.tac.mode", prefs.mode);
   syncButtons(); rebuild(false);
+}
+// Z3a: where the bodies stand - at their scan, or carried along their orbits to now
+function syncPos() {
+  const b = document.getElementById("tac-pos"), P = ctxRef && ctxRef.store.system && ctxRef.store.system.positions;
+  if (!b) return;
+  b.hidden = !P;
+  if (!P) return;
+  b.textContent = P.mode === "now" ? t("Positions: now") : t("Positions: scan time");
+  b.setAttribute("aria-pressed", P.mode === "now" ? "true" : "false");
+  const O = P.orbit;
+  b.title = (O ? t("Orbit model hits {p} % (n {n}).", { p: fmt(O.ok_pct, 1), n: fmt(O.n, 0) })
+    : t("Orbit model: no later sightings yet.")) + " "
+    + t("Default: now from 90 % hits, else scan time.") + (P.auto ? " " + t("(default)") : "");
+}
+function togglePos() {
+  const P = ctxRef.store.system && ctxRef.store.system.positions;
+  if (!P) return;
+  const next = P.mode === "now" ? "scan" : "now";
+  if (next === P.default) localStorage.removeItem("fis.sys.pos");
+  else localStorage.setItem("fis.sys.pos", next);
+  ctxRef.refresh("system");
 }
 function toggleAuto() {
   prefs.autofocus = !prefs.autofocus;
@@ -281,8 +307,26 @@ function backToCurrent() {
     onclick: () => { q.delete("system"); const s = q.toString(); location.href = location.pathname + (s ? "?" + s : "") + "#tactical"; } });
 }
 
+// 5.3: the FSS discovery scan only counts bodies - their place comes with a scan
+function mapNoteText(n) {
+  if (!n.known) return t("No map yet: no body scanned. The FSS discovery scan finds the bodies, resolving them in the FSS places them.");
+  return t("No map yet: {s} of {k} bodies scanned. The discovery scan only counts them.", { s: n.scanned, k: n.known }) + " "
+    + (n.beacon ? t("Scan the nav beacon here (every body at once) or resolve them in the FSS.")
+      : t("Resolve them in the FSS (zoom in on each)."));
+}
+const MAP_NOTE_TIP = N_("A body's place comes with its scan. After a carrier jump the game scans not even the arrival star.");
+function syncNote(sys) {
+  const box = document.getElementById("tac-note"), n = sys && sys.map_note;
+  if (!box) return;
+  box.hidden = !n;
+  box.textContent = n ? mapNoteText(n) : "";
+  box.title = n ? t(MAP_NOTE_TIP) : "";
+}
+
 function renderSide() {
   const sys = ctxRef.store.system;
+  syncPos();
+  syncNote(sys);
   side.replaceChildren();
   if (!sys) {
     side.append(frame("SYSTEM", "", el("div", { class: "empty", text: t("No system known yet – reading the journal …") })));
@@ -319,6 +363,7 @@ function renderSide() {
     head.push(el("div", { class: "c-amber", text: t("Your carrier {n} jumps here · {t}", { n: c.name || "",
       t: c.departure ? new Date(c.departure * 1000).toLocaleString() : "?" }) }));
   }
+  if (sys.map_note) head.push(el("div", { class: "c-amber", title: t(MAP_NOTE_TIP), text: "◌ " + mapNoteText(sys.map_note) }));
   if (sys.nav_beacon) head.push(el("div", { class: "c-cyan",
     title: t("The beacon hands over every body: data, but no discovery and no exploration data of your own – mapping and bio still count."),
     text: "◈ " + (sys.nav_beacon.bodies ? t("nav beacon scanned – all {n} bodies known", { n: sys.nav_beacon.bodies })
@@ -343,6 +388,10 @@ function renderSide() {
   if (!sys.known_sources.length && lvl === "inhabited") head.push(el("div", { class: "c-dim", text: t("inhabited – known to the databases") }));
   else if (lvl === "unchecked") head.push(el("div", { class: "c-dim", text: t("not checked – outside our data frame") }));
   else head.push(el("div", {}, chip(t("in no database"), "first")));
+  // 5.3 RETURN POINTS: a system not in the plugin's database has its name only in the journal
+  const live = ctxRef.store.live && ctxRef.store.live.system;
+  const rpName = sys.name || (live && live.id64 && live.id64 === sys.id64 ? live.name : null);
+  if (rpName) head.push(el("div", { class: "row-btns rp-add" }, rememberButton(rpName, sys.id64)));
   const back = backToCurrent();
   if (back) side.append(back);
   side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { kind: noDb ? "disc" : "", appear: false }));
@@ -448,6 +497,7 @@ function renderSide() {
     el("span", { class: "c-violet", text: "○ " + t("first discovery") }), el("span", { class: "c-amber", text: "◌ Bio" }),
     el("span", { class: "c-green", text: "✓ " + t("mapped") }), el("span", { class: "c-violet", text: "FF " + t("first footfall") }),
     el("span", { class: "c-dim", text: t("Sizes not to scale · positions from Kepler orbits") })));
+  side.append(toolLinks("system"));
 }
 
 export function update(ctx, reason) {

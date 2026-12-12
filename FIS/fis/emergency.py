@@ -154,13 +154,18 @@ def help_nearby(evs: List[Dict[str, Any]], pos: Optional[List[float]],
     return out
 
 
+NO_SCOOP = "no fuel scoop fitted - refuel at a station or carrier"
+
+
 def _fuel_checks(fs: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """The answers about fuel: jumps left and the nearest scoop star."""
     jl, near = fs.get("jumps_left"), fs.get("near")
     jumps = {"state": "open", "text": "no fuel data yet"} if jl is None else {
         "state": "ok" if jl >= 1 else "bad",
         "text": "%d full-range jumps, reach %.0f ly" % (jl, fs.get("reach_ly") or 0)}
-    if near:
+    if fs.get("scoop") is False:
+        scoop = {"state": "bad", "text": NO_SCOOP}         # NS1: only a station or carrier helps
+    elif near:
         scoop = {"state": "ok", "text": "%s (%s) %.1f ly" % (near["name"], near.get("star_class") or "?", near["dist"])
                  if near["dist"] >= 0.05 else "scoop here: %s (%s)" % (near["name"], near.get("star_class") or "?")}
     else:

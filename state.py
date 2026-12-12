@@ -39,7 +39,7 @@ from .sysroute import ALL_FILTERS, DEFAULT_MODEL, F_OUTSTANDING
 
 _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
-VERSION = "5.2.0"
+VERSION = "5.3.0"
 PLUGIN_NAME = os.path.basename(_PLUGIN_DIR)
 logger = logging.getLogger("%s.%s" % (appname, PLUGIN_NAME))
 for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod):
@@ -75,11 +75,21 @@ CFG = {
     "route_all": "%s_route_all" % PLUGIN_NAME,
     "route_done_tour": "%s_route_done_tour" % PLUGIN_NAME,   # 4.12: nothing left - the full tour?
     "route_arrival": "%s_route_arrival" % PLUGIN_NAME,
+    # Z3a (5.3): bodies where they are now - on by default (user 11.12.2026); a new
+    # stored name, so an "off" saved by the earlier default (prefs save on OK) is not kept
+    "route_now": "%s_route_bodies_now" % PLUGIN_NAME,
     "route_top": "%s_route_top" % PLUGIN_NAME,
     "route_map": "%s_route_map" % PLUGIN_NAME,
     "filters": "%s_filters" % PLUGIN_NAME,
     "map_size": "%s_map_size" % PLUGIN_NAME,
     "panel_fuel": "%s_panel_fuel" % PLUGIN_NAME,
+    "flow_panel": "%s_flow_panel" % PLUGIN_NAME,             # 5.3.0 (FL): "Tasks"/"Next" lines, off by default
+    "flow_overlay": "%s_flow_overlay" % PLUGIN_NAME,         # 5.3.0 (FL): the TASKS overlay block, off by default
+    "flow_profile": "%s_flow_profile" % PLUGIN_NAME,         # 5.3.0 (FL): which bodies count (systasks.PROFILES)
+    "flow_honk": "%s_flow_honk" % PLUGIN_NAME,               # 5.3.0 (FL): "custom" - the honk is enough
+    "flow_dss": "%s_flow_dss" % PLUGIN_NAME,                 # 5.3.0 (FL): "custom" - what DSS counts
+    "flow_risk_mcr": "%s_flow_risk_mcr" % PLUGIN_NAME,       # 5.3.0 (E5): unsold data amber above (Mcr)
+    "flow_low_kcr": "%s_flow_low_kcr" % PLUGIN_NAME,         # 5.3.0 (E4): a step "hardly pays" below (kcr)
     "panel_queue": "%s_panel_queue" % PLUGIN_NAME,
     "mine_mat": "%s_mine_mat" % PLUGIN_NAME,
     "atlas_mode": "%s_atlas_mode" % PLUGIN_NAME,
@@ -229,6 +239,7 @@ class State:
         self.update_version: Optional[str] = None
         self.files_problem: str = ""        # 4.12: integrity.summary() when files are missing / damaged
         self.journal_gap: str = ""          # 4.12.1: EDMC passes on no journal events (journalgap)
+        self.ship_note: str = ""            # 5.3 (H1): EDMC loses the ship's Loadouts (shipsync)
         self.update_notes: str = ""
         self.last_body_id: Optional[int] = None
         self.last_body_name: str = ""

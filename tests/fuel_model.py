@@ -21,6 +21,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import deepspace as ds  # noqa: E402
+import fuelsafe as fsm  # noqa: E402
 
 FSD7 = "int_hyperdrive_overcharge_size7_class5"
 L_CONST, POWER = 1.2e-12, 2.75      # a size 7 drive: 20 ly at 1,921 t ~ 4.8 t
@@ -62,9 +63,10 @@ class FuelModel(unittest.TestCase):
 
     def test_mass_in_the_fit(self):
         """Empty and with 1,200 t in the hold: one curve over dist * mass
-        fits both, a curve over the distance alone does not."""
+        fits both, a curve over the distance alone does not. (A drive with
+        no formula at all - since 5.3 a known one is calibrated, fsd_model.py.)"""
         fs = ds.FuelState()
-        fs.feed(loadout(), "Cmdr")
+        fs.feed(loadout(item="int_hyperdrive_size9_class5"), "Cmdr")
         fly(fs, [20.0, 24.0, 28.0])
         fly(fs, [14.0, 16.0, 18.0], cargo=1200.0)
         lm = fs.learned()
@@ -118,8 +120,8 @@ class FuelModel(unittest.TestCase):
         """Reset forgets the ship's jumps; read again, the older ones stay out."""
         fs = ds.FuelState()
         fs.feed(loadout(), "Cmdr")
-        for i, d in enumerate([20.0, 22.0, 24.0, 26.0]):
-            fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": burn(d, 1921.0), "FuelLevel": 60.0},
+        for i, d in enumerate([20.0, 22.0, 24.0, 26.0]):       # 50 t left: what a 64 t tank can hold (S3)
+            fs.feed({"event": "FSDJump", "JumpDist": d, "FuelUsed": burn(d, 1921.0), "FuelLevel": 50.0},
                     ts=1000.0 + i)
         self.assertEqual(fs.learned()["n"], 4)
         fs.reset(2000.0)
@@ -130,6 +132,19 @@ class FuelModel(unittest.TestCase):
         self.assertTrue(fs.feed({"event": "FSDJump", "JumpDist": 20.0, "FuelUsed": 1.0, "FuelLevel": 60.0},
                                 ts=2500.0))
 
+    def test_supercharged_jumps_are_not_learnt(self):
+        """FSD injection and neutron jumps go further on the same fuel (the
+        developer's Explorer NX, BoostUsed 3: +466 % against the drive)."""
+        fs = ds.FuelState()
+        fs.feed(loadout(), "Cmdr")
+        for boost in (1, 2, 3, 4):
+            self.assertFalse(fs.feed({"event": "FSDJump", "JumpDist": 80.0, "FuelUsed": burn(20.0, 1921.0),
+                                      "FuelLevel": 50.0, "BoostUsed": boost}))
+        self.assertEqual(fs.learned()["n"], 0)
+        self.assertTrue(fs.feed({"event": "FSDJump", "JumpDist": 20.0, "FuelUsed": burn(20.0, 1921.0),
+                                 "FuelLevel": 50.0, "BoostUsed": 0}))
+        self.assertEqual(fs.level, 50.0)
+
     def test_old_data_without_mass(self):
         """Jumps without a Loadout mass: the curve over the distance, as up to 4.12."""
         jumps = [(d, 0.01 * d ** 2.6) for d in (10.0, 20.0, 30.0, 40.0, 50.0)]
@@ -138,6 +153,95 @@ class FuelModel(unittest.TestCase):
         self.assertEqual((lm["source"], lm["mass"]), ("fit", False))
         self.assertAlmostEqual(fs.cost_of(25.0), 0.01 * 25.0 ** 2.6, places=6)
         self.assertIn("learned from 5 jumps", fs.summary())
+
+
+# The developer's Panther Mk II on 06.12.2026 (dist, fuel used, mass before
+# the jump): seven jumps with 1,105 t of performance enhancers, eight trade
+# hops Slatus - Puppis Sector ON-T b3-5 with 1,105 t, five empty jumps. SCO
+# drive and a guardian FSD booster - the booster's fixed light years bend
+# the curve over dist * mass.
+PANTHER_0612 = [
+    (27.7, 11.13, 2990), (29.8, 13.53, 2979), (27.5, 10.8, 2965), (30.1, 13.71, 2954),
+    (29.4, 12.8, 2941), (29.7, 13.51, 2990), (28.8, 12.35, 2976), (7.6, 0.31, 2964),
+    (23.6, 7.19, 2990), (23.6, 7.19, 2990), (23.6, 7.19, 2990), (23.6, 7.19, 2990),
+    (23.6, 7.19, 2990), (23.6, 7.19, 2990), (23.6, 7.19, 2990), (23.6, 7.19, 2990),
+    (42.1, 14.4, 1885), (41.7, 13.81, 1870), (42.0, 13.86, 1856), (40.3, 12.21, 1843),
+    (37.3, 9.75, 1830)]
+
+
+class FullHold(unittest.TestCase):
+    """06.12.2026: a full hold made every jump a fuel warning. The longest
+    jump was priced at MaxJumpRange (quoted for an empty ship) with today's
+    mass - a jump the laden ship cannot make. The drive never burns more
+    than its maximum fuel per jump; laden, the longest jump is shorter."""
+
+    def _panther(self, level, cargo):
+        fs = ds.FuelState(capacity=128.0, level=level, max_jump=44.103, jumps=PANTHER_0612)
+        fs.unladen, fs.cargo = 1756.7, cargo
+        return fs
+
+    def test_trade_hop_with_a_full_hold(self):
+        """120.8 of 128 t after a 7.2 t hop: no warning (it said 3 jumps, 'low')."""
+        fs = self._panther(120.81, 1105.0)
+        self.assertGreaterEqual(fs.jumps_left, 8)
+        self.assertIsNone(fs.warning())
+        # the longest jump now is the laden one, ~30 ly as flown, not 44
+        self.assertTrue(27.0 < fs.full_jump < 34.0, fs.full_jump)
+        self.assertAlmostEqual(fs.range_left, fs.jumps_left * fs.full_jump, places=6)
+        self.assertIn("jumps at max %.0f ly" % fs.full_jump, fs.summary())
+        self.assertAlmostEqual(fsm.safe_range(fs), fs.range_left, places=6)
+        self.assertIsNone(fsm.level_of(fs.jumps_left))       # no SCOOP HERE in the overlay
+
+    def test_full_jump_costs_the_drive_maximum(self):
+        """The longest jump costs the drive's maximum, laden or not: 14.4 t,
+        the dearest jump the Panther used (42.1 ly empty)."""
+        fs = self._panther(120.81, 1105.0)
+        self.assertAlmostEqual(fs.full_jump_cost, 14.4, places=6)
+        fs = self._panther(64.0, 0.0)
+        self.assertAlmostEqual(fs.full_jump_cost, 14.4, places=6)
+        self.assertEqual(fs.jumps_left, 4)           # 64 / 14.4
+        self.assertAlmostEqual(fs.full_jump, 44.103, places=3)
+
+    def test_empty_after_a_laden_run(self):
+        """LOGCHECK 06.12.: after the trade loop the curve put an empty 42 ly
+        jump at 10.1 t (14.4 real), and 113.6 t read 10 full jumps. The
+        curve must not undercut the drive's maximum: 7 jumps."""
+        fs = self._panther(113.6, 0.0)
+        self.assertLess(fs.cost_of(42.07), 12.0)     # the bent curve, as flown
+        self.assertEqual(fs.jumps_left, 7)
+        self.assertIsNone(fs.warning())
+        fs = self._panther(73.7, 0.0)                # ICZ LX-T b3-1: 5 jumps, low
+        self.assertEqual(fs.jumps_left, 5)
+        self.assertTrue(fs.warning().startswith("fuel low"))
+
+    def test_still_warns_when_it_is_low(self):
+        fs = self._panther(40.0, 1105.0)
+        self.assertEqual(fs.jumps_left, 2)
+        self.assertTrue(fs.warning().startswith("FUEL CRITICAL"))
+
+    def test_plain_drive_with_a_full_hold(self):
+        """No booster: the drive's maximum comes from MaxJumpRange at the
+        unladen mass, even if the ship never flew that far."""
+        fs = ds.FuelState()
+        fs.feed(loadout(), "Cmdr")                    # 30 ly empty
+        fly(fs, [14.0, 16.0, 18.0, 20.0], cargo=400.0)
+        fs.level = 64.0
+        most = 0.0                                    # MaxJumpRange: unladen + the fuel of that jump
+        for _ in range(6):
+            most = burn(30.0, 1857.0 + most)
+        self.assertAlmostEqual(fs.full_jump_cost, most, delta=most * 0.01)
+        self.assertEqual(fs.jumps_left, int(64.0 / fs.full_jump_cost))
+        self.assertLess(fs.full_jump, 30.0)
+        # what it said before: the 30 ly jump at 2,321 t, nearly twice the fuel
+        self.assertLess(int(64.0 / fs.cost_of(30.0)), fs.jumps_left)
+
+    def test_without_the_unladen_mass_nothing_changes(self):
+        """Old data (no Loadout mass): the cost at full range, as up to 5.3."""
+        jumps = [(d, 0.01 * d ** 2.6) for d in (10.0, 20.0, 30.0, 40.0, 50.0)]
+        fs = ds.FuelState(capacity=32.0, level=32.0, max_jump=50.0, jumps=jumps)
+        self.assertAlmostEqual(fs.full_jump_cost, fs.cost_of(50.0), places=9)
+        self.assertEqual(fs.full_jump, 50.0)
+        self.assertEqual(fs.jumps_left, fs.jumps_at(50.0))
 
 
 if __name__ == "__main__":

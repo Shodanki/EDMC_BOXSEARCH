@@ -99,6 +99,26 @@ class TestQrEndpoint(_Base):
         with self._get("&i=99") as r:
             self.assertEqual(r.read().decode("utf-8"), qr.svg(urls[0]))
 
+    def test_display_link(self):
+        # 5.3.0: a cockpit display link - the LAN address with token plus the
+        # view's own parameters; anything else is left out of the code
+        import urllib.parse
+        q = urllib.parse.quote("solo=display&kiosk=1&pages=jump,fuel,nn&role=side&size=M"
+                               "&token=evil&next=http://x.example/&card=a b")
+        with self._get("&i=0&q=" + q) as r:
+            body = r.read().decode("utf-8")
+        urls = setup.lan_urls(self.cfg.port, self.cfg.token)
+        want = urls[0] + "&solo=display&kiosk=1&pages=jump,fuel,nn&role=side&size=M"
+        self.assertEqual(body, qr.svg(want))
+        self.assertEqual(want.count("token="), 1)
+
+    def test_link_query_filter(self):
+        from fis.server import _link_query
+        self.assertEqual(_link_query("size=L&pages=tasks&x=1"), "pages=tasks&size=L")
+        self.assertEqual(_link_query("role=<b>"), "")
+        self.assertEqual(_link_query("a" * 500), "")
+        self.assertEqual(_link_query(""), "")
+
     def test_needs_token(self):
         # 5.0.1: the game PC itself passes without a token - a wrong one is refused
         with urllib.request.urlopen(self.base + "/api/settings/qr", timeout=5) as r:
@@ -222,6 +242,28 @@ class TestLanBrake(_Base):
         codes = [self._code()[0] for _ in range(5)] + [self._code("?token=x")[0] for _ in range(3)]
         self.assertEqual(codes, [200] * 5 + [401] * 3)
         self.assertEqual(self._code()[0], 200)
+
+
+class SettingsScrollTest(unittest.TestCase):
+    """User 06.12.: SETTINGS outgrew the window and the page never scrolls, so
+    HOME NETWORK (address + QR) and the display QR links were cut off."""
+
+    def test_settings_grid_scrolls_inside_the_view(self):
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
+            self.assertIn('el("div", { class: "st-grid scroll" },', fh.read())
+        with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
+            self.assertIn(".settings-view .st-grid { max-height: 100%; }", fh.read())
+
+    def test_settings_in_three_pages(self):
+        # user 06.12.: GENERAL, DEVICES (home network with QR first), COCKPIT
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
+            src = fh.read()
+        self.assertIn('const PAGES = [["general", N_("GENERAL")], ["devices", N_("DEVICES")], ["cockpit", N_("COCKPIT")]];', src)
+        dev = src[src.index("    devices: ["):src.index("    cockpit: [")]
+        self.assertLess(dev.index('t("HOME NETWORK")'), dev.index('t("DISPLAY LINKS")'))
+        self.assertIn('localStorage.setItem("fis.set.page", k)', src)
 
 
 if __name__ == "__main__":
