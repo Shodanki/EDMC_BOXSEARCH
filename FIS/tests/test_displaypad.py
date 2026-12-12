@@ -93,6 +93,79 @@ class TestPadPage(unittest.TestCase):
         self.assertEqual(sorted(missing), [])
 
 
+class TestPadEnds(unittest.TestCase):
+    """Review fix 1: a relog or a crash ends the permission - a stale pad must not pin the displays."""
+
+    GRANT = {"event": "DockingGranted", "timestamp": "2026-12-12T18:12:31Z", "LandingPad": 23,
+             "MarketID": 3228000001, "StationName": "Fixture Hub", "StationType": "Coriolis"}
+
+    def _after(self, ev):
+        import tempfile
+        from fis.live import LiveTracker
+        with tempfile.TemporaryDirectory() as d:
+            lt = LiveTracker(d)
+            lt.feed(self.GRANT)
+            granted = lt.snapshot().get("pad")
+            lt.feed(dict({"event": ev, "timestamp": "2026-12-12T18:13:00Z"},
+                         **({"Commander": "Test", "Ship": "explorer_nx"} if ev == "LoadGame" else {})))
+            return granted, lt.snapshot()
+
+    def test_loadgame_and_shutdown_end_the_pad(self):
+        for ev in ("LoadGame", "Shutdown"):
+            granted, live = self._after(ev)
+            self.assertEqual((granted or {}).get("pad"), 23, ev)
+            self.assertIsNone(live.get("pad"), ev)
+            self.assertIs(flowdisplay.situation(live, [], False, "")["pad"], False, ev)
+            self.assertIsNone(displaypad.page_pad(live)["pad"], ev)
+        self.assertTrue({"LoadGame", "Shutdown"} <= set(pads.END))
+
+    def test_situation_ignores_a_damaged_pad(self):
+        for junk in ("junk", 7, [], {"pad": None}):
+            self.assertIs(flowdisplay.situation({"pad": junk}, [], False, "")["pad"], False, junk)
+
+
+class TestPadWording(unittest.TestCase):
+    def test_one_german_term_per_carrier(self):
+        """Review fix 3: the deck line names the carrier as the station type does ("Flottenträger")."""
+        from tests.test_i18n import german
+        de = german()
+        self.assertIn(de["fleet carrier"], de["Fleet carrier deck"])
+        self.assertIn(de["squadron carrier"], de["Squadron carrier deck"])
+        for k in ("Fleet carrier deck", "Squadron carrier deck", "Colonisation ship deck"):
+            self.assertNotRegex(de[k], r"Fleet Carrier|Squadron Carrier", k)
+
+    def test_readmes(self):
+        root = pathlib.Path(__file__).resolve().parent.parent.parent
+        main = (root / "README.md").read_text(encoding="utf-8")
+        sit = next(ln for ln in main.splitlines() if ln.startswith("  * **Situation pages:**"))
+        self.assertIn("LANDING PAD", sit)
+        self.assertIn("a pad", sit)
+        fis = " ".join((root / "FIS" / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("`near` on `surface`, `pad` on `pad`", fis)
+
+
+class TestPadLayout(unittest.TestCase):
+    """Review fix 2: the picture takes the free height (flex, min-height 0), no fixed vh - the keys stay on a
+    phone; the right column is kept only when there is a picture (not for an outpost)."""
+
+    def _block(self):
+        css = (WEB.parent / "css" / "fis.css").read_text(encoding="utf-8")
+        return css[css.index("/* LANDING PAD (5.4.0)"):css.index("/* ENGINEERS")]
+
+    def test_picture_takes_the_free_height(self):
+        css = self._block()
+        self.assertNotIn("vh", css)
+        port = css[css.index("@media (orientation: portrait)"):]
+        port = port[:port.index("\n}\n")]
+        self.assertRegex(port, r"\.disp-pad-pic > svg \{[^}]*flex: 1 1 0;[^}]*min-height: 0;")
+        self.assertRegex(css, r"\.disp-pad-pic \{[^}]*flex: 1 1 0;[^}]*min-height: 0;")
+
+    def test_no_right_column_without_a_picture(self):
+        css = self._block()
+        self.assertRegex(css, r"\.disp-pad-pic\.disp-pad-map \{[^}]*padding-right: 62%")
+        self.assertNotRegex(css, r"\.disp-pad-pic \{[^}]*padding-right")
+
+
 # SHIP's B3 frame and the display page, run in node with a recording el()/frame()/SVG document:
 # the pad picture as a tree of {el|svg, attributes, children}
 PAD_RUN = r"""
@@ -159,6 +232,9 @@ class TestPadRenderer(unittest.TestCase):
             self.assertEqual(rows["k"], ship["k"], "the same rows as SHIP's frame (padRows)")
             words = [k["a"].get("text") for k in head["k"]]
             self.assertEqual(words[0], c["station"] or "")
+        maps = [g[1]["k"][1]["a"]["class"] for g in got[:5]]
+        self.assertEqual(maps, ["disp-pad-pic disp-pad-map"] * 3 + ["disp-pad-pic"] * 2,
+                         "the right column only with a picture")
         heads = [[k["a"].get("text") for k in g[1]["k"][0]["k"]] for g in got[:4]]
         self.assertEqual(heads, [["Testa Port", "Orbis starport"], ["X1X-11X", "fleet carrier"],
                                  ["QZ2Q", "fleet carrier"], ["Nowhere Depot", "outpost"]])

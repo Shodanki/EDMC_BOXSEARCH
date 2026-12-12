@@ -21,8 +21,9 @@ import sys
 from typing import Any, Dict, Optional
 
 START = "DockingGranted"
+# 5.4 review: a relog (LoadGame) or the game closed (Shutdown) ends the permission too
 END = ("Docked", "DockingCancelled", "DockingTimeout", "DockingDenied", "Undocked",
-       "FSDJump", "SupercruiseEntry", "Died")
+       "FSDJump", "SupercruiseEntry", "Died", "LoadGame", "Shutdown")
 
 _layouts: Any = None          # the plugin's landingpad module, False when missing
 

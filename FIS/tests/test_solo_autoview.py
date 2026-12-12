@@ -40,5 +40,6 @@ class SoloAutoView(unittest.TestCase):
             guard = lines[i] if "autoView()" in lines[i] else lines[i - 1]
             self.assertIn("autoView()", guard, lines[i].strip())
 
+
 if __name__ == "__main__":
     unittest.main()

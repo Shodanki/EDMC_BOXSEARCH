@@ -578,7 +578,7 @@ carry `msg`, the same text as a template the FIS translates: `{"t", "a"}`
 the schema stays `"v": 1`. The page's own data follows
 under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`, and
 `jump`, `ship`, `station`, `order` on `target`, `here`, `body`, `heading`,
-`near` on `surface`); its
+`near` on `surface`, `pad` on `pad`); its
 texts are templates (`{"t", "a"}`) the FIS translates.
 
 Since 5.4.0 there are more pages. They are added, nothing else changes, so
@@ -653,7 +653,8 @@ the commander switches to them.
   and `sig` changed.
 - `pad` (LANDING PAD): `pad` is the landing pad granted, from docking
   granted until you are down or the permission ends (cancelled, timed out,
-  denied, undocked, a jump, supercruise, the ship lost), or `null`: as SHIP
+  denied, undocked, a jump, supercruise, the ship lost, a relog or the game
+  closed), or `null`: as SHIP
   has it, `{"pad", "station", "type", "ts", "where"}`. `where` is `null`
   where the layout is not known (outposts, surface ports, megaships); in a
   starport `{"kind": "starport", "clock", "row"}` (the clock position seen

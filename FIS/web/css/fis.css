@@ -2064,19 +2064,19 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 /* LANDING PAD (5.4.0): SHIP's pad picture (padmap.js) made large - the number and where it lies on the
    left, the clock face or the deck on the right; one column on a portrait screen. The picture's own
    classes (ring, spoke, pad, deck ...) look as in SHIP's frame (.sh-pad). */
-.disp-pad { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; }
+.disp-pad { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; overflow: hidden; }
 .disp-pad-head { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: baseline; }
 .disp-pad-st { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
-.disp-pad-pic { flex: 1; min-height: 8em; position: relative; display: flex; flex-direction: column; gap: .3em;
-  padding-right: 62%; }
+.disp-pad-pic { flex: 1 1 0; min-height: 0; position: relative; display: flex; flex-direction: column; gap: .3em; }
+.disp-pad-pic.disp-pad-map { padding-right: 62%; }       /* the right column only with a picture (not an outpost) */
 .disp-pad-pic > svg { position: absolute; top: 0; right: 0; bottom: 0; width: 60%; height: 100%; display: block; }
 .disp-pad .pad-no { font-size: 5.5em; line-height: 1; color: var(--cyan); font-family: var(--font-mono); }
 .disp-pad .pad-where { font-size: 1.5em; color: var(--text); }
 .disp-S .disp-pad .pad-no { font-size: 3.6em; }
 .disp-S .disp-pad .pad-where { font-size: 1.2em; }
-@media (orientation: portrait) {
-  .disp-pad-pic { padding-right: 0; }
-  .disp-pad-pic > svg { position: static; width: 100%; height: auto; max-height: 44vh; }
+@media (orientation: portrait) {              /* one column: the picture takes the height the keys leave */
+  .disp-pad-pic.disp-pad-map { padding-right: 0; }
+  .disp-pad-pic > svg { position: static; flex: 1 1 0; min-height: 0; width: 100%; height: auto; }
 }
 .disp-pad .ring { fill: none; stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
 .disp-pad .spoke { stroke: rgba(var(--cyan-rgb), .14); stroke-width: 1; }

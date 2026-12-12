@@ -850,7 +850,7 @@ export function padPage(page) {
   return el("div", { class: "disp-pad" },
     el("div", { class: "disp-pad-head" }, el("span", { class: "disp-pad-st", text: P.station || "" }),
       P.type ? el("span", { class: "c-dim", text: STATION_TYPE[P.type] ? t(STATION_TYPE[P.type]) : P.type }) : null),
-    el("div", { class: "disp-pad-pic" }, padRows(P)));
+    el("div", { class: "disp-pad-pic" + (padWhere(P.where) ? " disp-pad-map" : "") }, padRows(P)));
 }
 
 // PLANET CLOSE (5.4.0): the PLANET map close up, following you, heading up

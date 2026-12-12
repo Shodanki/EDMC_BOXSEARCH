@@ -516,7 +516,12 @@ def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, s
             "ship_locked": "%s|%s" % (lock.get("pilot") or lock.get("pilot_key") or "", lock.get("ship_key") or
                                       lock.get("ship") or "") if lock else None,
             "fsd_target": fsd, "mining": bool(mining), "lamps_level": max(levels or [0]), "sys_sig": sys_sig,
-            "pad": bool((live.get("pad") or {}).get("pad"))}
+            "pad": _pad_granted(live.get("pad"))}
+
+
+def _pad_granted(p: Any) -> bool:
+    """A pad granted: the live pad dict (fis/pads.py) with its number - anything else is none."""
+    return isinstance(p, dict) and bool(p.get("pad"))
 
 
 def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
