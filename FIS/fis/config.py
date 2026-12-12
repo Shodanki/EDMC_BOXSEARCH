@@ -113,6 +113,7 @@ class Config:
         # Options\Bindings only while on; off by default
         self.show_controls = False
         self.displays = False       # FL (5.3.0): the cockpit displays (view `display`), off by default
+        self.display_auto_external = False   # 5.4.0: advisories + situation pages on other devices (off by default)
         self.hint_off: List[str] = []   # E7 (5.3.0): planet classes whose profile hint is "don't ask again"
         # 5.0: learn from the older journals EDDiscovery keeps (EDDUser.sqlite,
         # read only, fis/eddarchive.py); off by default
@@ -208,6 +209,7 @@ class Config:
         self.set_unsold_limits({k: s.get("unsold_" + k) for k in UNSOLD_LIMITS})
         self.show_controls = _bool(s.get("show_controls", "false"))
         self.displays = _bool(s.get("displays", "false"))
+        self.display_auto_external = _bool(s.get("display_auto_external", "false"))
         self.hint_off = [c.strip() for c in s.get("hint_off", "").split("|") if c.strip()]
         self.edd_archive = _bool(s.get("edd_archive", "false"))
         if self.lan:
@@ -277,6 +279,7 @@ class Config:
         vals.update({"unsold_" + k: str(v) for k, v in self.unsold.items()})
         vals["show_controls"] = "true" if self.show_controls else "false"
         vals["displays"] = "true" if self.displays else "false"
+        vals["display_auto_external"] = "true" if self.display_auto_external else "false"
         vals["hint_off"] = "|".join(self.hint_off)
         vals["edd_archive"] = "true" if self.edd_archive else "false"
         for k, v in vals.items():

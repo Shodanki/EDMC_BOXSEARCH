@@ -955,7 +955,8 @@ class Handler(BaseHTTPRequestHandler):
                 # FG1: the key bindings in SHIP (reads the game's Bindings folder)
                 "show_controls": cfg.show_controls,
                 # FL (5.3.0): the cockpit displays, and the plugin's flow switches (EDMC, read only)
-                "displays": cfg.displays, "flow": self._flow_settings(), "hint_off": list(cfg.hint_off),
+                "displays": cfg.displays, "display_auto_external": cfg.display_auto_external,
+                "flow": self._flow_settings(), "hint_off": list(cfg.hint_off),
                 "flow_hint": self._flow_hint(),
                 # 5.0: the EDDiscovery archive - switch, file, what it added
                 "edd_archive": cfg.edd_archive, "edd": self.app.archive.edd_state}
@@ -1036,6 +1037,7 @@ class Handler(BaseHTTPRequestHandler):
         cfg.open_browser = bool(body.get("open_browser", cfg.open_browser))
         cfg.show_controls = bool(body.get("show_controls", cfg.show_controls))
         cfg.displays = bool(body.get("displays", cfg.displays))
+        cfg.display_auto_external = bool(body.get("display_auto_external", cfg.display_auto_external))
         _hint_off(cfg, body.get("hint_off"))
         cfg.edd_archive = bool(body.get("edd_archive", cfg.edd_archive))
         self.app.archive.use_edd(cfg.edd_user_db())

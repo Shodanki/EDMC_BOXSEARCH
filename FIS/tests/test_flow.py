@@ -1163,6 +1163,21 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual(d["flow"]["profile"], "full")
         self.assertIs(d["flow"]["readable"], False)
 
+    def test_settings_post_auto_external(self):
+        hdr = {"X-FIS-Settings": "1"}   # no Origin: the test server's port is not cfg.port
+        self.cfg.ini_path = os.path.join(self.tmp, "fis.ini")
+        try:
+            self.assertIs(self.get("/api/settings")["display_auto_external"], False)
+            code, d = self.post("/api/settings", {"display_auto_external": True}, hdr)
+            self.assertEqual(code, 200)
+            self.assertIs(self.cfg.display_auto_external, True)
+            self.assertIs(d["display_auto_external"], True)
+            self.assertIs(self.get("/api/display")["auto_external"], True)
+            code, d = self.post("/api/settings", {"displays": False}, hdr)
+            self.assertIs(self.cfg.display_auto_external, True, "a missing field keeps its value")
+        finally:
+            self.cfg.display_auto_external = False
+
 
 # E8: the same flows through the Python reference and the browser's rules
 FLOWS = [
@@ -1626,6 +1641,81 @@ class TestDisplayFullscreen(unittest.TestCase):
         self.assertNotIn("body.solo .disp-view { min-height: 100vh; }", css)
         self.assertIn("body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: auto; overflow: auto; }",
                       css)
+
+
+PROFILE_RUN = DISPLAY_RUN.split("const lamps =")[0] + r"""
+const L = { local: true, autoExternal: false }, X = { local: false, autoExternal: false };
+const out = {
+  local: ["localhost", "127.0.0.1", "[::1]", "::1", "192.168.1.5", "pc.local", ""].map(m.isLocal),
+  tablet: [[601, 962], [962, 600], [375, 812], [962, 530], [599, 900]].map(([w, h]) => m.isTablet(w, h)),
+  ext: m.profileFrom("", null, X), extAuto: m.profileFrom("", { auto: true }, X),
+  loc: m.profileFrom("", null, L), extOpt: m.profileFrom("", null, { local: false, autoExternal: true }),
+  oldLocal: m.profileFrom("", { auto: false }, L), storedSit: m.profileFrom("", { sit: true, auto: false }, X),
+  url: m.profileFrom("?sit=1&auto=1&no3d=1&start=overview", null, X), url0: m.profileFrom("?sit=0&no3d=0&start=x", { sit: true, no3d: true }, L),
+  dflt: m.profileFrom("", null), stored: m.profileFrom("", { lampsAuto: false, no3d: true, start: "overview" }, X),
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+class TestDisplayProfile(unittest.TestCase):
+    """5.4.0 (user 12.12.): advisories and situation pages are on at the game PC, off on other devices."""
+
+    def run_js(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views" / "display.js"
+        r = subprocess.run(["node", "--input-type=module", "-e", PROFILE_RUN % json.dumps(str(js))],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_is_local(self):
+        self.assertEqual(self.run_js()["local"], [True, True, True, True, False, False, False])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_is_tablet(self):
+        self.assertEqual(self.run_js()["tablet"], [True, True, False, False, False],
+                         "the shorter side decides: 600 is a tablet, 530 and 599 are not")
+
+    @staticmethod
+    def pick(p):
+        return (p["sit"], p["auto"])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_profile_defaults_by_host(self):
+        g = self.run_js()
+        self.assertEqual(self.pick(g["ext"]), (False, False), "external, nothing stored: both off")
+        self.assertEqual(self.pick(g["extAuto"]), (False, True), "a profile of 5.3 keeps its auto, sit is not stored")
+        self.assertEqual(self.pick(g["loc"]), (True, True), "the game PC: both on")
+        self.assertEqual(self.pick(g["extOpt"]), (True, True), "external, switched on in SETTINGS")
+        self.assertEqual(self.pick(g["oldLocal"]), (True, False), "stored auto wins; no stored sit: the default")
+        self.assertEqual(self.pick(g["storedSit"]), (True, False), "a stored sit wins over the host")
+        self.assertEqual(self.pick(g["url"]), (True, True), "the URL wins")
+        self.assertEqual((g["url0"]["sit"], g["url0"]["no3d"], g["url0"]["start"]), (False, False, "page"))
+        self.assertEqual((g["ext"]["lampsAuto"], g["ext"]["no3d"], g["ext"]["start"]), (True, False, "page"))
+        self.assertEqual((g["url"]["no3d"], g["url"]["start"]), (True, "overview"))
+        self.assertEqual((g["stored"]["lampsAuto"], g["stored"]["no3d"], g["stored"]["start"]), (False, True, "overview"))
+        self.assertEqual(self.pick(g["dflt"]), (True, True), "no env given: the game PC")
+
+
+class TestDisplayAutoExternal(unittest.TestCase):
+    """5.4.0: the setting display_auto_external - config file, settings API."""
+
+    def test_config_display_auto_external_roundtrip(self):
+        from fis.config import Config
+        tmp = tempfile.mkdtemp(prefix="fis-cfg-")
+        ini = os.path.join(tmp, "fis.ini")
+        cfg = Config()
+        self.assertIs(cfg.display_auto_external, False)
+        cfg.ini_path = ini
+        cfg.display_auto_external = True
+        cfg.save()
+        self.assertIs(Config().load(ini).display_auto_external, True)
+        cfg.display_auto_external = False
+        cfg.save()
+        self.assertIs(Config().load(ini).display_auto_external, False)
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 if __name__ == "__main__":

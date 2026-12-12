@@ -182,10 +182,11 @@ function unsoldRows() {
 // read only); the cockpit displays (view `display`) here.
 function flowRows() {
   const F = data.flow || {};
+  const ext = el("input", { type: "checkbox", checked: data.display_auto_external ? true : null });
   const onOff = (v) => el("span", { class: v ? "c-green" : "c-dim", text: v ? t("on") : t("off") });
   const box = el("input", { type: "checkbox", checked: data.displays ? true : null });
   const save = async () => {
-    try { data = await postJSON("/api/settings", { displays: box.checked }); flowMsg = t("Saved."); }
+    try { data = await postJSON("/api/settings", { displays: box.checked, display_auto_external: ext.checked }); flowMsg = t("Saved."); }
     catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
     render();
   };
@@ -208,6 +209,8 @@ function flowRows() {
       catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
       render();
     }) : null,
+    data.displays ? el("label", { class: "st-set" }, el("span", { text: t("Situation pages on devices over the home network") }), ext) : null,
+    data.displays ? el("div", { class: "c-dim small", text: t("Warnings always come up") }) : null,
     data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
     data.displays && !lanOn() ? el("div", { class: "c-dim small", text: t("For a tablet: switch on the home network in SETTINGS - the links then carry its address and a QR code.") }) : null,
     ...(data.displays ? DISPLAY_PRESETS.map((p, i) => displayLinkRow(p, i)) : []),

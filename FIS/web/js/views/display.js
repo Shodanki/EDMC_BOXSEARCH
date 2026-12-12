@@ -106,13 +106,28 @@ export function pagesFromUrl(search = location.search) {
   return ids.length ? ids : ["tasks"];
 }
 
-/** The device profile: the URL's settings over the stored ones over the defaults. */
-export function profileFrom(search = location.search, stored = null) {
+/** The game PC's own browser: 5.4.0 treats every other host as an external device (a tablet, a phone). */
+export function isLocal(hostname) { return ["127.0.0.1", "localhost", "[::1]", "::1"].includes(hostname); }
+
+/** A tablet: its shorter screen side is at least 600 CSS px (layout.detect() is not used). */
+export function isTablet(w, h) { return Math.min(w, h) >= 600; }
+
+/**
+ * The device profile: the URL's settings over the stored ones over the defaults.
+ * env: {local, autoExternal} - advisories (auto) and the situation pages (sit) are on at the game PC,
+ * off on other devices unless switched on in SETTINGS; a stored value always wins. A profile stored
+ * before 5.4 has no `sit`, so it gets the default, and keeps its `auto`.
+ */
+export function profileFrom(search = location.search, stored = null, env = { local: true, autoExternal: false }) {
   const q = new URLSearchParams(search);
   const st = stored && typeof stored === "object" ? stored : {};
+  const dflt = !!(env.local || env.autoExternal);
   const p = { pages: Array.isArray(st.pages) && st.pages.length ? st.pages.filter((x) => PAGE_TITLE[x]) : ["tasks", "jump", "fuel"],
-    role: ["main", "side", "fixed"].includes(st.role) ? st.role : "main", auto: st.auto !== false, side: !!st.side,
-    cycle: [0, 10, 20, 30, 60].includes(st.cycle) ? st.cycle : 0, wake: !!st.wake };
+    role: ["main", "side", "fixed"].includes(st.role) ? st.role : "main",
+    auto: typeof st.auto === "boolean" ? st.auto : dflt, side: !!st.side,
+    cycle: [0, 10, 20, 30, 60].includes(st.cycle) ? st.cycle : 0, wake: !!st.wake,
+    sit: typeof st.sit === "boolean" ? st.sit : dflt, lampsAuto: st.lampsAuto !== false, no3d: st.no3d === true,
+    start: st.start === "overview" ? "overview" : "page" };
   if (q.get("pages") || q.get("card")) p.pages = pagesFromUrl(search);
   if (q.get("card") && !q.get("role")) p.role = "fixed";
   if (["main", "side", "fixed"].includes(q.get("role"))) p.role = q.get("role");
@@ -120,6 +135,9 @@ export function profileFrom(search = location.search, stored = null) {
   if (q.has("side")) p.side = q.get("side") === "1";
   if (q.has("cycle")) p.cycle = Math.max(0, parseInt(q.get("cycle"), 10) || 0);
   if (q.has("wake")) p.wake = q.get("wake") === "1";
+  if (q.has("sit")) p.sit = q.get("sit") === "1";
+  if (q.has("no3d")) p.no3d = q.get("no3d") === "1";
+  if (["overview", "page"].includes(q.get("start"))) p.start = q.get("start");
   if (!p.pages.length) p.pages = ["tasks"];
   return p;
 }
@@ -127,6 +145,9 @@ export function profileFrom(search = location.search, stored = null) {
 function loadStored() {
   try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { return null; }
 }
+
+// where this display runs (5.4.0): the host decides the defaults; /api/display brings the SETTINGS switch
+const env = { local: true, autoExternal: false };    // mount() sets local from the host
 
 function setProfile(p) {
   prof = p;
@@ -144,7 +165,8 @@ export function mount(r) {
   dsize = ["S", "M", "L", "XL"].includes(size) ? size : "M";
   root.classList.add("disp-" + dsize);
   window.addEventListener("resize", () => drawSurface());
-  setProfile(profileFrom(location.search, loadStored()));
+  env.local = isLocal(location.hostname);
+  setProfile(profileFrom(location.search, loadStored(), env));
   root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
   root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
   root.addEventListener("touchend", (e) => {
@@ -162,6 +184,10 @@ export async function update(ctx, reason) {
   busy = true;
   try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
   finally { busy = false; }
+  if (data && typeof data.auto_external === "boolean" && data.auto_external !== env.autoExternal && !panel) {
+    env.autoExternal = data.auto_external;
+    setProfile(profileFrom(location.search, loadStored(), env));
+  }
   render(true);
 }
 
@@ -276,15 +302,20 @@ function openPanel() {
   const auto = el("input", { type: "checkbox", checked: prof.auto ? true : null });
   const side = el("input", { type: "checkbox", checked: prof.side ? true : null });
   const wakeBox = el("input", { type: "checkbox", checked: prof.wake ? true : null });
+  const sit = el("input", { type: "checkbox", checked: prof.sit ? true : null });
+  const lampsAuto = el("input", { type: "checkbox", checked: prof.lampsAuto ? true : null });
+  const no3d = el("input", { type: "checkbox", checked: prof.no3d ? true : null });
+  const start = el("input", { type: "checkbox", checked: prof.start === "overview" ? true : null });
   const cycle = el("select", {}, [0, 10, 20, 30, 60].map((n) => el("option", { value: String(n), selected: prof.cycle === n ? true : null,
     text: n ? t("every {n} s", { n }) : t("off") })));
   const save = () => {
     const pages = Object.keys(PAGE_TITLE).filter((p) => boxes.find((x) => x[0] === p)[1].checked);
     const p = { pages: pages.length ? pages : ["tasks"], role: role.value, auto: auto.checked, side: side.checked,
-      cycle: parseInt(cycle.value, 10) || 0, wake: wakeBox.checked };
+      cycle: parseInt(cycle.value, 10) || 0, wake: wakeBox.checked,
+      sit: sit.checked, lampsAuto: lampsAuto.checked, no3d: no3d.checked, start: start.checked ? "overview" : "page" };
     try { localStorage.setItem(STORE, JSON.stringify(p)); } catch (e) { /* private mode: for this visit only */ }
     const q = new URLSearchParams(location.search);
-    for (const k of ["pages", "card", "role", "auto", "side", "cycle", "wake"]) q.delete(k);
+    for (const k of ["pages", "card", "role", "auto", "side", "cycle", "wake", "sit", "no3d", "start"]) q.delete(k);
     history.replaceState(null, "", location.pathname + "?" + q.toString() + location.hash);
     setProfile(p);
     closePanel();
@@ -299,6 +330,10 @@ function openPanel() {
     el("label", { class: "disp-set" }, side, el("span", { text: t("There is a side display (main display: warnings only)") })),
     el("label", { class: "disp-set" }, el("span", { text: t("Turn the pages") }), cycle),
     el("label", { class: "disp-set" }, wakeBox, el("span", { text: t("Keep the screen awake") })),
+    el("label", { class: "disp-set" }, sit, el("span", { text: t("Situation pages: the display picks the page by itself") })),
+    el("label", { class: "disp-set" }, lampsAuto, el("span", { text: t("Ship events show the LAMPS page") })),
+    el("label", { class: "disp-set" }, no3d, el("span", { text: t("3D off (slow devices)") })),
+    el("label", { class: "disp-set" }, start, el("span", { text: t("Start with the overview (takes effect with the overview)") })),
     wakeNote ? el("div", { class: "c-amber small", text: wakeNote }) : null,
     el("div", { class: "disp-osbs" }, el("button", { class: "disp-osb", text: t("Save"), onclick: save }),
       el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
