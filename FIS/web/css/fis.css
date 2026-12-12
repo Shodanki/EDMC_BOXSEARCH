@@ -2021,6 +2021,22 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-S .disp-surface { gap: .25em; }
 .disp-S .disp-sf-head, .disp-S .disp-sf-near { font-size: .95em; }
 
+/* MINING (5.4.0): the hold as one bar - limpets | ore | free - the rate, the last rock; no motion */
+.disp-mining { flex: 1; display: flex; flex-direction: column; gap: .8em; }
+.disp-hold-bar { display: flex; height: 1.6em; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-hold-bar i { display: block; height: 100%; }
+.disp-hold-limpets { background: var(--cyan); }
+.disp-hold-ore { background: var(--amber); }
+.disp-hold-free { background: transparent; }
+.disp-hold-key { display: flex; justify-content: space-between; gap: .6em; flex-wrap: wrap; margin-top: .3em; font-family: var(--font-mono); }
+.disp-hold-l { color: var(--cyan); }
+.disp-hold-o { color: var(--amber); }
+.disp-hold-f { color: var(--dim, inherit); }
+.disp-rock { display: flex; flex-direction: column; gap: .2em; border-left: 3px solid var(--line-dim); padding-left: .6em; }
+.disp-rock-name { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-S .disp-mining { gap: .5em; }
+.disp-S .disp-rock-name { font-size: 1.15em; }
+
 /* ENGINEERS (5.4, experimental) */
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
   border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }

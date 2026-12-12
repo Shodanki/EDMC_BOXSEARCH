@@ -71,7 +71,8 @@ export const TEMPLATES = [
 ];
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
-  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE") };
+  debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE"),
+  mining: N_("MINING"), system: N_("SYSTEM") };
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -80,6 +81,7 @@ const CAUSE = { fuel: N_("FUEL"), heat: N_("HEAT"), hull: N_("HULL"), fsd: N_("F
 const ROLE = { main: N_("main display"), side: N_("side display"), fixed: N_("fixed page") };
 const STORE = "fis.display";
 const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
+const CONTENT = { low: N_("low"), medium: N_("medium"), high: N_("high") };
 const MARK = { done: "✓", active: "▸", open: "○", na: "—" };
 const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_("profile mapping"),
   quick: N_("profile quick"), custom: N_("profile custom") };
@@ -315,8 +317,46 @@ function body(id, page) {
   if (id === "lamps") return lampsPage(page);
   if (id === "target") return targetPage(page);
   if (id === "surface") return surfacePage(page);
+  if (id === "mining") return miningPage(page.mining);
+  if (id === "system") return systemPage();
   return el("div");
 }
+
+// MINING (5.4.0): the hold as one bar (limpets | ore | free, as the overlay's HOLD line), the rate, the last rock;
+// a value that is not known shows "—"
+export function holdWidths(m) {
+  const cap = m && m.capacity > 0 ? m.capacity : 0;
+  if (!cap) return null;
+  const w = (v) => Math.max(0, Math.min(100, ((v || 0) / cap) * 100));
+  const l = w(m.limpets), o = Math.min(w(m.ore), 100 - l);
+  return { limpets: l, ore: o, free: Math.max(0, 100 - l - o) };
+}
+
+function miningPage(m) {
+  const dash = "—", n = (v) => (v === null || v === undefined ? dash : fmt(v, 0));
+  if (!m) return el("div", { class: "disp-mining" }, el("div", { class: "disp-empty c-dim", text: dash }),
+    el("div", { class: "c-dim", text: t("hold not read yet") }));
+  const wd = holdWidths(m);
+  const last = m.last;
+  return el("div", { class: "disp-mining" },
+    el("div", { class: "disp-hold" },
+      el("div", { class: "disp-hold-bar" }, wd ? [["limpets", wd.limpets], ["ore", wd.ore], ["free", wd.free]].map(([k, w]) =>
+        el("i", { class: "disp-hold-" + k, style: { width: w.toFixed(1) + "%" } })) : null),
+      el("div", { class: "disp-hold-key" },
+        el("span", { class: "disp-hold-l", text: m.limpets === null || m.limpets === undefined ? dash : t("{n} limpets", { n: n(m.limpets) }) }),
+        el("span", { class: "disp-hold-o", text: m.ore === null || m.ore === undefined ? dash : t("{n} t ore", { n: n(m.ore) }) }),
+        el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) }))),
+    el("div", { class: "disp-kv" }, el("span", { class: "disp-big", text: m.per_hour === null || m.per_hour === undefined ? dash : t("{n} t/h", { n: n(m.per_hour) }) })),
+    el("div", { class: "disp-rock" },
+      el("div", { class: "disp-tgt-k", text: t("Last rock") }),
+      last ? [el("div", { class: "disp-rock-name", text: (last.name || dash) + (last.pct === null || last.pct === undefined ? "" : " " + fmt(last.pct, 1) + " %") }),
+        el("div", { class: "c-dim", text: [last.content ? t(CONTENT[last.content] || last.content) : "",
+          last.best && last.best !== last.name ? t("richest: {m}", { m: last.best }) : ""].filter(Boolean).join(" · ") || dash })]
+        : el("div", { class: "disp-rock-name", text: dash })));
+}
+
+// SYSTEM (5.4.0): a place held for the 3D view
+function systemPage() { return el("div", { class: "disp-empty c-dim", text: "—" }); }
 
 // E1: an open emergency list stands in front of the normal one, which folds
 // (smaller) and stays; danger red, warn amber - the only place a task is red

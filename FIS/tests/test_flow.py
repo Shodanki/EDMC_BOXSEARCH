@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -923,6 +924,45 @@ class TestSituation(unittest.TestCase):
         self.assertIs(flowdisplay.situation({}, [{"id": "mining", "mining": {}}], True, "")["mining"], True)
 
 
+class TestMiningPage(unittest.TestCase):
+    """MFD 5.4: the MINING page (flowdisplay.page_mining) and the pages' list."""
+
+    HOLD = {"limpets": 40, "goods": [{"key": "platinum", "name": "Platinum", "count": 12},
+                                     {"key": "gold", "name": "Gold", "count": 8}],
+            "used": 60, "free": 4, "capacity": 64, "rate_h": 120, "key": "platinum",
+            "rocks": [{"materials": [{"key": "gold", "name": "Gold", "pct": 11.0},
+                                     {"key": "platinum", "name": "Platinum", "pct": 32.5}],
+                       "content": "high", "t": 1.0}]}
+
+    def test_mining_page_fields(self):
+        page = flowdisplay.page_mining(self.HOLD)
+        self.assertEqual((page["id"], page["level"]), ("mining", 0))
+        m = page["mining"]
+        self.assertEqual(sorted(m), ["capacity", "free", "last", "limpets", "ore", "per_hour"])
+        self.assertEqual((m["limpets"], m["ore"], m["free"], m["capacity"], m["per_hour"]), (40, 20, 4, 64, 120))
+        self.assertEqual(m["last"], {"name": "Platinum", "content": "high", "best": "Platinum", "pct": 32.5})
+        flat = flowdisplay.page_mining({"limpets": 1, "goods": 7, "free": 2, "per_hour": 9, "last": None})
+        self.assertEqual((flat["mining"]["ore"], flat["mining"]["per_hour"], flat["mining"]["last"]), (7, 9, None))
+
+    def test_mining_page_without_hold(self):
+        page = flowdisplay.page_mining(None)
+        self.assertEqual((page["id"], page["level"], page["mining"]), ("mining", 0, None))
+        self.assertEqual(flowdisplay.lines(None, dict(page, title={})), [])
+        self.assertTrue(flowdisplay.lines(None, flowdisplay.page_mining(self.HOLD)))
+        self.assertEqual(flowdisplay.page_system("a:1"), {"id": "system", "level": 0, "sig": "a:1"})
+        self.assertEqual(flowdisplay.TITLES["mining"], ("MINING", "MINING"))
+        self.assertEqual(flowdisplay.TITLES["system"], ("SYSTEM", "SYSTEM"))
+
+    def test_display_pages_parity_list(self):
+        from fis.model import plugin
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "displayer.js"), encoding="utf-8") as fh:
+            ring = json.loads(re.search(r"export const DISPLAY_PAGES = (\[[^\]]*\]);", fh.read()).group(1))
+        self.assertEqual(list(plugin().systasks.DISPLAY_PAGES), ring)
+        self.assertEqual(tuple(ring), flowdisplay.PAGES)
+        self.assertEqual(ring[-3:], ["surface", "mining", "system"])
+
+
 class TestDisplayApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -964,7 +1004,8 @@ class TestDisplayApi(unittest.TestCase):
         templates = set(plugin().systasks.MSG.values())
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
         self.assertEqual([p["id"] for p in d["pages"]],
-                         ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface"])
+                         ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
+                          "system"])
         for p in d["pages"]:
             self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
         self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
@@ -987,6 +1028,54 @@ class TestDisplayApi(unittest.TestCase):
         sf = d["pages"][8]
         self.assertEqual((sf["level"], sf["causes"], sf["title"]), (0, [], {"en": "PLANET CLOSE", "de": "PLANET NAH"}))
         self.assertIn("here", sf)
+
+    def _build_with(self, events, calls):
+        """One /api/display answer with the journal `events` and a counting mining.build_live."""
+        from unittest import mock
+        from fis import mining
+
+        def fake(*args, **kw):
+            calls.append(1)
+            return dict(TestMiningPage.HOLD)
+        self.cfg.displays = True
+        try:
+            with mock.patch.object(flowdisplay, "_events", lambda app: events), \
+                    mock.patch.object(mining, "build_live", fake):
+                return flowdisplay.build(self.app, {})
+        finally:
+            self.cfg.displays = False
+
+    def test_build_live_once(self):
+        """The hold _mining reads is the one the page shows: one build_live per answer, none with the gate shut."""
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        calls = []
+        d = self._build_with([{"event": "ProspectedAsteroid", "timestamp": stamp,
+                               "Materials": [{"Name": "Platinum", "Proportion": 30.0}]}], calls)
+        self.assertEqual(len(calls), 1)
+        page = next(p for p in d["pages"] if p["id"] == "mining")
+        self.assertEqual(page["mining"]["limpets"], 40)
+        self.assertIs(d["situation"]["mining"], True)
+        calls.clear()
+        d = self._build_with([], calls)
+        self.assertEqual(calls, [], "gate shut: build_live does not run")
+        page = next(p for p in d["pages"] if p["id"] == "mining")
+        self.assertIsNone(page["mining"])
+        self.assertIs(d["situation"]["mining"], False, "the situation follows the gate, not the page")
+
+    def test_build_live_raises(self):
+        """A failing build_live: the answer stands, the page shows no values."""
+        from unittest import mock
+        from fis import mining
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        self.cfg.displays = True
+        try:
+            with mock.patch.object(flowdisplay, "_events", lambda app: [{"event": "ProspectedAsteroid", "timestamp": stamp}]), \
+                    mock.patch.object(mining, "build_live", side_effect=RuntimeError("boom")):
+                d = flowdisplay.build(self.app, {})
+        finally:
+            self.cfg.displays = False
+        self.assertIsNone(next(p for p in d["pages"] if p["id"] == "mining")["mining"])
+        self.assertIs(d["situation"]["mining"], True)
 
     def test_display_answer_has_situation(self):
         self.cfg.displays = True

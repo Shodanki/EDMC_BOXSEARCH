@@ -499,7 +499,7 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
 | `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`), `ship_locked`, `fsd_target` (`system`, `ts`), `mining`, `lamps_level`, `sys_sig` |
 | `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
@@ -575,6 +575,13 @@ the commander switches to them.
   screen, 3 km on a tablet, 10 km on a large one), heading up. It asks for
   the map again only when `sig` (the place and the database state) changed,
   at most every 2 s.
+- `mining` (MINING): `mining` is `null` unless the mining gate is open (a
+  prospector report in the last minutes, or a hotspot as the target);
+  then `{"limpets", "ore", "free", "capacity", "per_hour", "last"}` (tonnes
+  and counts; `last`: `{"name", "content", "best", "pct"}` of the last
+  prospected rock, or `null`). A value the journal does not give is `null`.
+- `system` (SYSTEM): `sig` only, the system and the database state; the
+  display draws the system from the system record.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

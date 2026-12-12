@@ -37,13 +37,14 @@ def _failed(what: str, exc: BaseException) -> None:
 
 SCHEMA = 1
 PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target",   # T7, E3, E6, E1/E8, 5.4.0
-         "surface")
+         "surface", "mining", "system")
 SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
           "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL"), "lamps": ("LAMPS", "LAMPEN"),
-          "target": ("TARGET", "ZIEL"), "surface": ("PLANET CLOSE", "PLANET NAH")}
+          "target": ("TARGET", "ZIEL"), "surface": ("PLANET CLOSE", "PLANET NAH"),
+          "mining": ("MINING", "MINING"), "system": ("SYSTEM", "SYSTEM")}
 STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
 # 5.4.0 LAMPS: every WARNING and CAUTION lamp of the SHIP annunciator, and of
 # the ADVISORY ones only these, which count in flight (user 11.12.2026; AUTODOCK and
@@ -155,6 +156,45 @@ def _surface(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:
     except Exception as exc:
         _failed("PLANET CLOSE", exc)
         return {"id": "surface", "level": 0, "here": False, "body": None, "heading": None, "near": None}
+
+
+def _ore(goods: Any) -> Optional[int]:
+    """The tonnes of ore: build_live's goods are a list of {"count"}, a plain number passes."""
+    if isinstance(goods, (int, float)) and not isinstance(goods, bool):
+        return int(goods)
+    if isinstance(goods, list):
+        return sum(int(g.get("count") or 0) for g in goods if isinstance(g, dict))
+    return None
+
+
+def _last_rock(hold: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The last prospected rock of the hold: its material (the target's if it is in the rock,
+    else the richest), the content, the richest material, its share."""
+    rock = hold.get("last") or next(iter(hold.get("rocks") or []), None)
+    mats = [m for m in (rock or {}).get("materials") or [] if isinstance(m, dict)]
+    if not mats:
+        return None
+    top = max(mats, key=lambda m: m.get("pct") or 0)
+    mat = next((m for m in mats if hold.get("key") and m.get("key") == hold["key"]), top)
+    return {"name": mat.get("name"), "content": rock.get("content"), "best": top.get("name"), "pct": mat.get("pct")}
+
+
+def page_mining(hold: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """MINING (5.4.0): the hold (limpets, ore, free), the rate per hour and the
+    last rock, from mining.build_live's hold. Without a hold (the mining gate
+    is shut, or the hold could not be read) `mining` is None. Level 0 always."""
+    if not isinstance(hold, dict):
+        return {"id": "mining", "level": 0, "mining": None}
+    per_hour = hold["per_hour"] if "per_hour" in hold else hold.get("rate_h")
+    return {"id": "mining", "level": 0,
+            "mining": {"limpets": hold.get("limpets"), "ore": _ore(hold.get("goods")), "free": hold.get("free"),
+                       "capacity": hold.get("capacity"), "per_hour": per_hour, "last": _last_rock(hold)}}
+
+
+def page_system(sig: str) -> Dict[str, Any]:
+    """SYSTEM (5.4.0): the 3D view of the system - the browser draws it from
+    the system record; `sig` says when that changed. Level 0 always."""
+    return {"id": "system", "level": 0, "sig": sig}
 
 
 def fuel_state(jumps_left: Any) -> Optional[str]:
@@ -348,7 +388,9 @@ def _mining(app: Any, live: Dict[str, Any], evs: list, survey: Any) -> Optional[
         hold = mining.build_live(app.archive, live, app.cfg.journal_dir, db=app.db)
     except Exception:
         hold = None
-    return flowfacts.mining(prospect, hold, bool((survey or {}).get("carrier")))
+    out = flowfacts.mining(prospect, hold, bool((survey or {}).get("carrier")))
+    out["hold"] = hold            # the one hold of this answer: build() shows it on the MINING page
+    return out
 
 
 def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
@@ -413,6 +455,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     except Exception:
         ship = {}
     facts = gather(app, settings, ship)
+    sys_sig = "%s:%s" % (app.current_id64(), app.db.mtime())
     res = st.build(facts, now)
     out["system"] = res.get("system")
     out["tasks"] = res
@@ -422,13 +465,13 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
                     {"id": "flightplan", "level": 0, "plan": res.get("plan")}, deb,
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []},
                     page_lamps(_ship_lamps(app, live, ship, now)), _target(app, live, jp["jump"]),
-                    _surface(app, live)]
+                    _surface(app, live), page_mining((facts.get("mining") or {}).get("hold")),
+                    page_system(sys_sig)]
     _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
         p["lines"] = lines(st, p)
-    out["situation"] = situation(live, out["pages"], bool(facts.get("mining")),
-                                 "%s:%s" % (app.current_id64(), app.db.mtime()))
+    out["situation"] = situation(live, out["pages"], bool(facts.get("mining")), sys_sig)
     top = max(out["pages"], key=lambda p: p["level"])
     out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
     return out
@@ -538,9 +581,27 @@ def _lines_surface(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [_ln(state, text) for state, text in displaysurface.lines(page)]
 
 
+def _num(v: Any) -> str:
+    return "–" if v is None else str(v)
+
+
+def _lines_mining(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    m = page.get("mining")
+    if not m:
+        return []
+    out = [_ln("active", "Hold: %s limpets · %s t ore · %s t free" % (_num(m.get("limpets")), _num(m.get("ore")),
+                                                                      _num(m.get("free")))),
+           _ln("open", "Rate: %s t/h" % _num(m.get("per_hour")))]
+    last = m.get("last")
+    if last:
+        name, pct, content = (_num(last.get(k)) for k in ("name", "pct", "content"))
+        out.append(_ln("open", "Last rock: %s %s %% · %s" % (name, pct, content)))
+    return out
+
+
 _LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
           "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps, "target": _lines_target,
-          "surface": _lines_surface}
+          "surface": _lines_surface, "mining": _lines_mining}
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],
