@@ -14,7 +14,9 @@ plugin): made-up names, a temp database, no user file."""
 import calendar
 import json
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import time
 import unittest
@@ -645,6 +647,92 @@ class TestRefuelRoute(unittest.TestCase):
         self.assertIn("without a fuel scoop", part)
         self.assertIn("Spansh", part)
         self.assertIn("ONE-WAY", part)
+
+
+# final review M12: the QRH answers through ship.js's qrhAnswer, in Node, EN and DE
+QRH_RUN = r"""
+import fs from "node:fs";
+const [i18nPath, shipPath, texts] = JSON.parse(process.argv[1]);
+const i18n = fs.readFileSync(i18nPath, "utf8").replace(/^export /gm, "");
+const ship = fs.readFileSync(shipPath, "utf8");
+const a = ship.indexOf("const QRH_PAT = [");
+const f = ship.indexOf("function qrhAnswer(");
+const b = ship.indexOf(String.fromCharCode(10) + "}" + String.fromCharCode(10), f);
+const qrh = ship.slice(a, b + 3).replace(/^const QRH_MARK.*$/m, "");
+const src = i18n + String.fromCharCode(10) + qrh + String.fromCharCode(10)
+  + "export function __lang(l) { current = l; }" + String.fromCharCode(10)
+  + "export function __matched(s) { return s.split(' · ').every((p) => QRH_PAT.some(([re]) => re.test(p))"
+  + " || QRH_FIXED.includes(p)); }" + String.fromCharCode(10) + "export { qrhAnswer };";
+const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const out = { matched: texts.map((x) => m.__matched(x)) };
+for (const l of ["en", "de"]) { m.__lang(l); out[l] = texts.map((x) => m.qrhAnswer(x)); }
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class TestQrhAnswersInBrowser(unittest.TestCase):
+    """Final review M12: the emergency answers of a ship without a fuel scoop -
+    a Spansh station, "Refuel first", ONE-WAY with the best alternative and
+    the no-fit forms - are worded by ship.js (qrhAnswer / QRH_PAT) in
+    English and German; none falls through untranslated."""
+
+    @classmethod
+    def setUpClass(cls):
+        cfg = Config()
+        cfg.plugin_dir = fx.PLUGIN_DIR
+        cfg.use_plugin_path()
+
+    def setUp(self):
+        p = mock.patch.object(fuelsafety, "_now", lambda: float(NOW))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _texts(self):
+        rock = {"name": "Fixture Rock", "system": "Fixture A", "dist": 31.0, "pad": "L", "kind": "station",
+                "source": "journal", "age_s": 3 * 86400}
+        port = dict(rock, name="Spansh Port", system="Fixture G", dist=30.41, source="Spansh", age_s=10800)
+        texts = [TestQrhNoScoop._answer(None, {"pad": "L", "near": [port], "online_checked": NOW - 10800.0})["text"],
+                 TestQrhNoScoop._answer(None, {"pad": "L", "near": [rock], "online_checked": None})["text"],
+                 TestQrhNoScoop._answer(None, {"pad": "M", "near": [], "online_checked": None})["text"],
+                 TestQrhNoScoop._answer(None, {"pad": "L", "near": [], "online_checked": NOW - 7300.0})["text"]]
+        base = {"jumps": 6, "ok": False, "arrive_t": None, "jumps_left_end": None, "critical": {"n": 3, "idx": 3},
+                "stops": [], "back": None, "one_way": False, "alt": None, "rats": False}
+        for route in (dict(base, ok=True, critical=None, arrive_t=52.4, jumps_left_end=3),
+                      dict(base, stops=[{"n": 1, "idx": 1, "point": port, "detour_ly": 18.0}]),
+                      dict(base, back=rock), dict(base, one_way=True, alt=port),
+                      dict(base, one_way=True, rats=True)):
+            _f, by = TestRefuelRoute._route_answer(None, route)
+            texts.append(by["fuel.6n"]["answer"]["text"])
+        return texts
+
+    def test_qrh_answers_en_de(self):
+        texts = self._texts()
+        self.assertEqual(texts[0], "Spansh Port in Fixture G 30 ly (L pad, Spansh 3 h ago)")
+        self.assertIn("Refuel first: Fixture Rock, Fixture A, 31 ly back", texts)
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        arg = json.dumps([os.path.join(web, "i18n.js"), os.path.join(web, "views", "ship.js"), texts])
+        r = subprocess.run(["node", "--input-type=module", "-e", QRH_RUN, arg], capture_output=True, text=True,
+                           encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got["matched"], [True] * len(texts), texts)     # every part has its pattern
+        self.assertEqual(got["en"], texts)                                # English: the server's words
+        de = dict(zip(texts, got["de"]))
+        self.assertEqual(de[texts[0]], "Spansh Port in Fixture G 30 ly (L-Pad, Spansh vor 3 h)")
+        self.assertEqual(de[texts[2]], "keine Station und kein Träger mit M-Pad in Reichweite bekannt")
+        self.assertEqual(de[texts[3]], "keine passende Station in der Online-Antwort (Spansh, vor 2 h)")
+        self.assertEqual(de["Refuel first: Fixture Rock, Fixture A, 31 ly back"],
+                         "Erst tanken: Fixture Rock, Fixture A, 31 ly zurück")
+        one_way = next(x for x in texts if x.startswith("ONE-WAY") and "Best alternative" in x)
+        self.assertEqual(de[one_way], "EINBAHNSTRASSE: Treibstoff endet bei Sprung 3 · Beste Alternative: "
+                                      "Spansh Port, Fixture G, 30 ly · Spansh vor 3 h")
+        rats = next(x for x in texts if x.startswith("ONE-WAY") and "Fuel Rats" in x)
+        self.assertEqual(de[rats], "EINBAHNSTRASSE: Treibstoff endet bei Sprung 3 · "
+                                   "Kein Tankstopp bekannt – die Fuel Rats helfen kostenlos")
+        for en, ger in de.items():
+            for part_en, part_de in zip(en.split(" · "), ger.split(" · ")):
+                self.assertNotEqual(part_en, part_de, "untranslated: %r" % part_en)
 
 
 if __name__ == "__main__":
