@@ -12,7 +12,7 @@
 // from the balance over time and says so.
 
 import { getJSON, postJSON, postJob } from "../api.js";
-import { copyText, el, fmt, frame, meter, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, copyText, el, fmt, frame, journalsWait, meter, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { planView } from "./jumpplan.js";
 import { equipmentView } from "./equipment.js";
@@ -286,6 +286,11 @@ function fetchVisit(cs) {
 }
 
 function takeVisit(v) {
+  if (archivePending(v)) {           // F2: never "no longer known" while the journals are still read
+    visit = null; visitMsg = "";
+    archiveRetry("carrier", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   if (v === null || (v && v._status === 400)) {     // 404 / 400: no longer known (or now your own) - back to the list
     knownMsg = t("This carrier is no longer known - back to KNOWN CARRIERS.");
     closeVisit(false);
@@ -407,6 +412,11 @@ function visitTrade(v) {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  if (archivePending(data) || archivePending(known)) {     // F2: the journals are still read
+    root.append(journalsWait(t("CARRIER")));
+    archiveRetry("carrier", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   if (data && data.visiting) root.append(visiting());
   const tb = (k, label) => el("button", { class: tab === k ? "on" : "", "aria-pressed": tab === k ? "true" : "false", text: label,
     onclick: () => { tab = k; store("fis.carrier.tab", k); render(); } });

@@ -8,7 +8,7 @@
 // since the last login) and what lies in the ship locker on foot.
 
 import { getJSON } from "../api.js";
-import { el, fmt, frame } from "../ui.js";
+import { archivePending, archiveRetry, el, fmt, frame, journalsWait } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { toolLinks } from "../toollinks.js";
 
@@ -49,6 +49,11 @@ function table(rows, since) {
 function draw() {
   if (!box) return;
   if (!data) { box.replaceChildren(frame(t("MATERIALS"), "", el("div", { class: "c-dim", text: t("loading …") }))); return; }
+  if (archivePending(data)) {        // F2: the journals are still read
+    box.replaceChildren(journalsWait(t("MATERIALS")));
+    archiveRetry("inventory", () => { if (box && box.isConnected) inventoryView(); });
+    return;
+  }
   const S = data.ship || { rows: [] };
   const sortSel = el("select", { class: "lay-pick inv-sort", onchange: (e) => { sort = e.target.value; store("fis.mats.sort", sort); draw(); } },
     ...SORTS.map(([k, l]) => el("option", { value: k, selected: k === sort ? true : null, text: t(l) })));

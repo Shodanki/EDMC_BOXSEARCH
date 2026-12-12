@@ -2892,5 +2892,7 @@ const DE = /*DE*/{
   "{ore} t ore": "{ore} t Erz",
   "{free} t free": "{free} t frei",
   "Rate: {rate} t/h": "Rate: {rate} t/h",
-  "Last rock: {name} {pct} %": "Letzter Asteroid: {name} {pct} %"
+  "Last rock: {name} {pct} %": "Letzter Asteroid: {name} {pct} %",
+  "Reading your journals …": "Deine Journale werden gelesen …",
+  "This page fills in by itself once they are read.": "Diese Seite füllt sich von selbst, sobald sie gelesen sind."
 }/*END*/;

@@ -8,7 +8,7 @@
 // and for the commander, from the journal alone (fis/ledger.py).
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, journalsWait, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { pnlPane } from "../dailypnl.js";
@@ -74,6 +74,10 @@ function tabs() {
 function rerender() { store("fis.ledger.gran", bookState.gran); render(); }
 
 function bookPane() {
+  if (archivePending(book)) {        // F2: the journals are still read
+    archiveRetry("ledger", () => { if (root && root.isConnected) update(null, "data"); });
+    return journalsWait(t("GAIN / LOSS"));
+  }
   if (sub === "dailypnl") return pnl || frame(t("DAILY P&L"), "", el("div", { class: "empty" }, t("Nothing booked in this period.")));
   if (!book) return frame(t("GAIN / LOSS"), "", el("div", { class: "empty" }, t("Nothing booked in this period.")));
   if (sub === "statement") return statementPane(book, bookState, rerender);
@@ -92,6 +96,11 @@ function cr(v, sign) {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.append(journalsWait(t("GAIN / LOSS")));
+    archiveRetry("ledger", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   const sel = el("select", { class: "lay-pick", onchange: (e) => {
     days = Number(e.target.value); localStorage.setItem("fis.ledger.days", String(days)); update(null, "data");
   } }, ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));

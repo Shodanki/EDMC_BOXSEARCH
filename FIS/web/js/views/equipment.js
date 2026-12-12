@@ -10,7 +10,7 @@
 // first; EDSY and Coriolis open with the ship's fitting (links, on a click).
 
 import { getJSON } from "../api.js";
-import { el, fmt, frame } from "../ui.js";
+import { archivePending, archiveRetry, el, fmt, frame, journalsWait } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 
 const GROUPS = [["", N_("all")], ["core", N_("core")], ["optional", N_("optional")], ["hardpoint", N_("hardpoints")],
@@ -72,6 +72,11 @@ function day(ts) { return ts ? String(ts).slice(0, 10) : "?"; }
 function draw() {
   if (!box) return;
   if (!data) { box.replaceChildren(frame(t("EQUIPMENT"), "", el("div", { class: "c-dim", text: t("loading …") }))); return; }
+  if (archivePending(data)) {        // F2: the journals are still read
+    box.replaceChildren(journalsWait(t("EQUIPMENT")));
+    archiveRetry("equipment", () => { if (box && box.isConnected) equipmentView(); });
+    return;
+  }
   if (data.empty) {
     box.replaceChildren(frame(t("EQUIPMENT"), "", el("div", { class: "empty" }, t("NO STORAGE LIST YET"), el("br"),
       el("span", { class: "c-dim", text: t("Open Outfitting > Storage once at any station or on your carrier - the game then writes the list of every stored module.") }))));

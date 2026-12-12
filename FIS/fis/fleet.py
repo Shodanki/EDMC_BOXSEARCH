@@ -32,7 +32,7 @@ import os
 import re
 import threading
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from .live import parse_ts, star_pos
 
@@ -918,6 +918,40 @@ class Archive:
         self._edd_loaded = 0.0
         self._edd_busy = False
         self.edd_state: Dict[str, Any] = {"state": "off"}
+        # F2 (5.4): set once, when the journals were read in full and the
+        # EDDiscovery archive is settled (read, failed or off); until then the
+        # pages built from the archive alone answer "pending" (fis/server.py).
+        # on_loaded() runs once, in the thread that completes it.
+        self.loaded = threading.Event()
+        self.on_loaded: Optional[Callable[[], None]] = None
+        self._refreshed = False
+
+    # ------------------------------------------------------- F2: loaded
+    def ready(self) -> bool:
+        """F2: True once ``loaded`` is set. While a scan runs it does not
+        wait. When none has begun - no server warm-up: tests, a single
+        request - the journals are read here and now, as every request did
+        before F2."""
+        if not self.loaded.is_set() and not self._refresh_lock.locked():
+            if self._refreshed:
+                self._settle()
+            else:
+                self.refresh(force=True)
+        return self.loaded.is_set()
+
+    def _settle(self) -> None:
+        """F2: set ``loaded`` (and call on_loaded once) when the journals were
+        read and the EDDiscovery archive is done, failed or off."""
+        if self.loaded.is_set() or not self._refreshed:
+            return
+        if (self.edd_state or {}).get("state") not in ("off", "ready", "error"):
+            return
+        with self._lock:
+            if self.loaded.is_set():
+                return
+            self.loaded.set()
+        if self.on_loaded is not None:
+            self.on_loaded()
 
     # ------------------------------------------------------- EDD archive
     def use_edd(self, path: Optional[str]) -> None:
@@ -932,6 +966,7 @@ class Archive:
             self.rev += 1
         self._scanned = 0.0
         self._kick_edd()
+        self._settle()                         # F2: switched off - nothing more to wait for
 
     def edd_source(self) -> Optional[str]:
         """The EDDiscovery archive read from now on, None while it is off."""
@@ -981,6 +1016,7 @@ class Archive:
                 self._edd_raw = got["events"]
                 self._merge_edd()
                 self.rev += 1
+        self._settle()                         # F2: the archive is read (or failed)
 
     def _merge_edd(self) -> None:
         """Under the lock: what the archive adds to the journals on disk."""
@@ -1026,7 +1062,9 @@ class Archive:
                     self._merge_edd()          # the journals on disk changed: what the archive adds, again
                 if changed:
                     self.rev += 1
+            self._refreshed = True             # F2: every journal read once
         self._kick_edd()
+        self._settle()
 
     TAIL_CHECK = 64          # bytes before the read end that must still match
 

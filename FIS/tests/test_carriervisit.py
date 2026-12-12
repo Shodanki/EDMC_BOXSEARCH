@@ -355,6 +355,10 @@ Object.assign(globalThis, {
   frame: (title, tag, body) => el("div", { class: "frame" }, el("h2", { text: title }), tag ? el("span", { text: tag }) : null, [body].flat()),
   meter: () => el("i"), withPopout: (f) => f, copyText: () => {}, planView: () => el("div"), equipmentView: () => el("div"),
   postJSON: async () => ({}), postJob: async () => ({}),
+  // F2 (5.4): the ui.js helpers for a page that waits for the journals
+  archivePending: (d) => !!(d && d.pending === true && d.reason === "archive"),
+  archiveRetry: (key) => { globalThis.__retries = (globalThis.__retries || []).concat([key]); },
+  journalsWait: (title) => el("div", { class: "frame wait" }, el("h2", { text: title })),
   getJSON: async (p) => { const r = globalThis.__api(p); if (r instanceof Error) throw r; return r; },
   localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } },
 });
@@ -380,6 +384,10 @@ out.f400 = h.st();
 h = await fresh("visit", "K4T-9PB");
 h.takeVisit({ _err: "HTTP 500", _status: 500 });
 out.f500 = h.st();
+// F2 (5.4): pending while the journals are read - the page stays, no "no longer known"
+h = await fresh("visit", "K4T-9PB");
+h.takeVisit({ pending: true, reason: "archive" });
+out.pending = Object.assign(h.st(), { retries: globalThis.__retries || [] });
 
 // focus, link text, source text, profit note
 h = await fresh("known");
@@ -425,6 +433,12 @@ class TestVisitJs(unittest.TestCase):
     def test_stored_callsign_checked_at_load(self):
         self.assertEqual((self.out["bad"]["visitCs"], self.out["bad"]["tab"]), ("", "known"))
         self.assertEqual((self.out["good"]["visitCs"], self.out["good"]["tab"]), ("K4T-9PB", "visit"))
+
+    def test_pending_keeps_the_page(self):
+        """F2 (5.4): a pending answer is no "unknown carrier" - the visit stays open and is asked again."""
+        p = self.out["pending"]
+        self.assertEqual((p["visitCs"], p["tab"], p["knownMsg"]), ("K4T-9PB", "visit", ""))
+        self.assertEqual(p["retries"], ["carrier"])
 
     def test_bad_request_falls_back_like_not_found(self):
         self.assertEqual(self.out["f400"]["visitCs"], "")

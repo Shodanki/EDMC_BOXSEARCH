@@ -470,7 +470,13 @@ subscribe({
       }
     });
   },
-  scan() {
+  scan(data) {
+    // F2 (5.4): the journals are read - the pages that waited for them load again
+    if (data && data.source === "archive") {
+      for (const v of ["statistics", "ledger", "carrier", "trade", "cg", "engineers", "mining", "ship"]) {
+        if (mounted.has(v) && (v !== "ship" || store.view === "ship")) VIEWS[v].update(ctx, "data");
+      }
+    }
     later("scan", 1200, () => { refresh("system"); refresh("planet"); });
     later("notes", 3000, loadNotes);          // H1: the plugin's note comes with its database
     if (mounted.has("display")) later("display", 1500, () => display.update(ctx, "data"));

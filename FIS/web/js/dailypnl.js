@@ -8,7 +8,7 @@
 // /api/dailypnl). Cash view: goods bought are expenses here.
 
 import { getJSON } from "./api.js";
-import { el, frame, fmt } from "./ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, journalsWait } from "./ui.js";
 import { t, N_, locale } from "./i18n.js";
 import { SEG } from "./ledgerbook.js";
 
@@ -279,6 +279,10 @@ export async function pnlPane(state, rerender) {
   if (!data) {
     return el("div", { class: "st-pane scroll" }, frame(title, "", [nav(state, { first_day: lastFirst || "0000" }, rerender),
       el("div", { class: "empty c-red", text: t("Could not load the DAILY P&L.") })], { cls: "pnl", appear: false }));
+  }
+  if (archivePending(data)) {       // F2: the journals are still read - rerender() asks again
+    archiveRetry("dailypnl", rerender);
+    return journalsWait(title);
   }
   lastFirst = data.first_day;
   if (!data.first_day) return frame(title, "", [nav(state, data, rerender), el("div", { class: "empty", text: t("No bookings in the journal yet.") })], { appear: false });

@@ -10,7 +10,7 @@
 // to the game: every jump is entered in the carrier's galaxy map by you.
 
 import { getJSON, jobStatus } from "../api.js";
-import { copyText, el, fmt, frame } from "../ui.js";
+import { archivePending, archiveRetry, copyText, el, fmt, frame, journalsWait } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { dur, hm, timingNote } from "./carrier.js";
 
@@ -81,6 +81,11 @@ export function planView() {
 
 function draw() {
   if (!box) return;
+  if (archivePending(data)) {        // F2: the journals are still read
+    box.replaceChildren(journalsWait(t("JUMP PLAN")));
+    archiveRetry("jumpplan", async () => { if (box && box.isConnected && await load()) draw(); });
+    return;
+  }
   const has = data && data.plan && data.plan.hops && data.plan.hops.length;
   box.replaceChildren(head(), ...(has ? [summary(), fullFrame(), table()].filter(Boolean) : []), spansh());
 }

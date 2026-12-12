@@ -9,7 +9,7 @@
 // period (the Statistics event from back then against the latest one).
 
 import { getJSON, postJSON } from "../api.js";
-import { el, frame, fmt, hbar, meter, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { colonyFrame, forget as forgetColony } from "./colony.js";
@@ -149,6 +149,11 @@ function value(v, kind) {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.append(journalsWait(t("STATISTICS")));
+    archiveRetry("statistics", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   if (!data || data.empty) {
     const none = frame(t("STATISTICS"), "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
       el("span", { class: "c-dim", text: t("The game writes them at every login.") })));
@@ -767,7 +772,11 @@ let tripFrom = null, tripTo = null, tripData = null, tripBusy = false;
 let tripSpans = null;
 async function loadSpans() {
   tripSpans = [];
-  try { tripSpans = (await getJSON("/api/trip/spans")).spans || []; } catch (e) { tripSpans = []; }
+  try {
+    const r = await getJSON("/api/trip/spans");
+    tripSpans = (r && r.spans) || [];
+    if (archivePending(r)) archiveRetry("trip-spans", () => { tripSpans = null; if (root && root.isConnected && sub === "trip") render(); });
+  } catch (e) { tripSpans = []; }
   if (root && root.isConnected && sub === "trip") render();
 }
 function spanRow() {
@@ -819,6 +828,10 @@ function tripReport() {
     el("span", { class: "c-dim", text: t("to") }), inp(tripTo, v => { tripTo = v; }),
     el("button", { class: "linkish", text: "⎙ " + t("print"), onclick: () => window.print() }));
   const D = tripData;
+  if (archivePending(D)) {          // F2: asked again once the journals are read
+    archiveRetry("trip", () => { if (archivePending(tripData)) tripData = null; if (root && root.isConnected && sub === "trip") render(); });
+    return frame(t("TRIP REPORT"), "", [head, journalsWait("")], { cls: "st-card trip-report", appear: false });
+  }
   if (!D) return frame(t("TRIP REPORT"), "", [head, el("div", { class: "c-dim", text: t("counting ...") })], { cls: "st-card trip-report", appear: false });
   if (D.error) return frame(t("TRIP REPORT"), "", [head, el("div", { class: "c-amber", text: t("Pick a span of up to ten years, the end after the start.") })], { cls: "st-card trip-report", appear: false });
   const W = D.way, F = D.finds, M = D.money;

@@ -9,7 +9,7 @@
 // mining ships. Right: ring hotspots nearby, goods and income, all sessions.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, withPopout, C } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, journalsWait, withPopout, C } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 
@@ -65,6 +65,11 @@ function render() {
   if (!root) return;
   root.replaceChildren();
   if (!data) { root.append(frame(t("MINING"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.append(journalsWait(t("MINING")));
+    archiveRetry("mining", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   const tb = (k, label) => el("button", { class: tab === k ? "on" : "", "aria-pressed": tab === k ? "true" : "false", text: label,
     onclick: () => { tab = k; try { localStorage.setItem("fis.mine.tab", k); } catch (e) { /* private window */ } render(); } });
   root.append(el("div", { class: "kc-tabs" }, tb("live", t("LIVE")), tb("history", t("HISTORY")), tb("places", t("PLACES"))));

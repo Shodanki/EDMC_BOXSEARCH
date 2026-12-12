@@ -10,7 +10,7 @@
 // docked at has no position and is not routed. Nothing is sent anywhere.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, chip, copyText, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, chip, copyText, journalsWait, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 
 let root = null, data = null, busy = false;
@@ -96,6 +96,11 @@ function howFrame() {
 
 function render() {
   if (!root) return;
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.replaceChildren(journalsWait(t("ENGINEERS")));
+    archiveRetry("engineers", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll" },
     withPopout(shipFrame(), "engineers"), tripFrame(), engineersFrame(), howFrame())));
 }

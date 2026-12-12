@@ -38,6 +38,14 @@ from .live import Hub, LiveTracker
 _RE_SYS = re.compile(r"^/api/system/(\d+)$")
 _RE_BODY = re.compile(r"^/api/body/(\d+)/(\d+)$")
 
+# F2 (5.4): the endpoints whose whole answer is journal archive data. Until
+# Archive.loaded they answer ARCHIVE_PENDING and build (and cache) nothing.
+ARCHIVE_PENDING = {"pending": True, "reason": "archive"}
+_ARCHIVE_ROUTES = frozenset({
+    "/api/statistics", "/api/ledger", "/api/ledger/statement", "/api/dailypnl", "/api/trip", "/api/trip/spans",
+    "/api/carrier", "/api/carriers/known", "/api/carriers/visit", "/api/jumpplan",
+    "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers"})
+
 
 def _pos_choice(qs: Dict[str, Any]) -> Optional[str]:
     """Z3a: the browser's "Positions: scan time | now" (?pos=scan|now), else None."""
@@ -73,6 +81,7 @@ class App:
         self._stop = threading.Event()
         from .fleet import Archive
         self.archive = Archive(cfg.journal_dir)
+        self.archive.on_loaded = self._archive_loaded        # F2: before use_edd, which may settle it
         self.archive.use_edd(cfg.edd_user_db())     # 5.0: EDDiscovery's archive, when on
         from .favourites import FavouriteStore
         # personal (K2): next to fis.ini, never in the repository
@@ -113,6 +122,20 @@ class App:
         from .calib import Calibrator
         self.calib = Calibrator(cfg.journal_dir, model.plugin().sysroute, self._leg_ls,
                                 marks=self._learn_marks)
+
+    def _archive_loaded(self) -> None:
+        """F2 (5.4): the archive is complete - the pages that answered
+        "pending" load again (pattern: the Kepler check's publish)."""
+        self.hub.publish("scan", {"source": "archive", "ts": time.time()})
+
+    def archive_pending(self) -> Optional[Dict[str, Any]]:
+        """F2 (5.4): ``{"pending": True, "reason": "archive"}`` while the
+        journals are still read or the EDDiscovery archive is still loading,
+        else None. A stand-in archive without ``ready`` counts as loaded."""
+        ready = getattr(self.archive, "ready", None)
+        if ready is None or ready():
+            return None
+        return dict(ARCHIVE_PENDING)
 
     def _learn_marks(self) -> Dict[str, Any]:
         """The model resets (plugin learnreset), empty with an older plugin."""
@@ -1742,6 +1765,10 @@ class Handler(BaseHTTPRequestHandler):
         """One GET of the JSON API: a fixed path from _GET_ROUTES, a system or a body."""
         route = _GET_ROUTES.get(path)
         if route is not None:
+            if path in _ARCHIVE_ROUTES:
+                pending = self.app.archive_pending()      # F2: never an answer from the half-read archive
+                if pending is not None:
+                    return self._json(pending)
             return route(self, qs)
         app = self.app
         m = app.model
