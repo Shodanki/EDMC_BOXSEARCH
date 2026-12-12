@@ -888,6 +888,37 @@ class TestTemplates(unittest.TestCase):
         self.assertEqual(missing, [])
 
 
+class TestSituation(unittest.TestCase):
+    """MFD 5.4: flowdisplay.situation() - the facts for the browser's situation layer."""
+
+    def test_situation_surface_and_focus(self):
+        sit = flowdisplay.situation({"status": {"gui_focus": 10}}, [{"id": "surface", "here": True}], False, "s")
+        self.assertIs(sit["surface"], True)
+        self.assertEqual(sit["gui_focus"], 10)
+        self.assertEqual(sit["sys_sig"], "s")
+
+    def test_situation_destination_key(self):
+        dest = {"system": 1, "body": 5, "name": "Ring A", "name_key": "$x;"}
+        sit = flowdisplay.situation({"status": {"destination": dest}}, [], False, "")
+        self.assertEqual(sit["destination"], {"name": "Ring A", "key": "1:5:$x;"})
+        self.assertIsNone(flowdisplay.situation({"status": {}}, [], False, "")["destination"])
+
+    def test_situation_lamps_level(self):
+        lamps = {"id": "lamps", "lamps": [{"level": 2, "on": True}, {"level": 3, "on": False}]}
+        self.assertEqual(flowdisplay.situation({}, [lamps], False, "")["lamps_level"], 2)
+        self.assertEqual(flowdisplay.situation({}, [], False, "")["lamps_level"], 0)
+
+    def test_situation_lock_and_fsd_target(self):
+        live = {"ship_target": {"pilot": "Bob", "ship_key": "viper"},
+                "target": {"name": "Col 1", "ts": 12.5}}
+        sit = flowdisplay.situation(live, [], True, "")
+        self.assertEqual(sit["ship_locked"], "Bob|viper")
+        self.assertEqual(sit["fsd_target"], {"system": "Col 1", "ts": 12.5})
+        self.assertIs(sit["mining"], True)
+        empty = flowdisplay.situation({}, [], False, "")
+        self.assertEqual((empty["ship_locked"], empty["fsd_target"]), (None, None))
+
+
 class TestDisplayApi(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -953,18 +984,29 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual((sf["level"], sf["causes"], sf["title"]), (0, [], {"en": "PLANET CLOSE", "de": "PLANET NAH"}))
         self.assertIn("here", sf)
 
-    def test_schema_v1(self):
-        """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
-        self.cfg.displays = False
-        off = self.get("/api/display")
-        self.assertEqual(sorted(off), ["available", "enabled", "generated", "settings", "v"], "off: no data")
+    def test_display_answer_has_situation(self):
         self.cfg.displays = True
         try:
             d = self.get("/api/display")
         finally:
             self.cfg.displays = False
-        self.assertEqual(sorted(d), ["available", "enabled", "generated", "pages", "recommended", "settings",
-                                     "system", "tasks", "v"])
+        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "ship_locked", "surface", "sys_sig"]
+        self.assertEqual(sorted(d["situation"]), keys)
+        self.assertIs(d["auto_external"], False)
+
+    def test_schema_v1(self):
+        """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
+        self.cfg.displays = False
+        off = self.get("/api/display")
+        self.assertEqual(sorted(off), ["auto_external", "available", "enabled", "generated", "settings", "v"],
+                         "off: no data")
+        self.cfg.displays = True
+        try:
+            d = self.get("/api/display")
+        finally:
+            self.cfg.displays = False
+        self.assertEqual(sorted(d), ["auto_external", "available", "enabled", "generated", "pages",
+                                     "recommended", "settings", "situation", "system", "tasks", "v"])
         self.assertEqual(d["v"], 1)
         ids = [p["id"] for p in d["pages"]]
         self.assertEqual(ids, list(flowdisplay.PAGES))

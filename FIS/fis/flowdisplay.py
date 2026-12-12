@@ -374,12 +374,37 @@ def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None
     return {"id": "debrief", "level": 0, "debrief": app.cached("debrief", sig, make)}
 
 
+def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str) -> Dict[str, Any]:
+    """MFD 5.4: the facts the browser's situation layer picks a page by."""
+    status = live.get("status") or {}
+    page = {p.get("id"): p for p in pages}
+    dest = status.get("destination") or None
+    if dest and (dest.get("name") or dest.get("name_key")):
+        dest = {"name": str(dest.get("name") or ""),
+                "key": "%s:%s:%s" % (dest.get("system"), dest.get("body"), dest.get("name_key") or dest.get("name"))}
+    else:
+        dest = None
+    lock = live.get("ship_target") or None
+    tgt = live.get("target") or None
+    fsd = None
+    if tgt and tgt.get("name"):
+        ts = tgt.get("ts")
+        fsd = {"system": str(tgt["name"]), "ts": float(ts) if isinstance(ts, (int, float)) else 0.0}
+    levels = [int(x.get("level") or 0) for x in (page.get("lamps") or {}).get("lamps") or [] if x.get("on")]
+    return {"surface": bool((page.get("surface") or {}).get("here")), "gui_focus": status.get("gui_focus"),
+            "destination": dest,
+            "ship_locked": "%s|%s" % (lock.get("pilot") or lock.get("pilot_key") or "", lock.get("ship_key") or
+                                      lock.get("ship") or "") if lock else None,
+            "fsd_target": fsd, "mining": bool(mining), "lamps_level": max(levels or [0]), "sys_sig": sys_sig}
+
+
 def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
     """The /api/display answer."""
     now = time.time() if now is None else now
     st = app.model.plugin().systasks
     out: Dict[str, Any] = {"v": SCHEMA, "generated": now, "available": st is not None,
-                           "enabled": bool(app.cfg.displays), "settings": settings}
+                           "enabled": bool(app.cfg.displays), "settings": settings,
+                           "auto_external": bool(getattr(app.cfg, "display_auto_external", False))}
     if st is None or not out["enabled"]:
         return out
     live = app.live_state()
@@ -402,6 +427,8 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
         p["lines"] = lines(st, p)
+    out["situation"] = situation(live, out["pages"], any(p["id"] == "mining" for p in out["pages"]),
+                                 "%s:%s" % (app.current_id64(), app.db.mtime()))
     top = max(out["pages"], key=lambda p: p["level"])
     out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
     return out

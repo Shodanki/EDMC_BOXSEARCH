@@ -501,6 +501,8 @@ Switched on, besides those:
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
 | `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
+| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`), `ship_locked`, `fsd_target` (`system`, `ts`), `mining`, `lamps_level`, `sys_sig` |
+| `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
 `causes` (`[{"key", "level"}]` - what raises it; one key per cause wherever
