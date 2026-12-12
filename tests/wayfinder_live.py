@@ -187,8 +187,9 @@ def wiring():
     check(w.count("threading.Thread(") == 2 and w.count("uithread._ui(") == 2,
           "EDD is read in worker threads, Tk only through uithread._ui")
     fg = open(os.path.join(HERE, "fuelguard.py"), encoding="utf-8").read()
-    check("if wayfinderlive.WAY.active:" in fg and "reach = min(reach, wayfinder.PANEL_LY)" in fg,
-          "SG2 fuel stop: panel range in the region")
+    check("min(reach, wayfinder.PANEL_LY) if wayfinderlive.WAY.active else reach" in fg
+          and "reach = _reach()" in fg and "refuelguard.refresh(_reach())" in fg,
+          "SG2 fuel stop: panel range in the region (scoop star and, final review I3, refuel point)")
 
 
 def main():
