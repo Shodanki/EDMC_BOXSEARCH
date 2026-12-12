@@ -154,6 +154,8 @@ check(shipsync.note_text(0, "x") == "" and "Ship Loadout" in shipsync.note_text(
       "the panel line names EDMC's setting")
 
 # -- through the hooks ------------------------------------------------------
+was_offline = ST.net.offline
+ST.net.offline = True                  # the scoopless Panther runs low: nothing may go online (NS4)
 try:
     with tempfile.TemporaryDirectory() as d:
         ST.db = SystemDB(os.path.join(d, "t.sqlite"))
@@ -224,6 +226,8 @@ except Exception:
     import traceback
     traceback.print_exc()
     fails += 1
+finally:
+    ST.net.offline = was_offline
 
 print("ship sync: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

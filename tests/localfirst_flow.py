@@ -107,6 +107,7 @@ ran = []
 uithread._run_async = lambda fn, *a, label="", **kw: ran.append(label) or fn(*a, **kw)
 ST = state.ST
 ST.net._factory = Sess
+ST.net.offline = False                 # online path, with the fake session (plugin_pkg starts offline)
 
 fails = 0
 
