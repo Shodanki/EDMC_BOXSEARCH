@@ -825,10 +825,12 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .kc-good .num { text-align: right; }
 .fav-star { background: none; border: 0; color: var(--dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
 .fav-star.on { color: var(--amber); }
-/* 5.4: a known carrier's name opens its trade page - a button that reads as a link */
-.kc-link { font: inherit; letter-spacing: normal; text-transform: none; color: var(--cyan); background: none; border: 0;
+/* 5.4: a known carrier's name opens its trade page - a button that reads as a link;
+   :root[data-theme] outranks the themes' button rules (bridge, console, industrial, station) */
+button.kc-link, :root[data-theme] button.kc-link { font: inherit; letter-spacing: normal; text-transform: none;
+  color: var(--cyan); background: none; border: 0; border-radius: 0; box-shadow: none; text-shadow: none;
   padding: 0; clip-path: none; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
-.kc-link:hover { background: none; color: var(--amber); }
+button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none; color: var(--amber); }
 .poi-fav { color: var(--amber); }
 .sr-line .chip { margin-left: 8px; text-indent: 0; }
 /* MINING */

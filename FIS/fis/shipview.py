@@ -578,8 +578,9 @@ def visiting_carrier(archive: Any, live: Dict[str, Any], journal_dir: Optional[s
         return None
     cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) or {}
     carry = {}
-    if cargo.get("Vessel", "Ship") == "Ship":
-        for c in cargo.get("Inventory") or []:
+    inv = cargo.get("Inventory") if isinstance(cargo, dict) and cargo.get("Vessel", "Ship") == "Ship" else None
+    for c in inv if isinstance(inv, list) else []:
+        if isinstance(c, dict):               # a broken entry is skipped, not the whole hint
             carry[(c.get("Name") or "").lower()] = int(c.get("Count") or 0)
     buys, sells = [], []
     for it in m.get("Items") or []:

@@ -99,9 +99,29 @@ class DockTracker:
         return None
 
 
+def own_callsigns(evs: Iterable[Dict[str, Any]], market_ids: set) -> set:
+    """5.4: the callsigns of every carrier you own or owned - CarrierBuy and
+    CarrierStats name it, a docking at one of ``market_ids`` too."""
+    out = set()
+    for e in evs:
+        ev = e.get("event")
+        if ev in ("CarrierBuy", "CarrierStats") and e.get("CarrierType", "FleetCarrier") == "FleetCarrier":
+            cs = e.get("Callsign")
+        elif ev in ("Docked", "Location") and e.get("MarketID") in market_ids:
+            cs = e.get("StationName")
+        else:
+            continue
+        if is_callsign(cs):
+            out.add(cs)
+    return out
+
+
 def known_carriers(evs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
-    """callsign -> what the journal tells about that carrier."""
-    book = _CarrierBook(own_carrier_ids(evs))
+    """callsign -> what the journal tells about that carrier. Every carrier
+    you own or owned is left out (the rule of own_market_ids)."""
+    own = own_carrier_ids(evs)
+    mids = own_market_ids(evs)
+    book = _CarrierBook(dict(own, market_ids=mids, callsigns=own_callsigns(evs, mids)))
     for e in evs:
         book.feed(e)
     return book.out
@@ -117,9 +137,10 @@ class _CarrierBook:
         self.out: Dict[str, Dict[str, Any]] = {}
 
     def is_own(self, cs: Optional[str], mid: Any) -> bool:
-        """True for your own carrier (by market id or callsign)."""
+        """True for your own carrier, now or before (by market id or callsign)."""
         own = self.own
-        return bool((mid and mid == own["market_id"]) or (cs and cs == own["callsign"]))
+        return bool((mid and (mid == own["market_id"] or mid in own.get("market_ids", ())))
+                    or (cs and (cs == own["callsign"] or cs in own.get("callsigns", ()))))
 
     def entry(self, cs: str) -> Dict[str, Any]:
         """The record of one carrier, made on first use."""

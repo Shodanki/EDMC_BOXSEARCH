@@ -8,6 +8,8 @@ your trade there (invented carriers, callsigns and systems only)."""
 
 import json
 import os
+import shutil
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -140,7 +142,7 @@ class TestBuild(unittest.TestCase):
                           ("sell", "Gold", 10, 50000, 500000, 50000)])
         self.assertEqual(tr["rows"][0]["ts"], "2026-12-01T10:09:00Z")
         self.assertEqual(tr["totals"], {"n": 3, "sold_t": 30, "sold_cr": 580000, "bought_t": 5,
-                                        "bought_cr": 250000, "profit": 50000, "profit_n": 1})
+                                        "bought_cr": 250000, "profit": 50000, "profit_n": 1, "sales_n": 2})
 
     def test_match_by_market_id_then_callsign(self):
         # MarketID known: the own carrier's and the station's sales are left out (above);
@@ -198,6 +200,45 @@ class TestBuild(unittest.TestCase):
         self.assertEqual(cv.carry_map(d), {})
 
 
+class TestReviewPolish(unittest.TestCase):
+    """Fix round 1 (5.4 review)."""
+
+    def test_trade_before_the_first_docking_in_the_archive(self):
+        # the archive starts mid-visit: Market, a sale, and the Docked only later
+        evs = [_e("01T10:06:00", "Market", MarketID=4711, StationName=CS, StationType="FleetCarrier",
+                  StarSystem="Test Alpha", CarrierDockingAccess="all"),
+               _sell("01T10:07:00", 4711, "gold", 4, 50000, avg=45000, loc="Gold"),
+               _e("01T10:08:00", "Undocked", StationName=CS, MarketID=4711),
+               _e("02T08:05:00", "Docked", StationName=CS, StationType="FleetCarrier", MarketID=4711,
+                  StarSystem="Test Beta", SystemAddress=2)]
+        v = cv.build_visit(evs, OWN, {"favourites": {}, "markets": {}, "online": {}}, {}, CS)
+        self.assertEqual(v["market_id"], 4711)
+        self.assertEqual([(r["kind"], r["count"], r["profit"]) for r in v["trade"]["rows"]], [("sell", 4, 20000)])
+        self.assertEqual(v["profile"]["access"], "all")
+
+    def test_carry_map_skips_broken_entries(self):
+        d = tempfile.mkdtemp()
+        for inv, want in (({"gold": 3}, {}), ("gold", {}), (None, {}),
+                          (["gold", 5, None, {"Name": "Gold", "Count": 2}], {"gold": 2})):
+            with open(os.path.join(d, "Cargo.json"), "w", encoding="utf-8") as fh:
+                json.dump({"Vessel": "Ship", "Inventory": inv}, fh)
+            self.assertEqual(cv.carry_map(d), want, inv)
+
+    def test_visiting_carrier_skips_broken_cargo(self):
+        from fis.shipview import visiting_carrier
+        from tests.test_visiting import Ar, TRIT, _market
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Market.json"), "w", encoding="utf-8") as fh:
+            json.dump(_market(555, [TRIT]), fh)
+        ar = Ar([{"event": "Docked", "MarketID": 555, "StationType": "FleetCarrier",
+                  "timestamp": "2026-11-10T20:10:00Z"}])
+        for inv, carry in (({"tritium": 3}, 0), ("tritium", 0), (["x", 4, {"Name": "tritium", "Count": 9}], 9)):
+            with open(os.path.join(d, "Cargo.json"), "w", encoding="utf-8") as fh:
+                json.dump({"Vessel": "Ship", "Inventory": inv}, fh)
+            v = visiting_carrier(ar, {"status": {"flags": 1}}, d, own_id=999)
+            self.assertEqual(v["buys"][0]["carry"], carry, inv)
+
+
 class TestEndpoint(_Base):
     @classmethod
     def setUpClass(cls):
@@ -236,6 +277,173 @@ class TestEndpoint(_Base):
         self.assertEqual(self.get("?cs=OWN-001")[0], 404)    # your own carrier has CARRIER TRADE
         self.assertEqual(self.get("?cs=ZZZ-999")[0], 404)
 
+    def test_journal_part_cached_store_and_cargo_fresh(self):
+        calls = []
+        real = cv.journal_part
+
+        def counting(*a, **kw):
+            calls.append(a[-1])
+            return real(*a, **kw)
+        cv.journal_part = counting
+        with self.app._cache_lock:
+            self.app._cache.pop("carriers_visit:" + CS, None)
+        try:
+            self.assertEqual(self.get("?cs=" + CS)[0], 200)
+            self.get("?cs=" + CS)
+            self.assertEqual(calls, [CS])                      # the journal did not change: built once
+            # the market snapshot and the cargo are read fresh on every request
+            self.app.favourites.note_market("F9", {"callsign": CS, "market_ts": "2026-12-03T00:00:00Z",
+                                                   "system": "Test Beta",
+                                                   "buys": [{"key": "gold", "name": "Gold", "price": 9,
+                                                             "demand": 1}]})
+            with open(os.path.join(self.jd, "Cargo.json"), "w", encoding="utf-8") as fh:
+                json.dump({"Vessel": "Ship", "Inventory": [{"Name": "gold", "Count": 3}]}, fh)
+            st, v = self.get("?cs=" + CS)
+            self.assertEqual((v["market"]["ts"], v["market"]["buys"][0]["carry"]), ("2026-12-03T00:00:00Z", 3))
+            self.assertEqual(calls, [CS])
+        finally:
+            cv.journal_part = real
+            for f in ("Cargo.json", "favourites.json"):
+                if os.path.exists(os.path.join(self.jd, f)):
+                    os.remove(os.path.join(self.jd, f))
+
+
+JS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+NODE = shutil.which("node")
+
+# carrier.js under Node: its imports replaced by small stand-ins (a tree of
+# plain nodes for el(), t() filling placeholders), the module state read
+# through an appended hook. One module instance per scenario.
+HARNESS = r"""
+import fs from "fs";
+class N {
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.kids = []; this.text = ""; this.className = ""; }
+  append(...k) { for (const x of k.flat()) if (x !== null && x !== undefined && x !== false) this.kids.push(x); }
+  replaceChildren(...k) { this.kids = []; this.append(...k); }
+  get classList() { const n = this; return { add: (c) => { n.className = (n.className + " " + c).trim(); } }; }
+  get textContent() { return this.text + this.kids.map(k => typeof k === "object" ? k.textContent : String(k)).join(""); }
+  matches(sel) {
+    const cls = (sel.match(/\.[\w-]+/g) || []).map(c => c.slice(1));
+    const att = [...sel.matchAll(/\[([\w-]+)="([^"]*)"\]/g)];
+    const mine = this.className.split(/\s+/);
+    return cls.every(c => mine.includes(c)) && att.every(([, k, v]) => this.attrs[k] === v);
+  }
+  querySelector(sel) {
+    for (const k of this.kids) {
+      if (typeof k !== "object") continue;
+      if (k.matches(sel)) return k;
+      const d = k.querySelector(sel); if (d) return d;
+    }
+    return null;
+  }
+  focus() { globalThis.__focused = this; }
+}
+const el = (tag, attrs = {}, ...kids) => {
+  const n = new N(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") n.className = v; else if (k === "text") n.text = String(v);
+    else if (k.startsWith("on")) n[k] = v; else n.attrs[k] = String(v);
+  }
+  n.append(...kids);
+  return n;
+};
+const mem = {};
+Object.assign(globalThis, {
+  el, N_: (s) => s, fmt: (v, d = 0) => (v === null || v === undefined ? "-" : Number(v).toFixed(d)),
+  t: (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (vars[k] !== undefined ? String(vars[k]) : m)) : s),
+  frame: (title, tag, body) => el("div", { class: "frame" }, el("h2", { text: title }), tag ? el("span", { text: tag }) : null, [body].flat()),
+  meter: () => el("i"), withPopout: (f) => f, copyText: () => {}, planView: () => el("div"), equipmentView: () => el("div"),
+  postJSON: async () => ({}), postJob: async () => ({}),
+  getJSON: async (p) => { const r = globalThis.__api(p); if (r instanceof Error) throw r; return r; },
+  localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } },
+});
+const src = fs.readFileSync(process.argv[2], "utf8").replace(/^import .*$/mg, "")
+  + "\nexport const __h = { st: () => ({ visitCs, tab, knownMsg }), takeVisit, openVisit, closeVisit, render,"
+  + " set: (d, k) => { data = d; known = k; } };\n";
+fs.writeFileSync(process.argv[3], src);
+const url = new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href;
+const out = {};
+let n = 0;
+const fresh = async (tab, cs) => { Object.keys(mem).forEach(k => delete mem[k]);
+  if (tab) mem["fis.carrier.tab"] = tab; if (cs !== undefined) mem["fis.carrier.visit"] = cs;
+  return (await import(url + "?n=" + (n++))).__h; };
+
+// a stored callsign is checked at load
+out.bad = (await fresh("visit", 'K4T-9PB"><x')).st();
+out.good = (await fresh("visit", "K4T-9PB")).st();
+
+// HTTP 400 falls back like 404
+let h = await fresh("visit", "K4T-9PB");
+h.takeVisit({ _err: "HTTP 400", _status: 400 });
+out.f400 = h.st();
+h = await fresh("visit", "K4T-9PB");
+h.takeVisit({ _err: "HTTP 500", _status: 500 });
+out.f500 = h.st();
+
+// focus, link text, source text, profit note
+h = await fresh("known");
+const root = new N("div");
+const mod = await import(url + "?n=" + (n - 1));
+mod.mount(root);
+const row = { callsign: "K4T-9PB", name: null, how: null, ts: null, docked_n: 1, started: [], favourite: false };
+h.set({ empty: true, fleet: [] }, { favourites: [], met: [row], sighted: [], counts: { favourites: 0, known: 1, sighted: 0 } });
+h.render();
+const link = root.querySelector(".kc-link");
+out.link = { text: link.textContent, row: root.querySelector(".kc-main").textContent };
+globalThis.__api = () => ({ callsign: "K4T-9PB", name: null, market_id: 1, profile: {}, visits: null, market: null,
+  position: { system: "Test Alpha", ts: "2026-12-01T10:00:00Z", how: null },
+  trade: { rows: [{ ts: "2026-12-01T10:00:00Z", kind: "sell", name: "Gold", count: 1, price: 5, total: 5, profit: 1 },
+                  { ts: "2026-12-01T10:01:00Z", kind: "sell", name: "Tin", count: 1, price: 5, total: 5, profit: null }],
+           totals: { n: 2, sold_t: 2, sold_cr: 10, bought_t: 0, bought_cr: 0, profit: 1, profit_n: 1, sales_n: 2 } } });
+await h.openVisit("K4T-9PB");
+out.openFocus = globalThis.__focused ? globalThis.__focused.className : null;
+out.visitText = root.textContent;
+h.closeVisit();
+const f = globalThis.__focused;
+out.closeFocus = f ? [f.className, f.attrs["data-cs"]] : null;
+console.log(JSON.stringify(out));
+"""
+
+
+@unittest.skipUnless(NODE, "Node not installed")
+class TestVisitJs(unittest.TestCase):
+    """Fix round 1: the view's behaviour in carrier.js under Node."""
+
+    @classmethod
+    def setUpClass(cls):
+        with tempfile.TemporaryDirectory() as tmp:
+            script, mod = os.path.join(tmp, "run.mjs"), os.path.join(tmp, "carrier_copy.mjs")
+            with open(script, "w", encoding="utf-8") as fh:
+                fh.write(HARNESS)
+            res = subprocess.run([NODE, script, os.path.join(JS, "views", "carrier.js"), mod],
+                                 capture_output=True, text=True, timeout=60)
+        if res.returncode != 0:
+            raise AssertionError(res.stderr)
+        cls.out = json.loads(res.stdout)
+
+    def test_stored_callsign_checked_at_load(self):
+        self.assertEqual((self.out["bad"]["visitCs"], self.out["bad"]["tab"]), ("", "known"))
+        self.assertEqual((self.out["good"]["visitCs"], self.out["good"]["tab"]), ("K4T-9PB", "visit"))
+
+    def test_bad_request_falls_back_like_not_found(self):
+        self.assertEqual(self.out["f400"]["visitCs"], "")
+        self.assertIn("no longer known", self.out["f400"]["knownMsg"])
+        self.assertEqual(self.out["f500"]["visitCs"], "K4T-9PB")         # a server error keeps the page
+
+    def test_focus_moves_with_the_page(self):
+        self.assertIn("kc-back", self.out["openFocus"].split())
+        self.assertEqual(self.out["closeFocus"], ["kc-link", "K4T-9PB"])
+
+    def test_link_text_and_no_source_without_how(self):
+        self.assertEqual(self.out["link"]["text"], "K4T-9PB")
+        self.assertNotIn("seen in the FSS", self.out["link"]["row"])
+        self.assertNotIn("seen in the FSS", self.out["visitText"])
+
+    def test_profit_counts_only_sales_with_known_cost(self):
+        self.assertIn("Profit: 1 Cr", self.out["visitText"])
+        self.assertIn("(1 of 2 sales with known cost)", self.out["visitText"])
+
 
 class TestTexts(unittest.TestCase):
     KEYS = ("CARRIER TRADE · {cs}", "back to KNOWN CARRIERS", "open the trade page of this carrier",
@@ -248,7 +456,8 @@ class TestTexts(unittest.TestCase):
             "Sold: {t} t · {cr}", "Bought: {t} t · {cr}", "Profit: {cr}",
             "the newest {n} of {m} trades", "{n} trades",
             "Orders, finances, bar, shipyard and outfitting are only known for your own carrier.",
-            "This carrier is no longer known - back to KNOWN CARRIERS.")
+            "This carrier is no longer known - back to KNOWN CARRIERS.",
+            "({n} of {m} sales with known cost)")
 
     def test_new_texts_have_german(self):
         used, de = set(used_keys()), german()

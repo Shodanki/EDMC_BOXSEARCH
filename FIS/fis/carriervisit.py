@@ -18,7 +18,9 @@ Sources, read only: the journal archive (Docked, Market, MarketSell,
 MarketBuy, FSSSignalDiscovered, SupercruiseDestinationDrop), the favourites
 store and Cargo.json. Nothing is sent anywhere. The carrier is matched by
 its MarketID when known, else by its callsign; your own carrier never gets
-this page (it has its own CARRIER TRADE).
+this page (it has its own CARRIER TRADE). The market snapshot (K3) and the
+name (FSS signal, supercruise drop) carry no MarketID: both are keyed by
+the callsign.
 """
 
 from __future__ import annotations
@@ -146,7 +148,7 @@ def _trades(evs: List[Dict[str, Any]], cs: str, mid: Any) -> Optional[Dict[str, 
     known = [r["profit"] for r in sold if r["profit"] is not None]
     totals = {"n": len(rows), "sold_t": sum(r["count"] for r in sold), "sold_cr": sum(r["total"] for r in sold),
               "bought_t": sum(r["count"] for r in bought), "bought_cr": sum(r["total"] for r in bought),
-              "profit": sum(known), "profit_n": len(known)}
+              "profit": sum(known), "profit_n": len(known), "sales_n": len(sold)}
     return {"rows": list(reversed(rows))[:MAX_ROWS], "totals": totals}
 
 
@@ -185,7 +187,10 @@ def carry_map(journal_dir: Optional[str]) -> Dict[str, int]:
     out: Dict[str, int] = {}
     if not isinstance(cargo, dict) or cargo.get("Vessel", "Ship") != "Ship":
         return out
-    for c in cargo.get("Inventory") or []:
+    inv = cargo.get("Inventory")
+    for c in inv if isinstance(inv, list) else []:
+        if not isinstance(c, dict):
+            continue
         key = str(c.get("Name") or "").lower()
         if key:
             out[key] = out.get(key, 0) + _int(c.get("Count"))
@@ -199,31 +204,59 @@ def _is_own(cs: str, mid: Any, own_ids: Dict[str, Any]) -> bool:
     return cs == _cs(own.get("callsign")) or (mid is not None and mid in mids)
 
 
-def build_visit(evs: List[Dict[str, Any]], own_ids: Dict[str, Any], store_entry: Optional[Dict[str, Any]],
-                cargo: Optional[Dict[str, int]], callsign: str) -> Optional[Dict[str, Any]]:
+def journal_part(evs: List[Dict[str, Any]], own_ids: Dict[str, Any], callsign: str) -> Optional[Dict[str, Any]]:
     """
-    The trade page of one foreign carrier, or None when the callsign is not
-    a carrier you know or is your own. ``own_ids`` is carriers.own_carrier_ids
-    (optionally with "market_ids", every carrier id you owned);
-    ``store_entry`` the commander's favourites store ({favourites, markets,
-    online}); ``cargo`` commodity key -> tonnes in the ship.
+    What the journal alone says about one carrier - it changes only with
+    the journal, so the server keeps it per archive revision: the
+    known_carriers record, name, MarketID, profile, visits, trades. None for
+    a bad callsign or your own carrier. ``own_ids`` is
+    carriers.own_carrier_ids, optionally with "market_ids" (every carrier
+    id you owned).
     """
     cs = _cs(callsign)
     if not carriers.is_callsign(cs):
         return None
-    saved = store_entry or {}
-    known = carriers.known_carriers(evs)
-    carriers._with_online(known, saved.get("online") or {})
-    k, fav = known.get(cs), (saved.get("favourites") or {}).get(cs)
-    mid = (k or {}).get("market_id") or _market_id(evs, cs) or (fav or {}).get("market_id")
+    k = carriers.known_carriers(evs).get(cs)
+    mid = (k or {}).get("market_id") or _market_id(evs, cs)
     if _is_own(cs, mid, own_ids):
         return None
-    name = carrier_name(evs, cs) or (k or {}).get("name") or (fav or {}).get("name")
     prof, visits = _profile(evs, cs, mid)
-    trade = _trades(evs, cs, mid)
+    return {"callsign": cs, "own_ids": own_ids, "known": k, "name": carrier_name(evs, cs),
+            "market_id": mid, "profile": prof, "visits": visits, "trade": _trades(evs, cs, mid)}
+
+
+def finish_visit(part: Optional[Dict[str, Any]], store_entry: Optional[Dict[str, Any]],
+                 cargo: Optional[Dict[str, int]]) -> Optional[Dict[str, Any]]:
+    """
+    The page from the journal part with what is read fresh every time: the
+    favourites store ({favourites, markets, online}) - its market snapshot,
+    the Spansh position, the favourite - and ``cargo`` (commodity key ->
+    tonnes in the ship). None when nothing knows the carrier or it is your
+    own. The store keys the snapshot and the favourite by callsign.
+    """
+    if part is None:
+        return None
+    cs, saved = part["callsign"], store_entry or {}
+    known = {cs: dict(part["known"])} if part["known"] else {}
+    online = saved.get("online") or {}
+    carriers._with_online(known, {cs: online[cs]} if cs in online else {})
+    k, fav = known.get(cs), (saved.get("favourites") or {}).get(cs)
+    mid = part["market_id"] or (fav or {}).get("market_id")
+    if _is_own(cs, mid, part["own_ids"]):
+        return None
+    name = part["name"] or (k or {}).get("name") or (fav or {}).get("name")
     snap = (saved.get("markets") or {}).get(cs)
-    if not (k or fav or snap or prof or visits or trade or name):
+    if not (k or fav or snap or part["profile"] or part["visits"] or part["trade"] or name):
         return None
     return {"callsign": cs, "name": name, "market_id": mid, "position": _position(k, fav),
-            "profile": prof, "visits": visits, "market": _market(snap, cargo or {}),
-            "trade": trade, "favourite": bool(fav), "note": (fav or {}).get("note") or ""}
+            "profile": part["profile"], "visits": part["visits"], "market": _market(snap, cargo or {}),
+            "trade": part["trade"], "favourite": bool(fav), "note": (fav or {}).get("note") or ""}
+
+
+def build_visit(evs: List[Dict[str, Any]], own_ids: Dict[str, Any], store_entry: Optional[Dict[str, Any]],
+                cargo: Optional[Dict[str, int]], callsign: str) -> Optional[Dict[str, Any]]:
+    """
+    The trade page of one foreign carrier, or None when the callsign is not
+    a carrier you know or is your own: journal_part + finish_visit.
+    """
+    return finish_visit(journal_part(evs, own_ids, callsign), store_entry, cargo)

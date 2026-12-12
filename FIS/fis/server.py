@@ -2107,10 +2107,17 @@ class Handler(BaseHTTPRequestHandler):
         if not carriers.is_callsign(cs):
             return self._error(400, "bad callsign")
         app = self.app
-        evs = app.archive.events()
-        saved = app.favourites.get(app.archive.commander()[0]) if app.favourites is not None else {}
-        own = dict(carriers.own_carrier_ids(evs), market_ids=carriers.own_market_ids(evs))
-        out = carriervisit.build_visit(evs, own, saved, carriervisit.carry_map(app.cfg.journal_dir), cs)
+        fid = app.archive.commander()[0]                 # reads new journal lines: the revision is current
+
+        def journal() -> Any:
+            evs = app.archive.events()
+            own = dict(carriers.own_carrier_ids(evs), market_ids=carriers.own_market_ids(evs))
+            return carriervisit.journal_part(evs, own, cs)
+        # the journal part only changes with the journal; the market snapshot,
+        # the favourite and the cargo are read fresh every time
+        part = app.cached("carriers_visit:" + cs, (app.archive.rev,), journal)
+        saved = app.favourites.get(fid) if app.favourites is not None else {}
+        out = carriervisit.finish_visit(part, saved, carriervisit.carry_map(app.cfg.journal_dir))
         if out is None:
             return self._error(404, "unknown carrier")
         return self._json(out)

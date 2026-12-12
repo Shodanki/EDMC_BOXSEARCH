@@ -42,7 +42,8 @@ let shipQuery = "", onBoardOnly = store("fis.cag.here") === "1";
 // 5.0 JUMP PLAN: the carrier's jumps to a target, a tab of its own
 let tab = ["known", "trade", "plan", "equip", "visit"].includes(store("fis.carrier.tab")) ? store("fis.carrier.tab") : "own";
 // 5.4: the trade page of someone else's carrier, a sub-tab opened from KNOWN CARRIERS
-let visitCs = store("fis.carrier.visit") || "", visit = null, visitMsg = "";
+const CALLSIGN = /^[A-Z0-9]{3}-[A-Z0-9]{3}$/;
+let visitCs = CALLSIGN.test(store("fis.carrier.visit") || "") ? store("fis.carrier.visit") : "", visit = null, visitMsg = "";
 if (tab === "visit" && !visitCs) tab = "known";
 // what a visited carrier offered when you docked (StationServices, lower case)
 const KC_SERVICE = { refuel: N_("Refuel"), repair: N_("Repair"), rearm: N_("Rearm"), commodities: N_("Commodities"),
@@ -103,6 +104,8 @@ const HOW = { docked: N_("docked"), sighted: N_("seen in the FSS"), jump: N_("ju
   online: N_("reported at Spansh") };
 
 function since(ts) { const ms = Date.parse(ts || ""); return isNaN(ms) ? "?" : age((Date.now() - ms) / 1000); }
+// how a position is known and how old it is - nothing when the record names no source
+function source(how, ts) { return HOW[how] ? t(HOW[how]) + " " + since(ts) : ts ? since(ts) : ""; }
 
 async function star(c, on, note) {
   knownMsg = "";
@@ -227,13 +230,14 @@ function carrierRow(c) {
     onclick: () => { const v = window.prompt(t("Note for {c}", { c: c.callsign }), c.note || ""); if (v !== null) star(c, true, v); } }) : null;
   return el("div", { class: "kc-row" + (c.favourite ? " fav" : "") }, btn,
     el("div", { class: "kc-main" },
-      el("div", {}, el("button", { class: "kc-link", text: c.name || "?", title: t("open the trade page of this carrier"),
-        onclick: () => openVisit(c.callsign) }), el("span", { class: "c-dim", text: "  " + c.callsign }),
+      el("div", {}, el("button", { class: "kc-link", "data-cs": c.callsign, text: c.name || c.callsign,
+        title: t("open the trade page of this carrier"), onclick: () => openVisit(c.callsign) }),
+        c.name ? el("span", { class: "c-dim", text: "  " + c.callsign }) : null,
         accessEl ? " " : null, accessEl,
         c.note ? el("span", { class: "c-amber small", text: "  " + c.note }) : null),
       el("div", { class: "small" }, el("span", { text: c.system || t("position unknown") }),
         c.stale ? el("span", { class: "c-amber", text: "  " + t("position outdated (over 90 days)") }) : null,
-        el("span", { class: "c-dim", text: "  " + t(HOW[c.how] || "seen in the FSS") + " " + since(c.ts)
+        el("span", { class: "c-dim", text: "  " + source(c.how, c.ts)
           + (c.dist_ly !== null && c.dist_ly !== undefined ? " · " + fmt(c.dist_ly, 1) + " ly" : "")
           + (c.from_store ? " · " + t("stored") : "") })),
       what.length ? el("div", { class: "small c-dim", text: what.join(" · ") }) : null,
@@ -275,11 +279,14 @@ function knownCarriers() {
 // Everything your own logs say about one carrier of KNOWN CARRIERS: profile,
 // the last market you opened there, your trade there. Read only.
 function fetchVisit(cs) {
-  return getJSON("/api/carriers/visit?cs=" + encodeURIComponent(cs)).catch((e) => ({ _err: e.message || String(e) }));
+  return getJSON("/api/carriers/visit?cs=" + encodeURIComponent(cs)).catch((e) => {
+    const m = /HTTP (\d+)/.exec(e.message || "");
+    return { _err: e.message || String(e), _status: m ? Number(m[1]) : 0 };
+  });
 }
 
 function takeVisit(v) {
-  if (v === null) {                       // 404: no longer known (or now your own) - back to the list
+  if (v === null || (v && v._status === 400)) {     // 404 / 400: no longer known (or now your own) - back to the list
     knownMsg = t("This carrier is no longer known - back to KNOWN CARRIERS.");
     closeVisit(false);
     return;
@@ -297,13 +304,22 @@ async function openVisit(cs) {
   if (cs !== visitCs) return;             // another carrier was opened meanwhile
   takeVisit(v);
   render();
+  focusOn(tab === "visit" ? ".kc-back" : null);          // keyboard: on to the page's back key
 }
 
 function closeVisit(draw = true) {
+  const was = visitCs;
   visitCs = ""; visit = null; visitMsg = "";
   store("fis.carrier.visit", "");
   tab = data && !data.empty ? "known" : "own"; store("fis.carrier.tab", tab);
-  if (draw) render();
+  if (!draw) return;
+  render();
+  focusOn(was ? '.kc-link[data-cs="' + was + '"]' : null);   // keyboard: back on the name you came from
+}
+
+function focusOn(sel) {
+  const n = sel && root ? root.querySelector(sel) : null;
+  if (n) n.focus();
 }
 
 function visitTab() {
@@ -319,7 +335,7 @@ function stamp(ts) {
 }
 
 function visitView() {
-  const back = el("div", { class: "cag-tools" }, el("button", { text: "◂ " + t("back to KNOWN CARRIERS"), onclick: () => closeVisit() }));
+  const back = el("div", { class: "cag-tools" }, el("button", { class: "kc-back", text: "◂ " + t("back to KNOWN CARRIERS"), onclick: () => closeVisit() }));
   const v = visit;
   if (!v) return el("div", {}, back, el("div", { class: visitMsg ? "c-red small" : "c-dim", text: visitMsg || "…" }));
   return el("div", {}, back,
@@ -336,7 +352,7 @@ function visitProfile(v) {
     v.name ? el("span", { class: "c-dim", text: "  " + v.callsign }) : null,
     v.favourite ? el("span", { class: "c-amber", text: "  ★" }) : null)];
   if (p) rows.push(line(t("Last known"), el("span", { class: "c-cyan", text: p.system || "?" }),
-    el("span", { class: "c-dim", text: "  " + t(HOW[p.how] || "seen in the FSS") + " " + since(p.ts) + (p.from_store ? " · " + t("stored") : "") })));
+    el("span", { class: "c-dim", text: "  " + source(p.how, p.ts) + (p.from_store ? " · " + t("stored") : "") })));
   if (P.access) rows.push(line(t("Docking"), ACCESS[P.access] ? t(ACCESS[P.access]) : P.access,
     el("span", { class: "c-dim", text: "  " + day(P.access_ts) })));
   const svc = (P.services || []).filter(s => KC_SERVICE[s.toLowerCase()]).map(s => t(KC_SERVICE[s.toLowerCase()]));
@@ -375,7 +391,8 @@ function visitTrade(v) {
   const X = T.totals;
   const sum = el("div", {}, el("div", { class: "c-green", text: t("Sold: {t} t · {cr}", { t: fmt(X.sold_t, 0), cr: CR(X.sold_cr) }) }),
     el("div", { class: "c-amber", text: t("Bought: {t} t · {cr}", { t: fmt(X.bought_t, 0), cr: CR(X.bought_cr) }) }),
-    X.profit_n ? el("div", { class: X.profit < 0 ? "c-red" : "c-green", text: t("Profit: {cr}", { cr: CR(X.profit) }) }) : null);
+    X.profit_n ? el("div", { class: X.profit < 0 ? "c-red" : "c-green", text: t("Profit: {cr}", { cr: CR(X.profit) })
+      + (X.profit_n < X.sales_n ? " " + t("({n} of {m} sales with known cost)", { n: X.profit_n, m: X.sales_n }) : "") }) : null);
   const table = el("table", { class: "ns-tab" },
     el("tr", {}, ...["", "", t("good"), "t", t("price"), t("total"), t("profit")].map(h => el("th", { text: h }))),
     ...T.rows.map(r => el("tr", {}, el("td", { class: "c-dim", text: day(r.ts) }),

@@ -1802,6 +1802,7 @@ const DE = /*DE*/{
   "Sold: {t} t · {cr}": "Verkauft: {t} t · {cr}",
   "Bought: {t} t · {cr}": "Gekauft: {t} t · {cr}",
   "Profit: {cr}": "Gewinn: {cr}",
+  "({n} of {m} sales with known cost)": "({n} von {m} Verkäufen mit bekanntem Einkaufspreis)",
   "the newest {n} of {m} trades": "die neuesten {n} von {m} Geschäften",
   "{n} trades": "{n} Geschäfte",
   "Orders, finances, bar, shipyard and outfitting are only known for your own carrier.": "Aufträge, Finanzen, Bar, Werft und Ausrüstung sind nur für deinen eigenen Träger bekannt.",

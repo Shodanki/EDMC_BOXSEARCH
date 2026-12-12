@@ -77,6 +77,25 @@ class TestKnown(unittest.TestCase):
         self.assertEqual((c["system"], c["how"], c["docked_n"], c["last_docked"]),
                          ("Test Delta", "docked", 0, "2026-11-02T08:00:00Z"))
 
+    def test_former_own_carrier_is_not_known(self):
+        """5.4 review: a carrier you owned before (CarrierBuy) is yours by the
+        same rule as own_market_ids - KNOWN CARRIERS never lists it, also
+        not from an FSS sighting, so its trade-page link never answers 404."""
+        evs = [_e("01T09:00:00", "CarrierBuy", CarrierID=4711, CarrierType="FleetCarrier", Callsign="OLD-111",
+                  Price=5000000000, SystemAddress=1),
+               _e("01T09:30:00", "FSSSignalDiscovered", SystemAddress=1, SignalType="FleetCarrier",
+                  SignalName="OLD HOME OLD-111", IsStation=True),
+               _e("01T10:00:00", "Docked", StationName="OLD-111", StationType="FleetCarrier", MarketID=4711,
+                  StarSystem="Test Alpha", SystemAddress=1),
+               _e("01T10:30:00", "Undocked", StationName="OLD-111", MarketID=4711),
+               _e("02T09:00:00", "CarrierStats", CarrierID=900, CarrierType="FleetCarrier", Callsign="OWN-001",
+                  Name="MY OWN"),
+               _e("02T09:10:00", "Docked", StationName="Q2W-3ER", StationType="FleetCarrier", MarketID=55,
+                  StarSystem="Test Alpha", SystemAddress=1)]
+        self.assertEqual(sorted(ca.known_carriers(evs)), ["Q2W-3ER"])
+        # bought, never docked, only seen in the FSS: the CarrierBuy callsign is yours too
+        self.assertEqual(sorted(ca.known_carriers(evs[:2] + evs[4:])), ["Q2W-3ER"])
+
     def test_foreign_jump_flags(self):
         flags = ca.own_jump_flags(EVS + [
             _e("01T12:00:00", "CarrierJump", StarSystem="Test Gamma", SystemAddress=3, StarPos=[5, 5, 5])])
