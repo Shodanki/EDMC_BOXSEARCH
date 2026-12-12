@@ -167,6 +167,10 @@ export function devicePages(ids, sysShown) {
   return (Array.isArray(ids) ? ids : []).filter((p) => p !== "system" || sysShown);
 }
 
+/** The pages the situation layer may show (spec 12.6): every page the device can, not only the ring -
+ *  the ring is for paging by hand. */
+export function layerAvail(sysShown) { return devicePages(PAGE_IDS, sysShown); }
+
 /**
  * The device profile: the URL's settings over the stored ones over the defaults.
  * env: {local, autoExternal} - advisories (auto) and the situation pages (sit) are on at the game PC,
@@ -217,7 +221,7 @@ function setLayer() {
   const tablet = isTablet(screen.width, screen.height);
   if (tablet && !prof.no3d && webgl === null) webgl = hasWebGL();
   sysOk = systemAvailable({ tablet, no3d: prof.no3d, webgl: webgl === true });
-  layer = new SituationLayer(devicePages(prof.pages, sysOk), prof.lampsAuto, sysOk);
+  layer = new SituationLayer(layerAvail(sysOk), prof.lampsAuto, sysOk);
   if (!sysOk && sysView) { sysView.destroy(); sysView = null; sysHost = null; }
 }
 

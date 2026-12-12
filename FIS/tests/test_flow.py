@@ -2011,6 +2011,12 @@ const out = {
     { tablet: false, no3d: false, webgl: true }, { tablet: true, no3d: true, webgl: true }].map(base),
   pages: [view.devicePages(["tasks", "system", "jump"], true), view.devicePages(["tasks", "system", "jump"], false),
     view.devicePages(null, false)],
+  // §12.6: the layer may show every page the device can, not only the ring (the default ring is tasks,jump,fuel)
+  ring: view.profileFrom("", null).pages,
+  layer: [true, false].map((ok) => {
+    const l = new layer.SituationLayer(view.layerAvail(ok), true, ok);
+    return ["surface", "mining", "target", "system", "lamps", "jump"].map((p) => l.has(p));
+  }),
   frame: [
     sys.frameView({ extent: 50, fix: { p: [10, 0, 0] }, route: [{ b: [30, 0, 0], isNext: false, done: true },
       { b: [-10, 0, 0], isNext: true }] }),
@@ -2066,6 +2072,18 @@ class TestSystemPage(unittest.TestCase):
         self.assertEqual(g["pages"], [["tasks", "system", "jump"], ["tasks", "jump"], []])
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_layer_reaches_pages_beyond_the_ring(self):
+        """Spec 12.6: the situation layer shows every page the device can - the ring is for paging by hand."""
+        g = self.run_js()
+        self.assertEqual(g["ring"], ["tasks", "jump", "fuel"], "the default ring")
+        self.assertEqual(g["layer"][0], [True, True, True, True, True, True], "SYSTEM shown: every page")
+        self.assertEqual(g["layer"][1], [True, True, True, False, True, True], "no SYSTEM on this device")
+        js = self._read("js", "views", "display.js")
+        body = js[js.index("function setLayer()"):]
+        body = body[:body.index("\n}\n")]
+        self.assertNotIn("prof.pages", body, "not the ring")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_system_camera_frames_fix_and_next_stop(self):
         f = self.run_js()["frame"]
         self.assertEqual(f[0]["c"], [0, 0, 0], "the midpoint of the fix and the next stop")
@@ -2079,7 +2097,7 @@ class TestSystemPage(unittest.TestCase):
         js = self._read("js", "views", "display.js")
         self.assertIn("const p = layer.step(data.situation, now(), disp.cur, disp.pushed !== null, disp.touched);", js)
         self.assertIn("if (p) { disp.turn(p); render(false); }", js)
-        self.assertIn("new SituationLayer(devicePages(prof.pages, sysOk), prof.lampsAuto, sysOk)", js)
+        self.assertIn("new SituationLayer(layerAvail(sysOk), prof.lampsAuto, sysOk)", js)
         self.assertIn("isTablet(screen.width, screen.height)", js, "the device size, not the viewport")
         over = js[js.index("function overviewBody(pages)"):]
         self.assertIn("devicePages(PAGE_IDS", over[:over.index("\n}\n")], "ALL PAGES drops SYSTEM where it cannot show")
