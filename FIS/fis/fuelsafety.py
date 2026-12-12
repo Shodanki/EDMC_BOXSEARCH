@@ -17,7 +17,8 @@ refuel.py), nearest first, from - all read only, the FIS never asks online:
 
 * the plugin database: the stations and carriers the commander docked at
   (refuel_points) and the stored answers of the plugin's one online lookup
-  (refuel_online, each with its age);
+  (refuel_online, each with its age); the own fleet carrier only where it
+  is parked now (meta carrier_pos), never at an old docking spot;
 * the FIS archive's own Docked events (journals and the EDD archive);
 * the known carriers of the favourites file (FavouriteStore).
 
@@ -27,6 +28,7 @@ At 2 jumps or fewer the nearest one is the fuel stop.
 from __future__ import annotations
 
 import math
+import sqlite3
 import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Tuple
@@ -148,24 +150,55 @@ def _unique(points: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return out
 
 
+def _own_carrier(rf: Any, cx: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    """(callsign, refuel point) of the own fleet carrier, as the plugin's
+    refuelguard._own_carrier: the point at the position sysdb.set_carrier
+    keeps in meta, only when a Docked there listed refuel (a refuel_points
+    row exists); (None, None) without a callsign."""
+    try:
+        meta = dict(cx.execute("SELECT k, v FROM meta WHERE k IN ('carrier_callsign', 'carrier_pos', "
+                               "'carrier_system')").fetchall())
+    except sqlite3.Error:
+        return None, None
+    own = meta.get("carrier_callsign") or None
+    p = rf.carrier_row(cx, own) if own else None
+    try:
+        xyz = [float(c) for c in str(meta.get("carrier_pos") or "").split(",")]
+    except ValueError:
+        xyz = []
+    if p is None or len(xyz) != 3:
+        return own, None
+    p.update(x=xyz[0], y=xyz[1], z=xyz[2], system=meta.get("carrier_system") or p.get("system"))
+    return own, p
+
+
+def _not_own(points: List[Dict[str, Any]], own: Optional[str]) -> List[Dict[str, Any]]:
+    """The points without the own carrier's (its old docking spots)."""
+    if not own:
+        return points
+    return [p for p in points if str(p.get("name") or "").upper() != own.upper()]
+
+
 def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[List[Dict[str, Any]]],
-             fav: Optional[Dict[str, Any]], now: float) -> Tuple[List[Dict[str, Any]], Optional[float]]:
-    """Every known refuel point near `pos` (journal first) and the time of
-    the online answer for here."""
+             fav: Optional[Dict[str, Any]], now: float) -> Tuple[List[Dict[str, Any]], Optional[float], Optional[str]]:
+    """Every known refuel point near `pos` (journal first), the time of the
+    online answer for here and the own carrier's callsign."""
     local: List[Dict[str, Any]] = []
     online: List[Dict[str, Any]] = []
-    checked = None
+    checked, own, mine = None, None, None
     if db is not None and db.exists and db.has_table("refuel_points") and db.has_table("systems"):
         cx = db.connect()
         try:
             local = rf.local_rows(cx, pos, reach)
+            own, mine = _own_carrier(rf, cx)
         finally:
             cx.close()
     if db is not None and db.exists:
         online, checked = _online(rf, db, pos, now)
     cmdrs = (fav or {}).get("commanders") if isinstance(fav, dict) else None
     favs = [p for fid in (cmdrs if isinstance(cmdrs, dict) else {}) for p in rf.points_from_favourites(fav, fid, now)]
-    return _unique(local + event_points(rf, evs) + online + favs), checked
+    journal = _not_own(local + event_points(rf, evs), own) + ([mine] if mine else [])
+    return _unique(journal + online + favs), checked, own
 
 
 def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: Optional[List[Dict[str, Any]]],
@@ -176,8 +209,8 @@ def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: 
     out: Dict[str, Any] = {"pad": need, "near": [], "online_checked": None}
     if not pos:
         return out, None
-    points, out["online_checked"] = _sources(rf, db, list(pos), reach, evs, fav, now)
-    near = rf.nearest(points, pos, reach, need, now, rf.LIST_N)
+    points, out["online_checked"], own = _sources(rf, db, list(pos), reach, evs, fav, now)
+    near = rf.nearest(points, pos, reach, need, now, rf.LIST_N, own_callsign=own)
     out["near"] = [_row(p, now) for p in near]
     return out, (near[0] if near else None)
 

@@ -89,6 +89,27 @@ def _db(tmp, name, online=None):
     return Database(path)
 
 
+def _own_db(tmp, name, docked_ts, now_pos):
+    """The own carrier OWN-01X docked at "Old Spot" (12 ly from HERE) at
+    `docked_ts`, now parked at `now_pos` in "New Spot" (sysdb.set_carrier's meta keys)."""
+    db = _db(tmp, name)
+    cx = sqlite3.connect(db.path)
+    cx.execute("INSERT INTO systems (name,id64,x,y,z,quality,visited,sources) VALUES (?,?,?,?,?,?,?,?)",
+               ("Old Spot", 2001, 12.0, 0.0, 0.0, 40, 1, "journal"))
+    cx.execute("INSERT INTO refuel_points VALUES (?,?,?,?,?,?,?,?,?)",
+               (9001, "OWN-01X", "carrier", 2001, "Old Spot", "L", 1, json.dumps(SERVICES), docked_ts))
+    cx.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)",
+                   [("carrier_pos", ",".join("%.5f" % c for c in now_pos)), ("carrier_callsign", "OWN-01X"),
+                    ("carrier_system", "New Spot")])
+    cx.commit()
+    cx.close()
+    return db
+
+
+OWN_EVS = _docked_evs("OWN-01X", "Old Spot", 2001, (12.0, 0.0, 0.0), kind="FleetCarrier", mid=9001,
+                      ts=NOW - 2 * 86400)
+
+
 def _spansh_port(ts):
     return {"market_id": 4001, "name": "Spansh Port", "kind": "station", "system": "Fixture G", "id64": 1007,
             "x": 30.0, "y": 0.0, "z": 5.0, "pad": "L", "refuel": True, "services": ["refuel"], "ts": ts,
@@ -223,6 +244,28 @@ class TestQrhNoScoop(unittest.TestCase):
         self.assertFalse(out["stranded"])
         self.assertNotIn("rats", out)
         fs = fuel_safety(self.db, _live(5.0))                  # ~30 ly: nothing fitting in reach
+        out = em.build({"ship": {"hull": 1.0}}, _live(5.0), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+        self.assertTrue(out["stranded"])
+        self.assertIn("rats", out)
+
+    def test_own_carrier_where_it_is_now(self):
+        """I1: the own carrier counts where it is parked now, never at an old docking spot."""
+        far = _own_db(self.tmp, "own-far.sqlite", NOW - 2 * 86400, (900.0, 0.0, 0.0))
+        rf = fuel_safety(far, _live(), OWN_EVS)["refuel"]
+        self.assertNotIn("OWN-01X", [p["name"] for p in rf["near"]])
+        self.assertEqual(rf["near"][0]["name"], "Fixture Rock")
+        near = _own_db(self.tmp, "own-near.sqlite", NOW - 10 * 86400, (20.0, 0.0, 0.0))
+        rf = fuel_safety(near, _live(), OWN_EVS)["refuel"]
+        own = [p for p in rf["near"] if p["name"] == "OWN-01X"]
+        self.assertEqual(len(own), 1)                       # once, though in the database and the archive
+        self.assertEqual((own[0]["system"], own[0]["dist"], own[0]["kind"]), ("New Spot", 20.0, "carrier"))
+        self.assertEqual(rf["near"][0]["name"], "OWN-01X")  # 10 days old, but the own one: no stale rule
+
+    def test_own_carrier_phantom_keeps_stranded(self):
+        """I1: at 0 jumps an old docking spot of the own carrier does not hide the Fuel Rats card."""
+        far = _own_db(self.tmp, "own-rats.sqlite", NOW - 2 * 86400, (900.0, 0.0, 0.0))
+        fs = fuel_safety(far, _live(5.0), OWN_EVS)            # ~30 ly: only the old spot (12 ly) was in reach
+        self.assertEqual(fs["refuel"]["near"], [])
         out = em.build({"ship": {"hull": 1.0}}, _live(5.0), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
         self.assertTrue(out["stranded"])
         self.assertIn("rats", out)
