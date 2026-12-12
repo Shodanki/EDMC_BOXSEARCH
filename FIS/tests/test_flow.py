@@ -1601,6 +1601,15 @@ MFD_FLOWS = {
     # the gear panel open: nothing ticks, nothing turns; closed: the layer turns
     "panel_holds_everything": [["poll", {}, {}, 1], ["panel", True], ["poll", {"fuel": [["fuel", 3]]}, {"surface": True}, 2],
                                ["panel", False], ["poll", {}, {"surface": True}, 3]],
+    # an arrival (advisory) and a new FSD target in the same poll: NEXT JUMP at once, the advisory waits
+    # (not seen) and comes up once the layer is back at its base page
+    "arrival_with_new_target": [["poll", {}, {}, 1], ["poll", {}, {}, 11],
+                                ["poll", {"tasks": [["arrive:X", 1]]}, {"fsd_target": {"system": "Y", "ts": 2}}, 40],
+                                ["poll", {"tasks": [["arrive:X", 1]]}, {"fsd_target": {"system": "Y", "ts": 2}}, 41],
+                                ["poll", {"tasks": [["arrive:X", 1]]}, {"fsd_target": {"system": "Y", "ts": 2}}, 49]],
+    # the overview open: the layer still observes, so an advisory is held while a situation page is due
+    "overview_holds_advisory": {"overview": True, "ops": [["touch", 0],
+                                                          ["poll", {"debrief": [["s:1", 1]]}, {"surface": True}, 11]]},
     # a fixed display (COCKPIT "lamps only", "target · lamps · planet close"): the layer never turns it
     "fixed_never_taken_over": {"prof": {"role": "fixed"}, "ring": ["lamps"], "ops": [
         ["poll", {}, {}, 1], ["poll", {}, {"surface": True}, 2], ["clock", {}, {"surface": True}, 20],
@@ -1730,6 +1739,14 @@ class TestAdvisoriesYield(unittest.TestCase):
     def test_cycle_on_the_clock(self):
         self.assertEqual([g[0] for g in self.out("cycle_on_the_clock")], ["tasks", "jump", "jump", "jump", "fuel"],
                          "the page turning on the clock only, every 10 s")
+
+    def test_arrival_with_new_target(self):
+        got = self.out("arrival_with_new_target")
+        self.assertEqual([g[:2] for g in got[2:]], [["jump", None], ["jump", None], ["tasks", ["arrive:X"]]],
+                         "NEXT JUMP in the same poll; the arrival comes up after the dwell, not lost")
+
+    def test_overview_holds_advisory(self):
+        self.assertIsNone(self.out("overview_holds_advisory")[-1][1], "busy is fresh while the overview is open")
 
     def test_fixed_never_taken_over(self):
         """User 11.12. / COCKPIT: a fixed display is never taken over - not by the situation layer either."""

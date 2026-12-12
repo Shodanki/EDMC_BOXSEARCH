@@ -14,7 +14,8 @@
 // 3. switching away acknowledges (CLR) until the level rises; a chip stays
 // 4. an advisory (1) only after IDLE_S untouched and with `auto` on
 // 5.4.0 (spec 5): while holdAdvisories is set (the situation layer wants a situation page)
-//    no advisory calls itself up, and a page called up by advisories only is released, not acknowledged
+//    no advisory calls itself up, and a page called up by advisories only is released - not
+//    acknowledged and not marked seen, so it comes up again once the layer is back at its base page
 
 // 5.4.0: + lamps, target, surface, mining, system - switched to by the commander only, never raised (systasks.DISPLAY_PAGES)
 export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system"];
@@ -89,23 +90,27 @@ export class Displayer {
     if (this.pushed !== null && ![...this.pushed].some((k) => live.has(k))) {
       this.cur = this.back || this.ring[0]; this.back = null; this.pushed = null;
     }
-    this.yieldAdvisories(live);
+    const released = this.yieldAdvisories(live);
     const pick = this.pick(cs, t);
     if (pick) {
       if (this.pushed === null) this.back = this.cur;
       this.cur = pick.page;
       this.pushed = new Set(cs[pick.page].filter((c) => c.level === pick.level).map((c) => c.key));
     }
-    for (const c of cs[this.cur]) if (c.level === 1) this.seen.add(c.key);
+    for (const c of cs[this.cur]) if (c.level === 1 && !released.has(c.key)) this.seen.add(c.key);
     this.causes = cs;
     return { page: this.cur, back: this.back, chips: this.chips(cs) };
   }
 
-  /** a page called up by advisories only gives way to the situation layer - released where it stands, nothing acknowledged */
+  /** a page called up by advisories only gives way to the situation layer - released where it stands,
+   *  nothing acknowledged; the keys released (not marked seen in this tick) */
   yieldAdvisories(live) {
     if (this.holdAdvisories && this.pushed !== null && [...this.pushed].every((k) => live.get(k) === 1)) {
+      const out = this.pushed;
       this.back = null; this.pushed = null;
+      return out;
     }
+    return new Set();
   }
 
   chips(cs) {

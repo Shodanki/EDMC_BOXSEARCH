@@ -33,7 +33,9 @@ export class SituationLayer {
     this.jumpT = null;           // when a new ts was first seen
     this.switchT = -Infinity;    // the layer's last switch
     this.targetKey = null;       // the selection the layer last switched to target for
-    this.busy = false;           // the last step wanted a situation page (not the base)
+    this.busy = false;           // the last observation wants a situation page (not the base)
+    this.want = null;            // the page the last observation or decision wants
+    this.first = true;           // the last observation was the first call
   }
 
   has(page) { return this.avail.includes(page) && (page !== "system" || this.tablet3d); }
@@ -67,19 +69,32 @@ export class SituationLayer {
     return this.base();
   }
 
-  /** the page to turn to now, or null */
-  step(sit, t, cur, pushed, touched) {
+  /** what the situation is now: tracks the selection and the FSD target, sets `busy` - before the
+   *  Displayer's tick, so it holds advisories in the same tick */
+  observe(sit, t, cur) {
     sit = sit && typeof sit === "object" ? sit : {};
-    const first = !this.inited;
+    this.first = !this.inited;
     this.track(sit, t);
-    const page = this.wanted(sit, t, cur);
-    this.busy = page !== this.base() && this.has(page);    // the Displayer holds advisories meanwhile
-    if (first || pushed || t - touched < IDLE_S) return null;
+    this.want = this.wanted(sit, t, cur);
+    this.busy = this.want !== this.base() && this.has(this.want);    // the Displayer holds advisories meanwhile
+  }
+
+  /** the page to turn to now, or null - after the Displayer's tick, with the page it left (no tracking) */
+  decide(sit, t, cur, pushed, touched) {
+    sit = sit && typeof sit === "object" ? sit : {};
+    const page = this.want = this.wanted(sit, t, cur);
+    if (this.first || pushed || t - touched < IDLE_S) return null;
     if (page === cur || !this.has(page)) return null;
     if (page !== "lamps" && page !== "surface" && t - this.switchT < DWELL_S) return null;
     this.switchT = t;
     if (page === "target") this.targetKey = this.key;
     return page;
+  }
+
+  /** observe and decide in one: the page to turn to now, or null */
+  step(sit, t, cur, pushed, touched) {
+    this.observe(sit, t, cur);
+    return this.decide(sit, t, cur, pushed, touched);
   }
 }
 
@@ -109,20 +124,21 @@ function syncOverview(disp, view) {
 }
 
 /**
- * One tick of a cockpit display (pure; times in seconds): on a clock tick the page turning, then
- * the Displayer (rules 1-4, advisories held while the layer is busy), the overview, then the
- * situation layer's turn. Nothing while the ⚙ panel is open (null). Returns the Displayer's
+ * One tick of a cockpit display (pure; times in seconds): on a clock tick the page turning, the
+ * layer's observation (busy now), the Displayer (rules 1-4, advisories held while the layer is
+ * busy), the overview, then the situation layer's turn. Nothing while the ⚙ panel is open (null). Returns the Displayer's
  * {page, back, chips} after the turn. The reference is systasks.tick_display.
  */
 export function tickDisplay(disp, layer, prof, view, sit, causes, t, clock = false) {
   if (view.panel) return null;
   if (clock) cyclePage(disp, prof, view, t);
   const on = !!layer && layerOn(prof);
+  if (on) layer.observe(sit, t, disp.cur);
   disp.holdAdvisories = on && layer.busy;
   disp.tick(causes, t);
   syncOverview(disp, view);
   if (on && !view.overview) {
-    const p = layer.step(sit, t, disp.cur, disp.pushed !== null, disp.touched);
+    const p = layer.decide(sit, t, disp.cur, disp.pushed !== null, disp.touched);
     if (p) disp.turn(p);
   }
   return { page: disp.cur, back: disp.back, chips: disp.chips(disp.causes) };

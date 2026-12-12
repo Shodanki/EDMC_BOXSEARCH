@@ -844,7 +844,8 @@ class Displayer:
 
     5.4.0 (spec 5): while `hold_advisories` is set - the situation layer wants a
     situation page - no advisory calls itself up, and a page called up by
-    advisories only is released (not acknowledged), so the layer can turn.
+    advisories only is released (not acknowledged, not marked seen), so the layer
+    can turn and the advisory comes up again once the layer is back at its base.
 
     Times are passed in (seconds); nothing here reads a clock.
     """
@@ -916,7 +917,7 @@ class Displayer:
         self.seen &= set(live)
         if self.pushed is not None and not (self.pushed & set(live)):
             self.cur, self.back, self.pushed = self.back or self.ring[0], None, None      # rule 2
-        self._yield_advisories(live)
+        released = self._yield_advisories(live)
         pick = self._pick(causes, t)
         if pick is not None:
             if self.pushed is None:
@@ -924,16 +925,19 @@ class Displayer:
             self.cur = pick[0]
             self.pushed = {c["key"] for c in causes[pick[0]] if c["level"] == pick[1]}
         for c in causes.get(self.cur) or []:
-            if c["level"] == 1:
+            if c["level"] == 1 and c["key"] not in released:
                 self.seen.add(c["key"])
         self._causes = causes
         return {"page": self.cur, "back": self.back, "chips": self.chips(causes)}
 
-    def _yield_advisories(self, live: Dict[str, int]) -> None:
+    def _yield_advisories(self, live: Dict[str, int]) -> set:
         """5.4.0: a page called up by advisories only gives way to the situation layer - released
-        where it stands, nothing acknowledged."""
+        where it stands, nothing acknowledged; the keys released (not marked seen in this tick)."""
         if self.hold_advisories and self.pushed is not None and all(live.get(k) == 1 for k in self.pushed):
+            out = self.pushed
             self.back, self.pushed = None, None
+            return out
+        return set()
 
     def chips(self, causes: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
         """The edge chips: each caution or warning not on the page shown,
@@ -974,7 +978,9 @@ class SituationLayer:
         self._jump_t: Optional[float] = None        # when a new ts was first seen
         self._switch_t = float("-inf")              # the layer's last switch
         self._target_key: Optional[str] = None      # the selection the layer last switched to target for
-        self.busy = False                           # the last step wanted a situation page (not the base)
+        self.busy = False                           # the last observation wants a situation page (not the base)
+        self.want: Optional[str] = None             # the page the last observation or decision wants
+        self._first = True                          # the last observation was the first call
 
     def _has(self, page: str) -> bool:
         return page in self.avail and (page != "system" or self.tablet3d)
@@ -1014,14 +1020,21 @@ class SituationLayer:
             return "target"
         return self.base()
 
-    def step(self, sit: Dict[str, Any], t: float, cur: str, pushed: bool, touched: float) -> Optional[str]:
-        """The page to turn to now, or None (see the class doc for the gates)."""
+    def observe(self, sit: Dict[str, Any], t: float, cur: str) -> None:
+        """What the situation is now: tracks the selection and the FSD target and sets `busy` - before
+        the Displayer's tick, so it holds advisories in the same tick."""
         sit = sit if isinstance(sit, dict) else {}
-        first = not self._init
+        self._first = not self._init
         self._track(sit, t)
-        page = self._wanted(sit, t, cur)
-        self.busy = page != self.base() and self._has(page)     # the Displayer holds advisories meanwhile
-        if first or pushed or t - touched < IDLE_S:
+        self.want = self._wanted(sit, t, cur)
+        self.busy = self.want != self.base() and self._has(self.want)     # the Displayer holds advisories meanwhile
+
+    def decide(self, sit: Dict[str, Any], t: float, cur: str, pushed: bool, touched: float) -> Optional[str]:
+        """The page to turn to now, or None (see the class doc for the gates) - after the Displayer's
+        tick, with the page it left; no tracking."""
+        sit = sit if isinstance(sit, dict) else {}
+        page = self.want = self._wanted(sit, t, cur)
+        if self._first or pushed or t - touched < IDLE_S:
             return None
         if page == cur or not self._has(page):
             return None
@@ -1031,6 +1044,11 @@ class SituationLayer:
         if page == "target":
             self._target_key = self._key
         return page
+
+    def step(self, sit: Dict[str, Any], t: float, cur: str, pushed: bool, touched: float) -> Optional[str]:
+        """observe and decide in one: the page to turn to now, or None."""
+        self.observe(sit, t, cur)
+        return self.decide(sit, t, cur, pushed, touched)
 
 
 def layer_on(prof: Dict[str, Any]) -> bool:
@@ -1068,8 +1086,9 @@ def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[st
                  clock: bool = False) -> Optional[Dict[str, Any]]:
     """
     One tick of a cockpit display, the reference of situation.js tickDisplay (pure; times in
-    seconds): on a clock tick the page turning, then the Displayer (rules 1-4, advisories held
-    while the layer is busy), the overview, then the situation layer's turn. Nothing while the
+    seconds): on a clock tick the page turning, the layer's observation (busy now), the Displayer
+    (rules 1-4, advisories held while the layer is busy), the overview, then the situation layer's
+    turn. Nothing while the
     gear panel is open (None). Returns the Displayer's page, back and chips after the turn.
     """
     if view.get("panel"):
@@ -1077,11 +1096,13 @@ def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[st
     if clock:
         _cycle_page(disp, prof, view, t)
     on = layer is not None and layer_on(prof)
+    if on:
+        layer.observe(sit, t, disp.cur)
     disp.hold_advisories = bool(on and layer.busy)
     disp.tick(causes, t)
     _sync_overview(disp, view)
     if on and not view["overview"]:
-        p = layer.step(sit, t, disp.cur, disp.pushed is not None, disp.touched)
+        p = layer.decide(sit, t, disp.cur, disp.pushed is not None, disp.touched)
         if p:
             disp.turn(p)
     return {"page": disp.cur, "back": disp.back, "chips": disp.chips(disp._causes)}
