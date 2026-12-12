@@ -2200,6 +2200,13 @@ class SystemDB:
                         "(SELECT cell FROM refuel_online ORDER BY ts DESC LIMIT ?)", (int(keep),))
         self.cx.commit()
 
+    def refuel_online_fresh(self, now: float, limit: int = refuel.CACHE_CELLS) -> List[Tuple[float, str]]:
+        """NS4: (ts, rows_json) of every stored answer younger than
+        refuel.CACHE_S, newest first, at most `limit`."""
+        rows = self.cx.execute("SELECT ts, rows FROM refuel_online WHERE ts > ? ORDER BY ts DESC LIMIT ?",
+                               (float(now) - refuel.CACHE_S, int(limit))).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
     def refuel_online_get(self, cell: str) -> Optional[Tuple[float, float, str]]:
         """NS4: (ts, radius, rows_json) of the stored answer for a cache cell, or None."""
         row = self.cx.execute("SELECT ts, radius, rows FROM refuel_online WHERE cell = ?", (str(cell),)).fetchone()

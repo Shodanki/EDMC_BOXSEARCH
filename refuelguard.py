@@ -130,12 +130,22 @@ def refresh() -> Optional[dict]:
     if lvl and not near:
         online = _maybe_ask(pos, refuel.online_radius(reach), "low")
         near = refuel.nearest(online, pos, reach, need, now, own_callsign=_own_callsign())
-        if STATE["online"] is not None:
-            STATE["online"]["fit"] = bool(near)
+        _online_fit(near)
     STATE.update(pos=pos, need=need, near=near)
     if lvl:
         _log(lvl, fs.jumps_left, near, reach, need, now)
     return near[0] if near else None
+
+
+def _online_fit(near: List[dict]) -> None:
+    """Whether the online answer held a fitting station; with one, the
+    answer's time is that of the row the nearest point came from."""
+    o = STATE["online"]
+    if o is None:
+        return
+    o["fit"] = bool(near)
+    if near and near[0].get("checked") is not None:
+        o["ts"] = near[0]["checked"]
 
 
 def _log(lvl: str, jumps_left: Any, near: List[dict], reach: float, need: str, now: float) -> None:
@@ -157,6 +167,18 @@ def _cached(cell: str, radius: float, now: float) -> Optional[List[dict]]:
         return None
     STATE["online"] = {"cell": cell, "ts": row[0], "radius": row[1], "cached": True}
     return refuel.online_points([(row[0], row[2])], now)
+
+
+def _stored(now: float) -> List[dict]:
+    """Every fresh stored answer (at most refuel.CACHE_CELLS rows): the
+    stop found at 5 jumps still counts after a jump into the next cell of
+    the same phase, where nothing is asked."""
+    with ST.lock:
+        rows = ST.db.refuel_online_fresh(now)
+    if not rows:
+        return []
+    STATE["online"] = {"cell": None, "ts": rows[0][0], "radius": None, "cached": True}
+    return refuel.online_points(rows, now)
 
 
 def _ask(pos: Any, radius: float, cell: str, now: float) -> List[dict]:
@@ -188,8 +210,9 @@ def _maybe_ask(pos: Any, radius: float, key: str) -> List[dict]:
     without a fuel scoop, with the setting on and not offline. A fresh
     stored answer for the cell is used without asking; otherwise Spansh is
     asked once per `key` ("low": the warning phase; "route:<key>": NS5).
-    The caller has made sure nothing local is in reach. [] when nothing
-    may or could be asked."""
+    Not asked (the gate is closed) or failed: every fresh stored answer
+    (another cell of the same phase). The caller has made sure nothing
+    local is in reach. [] when nothing is known online."""
     if getattr(ST.fuel, "scoop", None) is not False or not cfg_bool(CFG["refuel_online"], True) \
             or ST.net.offline or ST.db is None:
         return []
@@ -198,10 +221,12 @@ def _maybe_ask(pos: Any, radius: float, key: str) -> List[dict]:
     hit = _cached(cell, radius, now)
     if hit is not None:
         return hit
-    if not GATE.due(key):
-        return []
-    GATE.mark(key)                          # a failed lookup still counts for its phase
-    return _ask(pos, radius, cell, now)
+    if GATE.due(key):
+        GATE.mark(key)                      # a failed lookup still counts for its phase
+        got = _ask(pos, radius, cell, now)
+        if STATE["online"] is not None:
+            return got
+    return _stored(now)                     # not asked here (or it failed): the stored answers
 
 
 def best() -> Optional[dict]:

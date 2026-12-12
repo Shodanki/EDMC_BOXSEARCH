@@ -198,6 +198,10 @@ try:
     check(db.refuel_online_get("0:0:0") is not None, "the answer is kept for its cell")
     at(30.0, (60.0, 0.0, 0.0))
     check(len(sess.sent) == 1, "another cell in the same phase: no request (%d)" % len(sess.sent))
+    best = refuelguard.best() or {}
+    check(best.get("name") == "S4S-44S" and best.get("source") == "Spansh" and best.get("checked") == fx.NOW,
+          "and an online stop stays - the stored answer's nearest from here (20 ly): %s" % best.get("name"))
+    check((refuelguard.STATE["online"] or {}).get("ts") == fx.NOW, "online state from the row used")
     check(at(101.4) == 7, "refuelled: 7 jumps")
     at(75.0)
     check(len(sess.sent) == 1, "back to 5 in the first cell: from the cache (%d)" % len(sess.sent))
@@ -209,12 +213,30 @@ try:
           "call log: spansh_fuel 2 (%d)" % db.external_calls_since(fx.NOW // 86400 * 86400, "spansh_fuel"))
     check(gw.calls.get("spansh", 0) == 0, "nothing counted on Spansh's own cap")
 
+    print("NS4: the online stop survives the cell changes of one phase (review)")
+    far = [{"name": "Far Port", "system_name": "Far", "system_x": 130.0, "system_y": 0.0, "system_z": 0.0,
+            "type": "Orbis Starport", "large_pads": 3, "services": [{"name": "Refuel"}]}]
+    db, gw, sess = fresh([Resp(200, {"results": far})])
+    seen = []
+    for level, x in ((75.0, 0.0), (60.0, 44.0), (45.0, 88.0), (30.0, 110.0)):
+        at(level, (x, 0.0, 0.0))
+        seen.append(((refuelguard.best() or {}).get("name"), refuel.cell((x, 0.0, 0.0))))
+    check(all(n == "Far Port" for n, _c in seen), "best at x = 0, 44, 88, 110: %s" % seen)
+    t = fuelguard.stop_target()
+    check(t is not None and t.name == "Far" and abs(t.dist_origin - 20.0) < 0.01,
+          "the fuel stop at 2 jumps: %r" % ((t.name, t.dist_origin) if t else None,))
+    check(len(sess.sent) == 1, "one request in all (%d)" % len(sess.sent))
+    rows = db.refuel_online_fresh(fx.NOW)
+    check(len(rows) == 1 and rows[0][0] == fx.NOW and db.refuel_online_fresh(fx.NOW + 86400) == [],
+          "refuel_online_fresh: fresh rows only")
+
     print("NS4: the cache keeps at most 64 cells")
     for i in range(70):
         db.keep_refuel_online("%d:9:9" % i, fx.NOW + i, (0.0, 0.0, 0.0), 50.0, [])
     n = db.cx.execute("SELECT COUNT(*) FROM refuel_online").fetchone()[0]
     check(n == refuel.CACHE_CELLS, "%d cells kept" % n)
     check(db.refuel_online_get("0:9:9") is None and db.refuel_online_get("69:9:9") is not None, "the oldest go")
+    check(len(db.refuel_online_fresh(fx.NOW)) <= refuel.CACHE_CELLS, "refuel_online_fresh: at most 64 rows")
 
     print("NS4: local first - a known station in reach, nothing asked")
     db, gw, sess = fresh(events=fx.docked_events())
