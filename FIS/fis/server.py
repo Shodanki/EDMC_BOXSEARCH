@@ -1844,7 +1844,8 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         m = app.model
         live = app.live_state()
-        out = m.build_briefing(app.db, live, fid=app.fid(), edd=app.edd_stars())
+        evs, fav = self._no_scoop_inputs(live)
+        out = m.build_briefing(app.db, live, fid=app.fid(), edd=app.edd_stars(), evs=evs, fav=fav)
         out["carriers_here"] = app.carriers_here(live)
         # at the jump target when there is one (11.11.: a carrier left
         # behind in the current system says nothing about the next one)
@@ -1856,6 +1857,17 @@ class Handler(BaseHTTPRequestHandler):
         from . import returnpoints
         out["sphere_paused"] = returnpoints.paused_sphere(app.db)               # 5.3: the return hint
         return self._json(out)
+
+    def _no_scoop_inputs(self, live: Dict[str, Any]) -> Tuple[Optional[List[Dict[str, Any]]], Optional[Dict[str, Any]]]:
+        """NS6 (5.4): the archive's events and the favourites for the refuel
+        plan on the route - read only for a ship without a fuel scoop."""
+        app = self.app
+        try:
+            if getattr(app.model._fuel_state(live), "scoop", None) is not False:
+                return None, None
+            return app.archive.events(), app.fuel_favourites()
+        except Exception:
+            return None, None
 
     def _permit_briefing(self, b: Dict[str, Any], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """WF4b (user 05.12.): "Report as permit locked" in the BRIEFING - for

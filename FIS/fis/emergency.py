@@ -28,7 +28,9 @@ NS6 (5.4.0): a ship without a fuel scoop gets other steps (STEPS_NO_SCOOP):
 a station or carrier with a landing pad it fits instead of a scoop star,
 answered from fuelsafety's "refuel" in the plugin's words (refuel.point_text).
 It is stranded only with no jump left and no such station or carrier within
-the one shorter jump the fuel still pays for.
+the one shorter jump the fuel still pays for. Its FUEL LOW list ends with the
+plotted route (STEPS_NO_SCOOP_END, answered from model.fuel_route's "refuel"):
+enough fuel, a refuel stop before jump k, a station behind us, or one-way.
 
 SG3: only when no jump is left and no scoop star is in reach, a card with
 what the Fuel Rats' form asks (CMDR name, system name as in the game,
@@ -45,7 +47,8 @@ from typing import Any, Dict, List, Optional, Tuple
 from .fleet import limpet_functions
 from .synthesis import CONFIRMED_SHIP     # Life Support Basic, confirmed 29.11.2026
 
-__all__ = ["CONFIRMED_SHIP", "FUEL_RATS_URL", "build", "collect", "help_nearby", "synth_rows"]
+__all__ = ["CONFIRMED_SHIP", "FUEL_RATS_URL", "STEPS_NO_SCOOP", "STEPS_NO_SCOOP_END", "build", "collect",
+           "help_nearby", "synth_rows"]
 
 FUEL_RATS_URL = "https://fuelrats.com/i-need-fuel"
 HULL_LOW = 0.5
@@ -267,12 +270,60 @@ STEPS_NO_SCOOP = {
 }
 
 
+# NS6 (5.4): without a fuel scoop these follow the list's own steps
+STEPS_NO_SCOOP_END = {
+    "fuel": [("fuel.6n", "Plotted route: refuel stop or one-way", "route")],
+}
+
+
 def _steps(key: str, scoop: Any) -> List[Tuple[str, str, Optional[str]]]:
     """The steps of a list; without a fuel scoop (scoop False) the scoop
-    steps swapped for STEPS_NO_SCOOP, the rest as they are."""
+    steps swapped for STEPS_NO_SCOOP and STEPS_NO_SCOOP_END added, the rest
+    as they are."""
     if scoop is not False:
         return STEPS[key]
-    return [STEPS_NO_SCOOP.get(step[0], step) for step in STEPS[key]]
+    return [STEPS_NO_SCOOP.get(step[0], step) for step in STEPS[key]] + STEPS_NO_SCOOP_END.get(key, [])
+
+
+def _spansh(p: Dict[str, Any]) -> str:
+    """" · Spansh <h> h ago" for a point of an online answer (its age_s), else ""."""
+    if p.get("source") != "Spansh" or p.get("age_s") is None:
+        return ""
+    return " · Spansh %d h ago" % max(0, int(p["age_s"] // 3600))
+
+
+def _route_one_way(route: Dict[str, Any]) -> Dict[str, Any]:
+    """One-way: where the fuel ends, and the best alternative or the Fuel Rats."""
+    text = "ONE-WAY: fuel ends at jump %d" % ((route.get("critical") or {}).get("n") or 0)
+    alt = route.get("alt")
+    if alt:
+        text += " · Best alternative: %s, %s, %.0f ly%s" % (
+            alt.get("name"), alt.get("system"), float(alt.get("dist") or 0.0), _spansh(alt))
+    else:
+        text += " · No refuel stop known – the Fuel Rats help for free"
+    return {"state": "bad", "text": text}
+
+
+def _route_check(route: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """NS6: the plotted route of a ship without a fuel scoop (model.fuel_route's
+    "refuel", the plugin's refuel.route_plan): enough, a refuel stop before
+    jump k, a station behind us, or one-way; "no route plotted" without one."""
+    if not isinstance(route, dict):
+        return {"state": "open", "text": "no route plotted"}
+    if route.get("ok"):
+        return {"state": "ok", "text": "Fuel enough – arrive with %.0f t (%d jumps left)"
+                % (float(route.get("arrive_t") or 0.0), int(route.get("jumps_left_end") or 0))}
+    if route.get("stops"):
+        s = route["stops"][0]
+        p = s.get("point") or {}
+        return {"state": "ok", "text": "Refuel before jump %d: %s, %s, +%.0f ly detour, %s pad%s"
+                % (s["n"] + 1, p.get("name"), p.get("system"), float(s.get("detour_ly") or 0.0), p.get("pad"),
+                   _spansh(p))}
+    if route.get("back"):
+        b = route["back"]
+        return {"state": "ok", "text": "Refuel first: %s, %s, %.0f ly back%s"
+                % (b.get("name"), b.get("system"), float(b.get("dist") or 0.0), _spansh(b))}
+    return _route_one_way(route)
 
 
 def _stranded(fs: Dict[str, Any]) -> bool:
@@ -316,9 +367,12 @@ def _rats(live: Dict[str, Any], cmdr: Optional[str], fs: Dict[str, Any],
 
 def build(ship: Dict[str, Any], live: Dict[str, Any], fs: Dict[str, Any], lo: Dict[str, Any],
           recipes: List[Dict[str, Any]], have: Dict[str, int], helpn: Dict[str, Any],
-          cmdr: Optional[str] = None, near_sys: Optional[float] = None) -> Dict[str, Any]:
+          cmdr: Optional[str] = None, near_sys: Optional[float] = None,
+          route: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """{active: [...], stranded, lists: [{key, title, active, steps: [{id,
-    text, check, answer}]}], rats (only when stranded)}."""
+    text, check, answer}]}], rats (only when stranded)}. route: the refuel
+    plan of the plotted route without a fuel scoop (model.fuel_route's
+    "refuel"; None without a route) for step fuel.6n."""
     stranded = _stranded(fs)
     act = _active(ship, fs, lo, stranded)
     rows = synth_rows(recipes, have)
@@ -326,6 +380,7 @@ def build(ship: Dict[str, Any], live: Dict[str, Any], fs: Dict[str, Any], lo: Di
                    limpets=limpets(lo, ((ship.get("logistics") or {}).get("limpets"))))
     if fs.get("scoop") is False:
         answers["refuel"] = _refuel_check(fs)
+        answers["route"] = _route_check(route)
     lists = []
     for key in LISTS:
         steps = []
@@ -370,9 +425,11 @@ def collect(db: Any, archive: Any, live: Dict[str, Any], ship: Dict[str, Any],
     """build() with the FIS's data: fuel safety, the loadout, the ship's own
     recipes (ship["synthesis"]) and the stock, help nearby, the commander.
     fav: {"commanders": {fid: favourites}} - the known carriers for a ship
-    without a fuel scoop (NS6)."""
+    without a fuel scoop (NS6), also for the refuel plan of the plotted
+    route (model.fuel_route)."""
     from .fuelsafety import fuel_safety
     from .materials import stock
+    from .model import fuel_route
     evs = archive.events()
     fs = fuel_safety(db, live, evs, fav)
     lo = live.get("loadout") or archive.current_loadout() or {}
@@ -383,5 +440,6 @@ def collect(db: Any, archive: Any, live: Dict[str, Any], ship: Dict[str, Any],
         cmdr = archive.commander()[1]
     except Exception:
         cmdr = None
+    fr = fuel_route(live, db, evs, fav) if fs.get("scoop") is False else None
     return build(ship, live, fs, lo, recipes, stock(evs)["have"], helpn, cmdr,
-                 _nearest_system(db, cur.get("pos"), cur.get("name")))
+                 _nearest_system(db, cur.get("pos"), cur.get("name")), route=(fr or {}).get("refuel"))

@@ -25,6 +25,12 @@ refuel.py), nearest first, from - all read only, the FIS never asks online:
 As in the plugin, the stored online answers count only when nothing
 docked at (or a known carrier) is in reach. At 2 jumps or fewer the nearest
 one is the fuel stop.
+
+NS6 (5.4.0), the plotted route (route_refuel): the plugin's refuel.route_plan
+- enough fuel, a refuel stop beside the route, a station behind us, or
+one-way - with the same points plus the docked-at ones in a box along the
+route up to the critical jump (as refuelguard.refresh_route). The stored
+online answers count only when the route is one-way without them.
 """
 
 from __future__ import annotations
@@ -37,7 +43,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import wayfind
 
-__all__ = ["fuel_safety", "event_points"]
+__all__ = ["fuel_safety", "event_points", "route_refuel"]
 
 NEAR_KEYS = ("name", "system", "dist", "pad", "kind", "source", "age_s")
 _EVC_LOCK = threading.Lock()
@@ -234,3 +240,77 @@ def _row(rf: Any, p: Dict[str, Any], now: float) -> Dict[str, Any]:
     ts = rf.shown_ts(p)
     row["age_s"] = round(now - ts) if isinstance(ts, (int, float)) else None
     return row
+
+
+# --------------------------------------------------------------------------
+# NS6 (5.4): the plotted route of a ship without a fuel scoop
+# --------------------------------------------------------------------------
+
+def _box(rf: Any, db: Any, pts: List[Tuple[float, float, float]]) -> List[Dict[str, Any]]:
+    """The docked-at refuel points in the box over `pts`, grown by
+    refuel.SIDE_LY on each side (one query, refuel.box_rows)."""
+    if db is None or not db.exists or not db.has_table("refuel_points") or not db.has_table("systems"):
+        return []
+    lo = [min(p[i] for p in pts) - rf.SIDE_LY for i in range(3)]
+    hi = [max(p[i] for p in pts) + rf.SIDE_LY for i in range(3)]
+    cx = db.connect()
+    try:
+        return rf.box_rows(cx, lo, hi)
+    finally:
+        cx.close()
+
+
+def _route_points(rf: Any, db: Any, fs: Any, here: List[float], rest: List[Tuple[str, Any]], k: int,
+                  evs: Optional[List[Dict[str, Any]]], fav: Optional[Dict[str, Any]], now: float
+                  ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
+    """(local points, stored online points, own callsign) for a route plan:
+    the docked-at points within the safe range of here, the archive's, the
+    favourites' carriers and the own carrier where it is now (_sources),
+    and the docked-at ones in the box over here and the route points
+    before the critical jump k (the own carrier's old spots left out)."""
+    local, online, _checked, own = _sources(rf, db, here, rf.safe_range(fs), evs, fav, now)
+    box = _box(rf, db, [tuple(here)] + [tuple(p) for _n, p in rest[:k - 1]])
+    return _unique(local + _not_own(box, own)), online, own
+
+
+def _route_out(rf: Any, plan: Dict[str, Any], start: int, now: float) -> Dict[str, Any]:
+    """The plan for the browser: route indices ("idx", as the navpoints'
+    "n"; start - 1 = here) for the stops, the critical jump and the last
+    safe point; the points shortened to what the browser shows (_row)."""
+    out = dict(plan)
+    out["stops"] = [dict(s, idx=start + s["n"] - 1, point=_row(rf, s["point"], now)) for s in plan["stops"]]
+    for key in ("critical", "last_safe"):
+        if plan.get(key):
+            out[key] = dict(plan[key], idx=start + plan[key]["n"] - 1)
+    for key in ("back", "alt"):
+        if plan.get(key):
+            out[key] = _row(rf, plan[key], now)
+    return out
+
+
+def route_refuel(db: Any, fs: Any, here: Optional[List[float]], rest: List[Tuple[str, Any]], start: int,
+                 evs: Optional[List[Dict[str, Any]]] = None, fav: Optional[Dict[str, Any]] = None
+                 ) -> Optional[Dict[str, Any]]:
+    """NS6: refuel.route_plan for the hops ahead `rest` [(name, pos)] of a
+    ship without a fuel scoop (fs.scoop False), from `here`; `start`: the
+    route index of rest[0]. Plans without points first (the critical
+    jump), then with the local points; one-way, once more with the stored
+    online answers (the plugin's order: local first). None with a scoop, a
+    plugin older than 5.4, a hop without a position or no plan."""
+    from .model import plugin
+    rf = getattr(plugin(), "refuel", None)
+    if rf is None or not hasattr(rf, "route_plan") or getattr(fs, "scoop", None) is not False:
+        return None
+    if not here or any(p is None for _n, p in rest):
+        return None
+    now = _now()
+    need = rf.pad_for(getattr(fs, "ship_type", None))
+    plan = rf.route_plan(fs, rest, here, [], need, now)
+    if plan is None:
+        return None
+    if not plan["ok"]:
+        local, online, own = _route_points(rf, db, fs, list(here), rest, plan["critical"]["n"], evs, fav, now)
+        plan = rf.route_plan(fs, rest, here, local, need, now, own)
+        if plan["one_way"] and online:
+            plan = rf.route_plan(fs, rest, here, _unique(local + online), need, now, own) or plan
+    return _route_out(rf, plan, start, now)

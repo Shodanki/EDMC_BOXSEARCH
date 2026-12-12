@@ -1995,12 +1995,19 @@ def _navpoints(db: Database, live: Dict[str, Any], limit: int = 14) -> List[Dict
     return out
 
 
-def fuel_route(live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def fuel_route(live: Dict[str, Any], db: Any = None, evs: Optional[List[Dict[str, Any]]] = None,
+               fav: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
     F1: along a plotted route of two or more jumps, where to scoop at the
     latest (deepspace.scoop_plan with the ship's own fuel curve and tank).
     Marks are route indices like the navpoints' "n"; None without a route,
     a ship or a fuel model.
+
+    NS6 (5.4): without a fuel scoop also "refuel" - the plugin's
+    refuel.route_plan with route indices "idx" (fuelsafety.route_refuel;
+    db: the plugin database, evs: the FIS archive's events, fav: the
+    favourites as fuel_safety takes them). Not there with a scoop or a
+    plugin older than 5.4.
     """
     route = live.get("navroute") or []
     cur = (live.get("system") or {}).get("name")
@@ -2022,9 +2029,14 @@ def fuel_route(live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         hops.append((h.get("name"), h.get("star_class"), d))
         prev = pos
     here_cls = route[start - 1].get("star_class") if start else None
-    plan = ds.scoop_plan(_fuel_state(live), hops, here=(cur, here_cls))
+    fs = _fuel_state(live)
+    plan = ds.scoop_plan(fs, hops, here=(cur, here_cls))
     if plan is None:
         return None
+    here = (live.get("system") or {}).get("pos") or (route[start - 1].get("pos") if start else None)
+    rp = _refuel_route(db, fs, here, [(h.get("name"), h.get("pos")) for h in rest], start, evs, fav)
+    if rp is not None:
+        plan["refuel"] = rp
     for m in plan["latest"]:
         m["idx"] = start + m["n"] - 1          # route index; -1 + start = here
     for g in plan["gaps"]:
@@ -2032,6 +2044,18 @@ def fuel_route(live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if plan["stranded"]:
         plan["stranded"]["idx"] = start + plan["stranded"]["n"] - 1
     return plan
+
+
+def _refuel_route(db: Any, fs: Any, here: Any, rest: List[Tuple[str, Any]], start: int,
+                  evs: Optional[List[Dict[str, Any]]], fav: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """fuelsafety.route_refuel; None on any error (the scoop plan stays)."""
+    if getattr(fs, "scoop", None) is not False:
+        return None
+    try:
+        from .fuelsafety import route_refuel
+        return route_refuel(db, fs, here, rest, start, evs, fav)
+    except Exception:
+        return None
 
 
 def _navpoints_for(db: Database, live: Dict[str, Any], fid: Optional[str]) -> List[Dict[str, Any]]:
@@ -2118,9 +2142,11 @@ def approach_info(db: Database, live: Dict[str, Any]) -> Optional[Dict[str, Any]
 
 
 def build_briefing(db: Database, live: Optional[Dict[str, Any]],
-                   fid: Optional[str] = None, edd: Any = None) -> Dict[str, Any]:
+                   fid: Optional[str] = None, edd: Any = None, evs: Optional[List[Dict[str, Any]]] = None,
+                   fav: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The BRIEFING of the jump target: system, star, what is known about it,
-    the plotted route."""
+    the plotted route. evs, fav: the FIS archive's events and the favourites
+    for the refuel plan of a ship without a fuel scoop (NS6, fuel_route)."""
     live = live or {}
     tgt = current_target(live)
     out: Dict[str, Any] = {"target": None, "generated": time.time(),
@@ -2139,7 +2165,7 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
     except Exception:
         out["panel_sweep"] = None
     try:
-        fr = fuel_route(live)
+        fr = fuel_route(live, db, evs, fav)        # NS6: the refuel plan without a fuel scoop
     except Exception:
         fr = None
     out["fuel_route"] = fr
@@ -2207,8 +2233,10 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
 
 
 def _mark_fuel_route(navroute: List[Dict[str, Any]], fr: Dict[str, Any]) -> None:
-    """Mark the route's points: latest scoop, no scoop star, fuel runs out."""
+    """Mark the route's points: latest scoop, no scoop star, fuel runs out;
+    without a fuel scoop (NS6) the point beside the refuel stop."""
     late = {m["idx"] for m in fr["latest"]}
+    stops = {s["idx"] for s in (fr.get("refuel") or {}).get("stops") or []}
     gap = set()
     for g in fr["gaps"]:
         gap.update(range(g["idx"][0], g["idx"][1] + 1))
@@ -2219,6 +2247,8 @@ def _mark_fuel_route(navroute: List[Dict[str, Any]], fr: Dict[str, Any]) -> None
             p["fuel_gap"] = True
         if fr["stranded"] and p["n"] == fr["stranded"]["idx"]:
             p["fuel_out"] = True
+        if p["n"] in stops:
+            p["refuel_stop"] = True
 
 
 def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optional[bool]) -> Dict[str, Any]:

@@ -476,6 +476,47 @@ journal, live connections and the watchdog (reader alive, last poll, journal
 rewrites, restarts); `/api/config` the language and home-network
 addresses. Tests: `python -m unittest discover -s tests -t .` from this folder.
 
+### Fuel without a fuel scoop (5.4.0)
+
+For a ship without a fuel scoop, two answers carry the fuel plan. The rules
+are the plugin's (`refuel.py`); the FIS reads your journals, the plugin's
+database and the known carriers, and never asks online. A refuel point is
+`{"name", "system", "dist", "pad", "kind", "source", "age_s"}`. `kind` is
+`station` or `carrier`, and `source` is `journal` or `Spansh`. `age_s` is
+the age in seconds of a Spansh answer, or of a carrier sighting.
+
+- `/api/briefing` - `fuel_route.refuel` is the plan of the plotted route.
+  It is only there without a fuel scoop, with a route of two jumps or more,
+  and with plugin 5.4 or later. Its fields:
+  - `jumps` and `ok`;
+  - `arrive_t` and `jumps_left_end` (when `ok`);
+  - `critical` `{"n", "name", "idx"}`, the first jump that ends below the
+    reserve of two full-range jumps;
+  - `last_safe` `{"n", "pos", "idx"}`;
+  - `stops` `[{"n", "idx", "point", "detour_ly"}]` (at most 3), a refuel
+    point within 20 ly of the route before the critical jump; the jump
+    `n + 1` leaves its route point;
+  - `back`, a refuel point within reach behind you when there is no stop;
+  - `one_way`, `alt` (the nearest refuel point known) and `rats` (one-way
+    with no point known).
+
+  `n` counts route points from here (0); `idx` is the route index the
+  `navroute` entries carry as `n`. A navpoint beside a stop has
+  `refuel_stop`. The stored Spansh answers count only when the route is
+  one-way without them.
+- `/api/shipstatus` - `emergency` holds the QRH. Without a fuel scoop the scoop
+  steps are swapped:
+  - `fuel.3n` and `stranded.3n` (check `refuel`) ask for a station or
+    carrier with a fitting pad;
+  - `fuel.4n` and `stranded.4n` change their wording;
+  - the FUEL LOW list ends with `fuel.6n` (check `route`). It answers from
+    `fuel_route.refuel` with `ok` (enough fuel, a refuel stop, a station
+    behind you), `bad` (one-way, with the best alternative or the Fuel Rats)
+    or `open` (no route plotted).
+
+  `stranded` is true only with no jump left and no such station or carrier
+  in reach.
+
 ### /api/display - schema v1
 
 The data of the cockpit displays, for the FIS's own view and for devices

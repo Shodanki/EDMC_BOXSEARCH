@@ -359,8 +359,32 @@ function oneWayRow(d) {
     el("div", { class: "c-dim", text: head }));
 }
 
+// NS6 (5.4): a ship without a fuel scoop - the plugin's refuel plan on the route
+// (fuel_route.refuel): enough, a refuel stop, a station behind us, or one-way
+function spanshAge(p) {
+  return p && p.source === "Spansh" && p.age_s != null ? " · " + t("Spansh {h} h ago", { h: Math.floor(p.age_s / 3600) }) : "";
+}
+function refuelLine(r) {
+  const line = (cls, text) => el("div", { class: cls + " small", text: "⛽ " + text });
+  if (r.ok) return line("c-dim", t("Fuel enough – arrive with {t} t ({n} jumps left)", { t: fmt(r.arrive_t, 0), n: r.jumps_left_end }));
+  if (r.stops && r.stops.length) {
+    const s = r.stops[0], p = s.point || {};
+    return line("c-amber", t("Refuel before jump {k}: {station}, {system}, +{d} ly detour, {p} pad",
+      { k: s.n + 1, station: p.name, system: p.system, d: fmt(s.detour_ly, 0), p: p.pad }) + spanshAge(p));
+  }
+  if (r.back) {
+    return line("c-amber", t("Refuel first: {station}, {system}, {d} ly back",
+      { station: r.back.name, system: r.back.system, d: fmt(r.back.dist, 0) }) + spanshAge(r.back));
+  }
+  const a = r.alt;
+  return el("div", {}, line("c-red", t("ONE-WAY: fuel ends at jump {k}", { k: (r.critical || {}).n })),
+    a ? line("c-dim", t("Best alternative: {station}, {system}, {d} ly", { station: a.name, system: a.system, d: fmt(a.dist, 0) }) + spanshAge(a))
+      : line("c-red", t("No refuel stop known – the Fuel Rats help for free")));
+}
+
 function fuelLine(fr) {
   if (!fr) return null;
+  if (fr.refuel) return refuelLine(fr.refuel);
   // NS1 (10.12.2026): without a fuel scoop only a station or carrier refuels
   if (fr.stranded && fr.scoop === false) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard
     ? "Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before"
@@ -517,8 +541,8 @@ function navList(hops, target, appear, fr) {
   const list = el("ol", { class: "navlist" });
   for (const h of hops) {
     const unknown = !(h.known_sources && h.known_sources.length);
-    const fuel = h.fuel_out ? chip(t("fuel out"), "alert") : h.scoop_latest ? chip(t("scoop at the latest"), "warn")
-      : h.fuel_gap ? chip(t("no scoop"), "alert") : null;
+    const fuel = h.fuel_out ? chip(t("fuel out"), "alert") : h.refuel_stop ? chip(t("refuel stop"), "warn")
+      : h.scoop_latest ? chip(t("scoop at the latest"), "warn") : h.fuel_gap ? chip(t("no scoop"), "alert") : null;
     list.append(el("li", { class: (h.name === target ? "cur" : "") + (h.scoop_latest ? " scoop-latest" : "") },
       el("span", { class: "nl-n", text: String(h.n).padStart(2, "0") }),
       el("span", { class: "nl-name", text: h.name }),

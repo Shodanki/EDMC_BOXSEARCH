@@ -207,7 +207,8 @@ export const QRH_STEP = [N_("Stop jumping at full range - shorter hops burn far 
   N_("Station or carrier with a fitting landing pad in reach - plot to it"),
   N_("Dock, refuel, and check the tank is full before the next jump"),
   N_("Station or carrier with a fitting landing pad in reach"),
-  N_("Synthesis: FSD injection - a longer jump to a station or carrier")];
+  N_("Synthesis: FSD injection - a longer jump to a station or carrier"),
+  N_("Plotted route: refuel stop or one-way")];
 const QRH_MARK = { ok: ["✓", "c-green"], bad: ["✗", "c-red"], open: ["○", "c-dim"] };
 // the server words its answers in English with numbers and names; each form
 // has its own translation here (names stay as the game writes them)
@@ -231,10 +232,22 @@ const QRH_PAT = [
   [/^no station or carrier with an ([SML]) pad known in reach$/, (m) => t("no station or carrier with an {p} pad known in reach", { p: m[1] })],
   [/^no fitting station in the online answer \(Spansh, (\d+) h ago\)$/,
     (m) => t("no fitting station in the online answer (Spansh, {h} h ago)", { h: m[1] })],
+  // NS6 (5.4): the plotted route (step fuel.6n, emergency._route_check)
+  [/^Fuel enough – arrive with (\d+) t \((\d+) jumps left\)$/,
+    (m) => t("Fuel enough – arrive with {t} t ({n} jumps left)", { t: m[1], n: m[2] })],
+  [/^Refuel before jump (\d+): (.+?), (.+), \+(\d+) ly detour, ([SML]) pad$/,
+    (m) => t("Refuel before jump {k}: {station}, {system}, +{d} ly detour, {p} pad", { k: m[1], station: m[2], system: m[3], d: m[4], p: m[5] })],
+  [/^Refuel first: (.+?), (.+), (\d+) ly back$/,
+    (m) => t("Refuel first: {station}, {system}, {d} ly back", { station: m[1], system: m[2], d: m[3] })],
+  [/^ONE-WAY: fuel ends at jump (\d+)$/, (m) => t("ONE-WAY: fuel ends at jump {k}", { k: m[1] })],
+  [/^Best alternative: (.+?), (.+), (\d+) ly$/,
+    (m) => t("Best alternative: {station}, {system}, {d} ly", { station: m[1], system: m[2], d: m[3] })],
+  [/^Spansh (\d+) h ago$/, (m) => t("Spansh {h} h ago", { h: m[1] })],
 ];
 const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
   N_("no fuel scoop fitted - refuel at a station or carrier"),
-  N_("no recipe for this made yet"), N_("nothing known nearby - ask online")];
+  N_("no recipe for this made yet"), N_("nothing known nearby - ask online"),
+  N_("No refuel stop known – the Fuel Rats help for free"), N_("no route plotted")];
 
 function qrhAnswer(text) {
   return String(text || "").split(" · ").map((part) => {

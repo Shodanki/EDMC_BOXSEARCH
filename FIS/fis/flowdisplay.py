@@ -352,9 +352,14 @@ def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> 
     now = time.time()
     al = flowfacts.alerts_from(st, evs, (live.get("status") or {}).get("flags"), now, parse_ts)
     fuel = (ship or {}).get("fuel") or {}
-    out = al.facts(fuel.get("jumps_left"), fuel.get("scoop"))
+    jl, scoop = fuel.get("jumps_left"), fuel.get("scoop")
+    out = al.facts(jl, scoop)
     if "fuel" in out and not out["fuel"].get("no_scoop"):
         out["fuel"]["scoop"] = _scoop(app, live)
+    elif "fuel" in out:
+        p = _refuel(app, live, evs)
+        if p is not None:                     # an older plugin's facts() has no refuel - never called with it
+            out = al.facts(jl, scoop, refuel=p)
     if "hull" in out:
         out["hull"].update(_hull_help(app, live))
     return out
@@ -367,6 +372,20 @@ def _scoop(app: Any, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     return {"name": near["name"], "ly": near.get("dist")} if near else None
+
+
+def _refuel(app: Any, live: Dict[str, Any], evs: list) -> Optional[Dict[str, Any]]:
+    """NS6: the nearest station or carrier with a fitting pad for a ship
+    without a fuel scoop - one fuel_safety with the archive's events and the
+    favourites, as the QRH asks (ruling 14d); None when none is known, with
+    a plugin older than 5.4 or on any error."""
+    try:
+        from .fuelsafety import fuel_safety
+        fav = app.fuel_favourites() if hasattr(app, "fuel_favourites") else None
+        fs = fuel_safety(app.db, live, evs, fav)
+    except Exception:
+        return None
+    return ((fs.get("refuel") or {}).get("near") or [None])[0]
 
 
 def _hull_help(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:

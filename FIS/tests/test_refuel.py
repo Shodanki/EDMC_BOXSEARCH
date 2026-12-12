@@ -327,5 +327,189 @@ class TestQrhNoScoop(unittest.TestCase):
             self.assertEqual({s["id"]: s for s in fuel["steps"]}["fuel.3n"]["answer"]["text"], em.NO_SCOOP)
 
 
+ROUTE = [("R%d" % i, (40.0 * i, 0.0, 0.0)) for i in range(1, 7)]
+SCOOP = dict(PANTHER, Modules=PANTHER["Modules"] + [{"Slot": "Slot02_Size5", "Item": "int_fuelscoop_size5_class5"}])
+
+
+def _route_live(level=75.0, loadout=PANTHER):
+    """_live with a plotted route of 6 hops along ROUTE (NavRoute starts here)."""
+    live = _live(level)
+    live["loadout"] = loadout
+    live["navroute"] = ([{"name": "Fixture Here", "id64": 1000, "star_class": "M", "pos": list(HERE)}]
+                        + [{"name": n, "id64": 1100 + i, "star_class": "M", "pos": list(p)}
+                           for i, (n, p) in enumerate(ROUTE)])
+    return live
+
+
+class TestRefuelRoute(unittest.TestCase):
+    """NS6: the plotted route of a ship without a fuel scoop in the FIS -
+    BRIEFING (fuel_route["refuel"]), the QRH step fuel.6n, the cockpit
+    display's FUEL items, the README."""
+
+    @classmethod
+    def setUpClass(cls):
+        cfg = Config()
+        cfg.plugin_dir = fx.PLUGIN_DIR
+        cfg.use_plugin_path()
+        cls.tmp = tempfile.mkdtemp(prefix="fis-refuel-route-")
+        cls.db = _db(cls.tmp, "db.sqlite")
+        cls.empty = _db(cls.tmp, "empty.sqlite", points=())
+
+    def setUp(self):
+        p = mock.patch.object(fuelsafety, "_now", lambda: float(NOW))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _k(self, live):
+        """The critical jump as Task 4 computes it: the first jump that ends below 2 full jumps of fuel."""
+        fs = model._fuel_state(live)
+        c40 = fs.cost_of(40.0)
+        return next(i for i in range(1, 7) if 75.0 - i * c40 < 2 * fs.full_jump_cost)
+
+    def test_fuel_route_has_refuel_plan(self):
+        live = _route_live()
+        fr = model.fuel_route(live, self.db, [])
+        rf = fr["refuel"]
+        k = self._k(live)
+        self.assertEqual(rf["critical"]["n"], k)
+        self.assertEqual(rf["critical"]["idx"], k)                     # route index: here is 0, R1 is 1
+        self.assertFalse(rf["ok"])
+        s = rf["stops"][0]
+        self.assertEqual((s["n"], s["idx"]), (1, 1))                   # beside R1 (route index 1)
+        self.assertEqual((s["point"]["name"], s["point"]["system"], s["point"]["pad"]),
+                         ("Fixture Rock", "Fixture A", "L"))
+        self.assertEqual(set(s["point"]), set(fuelsafety.NEAR_KEYS))  # only what the browser shows
+        self.assertEqual(s["detour_ly"], 18.0)
+        self.assertFalse(rf["one_way"])
+        # without points: one-way, the Fuel Rats
+        rf = model.fuel_route(live, self.empty, [])["refuel"]
+        self.assertTrue(rf["one_way"] and rf["rats"])
+        self.assertEqual(rf["stops"], [])
+        # an older plugin (no refuel module): the scoop plan as before, no "refuel"
+        with mock.patch.object(model.plugin(), "refuel", None):
+            self.assertNotIn("refuel", model.fuel_route(live, self.db, []))
+
+    def test_fuel_route_scoop_unchanged(self):
+        live = _route_live(loadout=SCOOP)
+        old = model.fuel_route(live)
+        fr = model.fuel_route(live, self.db, [])
+        self.assertNotIn("refuel", fr)
+        self.assertNotIn("refuel", old)
+        self.assertEqual((fr["latest"], fr["stranded"]), (old["latest"], old["stranded"]))
+        self.assertTrue(fr["scoop"])
+
+    def _route_answer(self, route, scoop=False):
+        fs = {"jumps_left": 5, "level": "low", "reach_ly": 220.0, "near": None, "scoop": scoop,
+              "refuel": {"pad": "L", "near": [], "online_checked": None}}
+        out = em.build({"ship": {"hull": 1.0}}, _live(), fs, PANTHER, [], {}, {"state": "bad", "text": "-"},
+                       route=route)
+        fuel = next(x for x in out["lists"] if x["key"] == "fuel")
+        return fuel, {s["id"]: s for s in fuel["steps"]}
+
+    def test_qrh_route_step(self):
+        live = _route_live()
+        k = self._k(live)
+        fuel, by = self._route_answer(model.fuel_route(live, self.empty, [])["refuel"])
+        self.assertEqual([s["id"] for s in fuel["steps"]], ["fuel.1", "fuel.2", "fuel.3n", "fuel.4n", "fuel.5",
+                                                           "fuel.6n"])
+        self.assertEqual(by["fuel.6n"]["check"], "route")
+        ans = by["fuel.6n"]["answer"]
+        self.assertEqual(ans["state"], "bad")
+        self.assertEqual(ans["text"].split(" · ")[0], "ONE-WAY: fuel ends at jump %d" % k)
+        self.assertEqual(ans["text"].split(" · ")[1], "No refuel stop known – the Fuel Rats help for free")
+        _f, by = self._route_answer(None)
+        self.assertEqual(by["fuel.6n"]["answer"], {"state": "open", "text": "no route plotted"})
+        # a stop beside the route
+        _f, by = self._route_answer(model.fuel_route(live, self.db, [])["refuel"])
+        self.assertEqual(by["fuel.6n"]["answer"],
+                         {"state": "ok", "text": "Refuel before jump 2: Fixture Rock, Fixture A, +18 ly detour, L pad"})
+        # with a scoop: no route step
+        fuel, _b = self._route_answer(None, scoop=True)
+        self.assertNotIn("fuel.6n", [s["id"] for s in fuel["steps"]])
+
+    def test_qrh_route_texts(self):
+        """Every route answer, in the words the browser translates."""
+        rock = {"name": "Fixture Rock", "system": "Fixture A", "dist": 31.0, "pad": "L", "kind": "station",
+                "source": "journal", "age_s": 3 * 86400}
+        port = dict(rock, name="Spansh Port", system="Fixture G", source="Spansh", age_s=10800)
+        base = {"jumps": 6, "ok": False, "arrive_t": None, "jumps_left_end": None, "critical": {"n": 3, "idx": 3},
+                "stops": [], "back": None, "one_way": False, "alt": None, "rats": False}
+        cases = [
+            (dict(base, ok=True, critical=None, arrive_t=52.4, jumps_left_end=3),
+             ("ok", "Fuel enough – arrive with 52 t (3 jumps left)")),
+            (dict(base, stops=[{"n": 1, "idx": 1, "point": port, "detour_ly": 18.0}]),
+             ("ok", "Refuel before jump 2: Spansh Port, Fixture G, +18 ly detour, L pad · Spansh 3 h ago")),
+            (dict(base, back=rock), ("ok", "Refuel first: Fixture Rock, Fixture A, 31 ly back")),
+            (dict(base, one_way=True, alt=port),
+             ("bad", "ONE-WAY: fuel ends at jump 3 · Best alternative: Spansh Port, Fixture G, 31 ly"
+                     " · Spansh 3 h ago")),
+        ]
+        for route, (state, text) in cases:
+            _f, by = self._route_answer(route)
+            self.assertEqual(by["fuel.6n"]["answer"], {"state": state, "text": text})
+
+    def test_route_texts_in_both_languages(self):
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "i18n.js"), encoding="utf-8") as fh:
+            de = fh.read()
+        with open(os.path.join(web, "views", "ship.js"), encoding="utf-8") as fh:
+            ship = fh.read()
+        with open(os.path.join(web, "views", "briefing.js"), encoding="utf-8") as fh:
+            brief = fh.read()
+        for _sid, text, _check in em.STEPS_NO_SCOOP_END["fuel"]:
+            self.assertIn('N_("%s")' % text, ship, text)
+            self.assertIn('"%s":' % text, de, text)
+        for key in ("Fuel enough – arrive with {t} t ({n} jumps left)",
+                    "Refuel before jump {k}: {station}, {system}, +{d} ly detour, {p} pad",
+                    "Refuel first: {station}, {system}, {d} ly back", "ONE-WAY: fuel ends at jump {k}",
+                    "Best alternative: {station}, {system}, {d} ly",
+                    "No refuel stop known – the Fuel Rats help for free", "Spansh {h} h ago", "no route plotted"):
+            self.assertIn('"%s":' % key, de, key)
+            self.assertIn(key, ship + brief, key)
+
+    def _display(self, db, live, **patch):
+        """flowdisplay.build (the /api/display answer) with `db` and `live`."""
+        from fis import flowdisplay
+        from fis.server import App
+        from tests.test_api import make_cfg
+        cfg = make_cfg(db.path, self.tmp)
+        cfg.edmc_config = os.path.join(self.tmp, "no-config.toml")
+        cfg.displays = True
+        app = App(cfg, db=db)
+        with mock.patch.object(app, "live_state", lambda: live), \
+                mock.patch.object(app, "fuel_favourites", lambda: None), \
+                mock.patch.object(flowdisplay, "_events", lambda a: []):
+            for k, v in patch.items():
+                stack = mock.patch.object(model.plugin(), k, v)
+                stack.start()
+                self.addCleanup(stack.stop)
+            return flowdisplay.build(app, {}, float(NOW))
+
+    @staticmethod
+    def _fuel_items(d):
+        nn = next(p for p in d["pages"] if p["id"] == "nn")["nn"]
+        return [i.get("t") for x in nn if x["key"] == "fuel" for i in x["items"]]
+
+    def test_display_fuel_refuel_item(self):
+        d = self._display(self.db, _live(10.0))                    # 0 jumps; the rock at 31 ly is in reach
+        self.assertIn("Refuel: {name} · {system} · {ly} ly", self._fuel_items(d))
+
+    def test_display_no_refuel_no_crash(self):
+        d = self._display(self.empty, _live(10.0))                 # near == []
+        items = self._fuel_items(d)
+        self.assertIn("No fuel scoop: refuel at a station or carrier", items)
+        self.assertNotIn("Refuel: {name} · {system} · {ly} ly", items)
+        d = self._display(self.db, _live(10.0), refuel=None)       # a plugin older than 5.4
+        self.assertIn("No fuel scoop: refuel at a station or carrier", self._fuel_items(d))
+
+    def test_readme_54_refuel(self):
+        with open(os.path.join(fx.PLUGIN_DIR, "README.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        part = text.split("## What changed in 5.4", 1)[1].split("\n## ", 1)[0]
+        self.assertIn("without a fuel scoop", part)
+        self.assertIn("Spansh", part)
+        self.assertIn("ONE-WAY", part)
+
+
 if __name__ == "__main__":
     unittest.main()

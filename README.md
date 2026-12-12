@@ -232,31 +232,33 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 316 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 322 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 568 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 775 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `planning.py` | 829 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 587 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
-| `cockpit.py` | 370 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
-| `panel.py` | 365 | The panel in EDMC's window | the plugin layer |
-| `taskstrip.py` | 498 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `cockpit.py` | 421 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
+| `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
+| `taskstrip.py` | 502 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
 | `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 873 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 386 | The plugin's page in EDMC's settings | the plugin layer |
-| `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 695 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 3047 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `prefs.py` | 397 | The plugin's page in EDMC's settings | the plugin layer |
+| `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
+| `sysdb.py` | 3868 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 958 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 782 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
-| `netgate.py` | 300 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
+| `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
-| `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
+| `deepspace.py` | 990 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
-| `refuel.py` | 491 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache (5.4.0) | `fuelsafe` |
-| `refuelguard.py` | 230 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`), in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
+| `fuelsafe.py` | 307 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
+| `fuelguard.py` | 324 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |
+| `refuel.py` | 645 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache, the plotted route: enough fuel, a refuel stop or one-way (5.4.0) | `fuelsafe` |
+| `refuelguard.py` | 412 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`); the plan of the plotted route; in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
@@ -274,12 +276,12 @@ on first run and is **your data** - never overwrite it on an update.
 | `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
 | `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
-| `cockpitinfo.py` | 507 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
+| `cockpitinfo.py` | 609 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
 | `shipstate.py` | 50 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 97 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 325 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
-| `systasks.py` | 1008 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
+| `systasks.py` | 1234 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
 | `landingpad/` | | Where a landing pad lies in starports and on carriers (third-party, GPL-2.0-or-later, see its `SOURCE.md`) | — |
@@ -867,9 +869,10 @@ low-fuel phase: the phase ends when you refuel or change ship, and a failed
 request counts too. The answer is kept for 24 h per 50 ly cell and still
 counts after a jump into the next cell; a refuel stop it gives is always
 shown with its age in the panel, the log and the FIS. *fuel stops online*
-in the plugin's settings (on by default) switches it off, and then no
-online answer is shown at all. *offline* sends nothing; a stored answer is
-still shown.
+in the plugin's settings (on by default) switches it off, and then the
+plugin shows no online answer at all. The FIS cannot see that switch: it
+still shows a stored answer for up to 24 h after it was asked, marked with
+its age. *offline* sends nothing; a stored answer is still shown.
 
 *Limits.* At most 50 requests per service and UTC day (a 50 ly survey needs
 about five), at most 20 Spansh pages (10 000 systems) per shell. The
@@ -3273,6 +3276,13 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * **SEGMENTS** now assigns travel to the activity it serves: jumps with goods in the hold count as trade, with mined rock as mining, with an open mission as missions, and a fight gets its own short time of two minutes.
 * **DAILY P&L** is a new sub-tab of LEDGER: per UTC day every income and every expense stands in two separate lists with their sums and the day's balance. Goods count as an expense on the day they are bought (cash view); investments and transfers to or from the carrier are listed apart and stay out of the balance, and carrier upkeep shows every day, also on days not flown, marked "~" as an estimate. Each day also carries an activity balance (time, result, per hour) and a trade balance (time, bought, sold, fuel, repairs), with running costs going to the activity flown at the time. A month calendar coloured by the day's balance opens a day with a click, a year table shows the best and worst day, and the month shows how it reconciles with the INCOME STATEMENT.
 * **LEDGER:** mined goods are credited to the ship that mined them, also when another ship sells them; selling to your own carrier's market is a transfer from the carrier, not income.
+* **Fuel without a fuel scoop:** a ship without a fuel scoop is sent to a station or carrier with a landing pad it fits, never to a star.
+  * **The pad:** each ship type needs its pad size; a ship the plugin does not know counts as large. Outposts have medium pads and carriers large ones; a station whose largest pad is unknown is never recommended.
+  * **Your own refuel points first:** the stations and carriers you docked at that sell fuel, your own carrier where it is parked now, and the FIS's known carriers. Another commander's carrier counts for 7 days after it was seen, and only if it is open to all or you docked there.
+  * **One Spansh lookup:** only when none of them is in reach at 5 full-range jumps or fewer, the plugin asks Spansh once per low-fuel phase, over its own capped service (50 a UTC day). The answer is kept for 24 h. *fuel stops online* in the plugin's settings (on by default) switches it off, and *offline* always wins. See *Fuel stops* in section 7.
+  * **Low fuel:** the overlay's fuel line reads `FUEL LOW ~5 JUMPS - REFUEL <system> <n> LY` (or FUEL CRITICAL); only the system name is shortened to fit. The station, its pad, the source and the age of an online answer are in the panel, the log and the FIS. At 2 jumps or fewer the refuel point is the flight target.
+  * **A plotted route** of two jumps or more, planned with a reserve of two full-range jumps: `FUEL OK`, `REFUEL before jump k` at a station or carrier within 20 ly of the route, `REFUEL FIRST` at one behind you, or `ONE-WAY: fuel ends at jump k`. One-way, the plugin asks Spansh once for that route. The overlay's route line shows no age; the log line and the FIS show it.
+  * **FIS:** the QRH's FUEL LOW and STRANDED lists ask for a station or carrier with a fitting pad instead of a scoop star, and FUEL LOW ends with the plotted route. BRIEFING › NAVPOINTS shows the route's refuel stop or ONE-WAY, with the best alternative or the Fuel Rats. The cockpit displays' FUEL LOW list names the refuel point. The FIS never asks online: it reads your journals, the plugin's database and the known carriers, and shows the plugin's stored Spansh answers for up to 24 h (also while the plugin's switch is off).
 * **Cockpit displays (FIS) as an MFD** for a tablet or a phone:
   * **Overview:** the ◂ OVERVIEW key shows an overview of the display's pages as tiles, each with its first lines and a red or amber border while a warning or caution is open; a tap opens the page, ALL PAGES lists every page.
   * **Situation pages:** the display picks the page that fits the situation by itself - LAMPS on a ship event, PLANET CLOSE when landed or in the SRV, MINING while mining, NEXT JUMP after a new jump target, TARGET once a selection has stood for 3 s (not in the FSS or DSS), else SYSTEM or TASKS - any page the device can show, not only those in its ring. A page it picked stays at least 8 s (a ship event or a landing comes at once); it pauses for 10 s after a touch - the overview too, which a situation page then closes - and never switches away from a warning or caution that called itself up; an advisory waits while a situation page is due and comes up afterwards. A fixed display is never switched, and while the ⚙ turns the pages by itself the situation pages pause. On by default on the game PC; on devices over the home network only when switched on in FIS › SETTINGS › COCKPIT DISPLAYS or in the device's ⚙. Warnings and cautions always come up, on every device.
