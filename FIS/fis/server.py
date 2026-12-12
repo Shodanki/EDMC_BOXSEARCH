@@ -2045,7 +2045,8 @@ class Handler(BaseHTTPRequestHandler):
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
         live = self.app.live_state()
-        out = nexthop.build_nexthop(self.app.db, live, self.app.archive.events(), self.app.fuel_favourites(),  # NS6
+        evs, fav = self._no_scoop_inputs(live)                 # NS6: read only without a fuel scoop (review M8)
+        out = nexthop.build_nexthop(self.app.db, live, evs, fav,
                                     since=self.app._learn_marks().get("exist"),                  # LN3
                                     marked=self.app.permit_marked())                             # WF4
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY

@@ -566,6 +566,28 @@ class TestRefuelRoute(unittest.TestCase):
         self.assertEqual(Handler._no_scoop_inputs(h, _route_live()), (evs, fav))
         self.assertEqual(Handler._no_scoop_inputs(h, _route_live(loadout=SCOOP)), (None, None))
 
+    def test_nexthop_inputs_only_without_scoop(self):
+        """Final review M8: /api/nexthop reads the archive and the favourites for a ship without a scoop only."""
+        from types import SimpleNamespace
+        from fis import nexthop as nh
+        from fis.server import Handler
+        reads, got = [], []
+        evs, fav = [{"event": "Docked"}], {"commanders": {}}
+        for loadout, want in ((SCOOP, (None, None)), (PANTHER, (evs, fav))):
+            live = _route_live(loadout=loadout)
+            app = SimpleNamespace(model=model, db=self.db, live_state=lambda live=live: live,
+                                  archive=SimpleNamespace(events=lambda: reads.append("evs") or evs),
+                                  fuel_favourites=lambda: reads.append("fav") or fav,
+                                  _learn_marks=lambda: {}, permit_marked=lambda: None)
+            h = SimpleNamespace(app=app, _dead_end=lambda live: None, _json=lambda out: out,
+                                _no_scoop_inputs=lambda live, h_app=app: Handler._no_scoop_inputs(
+                                    SimpleNamespace(app=h_app), live))
+            del reads[:], got[:]
+            with mock.patch.object(nh, "build_nexthop", lambda db, live, e=None, f=None, **kw: got.append((e, f)) or {}):
+                Handler._get_nexthop(h, {})
+            self.assertEqual(got, [want], loadout["Ship"])
+            self.assertEqual(reads, [] if want == (None, None) else ["evs", "fav"], loadout["Ship"])
+
     def test_no_plan_off_the_route(self):
         """Review M3: while the current system is not on the plotted route, no refuel plan."""
         live = _route_live()
