@@ -2276,6 +2276,7 @@ const DE = /*DE*/{
   "Situation pages: the display picks the page by itself": "Lageseiten: die Anzeige wählt die Seite selbst",
   "Ship events show the LAMPS page": "Schiffsereignisse zeigen die LAMPEN-Seite",
   "3D off (slow devices)": "3D aus (langsame Geräte)",
+  "SYSTEM 3D needs a tablet with WebGL and 3D on (⚙).": "SYSTEM 3D braucht ein Tablet mit WebGL und eingeschaltetem 3D (⚙).",
   "Start with the overview": "Mit der Übersicht starten",
   "◂ OVERVIEW": "◂ ÜBERSICHT",
   "ALL PAGES": "ALLE SEITEN",

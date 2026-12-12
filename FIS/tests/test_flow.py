@@ -1987,5 +1987,118 @@ class TestTileLine(unittest.TestCase):
         self.assertIn("3", de[7])
 
 
+# Task 6 (5.4.0): the SYSTEM 3D page and the situation layer's wiring, without a browser
+SYSTEM_RUN = r"""
+import fs from "node:fs";
+const [dispPath, sitPath, sysPath, dispViewPath] = %s;
+const strip = (p) => fs.readFileSync(p, "utf8").replace(/^import .*$/gm, "");
+const layer = await import("data:text/javascript;base64,"
+  + Buffer.from(fs.readFileSync(dispPath, "utf8") + "\n" + strip(sitPath)).toString("base64"));
+const stubs = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const getJSON = async () => null;"
+  + " const buildScene = () => null; const LAMP = {}; const LEGAL_BAD = new Set(); const PAD_DEPTH = {};"
+  + " const PAD_DECK = {}; const locale = () => 'en-GB'; const drawMap = () => null; const drawOverlay = () => null;"
+  + " const fmt = (v, d) => Number(v).toFixed(d);" + String.fromCharCode(10);
+const sys = await import("data:text/javascript;base64," + Buffer.from(stubs + strip(sysPath)).toString("base64"));
+const view = await import("data:text/javascript;base64," + Buffer.from(stubs
+  + "const systemAvailable = () => true;" + String.fromCharCode(10) + strip(dispViewPath)).toString("base64"));
+const all = ["tasks", "jump", "fuel", "system", "surface", "mining", "target", "lamps"];
+const avail = (o) => sys.systemAvailable(o);
+const base = (o) => new layer.SituationLayer(view.devicePages(all, avail(o)), true, avail(o)).base();
+const out = {
+  avail: [{ tablet: true, no3d: false, webgl: false }, { tablet: false, no3d: false, webgl: true },
+    { tablet: true, no3d: true, webgl: true }, { tablet: true, no3d: false, webgl: true }, {}, undefined].map(avail),
+  base: [{ tablet: true, no3d: false, webgl: true }, { tablet: true, no3d: false, webgl: false },
+    { tablet: false, no3d: false, webgl: true }, { tablet: true, no3d: true, webgl: true }].map(base),
+  pages: [view.devicePages(["tasks", "system", "jump"], true), view.devicePages(["tasks", "system", "jump"], false),
+    view.devicePages(null, false)],
+  frame: [
+    sys.frameView({ extent: 50, fix: { p: [10, 0, 0] }, route: [{ b: [30, 0, 0], isNext: false, done: true },
+      { b: [-10, 0, 0], isNext: true }] }),
+    sys.frameView({ extent: 50, fix: null, route: [{ b: [30, 0, 0], isNext: true }] }),
+    sys.frameView({ extent: 50, fix: { p: [10, 0, 0] }, route: [] }),
+    sys.frameView(null)],
+};
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+class TestSystemPage(unittest.TestCase):
+    """Task 6 (5.4.0): SYSTEM 3D on tablets with WebGL; otherwise no SYSTEM and the base page is TASKS."""
+
+    def _read(self, *parts):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", *parts),
+                  encoding="utf-8") as fh:
+            return fh.read()
+
+    def run_js(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js"
+        paths = [str(js / "displayer.js"), str(js / "situation.js"), str(js / "views" / "displaysystem.js"),
+                 str(js / "views" / "display.js")]
+        r = subprocess.run(["node", "--input-type=module", "-e", SYSTEM_RUN % json.dumps(paths)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_create3d_controls_off(self):
+        """create3D(container, {controls: false}): no OrbitControls, no pointer handlers - the page places the camera."""
+        js = self._read("js", "views", "render3d.js")
+        self.assertIn("export function create3D(container, opts = { controls: true })", js)
+        made = [ln for ln in js.splitlines() if "new OrbitControls(" in ln]
+        self.assertEqual(len(made), 1, made)
+        self.assertIn("opts.controls !== false ?", made[0], "OrbitControls only when controls are on")
+        pointer = js[js.index("if (controls) {\n    controls.addEventListener"):]
+        pointer = pointer[:pointer.index("\n  }\n")]
+        self.assertIn('addEventListener("pointerdown"', pointer, "the pointer handlers only with controls")
+        self.assertEqual(js.count('addEventListener("pointer'), pointer.count('addEventListener("pointer'))
+        sysjs = self._read("js", "views", "displaysystem.js")
+        self.assertIn("create3D(", sysjs)
+        self.assertIn("{ controls: false }", sysjs)
+        self.assertIn("/api/system/current", sysjs)
+        self.assertEqual(sysjs.splitlines()[:5], self._read("js", "displayer.js").splitlines()[:5], "the MPL header")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_system_base_without_webgl(self):
+        g = self.run_js()
+        self.assertEqual(g["avail"], [False, False, False, True, False, False],
+                         "SYSTEM needs a tablet, WebGL and 3D not switched off")
+        self.assertEqual(g["base"], ["system", "tasks", "tasks", "tasks"], "without SYSTEM the base page is TASKS")
+        self.assertEqual(g["pages"], [["tasks", "system", "jump"], ["tasks", "jump"], []])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_system_camera_frames_fix_and_next_stop(self):
+        f = self.run_js()["frame"]
+        self.assertEqual(f[0]["c"], [0, 0, 0], "the midpoint of the fix and the next stop")
+        self.assertGreater(f[0]["d"], 10, "far enough to frame both")
+        self.assertLess(f[0]["d"], 110, "closer than the whole system")
+        for g, why in ((f[1], "no fix: the whole extent"), (f[2], "no route stop: the whole extent")):
+            self.assertEqual((g["c"], round(g["d"], 6)), ([0, 0, 0], 110), why)
+        self.assertIsNone(f[3])
+
+    def test_display_wires_the_layer(self):
+        js = self._read("js", "views", "display.js")
+        self.assertIn("const p = layer.step(data.situation, now(), disp.cur, disp.pushed !== null, disp.touched);", js)
+        self.assertIn("if (p) { disp.turn(p); render(false); }", js)
+        self.assertIn("new SituationLayer(devicePages(prof.pages, sysOk), prof.lampsAuto, sysOk)", js)
+        self.assertIn("isTablet(screen.width, screen.height)", js, "the device size, not the viewport")
+        over = js[js.index("function overviewBody(pages)"):]
+        self.assertIn("devicePages(PAGE_IDS", over[:over.index("\n}\n")], "ALL PAGES drops SYSTEM where it cannot show")
+
+    def test_system_texts_i18n(self):
+        i18n = self._read("js", "i18n.js")
+        sysjs = self._read("js", "views", "displaysystem.js")
+        for key in re.findall(r'\bt\("([^"]+)"', sysjs):
+            self.assertIn('"%s": "' % key, i18n, key)
+        self.assertIn('t("No map yet: no body scanned.', sysjs, "the SYSTEM tab's empty-map hint")
+
+    def test_readme_54_mfd(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
+            doc = fh.read()
+        sec = doc[doc.index("## What changed in 5.4"):doc.index("## What changed in 5.3")]
+        for word in ("situation", "SYSTEM", "MINING", "overview"):
+            self.assertIn(word, sec)
+
+
 if __name__ == "__main__":
     unittest.main()

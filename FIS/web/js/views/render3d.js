@@ -23,7 +23,9 @@ function glowTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-export function create3D(container) {
+// opts.controls false (5.4.0, the cockpit display's SYSTEM page): no OrbitControls and no pointer
+// handlers - the page places the camera itself (api.view), nothing reacts to a drag
+export function create3D(container, opts = { controls: true }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.domElement.className = "tac-gl";
@@ -31,12 +33,17 @@ export function create3D(container) {
   const scene3 = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 50000);
   camera.position.set(0, 60, 80);
-  const controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.12;
-  controls.screenSpacePanning = true;
-  controls.minDistance = 0.3;
-  controls.maxDistance = 20000;
+  const controls = opts.controls !== false ? new OrbitControls(camera, renderer.domElement) : null;
+  const target = controls ? controls.target : new THREE.Vector3();
+  if (controls) {
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.12;
+    controls.screenSpacePanning = true;
+    controls.minDistance = 0.3;
+    controls.maxDistance = 20000;
+  }
+  // the camera looks at the target: OrbitControls does it, without them lookAt
+  const aim = () => (controls ? controls.update() : camera.lookAt(target));
   const root = new THREE.Group();
   scene3.add(root);
   const glow = glowTexture();
@@ -154,11 +161,11 @@ export function create3D(container) {
     return Math.max(1.5, size / (d * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) * H / 2);
   };
 
-  function goTo(target, dist) {
-    const dir = camera.position.clone().sub(controls.target).normalize();
+  function goTo(to, dist) {
+    const dir = camera.position.clone().sub(target).normalize();
     if (dir.lengthSq() < 1e-6) dir.set(0, 0.6, 0.8);
-    tween = { t0: performance.now(), ta: controls.target.clone(), tb: new THREE.Vector3(...target),
-              da: camera.position.distanceTo(controls.target), db: dist, dir };
+    tween = { t0: performance.now(), ta: target.clone(), tb: new THREE.Vector3(...to),
+              da: camera.position.distanceTo(target), db: dist, dir };
   }
   api.focus = (c, r) => goTo(c, Math.max(1.2, r * 3.2));
   api.overview = (instant) => {
@@ -166,9 +173,9 @@ export function create3D(container) {
     const d = scene.extent * 2.2;
     if (instant) {
       tween = null;
-      controls.target.set(0, 0, 0);
+      target.set(0, 0, 0);
       camera.position.set(0, d * 0.55, d * 0.85);
-      controls.update(); dirty = true;
+      aim(); dirty = true;
     } else goTo([0, 0, 0], d);
   };
   api.setScene = (s, keepView) => {
@@ -177,28 +184,38 @@ export function create3D(container) {
     build();
     if (first || !keepView) api.overview(true);
   };
+  // at once, no animation: look at c from d away, from the overview's direction
+  api.view = (c, d) => {
+    tween = null;
+    target.set(c[0], c[1], c[2]);
+    camera.position.set(c[0], c[1] + d * 0.545, c[2] + d * 0.839);
+    aim(); dirty = true;
+  };
   api.redraw = () => { dirty = true; };
   api.resize = resize;
 
-  controls.addEventListener("change", () => { dirty = true; });
-  let downAt = null;
-  renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
-  renderer.domElement.addEventListener("pointerup", (e) => {
-    api.dragged = downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4;
-  });
+  if (controls) {
+    controls.addEventListener("change", () => { dirty = true; });
+    let downAt = null;
+    renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+    renderer.domElement.addEventListener("pointerup", (e) => {
+      api.dragged = downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4;
+    });
+  }
 
   let running = true;
   function loop(t) {
     if (!running) return;
     if (tween) {
       const k = Math.min(1, (t - tween.t0) / 650), e = 1 - Math.pow(1 - k, 3);
-      controls.target.lerpVectors(tween.ta, tween.tb, e);
+      target.lerpVectors(tween.ta, tween.tb, e);
       const d = tween.da * Math.pow(tween.db / tween.da, e);
-      camera.position.copy(controls.target).addScaledVector(tween.dir, d);
+      camera.position.copy(target).addScaledVector(tween.dir, d);
+      if (!controls) camera.lookAt(target);
       dirty = true;
       if (k >= 1) tween = null;
     }
-    controls.update();
+    if (controls) controls.update();
     if (dirty && !document.hidden) {
       renderer.render(scene3, camera);
       api.onFrame && api.onFrame();

@@ -24,11 +24,18 @@
 // rules 1-4). The device profile (ring, role, auto ...) lives in this
 // browser's localStorage - no file on the PC; the URL's pages=/role=/auto=
 // set it, the old card=x means pages=x&role=fixed.
+//
+// 5.4.0: below the Displayer a situation layer (situation.js) picks the page that fits -
+// landed, mining, a new jump target, a stable selection, else SYSTEM (TASKS without it) -
+// on every poll while the profile's `sit` is on, never over a called-up page. SYSTEM is
+// the 3D map (displaysystem.js) on tablets with WebGL; elsewhere the page is dropped.
 
 import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
+import { SituationLayer } from "../situation.js";
+import { systemAvailable, hasWebGL, mount as mountSystem } from "./displaysystem.js";
 import { lampWord, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
@@ -36,6 +43,8 @@ import * as fullscreen from "../fullscreen.js";
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
 let overview = false, allPages = false, pushedKey = null;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
+// 5.4.0: the situation layer; SYSTEM 3D - shown on this device?, WebGL (null: not probed yet), the page's element and view
+let layer = null, sysOk = false, webgl = null, sysHost = null, sysView = null;
 // PLANET CLOSE: the map (/api/surface), when and for which place it was asked, the page, the size
 let surf = null, surfBusy = false, surfAt = 0, surfSig = null, surfBody = null, surfPage = null, lastId = null, dsize = "M";
 
@@ -153,6 +162,11 @@ export function isLocal(hostname) { return ["127.0.0.1", "localhost", "[::1]", "
 /** A tablet: its shorter screen side is at least 600 CSS px (layout.detect() is not used). */
 export function isTablet(w, h) { return Math.min(w, h) >= 600; }
 
+/** The pages of `ids` this device can show: without SYSTEM where the 3D map cannot show. */
+export function devicePages(ids, sysShown) {
+  return (Array.isArray(ids) ? ids : []).filter((p) => p !== "system" || sysShown);
+}
+
 /**
  * The device profile: the URL's settings over the stored ones over the defaults.
  * env: {local, autoExternal} - advisories (auto) and the situation pages (sit) are on at the game PC,
@@ -194,7 +208,31 @@ function setProfile(p) {
   prof = p;
   disp = new Displayer(p.pages, p.role, p.auto, p.side);
   shownSig = "";
+  setLayer();
   wake();
+}
+
+// the layer, made again with the profile and when WebGL fails; the tablet by the device's screen, not the window
+function setLayer() {
+  const tablet = isTablet(screen.width, screen.height);
+  if (tablet && !prof.no3d && webgl === null) webgl = hasWebGL();
+  sysOk = systemAvailable({ tablet, no3d: prof.no3d, webgl: webgl === true });
+  layer = new SituationLayer(devicePages(prof.pages, sysOk), prof.lampsAuto, sysOk);
+  if (!sysOk && sysView) { sysView.destroy(); sysView = null; sysHost = null; }
+}
+
+// create3D threw: no WebGL on this device for this visit - SYSTEM goes, the base page is TASKS
+function webglFailed() {
+  webgl = false;
+  setLayer();
+  if (!panel) render(true);
+}
+
+// every poll: the page that fits the situation, below the Displayer (never over a called-up page)
+function situationStep() {
+  if (!layer || !prof.sit || !data || !data.enabled || panel || overview) return;
+  const p = layer.step(data.situation, now(), disp.cur, disp.pushed !== null, disp.touched);
+  if (p) { disp.turn(p); render(false); }
 }
 
 const now = () => Date.now() / 1000;
@@ -231,6 +269,7 @@ export async function update(ctx, reason) {
     setProfile(profileFrom(location.search, loadStored(), env));
   }
   render(true);
+  situationStep();
 }
 
 // rule 4 needs a clock: once a second, without fetching
@@ -280,7 +319,7 @@ function tile(id, page) {
 }
 
 function overviewBody(pages) {
-  const ids = allPages ? PAGE_IDS : prof.pages;
+  const ids = allPages ? devicePages(PAGE_IDS, sysOk) : prof.pages;
   const tiles = ids.map((id) => tile(id, pages[id]));
   if (!allPages) tiles.push(el("button", { class: "disp-tile disp-tile-all", onclick: () => { allPages = true; render(true); } }, el("span", { class: "disp-tile-title", text: t("ALL PAGES") })));
   return el("div", { class: "disp-tiles" }, tiles);
@@ -333,6 +372,7 @@ function render(fresh) {
     drawSurface();                                   // the map at the new heading at once
     maybeSurface();
   }
+  if (id === "system" && sysView) sysView.update((page && page.sig) || (data.situation && data.situation.sys_sig) || "");
   lastId = id;
 }
 
@@ -474,8 +514,16 @@ function miningPage(m) {
         : el("div", { class: "disp-rock-name", text: dash })));
 }
 
-// SYSTEM (5.4.0): a place held for the 3D view
-function systemPage() { return el("div", { class: "disp-empty c-dim", text: "—" }); }
+// SYSTEM (5.4.0): the 3D map, made once and kept across redraws (one WebGL context); it reads
+// the system again only when the page's sig changed - render() hands it over while shown
+function systemPage() {
+  if (!sysOk) return el("div", { class: "disp-empty c-dim", text: t("SYSTEM 3D needs a tablet with WebGL and 3D on (⚙).") });
+  if (!sysHost) {
+    sysHost = el("div", { class: "disp-sys" });
+    sysView = mountSystem(sysHost, { onFail: webglFailed });
+  }
+  return sysHost;
+}
 
 // E1: an open emergency list stands in front of the normal one, which folds
 // (smaller) and stays; danger red, warn amber - the only place a task is red

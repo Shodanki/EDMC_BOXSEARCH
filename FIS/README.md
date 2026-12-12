@@ -586,7 +586,10 @@ the commander switches to them.
   and counts; `last`: `{"name", "content", "best", "pct"}` of the last
   prospected rock, or `null`). A value the journal does not give is `null`.
 - `system` (SYSTEM): `sig` only, the system and the database state; the
-  display draws the system from the system record.
+  display draws the system from the system record. The FIS's own display
+  shows it on tablets with WebGL as the SYSTEM tab's 3D map without
+  controls, and reads `/api/system/current` only while the page is shown
+  and `sig` changed.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;
