@@ -1967,11 +1967,11 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-called-2 { border-color: var(--amber); }
 .disp-called-1 { border-color: var(--cyan); }
 /* Task 5 (5.4.0): the tile overview - grid of tiles, border by the page's level like the edge chips */
-.disp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5em), 1fr)); gap: .6em; align-content: start; }
+.disp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12em), 1fr)); gap: .6em; align-content: start; }
 .disp-tile { min-height: 48px; display: flex; flex-direction: column; gap: .3em; align-items: flex-start; text-align: left; padding: .6em .7em;
   background: var(--bg-2, var(--bg-1)); color: var(--text); border: 1px solid var(--line-dim); cursor: pointer; font-family: inherit; }
-.disp-tile-title { color: var(--cyan); letter-spacing: .1em; font-size: 1em; }
-.disp-tile-line { font-size: .8em; color: var(--text); overflow-wrap: anywhere; }
+.disp-tile-title { color: var(--cyan); letter-spacing: .1em; font-size: 1.25em; }
+.disp-tile-line { font-size: 1em; color: var(--text); overflow-wrap: anywhere; }
 .disp-tile-line.st-done { color: var(--dim); }
 .disp-tile-3 { border-color: var(--red); border-width: 2px; }
 .disp-tile-2 { border-color: var(--amber); border-width: 2px; }

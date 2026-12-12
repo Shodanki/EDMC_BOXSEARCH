@@ -1651,6 +1651,20 @@ class TestDisplayFullscreen(unittest.TestCase):
                         ("Start with the overview", "Mit der Übersicht starten")):
             self.assertIn('"%s": "%s' % (key, de), i18n)
 
+    def test_tile_text_not_smaller_than_pages(self):
+        """Spec 10: tile text is at least as large as the cockpit pages' (title like .disp-title, lines >= 1em)."""
+        import re
+        css = self._read("css", "fis.css")
+        sizes = {}
+        for sel, decl in re.findall(r"^(\.disp-tile[\w.-]*)\s*\{([^}]*)\}", css, re.M):
+            m = re.search(r"font-size:\s*([\d.]+)(\w+)", decl)
+            if m:
+                sizes[sel] = (float(m.group(1)), m.group(2))
+        for sel, (v, unit) in sizes.items():
+            self.assertEqual(unit, "em", sel)
+            self.assertGreaterEqual(v, 1.0, sel + " is smaller than the cockpit body size")
+        self.assertGreaterEqual(sizes[".disp-tile-title"][0], 1.25, "title like .disp-title")
+
     def test_auto_external_before_save(self):
         """5.4.0: one Save covers both boxes - the checkbox sits above the frame's Save button."""
         js = self._read("js", "views", "settings.js")

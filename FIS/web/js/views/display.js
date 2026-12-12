@@ -281,7 +281,7 @@ function render(fresh) {
   if (!fresh && sig === shownSig) return;
   shownSig = sig;
   const id = r.page, page = pages[id];
-  if (overview) return showOverview(id, r.chips, pages);
+  if (overview) return showOverview(id, pages);
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
     legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
@@ -296,7 +296,7 @@ function render(fresh) {
   lastId = id;
 }
 
-function showOverview(id, chips, pages) {
+function showOverview(id, pages) {
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((pages[id] && pages[id].level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
     el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(allPages ? "ALL PAGES" : "OVERVIEW") }),
