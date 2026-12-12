@@ -1281,6 +1281,194 @@ class TestDisplayerParity(unittest.TestCase):
         self.assertEqual([x["page"] for x in run_py(FLOWS[10])], ["nn", "target"])
 
 
+# 5.4.0: the situation layer - the same flows through systasks.SituationLayer and situation.js
+def _sit(**kw):
+    base = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None, "fsd_target": None,
+            "mining": False, "lamps_level": 0, "sys_sig": ""}
+    base.update(kw)
+    return base
+
+
+def _dest(key):
+    return {"name": key, "key": key}
+
+
+ALL_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system"]
+# an op: ["step", sit, t, cur, pushed, touched]; touched -1000 = long untouched
+SIT_FLOWS = {
+    "target_needs_stable_selection": {"ops": [
+        ["step", _sit(destination=_dest("A")), 0, "system", False, -1000],
+        ["step", _sit(destination=_dest("B")), 1, "system", False, -1000],
+        ["step", _sit(destination=_dest("B")), 2, "system", False, -1000],
+        ["step", _sit(destination=_dest("B")), 3.5, "system", False, -1000],
+        ["step", _sit(destination=_dest("B")), 4.1, "system", False, -1000]]},
+    "no_target_in_fss": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(ship_locked="Ship X", gui_focus=9), 1, "system", False, -1000],
+        ["step", _sit(ship_locked="Ship X", gui_focus=9), 11, "system", False, -1000],
+        ["step", _sit(ship_locked="Ship X", gui_focus=10), 12, "system", False, -1000],
+        ["step", _sit(ship_locked="Ship X", gui_focus=None), 13, "system", False, -1000]]},
+    "never_over_pushed": {"ops": [
+        ["step", _sit(), 0, "nn", True, -1000],
+        ["step", _sit(surface=True), 1, "nn", True, -1000],
+        ["step", _sit(surface=True), 2, "nn", False, -1000]]},
+    "dwell": {"ops": [
+        ["step", _sit(), -1, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}), 0, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 4, "jump", False, -1000],
+        ["step", _sit(destination=_dest("A")), 7.5, "jump", False, -1000],
+        ["step", _sit(destination=_dest("A")), 8, "jump", False, -1000]]},
+    "dwell_blocks_target": {"ops": [
+        ["step", _sit(), -1, "system", False, -1000],
+        ["step", _sit(mining=True), 0, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 1, "mining", False, -1000],
+        ["step", _sit(destination=_dest("A")), 5, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 8, "system", False, -1000]]},
+    "surface_beats_dwell": {"ops": [
+        ["step", _sit(), -1, "system", False, -1000],
+        ["step", _sit(mining=True), 0, "system", False, -1000],
+        ["step", _sit(surface=True), 1, "mining", False, -1000]]},
+    "lamps_switchable": {"lamps": False, "ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(lamps_level=3), 1, "mining", False, -1000]]},
+    "lamps_on_beats_surface": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(lamps_level=2, surface=True), 1, "system", False, -1000],
+        ["step", _sit(lamps_level=1, surface=True), 2, "lamps", False, -1000]]},
+    "back_to_base": {"ops": [
+        ["step", _sit(surface=True), -1, "system", False, -1000],
+        ["step", _sit(surface=True), 0, "system", False, -1000],
+        ["step", _sit(), 5, "surface", False, -1000],
+        ["step", _sit(), 8, "surface", False, -1000]]},
+    "base_tasks_without_3d": {"avail": ["tasks", "surface"], "tablet3d": False, "ops": [
+        ["step", _sit(), 0, "tasks", False, -1000],
+        ["step", _sit(surface=True), 1, "tasks", False, -1000],
+        ["step", _sit(), 20, "surface", False, -1000],
+        ["step", _sit(), 30, "tasks", False, -1000]]},
+    "first_call_only_records": {"ops": [
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}, destination=_dest("A")), 0, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}, destination=_dest("A")), 20, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Y", "ts": "t2"}, destination=_dest("A")), 21, "system", False, -1000]]},
+    "idle_gate": {"ops": [
+        ["step", _sit(), 0, "system", False, 0],
+        ["step", _sit(surface=True), 5, "system", False, 0],
+        ["step", _sit(surface=True), 10, "system", False, 0]]},
+    "not_on_device_no_fall_through": {"avail": ["tasks", "system"], "ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(surface=True, mining=True), 1, "system", False, -1000],
+        ["step", _sit(mining=True), 2, "system", False, -1000]]},
+    "target_stays_then_no_repeat": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 1, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 4, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 20, "target", False, -1000],
+        ["step", _sit(), 21, "target", False, -1000],
+        ["step", _sit(), 30, "target", False, -1000],
+        ["step", _sit(destination=_dest("A")), 31, "system", False, -1000],
+        ["step", _sit(destination=_dest("A")), 40, "system", False, -1000],
+        ["step", _sit(destination=_dest("B")), 41, "system", False, -1000],
+        ["step", _sit(destination=_dest("B")), 45, "system", False, -1000]]},
+}
+
+
+def _sit_layer(flow):
+    from fis.model import plugin
+    return plugin().systasks.SituationLayer(flow.get("avail", ALL_PAGES), flow.get("lamps", True),
+                                            flow.get("tablet3d", True))
+
+
+def run_sit_py(flow):
+    layer = _sit_layer(flow)
+    return [layer.step(op[1], op[2], op[3], op[4], op[5]) for op in flow["ops"]]
+
+
+SIT_JS_RUN = """
+import { readFileSync } from "node:fs";
+const a = readFileSync(%s, "utf8");
+const b = readFileSync(%s, "utf8").replace(/^import .*$/gm, "");   // one module: the two files side by side
+const { SituationLayer } = await import("data:text/javascript;base64," + Buffer.from(a + "\\n" + b).toString("base64"));
+let raw = "";
+process.stdin.on("data", (c) => { raw += c; });
+process.stdin.on("end", () => {
+  const res = [];
+  for (const f of JSON.parse(raw)) {
+    const l = new SituationLayer(f.avail, f.lamps !== false, f.tablet3d !== false);
+    res.push(f.ops.map((o) => l.step(o[1], o[2], o[3], o[4], o[5])));
+  }
+  process.stdout.write(JSON.stringify(res));
+});
+"""
+
+
+class TestSituationLayer(unittest.TestCase):
+    """5.4.0: SituationLayer picks the page below the Displayer; flapping is the failure to avoid."""
+
+    def out(self, name):
+        return run_sit_py(dict({"avail": ALL_PAGES}, **SIT_FLOWS[name]))
+
+    def test_target_needs_stable_selection(self):
+        self.assertEqual(self.out("target_needs_stable_selection"), [None, None, None, None, "target"])
+
+    def test_no_target_in_fss(self):
+        self.assertEqual(self.out("no_target_in_fss"), [None, None, None, None, "target"],
+                         "held 10 s in FSS or DSS: nothing; out of it the selection counts as stable")
+
+    def test_layer_never_over_pushed(self):
+        self.assertEqual(self.out("never_over_pushed"), [None, None, "surface"])
+
+    def test_dwell(self):
+        self.assertEqual(self.out("dwell"), [None, "jump", None, None, "target"])
+
+    def test_dwell_blocks_target(self):
+        self.assertEqual(self.out("dwell_blocks_target"), [None, "mining", None, None, "target"],
+                         "stable from 4 s, but the dwell holds it back until 8 s")
+
+    def test_surface_beats_dwell(self):
+        self.assertEqual(self.out("surface_beats_dwell"), [None, "mining", "surface"])
+
+    def test_lamps_switchable(self):
+        flow = dict({"avail": ALL_PAGES}, **SIT_FLOWS["lamps_switchable"])
+        self.assertEqual(run_sit_py(flow), [None, "system"], "lamps off: the base page")
+        self.assertEqual(_sit_layer(flow).base(), "system")
+        self.assertEqual(self.out("lamps_on_beats_surface"), [None, "lamps", "surface"])
+
+    def test_back_to_base(self):
+        self.assertEqual(self.out("back_to_base"), [None, "surface", None, "system"])
+
+    def test_base_without_3d(self):
+        flow = SIT_FLOWS["base_tasks_without_3d"]
+        self.assertEqual(_sit_layer(flow).base(), "tasks")
+        self.assertEqual(run_sit_py(flow), [None, "surface", "tasks", None])
+
+    def test_first_call_only_records(self):
+        self.assertEqual(self.out("first_call_only_records"), [None, None, "jump"])
+
+    def test_idle_gate(self):
+        self.assertEqual(self.out("idle_gate"), [None, None, "surface"])
+
+    def test_no_fall_through(self):
+        self.assertEqual(self.out("not_on_device_no_fall_through"), [None, None, None],
+                         "a wanted page not on the device gives None, never a lower rule")
+
+    def test_target_stays_no_repeat(self):
+        self.assertEqual(self.out("target_stays_then_no_repeat"),
+                         [None, None, "target", None, "system", "system", None, None, None, "target"],
+                         "stays while selected; re-selecting the same key does not switch again; a new key does")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_same_flows_js(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js"
+        names = sorted(SIT_FLOWS)
+        flows = [dict({"avail": ALL_PAGES}, **SIT_FLOWS[n]) for n in names]
+        r = subprocess.run(["node", "--input-type=module", "-e",
+                            SIT_JS_RUN % (json.dumps(str(js / "displayer.js")), json.dumps(str(js / "situation.js")))],
+                           input=json.dumps(flows), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for n, f, got in zip(names, flows, json.loads(r.stdout)):
+            self.assertEqual(run_sit_py(f), got, n)
+
+
 COCKPIT_RUN = r"""
 import fs from "node:fs";
 let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");

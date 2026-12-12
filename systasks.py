@@ -933,6 +933,87 @@ class Displayer:
         return sorted(out.values(), key=lambda x: (-x["level"], x["key"]))
 
 
+DWELL_S = 8.0                       # the situation layer switches at most this often (lamps and surface excepted)
+TARGET_STABLE_S = 3.0               # a selection must be held this long before TARGET shows it
+
+
+class SituationLayer:
+    """
+    5.4.0: the page that fits the situation, below the Displayer (the reference of
+    web/js/situation.js; pure, times passed in). Rules in rank order: lamps (level >= 2),
+    surface, mining, a new FSD target (jump, DWELL_S), a stable new selection (target,
+    not in FSS/DSS), else base(). Gates: a called-up page, a touched display (IDLE_S),
+    the page already shown, a page not on the device, and the dwell since the layer's
+    own last switch (lamps and surface are exempt from the dwell).
+    """
+
+    def __init__(self, avail: Any = (), lamps: bool = True, tablet3d: bool = True) -> None:
+        self.avail = [p for p in avail or () if p in DISPLAY_PAGES]
+        self.lamps, self.tablet3d = bool(lamps), bool(tablet3d)
+        self._init = False
+        self._key: Optional[str] = None             # the selection now
+        self._key_t = 0.0                           # since when
+        self._ts: Any = None                        # the last fsd_target.ts seen
+        self._jump_t: Optional[float] = None        # when a new ts was first seen
+        self._switch_t = float("-inf")              # the layer's last switch
+        self._target_key: Optional[str] = None      # the selection the layer last switched to target for
+
+    def _has(self, page: str) -> bool:
+        return page in self.avail and (page != "system" or self.tablet3d)
+
+    def base(self) -> str:
+        """The page when nothing else applies: SYSTEM where it is available, else TASKS."""
+        return "system" if self._has("system") else "tasks"
+
+    def _track(self, sit: Dict[str, Any], t: float) -> None:
+        dest, lock = sit.get("destination"), sit.get("ship_locked")
+        key = (dest.get("key") if isinstance(dest, dict) else None) or lock or None
+        ft = sit.get("fsd_target")
+        ts = ft.get("ts") if isinstance(ft, dict) else None
+        if not self._init:                          # the first call: what is there is already seen
+            self._init, self._key, self._key_t, self._ts, self._target_key = True, key, t, ts, key
+            return
+        if key != self._key:
+            self._key, self._key_t = key, t
+        if ts is not None and ts != self._ts:
+            self._ts, self._jump_t = ts, t
+
+    def _wanted_target(self, sit: Dict[str, Any], t: float, cur: str) -> bool:
+        if self._key is None or t - self._key_t < TARGET_STABLE_S or sit.get("gui_focus") in (9, 10):
+            return False
+        return self._key != self._target_key or cur == "target"
+
+    def _wanted(self, sit: Dict[str, Any], t: float, cur: str) -> str:
+        if self.lamps and (sit.get("lamps_level") or 0) >= 2:
+            return "lamps"
+        if sit.get("surface"):
+            return "surface"
+        if sit.get("mining"):
+            return "mining"
+        if self._jump_t is not None and t - self._jump_t < DWELL_S:
+            return "jump"
+        if self._wanted_target(sit, t, cur):
+            return "target"
+        return self.base()
+
+    def step(self, sit: Dict[str, Any], t: float, cur: str, pushed: bool, touched: float) -> Optional[str]:
+        """The page to turn to now, or None (see the class doc for the gates)."""
+        sit = sit if isinstance(sit, dict) else {}
+        first = not self._init
+        self._track(sit, t)
+        if first or pushed or t - touched < IDLE_S:
+            return None
+        page = self._wanted(sit, t, cur)
+        if page == cur or not self._has(page):
+            return None
+        if page not in ("lamps", "surface") and t - self._switch_t < DWELL_S:
+            return None
+        self._switch_t = t
+        if page == "target":
+            self._target_key = self._key
+        return page
+
+
 # ---------------------------------------------------------------------------
 # the short forms: panel lines and overlay block (strip A + "Next")
 # ---------------------------------------------------------------------------
