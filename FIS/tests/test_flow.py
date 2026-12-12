@@ -2381,6 +2381,16 @@ const out = {
     view.fitRing(d, ["tasks", "system"], true);
     return d.cur;
   })(),
+  // the SETTINGS default for home-network devices changes: auto and sit follow, a CLR given stays
+  env: (() => {
+    const d = new layer.Displayer(["tasks", "jump", "fuel"], "main", false, false);
+    d.tick({ fuel: [{ key: "fuel", level: 3 }] }, 1);
+    d.go("tasks", 2);                                             // CLR
+    const prof = { pages: ["tasks", "jump", "fuel"], auto: false, sit: false };
+    if (typeof view.applyEnv === "function") view.applyEnv(prof, d, { pages: ["tasks"], auto: true, sit: true });
+    d.tick({ fuel: [{ key: "fuel", level: 3 }] }, 3);
+    return { acked: [...d.acked.keys()], auto: d.auto, cur: d.cur, prof };
+  })(),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -2515,6 +2525,17 @@ class TestSystemPage(unittest.TestCase):
         self.assertEqual(g["lost"], {"cur": "tasks", "ring": ["tasks"], "acked": 0, "seen": 0, "touched": None},
                          "SYSTEM lost while shown: TASKS, nothing acknowledged, no touch")
         self.assertEqual(g["kept"], "system", "SYSTEM still shown where it can")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_auto_external_keeps_the_displayer(self):
+        """A change of the SETTINGS default updates auto and sit in place - acknowledged causes stay acknowledged."""
+        self.assertEqual(self.run_js()["env"], {"acked": ["fuel"], "auto": True, "cur": "tasks",
+                                                "prof": {"pages": ["tasks", "jump", "fuel"], "auto": True, "sit": True}})
+        js = self._read("js", "views", "display.js")
+        upd = js[js.index("export async function update("):]
+        upd = upd[:upd.index("\n}\n")]
+        self.assertIn("applyEnv(prof, disp, profileFrom(", upd)
+        self.assertNotIn("setProfile(", upd, "no new Displayer")
 
     def test_display_gives_the_displayer_the_device_ring(self):
         """Fix round 4: display.js builds and fits the Displayer with ring(), and CLR falls back to ring()[0]."""

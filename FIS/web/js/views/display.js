@@ -221,6 +221,13 @@ export function profileFrom(search = location.search, stored = null, env = { loc
   return p;
 }
 
+/** The SETTINGS default for home-network devices changed: the new profile `p`'s auto and sit go
+ *  into the running profile and Displayer - no new Displayer, so a CLR given stays given. */
+export function applyEnv(pr, d, p) {
+  pr.auto = p.auto; pr.sit = p.sit;
+  d.auto = !!p.auto;
+}
+
 function loadStored() {
   try { return JSON.parse(localStorage.getItem(STORE) || "null"); } catch (e) { return null; }
 }
@@ -284,7 +291,7 @@ export async function update(ctx, reason) {
   finally { busy = false; }
   if (data && typeof data.auto_external === "boolean" && data.auto_external !== env.autoExternal && !view.panel) {
     env.autoExternal = data.auto_external;
-    setProfile(profileFrom(location.search, loadStored(), env));
+    applyEnv(prof, disp, profileFrom(location.search, loadStored(), env));
   }
   render(true);
 }
