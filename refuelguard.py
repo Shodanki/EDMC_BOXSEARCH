@@ -57,7 +57,7 @@ FAV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "FIS", "favo
 # what the last check found: where, the pad needed, the usable points nearest
 # first; "online" (NS4): the online answer used by the last check - its cell,
 # time, radius, rows and whether one fits - or None; "plan" (NS5): the plan of
-# the plotted route "route" (route_key); "logged": the route and verdict logged last
+# the plotted route "route" (route_key); "logged": the route, level and line logged last
 STATE: Dict[str, Any] = {"pos": None, "need": None, "near": [], "online": None, "plan": None,
                          "route": None, "logged": None}
 GATE = refuel.AskGate()     # NS4: at most one online lookup per warning phase / route
@@ -384,11 +384,13 @@ def _route_log(key: str, plan: Optional[dict], now: float) -> bool:
     best alternative (plan["alt"]: the nearest of the points loaded for
     the plan - the box along the route, the safe range, the favourites and
     the stored online answers - not of every point known) or the Fuel
-    Rats. True when it was logged (a new route or verdict)."""
+    Rats. True when it was logged: a new route, level or line text (final
+    review M13: "REFUEL before jump" -> "REFUEL FIRST" is new though both
+    are "warn")."""
     line = refuel.route_line(plan)
-    if not line or STATE["logged"] == (key, line[1]):
+    if not line or STATE["logged"] == (key, line[1], line[0]):
         return False
-    STATE["logged"] = (key, line[1])
+    STATE["logged"] = (key, line[1], line[0])
     logger.info("fuel | route of %d jumps: %s%s", plan["jumps"], line[0], _route_detail(plan, now))
     return True
 

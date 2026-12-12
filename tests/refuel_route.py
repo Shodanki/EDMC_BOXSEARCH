@@ -366,6 +366,18 @@ try:
     check(sum("fuel | route of" in m for m in LOG) == 1, "the same verdict again: no second line")
     check(len(sess.sent) == 0, "nothing asked")
 
+    print("final review M13: a new verdict of the same level is logged and put again")
+    for e in fx.behind_events():
+        db.ingest_journal_event(e)
+    with db.cx:
+        db.cx.execute("DELETE FROM refuel_points WHERE name = 'Fixture Rock'")
+    again = refuelguard.refresh_route()
+    check(again is True and sum("fuel | route of 6 jumps: REFUEL FIRST: Fixture D 35 LY" in m for m in LOG) == 1,
+          "REFUEL before jump -> REFUEL FIRST (both warn): logged, the ROUTE item put again (%s, %s)"
+          % (again, LOG[-1:]))
+    check(refuelguard.refresh_route() is False and sum("fuel | route of" in m for m in LOG) == 2,
+          "the same text again: nothing")
+
     print("NS5: the box query reaches beyond the safe range (short hops)")
     short = [("Q%d" % i, (20.0 * i, 0.0, 0.0)) for i in range(1, 41)]
     far_ev = fx._pair("Fixture Box", 1077, (300.0, 10.0, 0.0), fx.NOW - 86400,
