@@ -1624,6 +1624,33 @@ class TestDisplayFullscreen(unittest.TestCase):
         self.assertLess(body.index("keys.push(fsKey)"), body.index("disp-gear"), "the key sits before the gear")
         self.assertIn("let fsKey = null;", js)
 
+    def test_overview_key_first(self):
+        """5.4.0 (Task 5): the overview key is the first key of osb(), before the page keys."""
+        js = self._read("js", "views", "display.js")
+        body = js[js.index("function osb(id)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("const keys = [overviewKey()];", body)
+        self.assertLess(body.index("overviewKey()"), body.index("osbPages(prof.pages).map"))
+        key = js[js.index("function overviewKey()"):]
+        self.assertIn('t("◂ OVERVIEW")', key[:key.index("\n}\n")])
+        self.assertIn("let overview = false", js)
+        self.assertNotIn("overview", js[js.index("const PAGE_TITLE"):js.index("export const PAGE_IDS")])
+        self.assertNotIn("(takes effect with the overview)", js)
+
+    def test_overview_closes_on_pushed_and_start(self):
+        js = self._read("js", "views", "display.js")
+        self.assertIn('prof.start === "overview"', js)
+        body = js[js.index("function render(fresh)"):]
+        self.assertIn("syncOverview(", body[:body.index("\n}\n")])
+        sync = js[js.index("function syncOverview("):]
+        self.assertIn("overview = false", sync[:sync.index("\n}\n")], "a page that calls itself up leaves the overview")
+
+    def test_overview_texts_i18n(self):
+        i18n = self._read("js", "i18n.js")
+        for key, de in (("◂ OVERVIEW", "◂ ÜBERSICHT"), ("ALL PAGES", "ALLE SEITEN"),
+                        ("Start with the overview", "Mit der Übersicht starten")):
+            self.assertIn('"%s": "%s' % (key, de), i18n)
+
     def test_auto_external_before_save(self):
         """5.4.0: one Save covers both boxes - the checkbox sits above the frame's Save button."""
         js = self._read("js", "views", "settings.js")

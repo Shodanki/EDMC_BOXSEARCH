@@ -34,6 +34,7 @@ import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
+let overview = false, allPages = false, pushedKey = null;
 let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
 // PLANET CLOSE: the map (/api/surface), when and for which place it was asked, the page, the size
 let surf = null, surfBusy = false, surfAt = 0, surfSig = null, surfBody = null, surfPage = null, lastId = null, dsize = "M";
@@ -167,6 +168,7 @@ export function mount(r) {
   window.addEventListener("resize", () => drawSurface());
   env.local = isLocal(location.hostname);
   setProfile(profileFrom(location.search, loadStored(), env));
+  overview = prof.start === "overview";
   root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
   root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
   root.addEventListener("touchend", (e) => {
@@ -212,7 +214,37 @@ function onKey(e) {
   else if (/^[1-9]$/.test(e.key) && prof.pages[+e.key - 1]) goto(prof.pages[+e.key - 1]);
 }
 
-function goto(page) { disp.go(page, now()); render(false); }
+function goto(page) { overview = false; allPages = false; disp.go(page, now()); render(false); }
+
+// Task 5: the overview is a view state, not a page. A page the Displayer calls up (a new
+// pushed set after tick) leaves it; so does a tap on a tile (goto).
+function syncOverview() {
+  const key = disp.pushed !== null ? JSON.stringify([...disp.pushed]) : null;
+  if (key !== null && key !== pushedKey) { overview = false; allPages = false; }
+  pushedKey = key;
+}
+
+// the overview key: on the overview it is lit and returns to the page (from the list of all pages: to the tiles)
+function overviewKey() {
+  return el("button", { class: "disp-osb disp-ovkey" + (overview ? " on" : ""), text: t("◂ OVERVIEW"), onclick: () => {
+    if (overview && allPages) allPages = false; else { overview = !overview; allPages = false; }
+    render(true);
+  } });
+}
+
+// a tile: the page title and its first two lines, the border by the page's level (3 red, 2 amber)
+function tile(id, page) {
+  const lvl = page && page.level >= 3 ? " disp-tile-3" : page && page.level === 2 ? " disp-tile-2" : "";
+  const lines = ((page && page.lines) || []).slice(0, 2).map((l) => el("div", { class: "disp-tile-line st-" + (l.state || "open") }, el("span", { class: "disp-mark", text: l.mark || "" }), " " + (l.text || "")));
+  return el("button", { class: "disp-tile" + lvl, onclick: () => goto(id) }, el("span", { class: "disp-tile-title", text: t(PAGE_TITLE[id]) }), lines);
+}
+
+function overviewBody(pages) {
+  const ids = allPages ? PAGE_IDS : prof.pages;
+  const tiles = ids.map((id) => tile(id, pages[id]));
+  if (!allPages) tiles.push(el("button", { class: "disp-tile disp-tile-all", onclick: () => { allPages = true; render(true); } }, el("span", { class: "disp-tile-title", text: t("ALL PAGES") })));
+  return el("div", { class: "disp-tiles" }, tiles);
+}
 
 function step(dir) {
   const ring = prof.pages, i = ring.indexOf(disp.cur);
@@ -244,10 +276,12 @@ function render(fresh) {
   if (panel) return;
   const pages = Object.fromEntries((data.pages || []).map((p) => [p.id, p]));
   const r = disp.tick(Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now());
-  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null]);
+  syncOverview();
+  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null, overview, allPages]);
   if (!fresh && sig === shownSig) return;
   shownSig = sig;
   const id = r.page, page = pages[id];
+  if (overview) return showOverview(id, r.chips, pages);
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
     legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
@@ -260,6 +294,15 @@ function render(fresh) {
     maybeSurface();
   }
   lastId = id;
+}
+
+function showOverview(id, chips, pages) {
+  const called = disp.pushed !== null ? " disp-called disp-called-" + ((pages[id] && pages[id].level) || 1) : "";
+  root.replaceChildren(el("div", { class: "disp-page" + called },
+    el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(allPages ? "ALL PAGES" : "OVERVIEW") }),
+      el("span", { class: "disp-sys c-dim", text: data.system || "" })),
+    el("div", { class: "disp-body" }, overviewBody(pages)), osb(id)));
+  lastId = null;
 }
 
 function legend(id, chips) {
@@ -282,7 +325,8 @@ let fsKey = null;
 
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
-  const keys = osbPages(prof.pages).map((p) => el("button", { class: "disp-osb" + (p === id ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) }));
+  const keys = [overviewKey()];
+  keys.push(...osbPages(prof.pages).map((p) => el("button", { class: "disp-osb" + (p === id && !overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
   keys.push(fsKey);
@@ -333,7 +377,7 @@ function openPanel() {
     el("label", { class: "disp-set" }, sit, el("span", { text: t("Situation pages: the display picks the page by itself") })),
     el("label", { class: "disp-set" }, lampsAuto, el("span", { text: t("Ship events show the LAMPS page") })),
     el("label", { class: "disp-set" }, no3d, el("span", { text: t("3D off (slow devices)") })),
-    el("label", { class: "disp-set" }, start, el("span", { text: t("Start with the overview (takes effect with the overview)") })),
+    el("label", { class: "disp-set" }, start, el("span", { text: t("Start with the overview") })),
     wakeNote ? el("div", { class: "c-amber small", text: wakeNote }) : null,
     el("div", { class: "disp-osbs" }, el("button", { class: "disp-osb", text: t("Save"), onclick: save }),
       el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
