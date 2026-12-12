@@ -1833,7 +1833,10 @@ button.btn-primary:disabled {
 .disp-note h2 { color: var(--cyan); letter-spacing: .12em; }
 .disp-empty { font-size: 1.2em; margin: auto; }
 .disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
-body.solo .disp-view { min-height: 100vh; }
+/* FS2 (user 12.12.): not 100vh - on a phone or tablet that is the height without the address bar,
+   and the keys at the bottom lay under the screen edge. The display fills the body's row (the
+   visible height); a screen too small for it scrolls. */
+body.solo:has(.disp-view) { grid-template-rows: minmax(0, 1fr); overflow: auto; }
 /* E3: the sphere's flight plan above the list, and its own page */
 .disp-plan { display: grid; grid-template-columns: auto 1fr auto; gap: .8em; align-items: center; font-family: var(--font-mono); }
 .disp-plan-k { color: var(--cyan); letter-spacing: .06em; }
