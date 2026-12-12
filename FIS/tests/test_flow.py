@@ -1143,7 +1143,7 @@ class TestDisplayApi(unittest.TestCase):
             self.cfg.displays = False
 
     def test_build_with_lamps_on(self):
-        """Fix round 1: lamp levels are words ("warning", "caution") - a lit lamp must not take /api/display down."""
+        """lamp levels are words ("warning", "caution") - a lit lamp must not take /api/display down."""
         both = self._build_patched(_ship_lamps=lambda *a: {"panel": _panel(on={"overheat", "heat"}), "live": True})
         self.assertEqual(both["situation"]["lamps_level"], 3)
         caution = self._build_patched(_ship_lamps=lambda *a: {"panel": _panel(on={"heat"}), "live": True})
@@ -2386,7 +2386,7 @@ const out = {
     const halfH = f.d * Math.tan(22.5 * Math.PI / 180);       // the vertical half-field at distance d (fov 45)
     return { d: f.d, halfW: halfH * Math.min(1, aspect) };
   }),
-  // fix round 4: a phone with pages=system,tasks,jump - the Displayer pages the device's ring, so its own
+  // a phone with pages=system,tasks,jump - the Displayer pages the device's ring, so its own
   // fallbacks (CLR, a cause over) land on TASKS, not on the SYSTEM hint
   fit: (() => {
     const d = new layer.Displayer(["system", "tasks", "jump"], "main", true, false);
@@ -2495,7 +2495,7 @@ class TestSystemPage(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_system_camera_fits_portrait(self):
-        """Fix round 1: the framing counts the stage's aspect - in portrait the horizontal half-extent (20) fits."""
+        """the framing counts the stage's aspect - in portrait the horizontal half-extent (20) fits."""
         portrait, landscape = self.run_js()["portrait"]
         self.assertGreater(portrait["halfW"], 20)
         self.assertGreater(landscape["halfW"], 20)
@@ -2509,7 +2509,7 @@ class TestSystemPage(unittest.TestCase):
         self.assertIn("devicePages(PAGE_IDS", over[:over.index("\n}\n")], "ALL PAGES drops SYSTEM where it cannot show")
 
     def test_disp_selectors_defined_once(self):
-        """Fix round 1: the SYSTEM map's host once reused .disp-sys (the system name in the legend) - blank page."""
+        """the SYSTEM map's host once reused .disp-sys (the system name in the legend) - blank page."""
         css = self._read("css", "fis.css")
         seen = {}
         for sel in re.findall(r"^(\.disp-[\w-]+)\s*\{", css, re.M):
@@ -2530,7 +2530,7 @@ class TestSystemPage(unittest.TestCase):
         self.assertIn("WEBGL_lose_context", self._read("js", "views", "displaysystem.js"))
 
     def test_ring_buttons_without_system(self):
-        """Fix round 1: a ring with SYSTEM shows no SYSTEM button (nor dot, key, tile) where SYSTEM cannot show."""
+        """a ring with SYSTEM shows no SYSTEM button (nor dot, key, tile) where SYSTEM cannot show."""
         js = self._read("js", "views", "display.js")
         ring = js[js.index("function ring()"):]
         self.assertIn("devicePages(prof.pages, sysOk)", ring[:ring.index("\n}\n")])
@@ -2545,7 +2545,7 @@ class TestSystemPage(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_displayer_ring_without_system(self):
-        """Fix round 4 (Review Focus 4): a phone with pages=system,tasks,jump - the Displayer's ring starts
+        """a phone with pages=system,tasks,jump - the Displayer's ring starts
         with TASKS, so a called-up page and CLR (or its cause over) land on TASKS, not on the SYSTEM hint."""
         g = self.run_js()
         f = g["fit"]
@@ -2570,7 +2570,7 @@ class TestSystemPage(unittest.TestCase):
         self.assertNotIn("setProfile(", upd, "no new Displayer")
 
     def test_display_gives_the_displayer_the_device_ring(self):
-        """Fix round 4: display.js builds and fits the Displayer with ring(), and CLR falls back to ring()[0]."""
+        """display.js builds and fits the Displayer with ring(), and CLR falls back to ring()[0]."""
         js = self._read("js", "views", "display.js")
 
         def body(fn):
@@ -2583,6 +2583,19 @@ class TestSystemPage(unittest.TestCase):
         clr = body("function clr()")
         self.assertIn("ring()[0]", clr)
         self.assertNotIn("prof.pages", clr)
+
+    def test_no_process_words_in_shipped_files(self):
+        """Comments in shipped files describe behaviour, not how the work was reviewed."""
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        files = [os.path.join(root, "FIS", "web", "js", *p) for p in (
+            ("views", "display.js"), ("views", "displaysystem.js"), ("situation.js",), ("displayer.js",))]
+        files += [os.path.join(root, "FIS", "web", "css", "fis.css"), os.path.join(root, "systasks.py")]
+        files += [os.path.join(root, "FIS", "fis", f) for f in ("flowdisplay.py", "linemsg.py", "displaysurface.py",
+                                                                "displaytarget.py")]
+        for f in files:
+            with open(f, encoding="utf-8") as fh:
+                hits = re.findall(r"(?i)fix round|review focus|\bTask \d\b", fh.read())
+            self.assertEqual(hits, [], f)
 
     def test_system_texts_i18n(self):
         i18n = self._read("js", "i18n.js")

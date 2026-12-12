@@ -175,7 +175,7 @@ function ring() {
   return r.length ? r : ["tasks"];
 }
 
-/** The Displayer pages the device's ring `r` (fix round 4): its own fallbacks (a cause over, CLR) then land on
+/** The Displayer pages the device's ring `r`: its own fallbacks (a cause over, CLR) then land on
  *  its first page - TASKS on a device without SYSTEM. A SYSTEM page shown where SYSTEM went (WebGL failed,
  *  3D off) moves there too, nothing acknowledged. */
 export function fitRing(d, r, sysShown) {
