@@ -27,22 +27,24 @@
 //
 // 5.4.0: below the Displayer a situation layer (situation.js) picks the page that fits -
 // landed, mining, a new jump target, a stable selection, else SYSTEM (TASKS without it) -
-// on every poll while the profile's `sit` is on, never over a warning or caution (advisories wait). SYSTEM is
-// the 3D map (displaysystem.js) on tablets with WebGL; elsewhere the page is dropped.
+// while the profile's `sit` is on, never over a warning or caution (advisories wait). Each tick -
+// a fetch and the 1 s clock - is situation.js tickDisplay. SYSTEM is the 3D map (displaysystem.js)
+// on tablets with WebGL; elsewhere the page is dropped.
 
 import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
-import { SituationLayer } from "../situation.js";
+import { SituationLayer, tickDisplay } from "../situation.js";
 import { systemAvailable, hasWebGL, mount as mountSystem } from "./displaysystem.js";
 import { lampWord, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
-let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", panel = false;
-let overview = false, allPages = false, pushedKey = null;
-let wakeLock = null, wakeNote = "", lastCycle = 0, swipeX = null;
+let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "";
+// the view state of the ticks, as situation.js newView() makes it (a literal: the node tests load this file alone)
+const view = { overview: false, allPages: false, panel: false, pushedKey: null, lastCycle: 0 };
+let wakeLock = null, wakeNote = "", swipeX = null;
 // 5.4.0: the situation layer; SYSTEM 3D - shown on this device?, WebGL (null: not probed yet), the page's element and view
 let layer = null, sysOk = false, webgl = null, sysHost = null, sysView = null;
 // PLANET CLOSE: the map (/api/surface), when and for which place it was asked, the page, the size
@@ -246,14 +248,7 @@ function setLayer() {
 function webglFailed() {
   webgl = false;
   setLayer();
-  if (!panel) render(true);
-}
-
-// every poll: the page that fits the situation, below the Displayer (never over a called-up page)
-function situationStep() {
-  if (!layer || !prof.sit || !data || !data.enabled || panel || overview) return;
-  const p = layer.step(data.situation, now(), disp.cur, disp.pushed !== null, disp.touched);
-  if (p) { disp.turn(p); render(false); }
+  if (!view.panel) render(true);
 }
 
 const now = () => Date.now() / 1000;
@@ -267,12 +262,12 @@ export function mount(r) {
   window.addEventListener("resize", () => drawSurface());
   env.local = isLocal(location.hostname);
   setProfile(profileFrom(location.search, loadStored(), env));
-  overview = prof.start === "overview";
+  view.overview = prof.start === "overview";
   root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
   root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
   root.addEventListener("touchend", (e) => {
     const x = e.changedTouches && e.changedTouches[0] ? e.changedTouches[0].clientX : null;
-    if (swipeX !== null && x !== null && Math.abs(x - swipeX) > 60 && !panel) step(x < swipeX ? 1 : -1);
+    if (swipeX !== null && x !== null && Math.abs(x - swipeX) > 60 && !view.panel) step(x < swipeX ? 1 : -1);
     swipeX = null;
   }, { passive: true });
   document.addEventListener("keydown", onKey);
@@ -285,30 +280,23 @@ export async function update(ctx, reason) {
   busy = true;
   try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
   finally { busy = false; }
-  if (data && typeof data.auto_external === "boolean" && data.auto_external !== env.autoExternal && !panel) {
+  if (data && typeof data.auto_external === "boolean" && data.auto_external !== env.autoExternal && !view.panel) {
     env.autoExternal = data.auto_external;
     setProfile(profileFrom(location.search, loadStored(), env));
   }
   render(true);
-  situationStep();
 }
 
-// rule 4 needs a clock: once a second, without fetching - so does the situation layer (IDLE_S, DWELL_S):
-// a quiet ship sends no change for minutes. Its gates keep a second step in the same second harmless.
+// rule 4 needs a clock: once a second, without fetching - so do the page turning and the situation
+// layer (IDLE_S, DWELL_S): a quiet ship sends no change for minutes. A clock tick uses the cached data.
 function second() {
-  if (!root || !data || !data.enabled || panel) return;
-  if (prof.cycle > 0 && disp.pushed === null && now() - lastCycle >= prof.cycle && now() - disp.touched >= prof.cycle) {
-    const r = ring(), i = r.indexOf(disp.cur);
-    disp.turn(r[(i + 1) % r.length]);
-    lastCycle = now();
-  }
-  render(false);
-  situationStep();                                   // the cached data; the hold for the next tick follows layer.busy
+  if (!root || !data || !data.enabled || view.panel) return;
+  render(false, true);
   if (lastId === "surface") maybeSurface();          // a move held back by the 2 s
 }
 
 function onKey(e) {
-  if (!root || !data || !data.enabled || panel || e.target && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
+  if (!root || !data || !data.enabled || view.panel || e.target && /INPUT|SELECT|TEXTAREA|BUTTON/.test(e.target.tagName)) return;
   disp.touch(now());
   if (e.key === "ArrowRight" || e.key === " ") { step(1); e.preventDefault(); }
   else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
@@ -316,20 +304,12 @@ function onKey(e) {
   else if (/^[1-9]$/.test(e.key) && ring()[+e.key - 1]) goto(ring()[+e.key - 1]);
 }
 
-function goto(page) { overview = false; allPages = false; disp.go(page, now()); render(false); }
-
-// Task 5: the overview is a view state, not a page. A page the Displayer calls up (a new
-// pushed set after tick) leaves it; so does a tap on a tile (goto).
-function syncOverview() {
-  const key = disp.pushed !== null ? JSON.stringify([...disp.pushed]) : null;
-  if (key !== null && key !== pushedKey) { overview = false; allPages = false; }
-  pushedKey = key;
-}
+function goto(page) { view.overview = false; view.allPages = false; disp.go(page, now()); render(false); }
 
 // the overview key: on the overview it is lit and returns to the page (from the list of all pages: to the tiles)
 function overviewKey() {
-  return el("button", { class: "disp-osb disp-ovkey" + (overview ? " on" : ""), text: t("◂ OVERVIEW"), onclick: () => {
-    if (overview && allPages) allPages = false; else { overview = !overview; allPages = false; }
+  return el("button", { class: "disp-osb disp-ovkey" + (view.overview ? " on" : ""), text: t("◂ OVERVIEW"), onclick: () => {
+    if (view.overview && view.allPages) view.allPages = false; else { view.overview = !view.overview; view.allPages = false; }
     render(true);
   } });
 }
@@ -342,9 +322,9 @@ function tile(id, page) {
 }
 
 function overviewBody(pages) {
-  const ids = allPages ? devicePages(PAGE_IDS, sysOk) : ring();
+  const ids = view.allPages ? devicePages(PAGE_IDS, sysOk) : ring();
   const tiles = ids.map((id) => tile(id, pages[id]));
-  if (!allPages) tiles.push(el("button", { class: "disp-tile disp-tile-all", onclick: () => { allPages = true; render(true); } }, el("span", { class: "disp-tile-title", text: t("ALL PAGES") })));
+  if (!view.allPages) tiles.push(el("button", { class: "disp-tile disp-tile-all", onclick: () => { view.allPages = true; render(true); } }, el("span", { class: "disp-tile-title", text: t("ALL PAGES") })));
   return el("div", { class: "disp-tiles" }, tiles);
 }
 
@@ -371,21 +351,20 @@ function note(head, text) {
   root.replaceChildren(el("div", { class: "disp-note" }, el("h2", { text: head }), el("p", { class: "c-dim", text })));
 }
 
-function render(fresh) {
+// one tick (tickDisplay) and the page it leaves; `clock`: the 1 s clock (the page turning)
+function render(fresh, clock = false) {
   if (!data || data.error) return note(t("COCKPIT DISPLAYS"), t("No connection to the FIS service."));
   if (!data.available) return note(t("COCKPIT DISPLAYS"), t("The plugin is older than 5.3 - update SHBOXSEARCH."));
   if (!data.enabled) return note(t("COCKPIT DISPLAYS"), t("Off. Switch them on on the game PC: FIS › SETTINGS › COCKPIT DISPLAYS."));
-  if (panel) return;
   const pages = Object.fromEntries((data.pages || []).map((p) => [p.id, p]));
-  // spec 5: only warnings and cautions outrank the situation layer - advisories wait while it wants a page
-  disp.holdAdvisories = !!(prof.sit && layer && layer.busy);
-  const r = disp.tick(Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now());
-  syncOverview();
-  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null, overview, allPages]);
+  const r = tickDisplay(disp, layer, prof, view, data.situation,
+    Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now(), clock);
+  if (!r) return;                                    // the ⚙ panel is open
+  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null, view.overview, view.allPages]);
   if (!fresh && sig === shownSig) return;
   shownSig = sig;
   const id = r.page, page = pages[id];
-  if (overview) return showOverview(id, pages);
+  if (view.overview) return showOverview(id, pages);
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
     legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
@@ -404,7 +383,7 @@ function render(fresh) {
 function showOverview(id, pages) {
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((pages[id] && pages[id].level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
-    el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(allPages ? "ALL PAGES" : "OVERVIEW") }),
+    el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(view.allPages ? "ALL PAGES" : "OVERVIEW") }),
       el("span", { class: "disp-sys c-dim", text: data.system || "" })),
     el("div", { class: "disp-body" }, overviewBody(pages)), osb(id)));
   lastId = null;
@@ -431,7 +410,7 @@ let fsKey = null;
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
   const keys = [overviewKey()];
-  keys.push(...osbPages(ring()).map((p) => el("button", { class: "disp-osb" + (p === id && !overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
+  keys.push(...osbPages(ring()).map((p) => el("button", { class: "disp-osb" + (p === id && !view.overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
   keys.push(fsKey);
@@ -441,7 +420,7 @@ function osb(id) {
 
 // the device profile, kept in this browser only
 function openPanel() {
-  panel = true;
+  view.panel = true;
   const ring = new Set(prof.pages);
   const boxes = Object.keys(PAGE_TITLE).map((p) => {
     const b = el("input", { type: "checkbox", checked: ring.has(p) ? true : null });
@@ -488,7 +467,7 @@ function openPanel() {
       el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
 }
 
-function closePanel() { panel = false; render(true); }
+function closePanel() { view.panel = false; render(true); }
 
 function body(id, page) {
   if (!page) return el("div", { class: "disp-empty c-dim", text: t("No data yet.") });

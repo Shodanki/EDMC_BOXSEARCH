@@ -12,6 +12,9 @@
 // DWELL_S), a stable new selection (target, not in FSS/DSS), else base().
 // Gates: a called-up page, a touched display (IDLE_S), the page already shown, a page
 // not on the device, the dwell since the layer's own last switch (lamps, surface exempt).
+//
+// tickDisplay: one tick of a cockpit display - the page turning, the Displayer and the layer
+// in their order (systasks.tick_display); display.js runs it on every fetch and every second.
 
 import { IDLE_S, DISPLAY_PAGES } from "./displayer.js";
 
@@ -78,4 +81,45 @@ export class SituationLayer {
     if (page === "target") this.targetKey = this.key;
     return page;
   }
+}
+
+/** The view state tickDisplay keeps across ticks (display.js holds one): the overview open,
+ *  its list of all pages, the ⚙ panel open, the pushed set last seen, the last page turning. */
+export function newView(overview = false) {
+  return { overview: !!overview, allPages: false, panel: false, pushedKey: null, lastCycle: 0 };
+}
+
+// the page turning (an option): the next page of the ring, never over a called-up page, not while touched
+function cyclePage(disp, prof, view, t) {
+  if (!(prof.cycle > 0) || disp.pushed !== null || t - view.lastCycle < prof.cycle || t - disp.touched < prof.cycle) return;
+  const i = disp.ring.indexOf(disp.cur);
+  disp.turn(disp.ring[(i + 1) % disp.ring.length]);
+  view.lastCycle = t;
+}
+
+// a page the Displayer calls up (a new pushed set) leaves the overview
+function syncOverview(disp, view) {
+  const key = disp.pushed !== null ? JSON.stringify([...disp.pushed].sort()) : null;
+  if (key !== null && key !== view.pushedKey) { view.overview = false; view.allPages = false; }
+  view.pushedKey = key;
+}
+
+/**
+ * One tick of a cockpit display (pure; times in seconds): on a clock tick the page turning, then
+ * the Displayer (rules 1-4, advisories held while the layer is busy), the overview, then the
+ * situation layer's turn. Nothing while the ⚙ panel is open (null). Returns the Displayer's
+ * {page, back, chips} after the turn. The reference is systasks.tick_display.
+ */
+export function tickDisplay(disp, layer, prof, view, sit, causes, t, clock = false) {
+  if (view.panel) return null;
+  if (clock) cyclePage(disp, prof, view, t);
+  const on = !!(layer && prof.sit);
+  disp.holdAdvisories = on && layer.busy;
+  disp.tick(causes, t);
+  syncOverview(disp, view);
+  if (on && !view.overview) {
+    const p = layer.step(sit, t, disp.cur, disp.pushed !== null, disp.touched);
+    if (p) disp.turn(p);
+  }
+  return { page: disp.cur, back: disp.back, chips: disp.chips(disp.causes) };
 }

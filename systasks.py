@@ -1033,6 +1033,54 @@ class SituationLayer:
         return page
 
 
+def new_view(overview: bool = False) -> Dict[str, Any]:
+    """The view state tick_display keeps across ticks (display.js newView): the overview open,
+    its list of all pages, the gear panel open, the pushed set last seen, the last page turning."""
+    return {"overview": bool(overview), "all_pages": False, "panel": False, "pushed_key": None, "last_cycle": 0.0}
+
+
+def _cycle_page(disp: Displayer, prof: Dict[str, Any], view: Dict[str, Any], t: float) -> None:
+    """The page turning (an option): the next page of the ring, never over a called-up page, not while touched."""
+    cycle = prof.get("cycle") or 0
+    if cycle <= 0 or disp.pushed is not None or t - view["last_cycle"] < cycle or t - disp.touched < cycle:
+        return
+    i = disp.ring.index(disp.cur) if disp.cur in disp.ring else -1
+    disp.turn(disp.ring[(i + 1) % len(disp.ring)])
+    view["last_cycle"] = t
+
+
+def _sync_overview(disp: Displayer, view: Dict[str, Any]) -> None:
+    """A page the Displayer calls up (a new pushed set) leaves the overview."""
+    key = tuple(sorted(disp.pushed)) if disp.pushed is not None else None
+    if key is not None and key != view["pushed_key"]:
+        view["overview"], view["all_pages"] = False, False
+    view["pushed_key"] = key
+
+
+def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[str, Any], view: Dict[str, Any],
+                 sit: Dict[str, Any], causes: Dict[str, List[Dict[str, Any]]], t: float,
+                 clock: bool = False) -> Optional[Dict[str, Any]]:
+    """
+    One tick of a cockpit display, the reference of situation.js tickDisplay (pure; times in
+    seconds): on a clock tick the page turning, then the Displayer (rules 1-4, advisories held
+    while the layer is busy), the overview, then the situation layer's turn. Nothing while the
+    gear panel is open (None). Returns the Displayer's page, back and chips after the turn.
+    """
+    if view.get("panel"):
+        return None
+    if clock:
+        _cycle_page(disp, prof, view, t)
+    on = layer is not None and bool(prof.get("sit"))
+    disp.hold_advisories = bool(on and layer.busy)
+    disp.tick(causes, t)
+    _sync_overview(disp, view)
+    if on and not view["overview"]:
+        p = layer.step(sit, t, disp.cur, disp.pushed is not None, disp.touched)
+        if p:
+            disp.turn(p)
+    return {"page": disp.cur, "back": disp.back, "chips": disp.chips(disp._causes)}
+
+
 # ---------------------------------------------------------------------------
 # the short forms: panel lines and overlay block (strip A + "Next")
 # ---------------------------------------------------------------------------

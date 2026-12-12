@@ -1526,9 +1526,11 @@ class TestSituationLayer(unittest.TestCase):
             self.assertEqual(run_sit_py(f), got, n)
 
 
-# Fix round 2 (spec 5): the Displayer and the situation layer together, as display.js runs them each poll:
-# hold advisories while the layer wants a situation page, tick, then the layer turns. An op:
-# ["poll", causes, sit, t] | ["touch", t] | ["clr", t]; out per poll: [cur, pushed (sorted) or None, acked keys]
+# Spec 5: one display tick as display.js runs it - systasks.tick_display / situation.js tickDisplay:
+# the Displayer and the situation layer in their order. A flow is a list of ops, or
+# {"ops", "prof" (sit/role/cycle/auto), "ring", "overview" (the view starts with it)}. An op:
+# ["poll", causes, sit, t] (a fetch) | ["clock", causes, sit, t] (the 1 s clock: the page turning too) |
+# ["touch", t] | ["clr", t] | ["panel", open?]; out per tick: [cur, pushed (sorted) or None, acked keys, overview]
 MFD_FLOWS = {
     "surface_beats_advisory": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
                                ["poll", {"debrief": [["s:1", 1]]}, {"surface": True}, 5],
@@ -1542,7 +1544,7 @@ MFD_FLOWS = {
                                ["poll", {"debrief": [["s:1", 1]]}, {"lamps_level": 3}, 13]],
     "base_advisory_still_comes": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
                                   ["poll", {"debrief": [["s:1", 1]]}, {}, 11]],
-    # fix round 3: the same data again (the 1 s clock, no fetch) - a touch, then 10 s later the layer turns
+    # the same data again (the 1 s clock, no fetch) - a touch, then 10 s later the layer turns
     "clock_after_touch": [["poll", {}, {"surface": True, "lamps_level": 3}, 1], ["touch", 2],
                           ["poll", {}, {"surface": True, "lamps_level": 3}, 3],
                           ["poll", {}, {"surface": True, "lamps_level": 3}, 11],
@@ -1551,25 +1553,42 @@ MFD_FLOWS = {
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 11],
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 12], ["clr", 13],
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 24]],
+    # the overview: the layer leaves it alone; a page that calls itself up closes it
+    "overview_stays_then_pushed": {"overview": True, "ops": [
+        ["poll", {}, {}, 1], ["poll", {}, {"surface": True}, 2], ["poll", {}, {"surface": True}, 30],
+        ["poll", {"fuel": [["fuel", 3]]}, {"surface": True}, 31]]},
+    # the gear panel open: nothing ticks, nothing turns; closed: the layer turns
+    "panel_holds_everything": [["poll", {}, {}, 1], ["panel", True], ["poll", {"fuel": [["fuel", 3]]}, {"surface": True}, 2],
+                               ["panel", False], ["poll", {}, {"surface": True}, 3]],
+    # the page turning (cycle 10 s) on the clock only, not on a fetch
+    "cycle_on_the_clock": {"prof": {"sit": False, "cycle": 10}, "ops": [
+        ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["poll", {}, {}, 15], ["clock", {}, {}, 15], ["clock", {}, {}, 20]]},
 }
 
 
-def run_mfd_py(ops):
+def _mfd_setup(flow):
+    """A flow as a dict: its ops, the profile, the ring, the view's overview."""
+    flow = flow if isinstance(flow, dict) else {"ops": flow}
+    prof = dict({"sit": True, "role": "main", "cycle": 0, "auto": True}, **flow.get("prof", {}))
+    return flow, prof, flow.get("ring") or ["tasks", "jump", "fuel"]
+
+
+def run_mfd_py(flow):
     from fis.model import plugin
     st = plugin().systasks
-    d, layer, out = st.Displayer(["tasks", "jump", "fuel"]), st.SituationLayer(ALL_PAGES, True, True), []
-    for op in ops:
+    flow, prof, ring = _mfd_setup(flow)
+    d = st.Displayer(ring, prof["role"], prof["auto"], False)
+    layer, view, out = st.SituationLayer(ALL_PAGES, True, True), st.new_view(flow.get("overview", False)), []
+    for op in flow["ops"]:
         if op[0] == "touch":
             d.touch(op[1])
         elif op[0] == "clr":
             d.go(d.back or d.ring[0], op[1])
+        elif op[0] == "panel":
+            view["panel"] = op[1]
         else:
-            d.hold_advisories = layer.busy
-            d.tick(_causes(op[1]), op[3])
-            p = layer.step(op[2], op[3], d.cur, d.pushed is not None, d.touched)
-            if p:
-                d.turn(p)
-            out.append([d.cur, sorted(d.pushed) if d.pushed is not None else None, sorted(d.acked)])
+            st.tick_display(d, layer, prof, view, op[2], _causes(op[1]), op[3], op[0] == "clock")
+            out.append([d.cur, sorted(d.pushed) if d.pushed is not None else None, sorted(d.acked), view["overview"]])
     return out
 
 
@@ -1577,24 +1596,26 @@ MFD_JS_RUN = """
 import { readFileSync } from "node:fs";
 const a = readFileSync(%s, "utf8");
 const b = readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
-const { Displayer, SituationLayer } = await import("data:text/javascript;base64," + Buffer.from(a + "\\n" + b).toString("base64"));
+const { Displayer, SituationLayer, tickDisplay, newView } = await import("data:text/javascript;base64,"
+  + Buffer.from(a + "\\n" + b).toString("base64"));
 const all = %s;
 const causes = (c) => Object.fromEntries(Object.entries(c).map(([p, v]) => [p, v.map(([key, level]) => ({ key, level }))]));
 let raw = "";
 process.stdin.on("data", (c) => { raw += c; });
 process.stdin.on("end", () => {
   const res = [];
-  for (const ops of JSON.parse(raw)) {
-    const d = new Displayer(["tasks", "jump", "fuel"]), layer = new SituationLayer(all, true, true), out = [];
-    for (const op of ops) {
+  for (let flow of JSON.parse(raw)) {
+    if (Array.isArray(flow)) flow = { ops: flow };
+    const prof = Object.assign({ sit: true, role: "main", cycle: 0, auto: true }, flow.prof || {});
+    const d = new Displayer(flow.ring || ["tasks", "jump", "fuel"], prof.role, prof.auto, false);
+    const layer = new SituationLayer(all, true, true), view = newView(flow.overview), out = [];
+    for (const op of flow.ops) {
       if (op[0] === "touch") d.touch(op[1]);
       else if (op[0] === "clr") d.go(d.back || d.ring[0], op[1]);
+      else if (op[0] === "panel") view.panel = op[1];
       else {
-        d.holdAdvisories = layer.busy;
-        d.tick(causes(op[1]), op[3]);
-        const p = layer.step(op[2], op[3], d.cur, d.pushed !== null, d.touched);
-        if (p) d.turn(p);
-        out.push([d.cur, d.pushed !== null ? [...d.pushed].sort() : null, [...d.acked.keys()].sort()]);
+        tickDisplay(d, layer, prof, view, op[2], causes(op[1]), op[3], op[0] === "clock");
+        out.push([d.cur, d.pushed !== null ? [...d.pushed].sort() : null, [...d.acked.keys()].sort(), view.overview]);
       }
     }
     res.push(out);
@@ -1605,31 +1626,31 @@ process.stdin.on("end", () => {
 
 
 class TestAdvisoriesYield(unittest.TestCase):
-    """Fix round 2 (spec 5, controller 12.12.): only warnings and cautions outrank the situation layer;
-    an advisory comes up by itself only while the layer has nothing situational to show."""
+    """Spec 5: only warnings and cautions outrank the situation layer; an advisory comes up by itself
+    only while the layer has nothing situational to show. The display's tick runs as tick_display."""
 
     def out(self, name):
         return run_mfd_py(MFD_FLOWS[name])
 
     def test_surface_beats_advisory(self):
-        self.assertEqual(self.out("surface_beats_advisory")[-1], ["surface", None, []])
+        self.assertEqual(self.out("surface_beats_advisory")[-1], ["surface", None, [], False])
 
     def test_lamps_beat_advisory(self):
-        self.assertEqual(self.out("lamps_beat_advisory")[-1], ["lamps", None, []])
+        self.assertEqual(self.out("lamps_beat_advisory")[-1], ["lamps", None, [], False])
 
     def test_advisory_push_released_without_ack(self):
         got = self.out("advisory_push_released")
-        self.assertEqual(got[1], ["debrief", ["s:1"], []], "nothing situational: the advisory came up")
-        self.assertEqual(got[-1], ["lamps", None, []], "released, not acknowledged, and the layer turned")
+        self.assertEqual(got[1], ["debrief", ["s:1"], [], False], "nothing situational: the advisory came up")
+        self.assertEqual(got[-1], ["lamps", None, [], False], "released, not acknowledged, and the layer turned")
 
     def test_base_advisory_still_comes(self):
-        self.assertEqual(self.out("base_advisory_still_comes")[-1], ["debrief", ["s:1"], []])
+        self.assertEqual(self.out("base_advisory_still_comes")[-1], ["debrief", ["s:1"], [], False])
 
     def test_caution_blocks_until_clr(self):
         got = self.out("caution_blocks_until_clr")
-        self.assertEqual(got[2], ["fuel", ["fuel"], []], "a caution still calls up its page")
-        self.assertEqual(got[3], ["fuel", ["fuel"], []], "and the layer waits")
-        self.assertEqual(got[4], ["surface", None, ["fuel"]], "after CLR (and IDLE_S) the layer turns")
+        self.assertEqual(got[2], ["fuel", ["fuel"], [], False], "a caution still calls up its page")
+        self.assertEqual(got[3], ["fuel", ["fuel"], [], False], "and the layer waits")
+        self.assertEqual(got[4], ["surface", None, ["fuel"], False], "after CLR (and IDLE_S) the layer turns")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_same_flows_js(self):
@@ -1649,30 +1670,33 @@ class TestAdvisoriesYield(unittest.TestCase):
         self.assertEqual([g[0] for g in got], ["tasks", "tasks", "tasks", "lamps"],
                          "touched at 2: nothing before 12, then LAMPS with unchanged data")
 
-    def test_layer_steps_on_the_clock(self):
-        """Fix round 3: on a quiet ship /api/display is not fetched for a long time - the layer's IDLE_S and DWELL_S
-        need the 1 s clock (second()), like rule 4, with the cached data and the same guards."""
+    def test_overview_stays_then_pushed(self):
+        got = self.out("overview_stays_then_pushed")
+        self.assertEqual([g[3] for g in got], [True, True, True, False], "a page that calls itself up leaves the overview")
+        self.assertEqual(got[3][:2], ["fuel", ["fuel"]])
+
+    def test_panel_holds_everything(self):
+        got = self.out("panel_holds_everything")
+        self.assertEqual(len(got), 3, "no tick while the gear panel is open")
+        self.assertEqual(got[-1][:2], ["surface", None], "closed: the layer turns")
+
+    def test_cycle_on_the_clock(self):
+        self.assertEqual([g[0] for g in self.out("cycle_on_the_clock")], ["tasks", "jump", "jump", "jump", "fuel"],
+                         "the page turning on the clock only, every 10 s")
+
+    def test_display_ticks_through_tick_display(self):
+        """display.js runs each tick - a fetch and the 1 s clock - through tickDisplay (the flows above)."""
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views",
                                "display.js"), encoding="utf-8") as fh:
             js = fh.read()
+        body = js[js.index("function render(fresh, clock = false)"):]
+        self.assertIn("tickDisplay(disp, layer, prof, view, data.situation,", body[:body.index("\n}\n")])
         sec = js[js.index("function second()"):]
         sec = sec[:sec.index("\n}\n")]
-        self.assertIn("situationStep();", sec)
-        self.assertLess(sec.index("render(false);"), sec.index("situationStep();"), "the tick (and its hold) first")
+        self.assertIn("render(false, true);", sec)
         self.assertNotIn("getJSON", sec, "no fetch on the clock")
-        step = js[js.index("function situationStep()"):]
-        step = step[:step.index("\n}\n")]
-        for guard in ("!layer", "!prof.sit", "!data.enabled", "panel", "overview"):
-            self.assertIn(guard, step)
-
-    def test_display_sets_the_hold(self):
-        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views",
-                               "display.js"), encoding="utf-8") as fh:
-            js = fh.read()
-        body = js[js.index("function render(fresh)"):]
-        body = body[:body.index("\n}\n")]
-        self.assertIn("disp.holdAdvisories = !!(prof.sit && layer && layer.busy);", body)
-        self.assertLess(body.index("disp.holdAdvisories"), body.index("disp.tick("))
+        for gone in ("situationStep", "disp.holdAdvisories", "layer.step("):
+            self.assertNotIn(gone, js, "the tick lives in situation.js")
 
 
 COCKPIT_RUN = r"""
@@ -1824,17 +1848,14 @@ class TestDisplayFullscreen(unittest.TestCase):
         self.assertLess(body.index("overviewKey()"), body.index("osbPages(ring()).map"))
         key = js[js.index("function overviewKey()"):]
         self.assertIn('t("◂ OVERVIEW")', key[:key.index("\n}\n")])
-        self.assertIn("let overview = false", js)
+        self.assertIn("const view = { overview: false,", js)
         self.assertNotIn("overview", js[js.index("const PAGE_TITLE"):js.index("export const PAGE_IDS")])
         self.assertNotIn("(takes effect with the overview)", js)
 
-    def test_overview_closes_on_pushed_and_start(self):
+    def test_overview_start(self):
+        """The profile's start page; a page that calls itself up leaving the overview is a flow (TestAdvisoriesYield)."""
         js = self._read("js", "views", "display.js")
         self.assertIn('prof.start === "overview"', js)
-        body = js[js.index("function render(fresh)"):]
-        self.assertIn("syncOverview(", body[:body.index("\n}\n")])
-        sync = js[js.index("function syncOverview("):]
-        self.assertIn("overview = false", sync[:sync.index("\n}\n")], "a page that calls itself up leaves the overview")
 
     def test_overview_texts_i18n(self):
         i18n = self._read("js", "i18n.js")
@@ -2313,8 +2334,6 @@ class TestSystemPage(unittest.TestCase):
 
     def test_display_wires_the_layer(self):
         js = self._read("js", "views", "display.js")
-        self.assertIn("const p = layer.step(data.situation, now(), disp.cur, disp.pushed !== null, disp.touched);", js)
-        self.assertIn("if (p) { disp.turn(p); render(false); }", js)
         self.assertIn("new SituationLayer(layerAvail(sysOk), prof.lampsAuto, sysOk)", js)
         self.assertIn("isTablet(screen.width, screen.height)", js, "the device size, not the viewport")
         over = js[js.index("function overviewBody(pages)"):]
