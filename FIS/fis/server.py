@@ -2098,6 +2098,23 @@ class Handler(BaseHTTPRequestHandler):
         from . import carriers
         return self._json(carriers.build_known(app.archive, app.favourites, app.live_state(), db=app.db))
 
+    def _get_carriers_visit(self, qs: Dict[str, Any]) -> None:
+        """5.4: the trade page of someone else's carrier (?cs=CALLSIGN) -
+        profile, last market, your trade there; read only. 400 for a bad
+        callsign, 404 for an unknown carrier or your own."""
+        from . import carriers, carriervisit
+        cs = (qs.get("cs") or [""])[0].strip().upper()
+        if not carriers.is_callsign(cs):
+            return self._error(400, "bad callsign")
+        app = self.app
+        evs = app.archive.events()
+        saved = app.favourites.get(app.archive.commander()[0]) if app.favourites is not None else {}
+        own = dict(carriers.own_carrier_ids(evs), market_ids=carriers.own_market_ids(evs))
+        out = carriervisit.build_visit(evs, own, saved, carriervisit.carry_map(app.cfg.journal_dir), cs)
+        if out is None:
+            return self._error(404, "unknown carrier")
+        return self._json(out)
+
     def _get_mining_live(self, qs: Dict[str, Any]) -> None:
         """The mining session now."""
         app = self.app
@@ -2553,6 +2570,7 @@ _GET_ROUTES = {
     "/api/shipstatus": Handler._get_shipstatus,
     "/api/carrier": Handler._get_carrier,
     "/api/carriers/known": Handler._get_carriers_known,
+    "/api/carriers/visit": Handler._get_carriers_visit,
     "/api/jobs": Handler._get_jobs,
     "/api/jumpplan": Handler._get_jumpplan,
     "/api/equipment": Handler._get_equipment,

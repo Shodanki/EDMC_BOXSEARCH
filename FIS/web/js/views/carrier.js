@@ -40,7 +40,10 @@ let shipQuery = "", onBoardOnly = store("fis.cag.here") === "1";
 // with a carrier of your own, the known carriers get a tab of their own (11.11.)
 // CT1 (18.11.): the own carrier's trade gets a tab of its own, before the known carriers
 // 5.0 JUMP PLAN: the carrier's jumps to a target, a tab of its own
-let tab = ["known", "trade", "plan", "equip"].includes(store("fis.carrier.tab")) ? store("fis.carrier.tab") : "own";
+let tab = ["known", "trade", "plan", "equip", "visit"].includes(store("fis.carrier.tab")) ? store("fis.carrier.tab") : "own";
+// 5.4: the trade page of someone else's carrier, a sub-tab opened from KNOWN CARRIERS
+let visitCs = store("fis.carrier.visit") || "", visit = null, visitMsg = "";
+if (tab === "visit" && !visitCs) tab = "known";
 // what a visited carrier offered when you docked (StationServices, lower case)
 const KC_SERVICE = { refuel: N_("Refuel"), repair: N_("Repair"), rearm: N_("Rearm"), commodities: N_("Commodities"),
   shipyard: N_("Shipyard"), outfitting: N_("Outfitting"), blackmarket: N_("Secure warehouse"),
@@ -53,9 +56,11 @@ export async function update(ctx, reason) {
   if (!root) return;
   if (reason === "show" && store("fis.jumpplan.target")) tab = "plan";
   if (reason !== "show" && reason !== "data" && data) return;
-  const [d, k] = await Promise.all([getJSON("/api/carrier").catch(() => null),
-    getJSON("/api/carriers/known").catch(() => null)]);
+  const cs = tab === "visit" ? visitCs : "";
+  const [d, k, v] = await Promise.all([getJSON("/api/carrier").catch(() => null),
+    getJSON("/api/carriers/known").catch(() => null), cs ? fetchVisit(cs) : null]);
   data = d; known = k;
+  if (cs && cs === visitCs) takeVisit(v);
   render();
 }
 
@@ -222,7 +227,8 @@ function carrierRow(c) {
     onclick: () => { const v = window.prompt(t("Note for {c}", { c: c.callsign }), c.note || ""); if (v !== null) star(c, true, v); } }) : null;
   return el("div", { class: "kc-row" + (c.favourite ? " fav" : "") }, btn,
     el("div", { class: "kc-main" },
-      el("div", {}, el("span", { class: "c-cyan", text: c.name || "?" }), el("span", { class: "c-dim", text: "  " + c.callsign }),
+      el("div", {}, el("button", { class: "kc-link", text: c.name || "?", title: t("open the trade page of this carrier"),
+        onclick: () => openVisit(c.callsign) }), el("span", { class: "c-dim", text: "  " + c.callsign }),
         accessEl ? " " : null, accessEl,
         c.note ? el("span", { class: "c-amber small", text: "  " + c.note }) : null),
       el("div", { class: "small" }, el("span", { text: c.system || t("position unknown") }),
@@ -265,6 +271,122 @@ function knownCarriers() {
   return frame(t("KNOWN CARRIERS"), t("{f} favourites · {n} known", { f: k.counts.favourites, n: k.counts.known }), rows, { cls: "ns-known", appear: false });
 }
 
+// ------------------------------------------------------------ 5.4: someone else's carrier
+// Everything your own logs say about one carrier of KNOWN CARRIERS: profile,
+// the last market you opened there, your trade there. Read only.
+function fetchVisit(cs) {
+  return getJSON("/api/carriers/visit?cs=" + encodeURIComponent(cs)).catch((e) => ({ _err: e.message || String(e) }));
+}
+
+function takeVisit(v) {
+  if (v === null) {                       // 404: no longer known (or now your own) - back to the list
+    knownMsg = t("This carrier is no longer known - back to KNOWN CARRIERS.");
+    closeVisit(false);
+    return;
+  }
+  if (v && v._err) { visitMsg = v._err; return; }
+  visit = v; visitMsg = "";
+}
+
+async function openVisit(cs) {
+  visitCs = cs; visit = null; visitMsg = ""; knownMsg = "";
+  store("fis.carrier.visit", cs);
+  tab = "visit"; store("fis.carrier.tab", "visit");
+  render();
+  const v = await fetchVisit(cs);
+  if (cs !== visitCs) return;             // another carrier was opened meanwhile
+  takeVisit(v);
+  render();
+}
+
+function closeVisit(draw = true) {
+  visitCs = ""; visit = null; visitMsg = "";
+  store("fis.carrier.visit", "");
+  tab = data && !data.empty ? "known" : "own"; store("fis.carrier.tab", tab);
+  if (draw) render();
+}
+
+function visitTab() {
+  if (!visitCs) return null;
+  const on = tab === "visit";
+  return el("button", { class: on ? "on" : "", "aria-pressed": on ? "true" : "false",
+    text: t("CARRIER TRADE · {cs}", { cs: visitCs }), onclick: () => openVisit(visitCs) });
+}
+
+function stamp(ts) {
+  const d = new Date(ts || "");
+  return isNaN(d.getTime()) ? "–" : d.toLocaleString(undefined, { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function visitView() {
+  const back = el("div", { class: "cag-tools" }, el("button", { text: "◂ " + t("back to KNOWN CARRIERS"), onclick: () => closeVisit() }));
+  const v = visit;
+  if (!v) return el("div", {}, back, el("div", { class: visitMsg ? "c-red small" : "c-dim", text: visitMsg || "…" }));
+  return el("div", {}, back,
+    el("div", { class: "ns-grid ct-grid" }, el("div", { class: "ns-col" }, visitProfile(v), visitMarket(v)),
+      el("div", { class: "ns-col" }, visitTrade(v))),
+    el("div", { class: "c-dim small", text: t("Orders, finances, bar, shipyard and outfitting are only known for your own carrier.") }));
+}
+
+const PADS = [["small", "S"], ["medium", "M"], ["large", "L"]];
+
+function visitProfile(v) {
+  const p = v.position, P = v.profile || {};
+  const rows = [el("div", { class: "ns-name" }, el("span", { class: "c-cyan", text: v.name || v.callsign }),
+    v.name ? el("span", { class: "c-dim", text: "  " + v.callsign }) : null,
+    v.favourite ? el("span", { class: "c-amber", text: "  ★" }) : null)];
+  if (p) rows.push(line(t("Last known"), el("span", { class: "c-cyan", text: p.system || "?" }),
+    el("span", { class: "c-dim", text: "  " + t(HOW[p.how] || "seen in the FSS") + " " + since(p.ts) + (p.from_store ? " · " + t("stored") : "") })));
+  if (P.access) rows.push(line(t("Docking"), ACCESS[P.access] ? t(ACCESS[P.access]) : P.access,
+    el("span", { class: "c-dim", text: "  " + day(P.access_ts) })));
+  const svc = (P.services || []).filter(s => KC_SERVICE[s.toLowerCase()]).map(s => t(KC_SERVICE[s.toLowerCase()]));
+  if (svc.length) rows.push(line(t("services"), svc.join(" · "), el("span", { class: "c-dim", text: "  " + day(P.services_ts) })));
+  const pads = PADS.filter(([k]) => P.pads && P.pads[k] !== undefined).map(([k, l]) => l + " " + fmt(P.pads[k], 0));
+  if (pads.length) rows.push(line(t("Landing pads"), pads.join(" · ")));
+  if (P.dist_ls !== undefined && P.dist_ls !== null) rows.push(line(t("From the arrival star"), fmt(P.dist_ls, P.dist_ls < 100 ? 1 : 0) + " ls"));
+  if (v.visits) rows.push(line(t("Visits"), t("{n}× docked · first {a} · last {b}", { n: fmt(v.visits.n, 0), a: day(v.visits.first), b: day(v.visits.last) })));
+  if (v.note) rows.push(line(t("note"), el("span", { class: "c-amber", text: v.note })));
+  return frame(t("PROFILE"), v.callsign, rows, { appear: false });
+}
+
+function visitMarket(v) {
+  const m = v.market;
+  if (!m) return frame(t("MARKET"), "", el("div", { class: "c-dim", text: t("No market seen yet - open the commodity market there once.") }), { appear: false });
+  const rows = [];
+  if (m.buys.length) {
+    rows.push(el("div", { class: "sr-h", text: t("IT BUYS") }));
+    for (const b of m.buys) rows.push(el("div", { class: "cg" + (b.carry ? " c-green" : "") },
+      el("span", { text: b.name + (b.carry ? "  · " + t("you carry {n} t", { n: fmt(b.carry, 0) }) : "") }),
+      el("span", { class: "num", text: fmt(b.demand, 0) + " t · " + fmt(b.price, 0) + " Cr" })));
+  }
+  if (m.sells.length) {
+    rows.push(el("div", { class: "sr-h", text: t("IT SELLS") }));
+    for (const s of m.sells) rows.push(el("div", { class: "cg" },
+      el("span", { text: s.name }), el("span", { class: "num", text: fmt(s.stock, 0) + " t · " + fmt(s.price, 0) + " Cr" })));
+  }
+  if (!rows.length) rows.push(el("div", { class: "c-dim", text: t("It traded nothing then.") }));
+  rows.push(el("div", { class: "c-dim small", text: t("Market of {d} - open it again in the game for fresh figures.", { d: stamp(m.ts) }) }));
+  return frame(t("MARKET"), m.system || "", rows, { appear: false });
+}
+
+function visitTrade(v) {
+  const T = v.trade;
+  if (!T) return frame(t("YOUR TRADE WITH THIS CARRIER"), "", el("div", { class: "c-dim", text: t("No trade with this carrier in your journals.") }), { appear: false });
+  const X = T.totals;
+  const sum = el("div", {}, el("div", { class: "c-green", text: t("Sold: {t} t · {cr}", { t: fmt(X.sold_t, 0), cr: CR(X.sold_cr) }) }),
+    el("div", { class: "c-amber", text: t("Bought: {t} t · {cr}", { t: fmt(X.bought_t, 0), cr: CR(X.bought_cr) }) }),
+    X.profit_n ? el("div", { class: X.profit < 0 ? "c-red" : "c-green", text: t("Profit: {cr}", { cr: CR(X.profit) }) }) : null);
+  const table = el("table", { class: "ns-tab" },
+    el("tr", {}, ...["", "", t("good"), "t", t("price"), t("total"), t("profit")].map(h => el("th", { text: h }))),
+    ...T.rows.map(r => el("tr", {}, el("td", { class: "c-dim", text: day(r.ts) }),
+      el("td", { class: r.kind === "sell" ? "c-green" : "c-amber", text: r.kind === "sell" ? t("sale") : t("purchase") }),
+      el("td", { text: r.name }), el("td", { class: "num", text: fmt(r.count, 0) }),
+      el("td", { class: "num", text: fmt(r.price, 0) + " Cr" }), el("td", { class: "num", text: CR(r.total) }),
+      el("td", { class: "num" + (r.profit < 0 ? " c-red" : ""), text: r.profit !== null && r.profit !== undefined ? CR(r.profit) : "" }))));
+  const tag = X.n > T.rows.length ? t("the newest {n} of {m} trades", { n: T.rows.length, m: X.n }) : t("{n} trades", { n: X.n });
+  return frame(t("YOUR TRADE WITH THIS CARRIER"), tag, [sum, el("div", { class: "scroll" }, table)], { appear: false });
+}
+
 function render() {
   if (!root) return;
   root.replaceChildren();
@@ -273,8 +395,9 @@ function render() {
     onclick: () => { tab = k; store("fis.carrier.tab", k); render(); } });
   if (!data || data.empty) {
     // EQ1: without a carrier the equipment still lies at stations - a tab of its own
-    root.append(el("div", { class: "kc-tabs" }, tb("own", t("MY SHIPS")), tb("equip", t("EQUIPMENT"))));
+    root.append(el("div", { class: "kc-tabs" }, tb("own", t("MY SHIPS")), tb("equip", t("EQUIPMENT")), visitTab()));
     if (tab === "equip") { root.append(equipmentView()); return; }
+    if (tab === "visit" && visitCs) { root.append(visitView()); return; }
     root.append(frame(t("CARRIER"), "", el("div", { class: "empty" }, t("NO CARRIER DATA"), el("br"),
       el("span", { class: "c-dim", text: t("No carrier of your own known yet - your ships are listed below. If you own one, open the carrier management once.") }))));
     if (known) root.append(knownCarriers());
@@ -285,7 +408,8 @@ function render() {
     tb("plan", t("JUMP PLAN")),
     data.trade ? tb("trade", t("CARRIER TRADE")) : null,
     tb("equip", t("EQUIPMENT")),
-    known ? tb("known", t("KNOWN CARRIERS") + " · " + known.counts.known) : null));
+    known ? tb("known", t("KNOWN CARRIERS") + " · " + known.counts.known) : null, visitTab()));
+  if (tab === "visit" && visitCs) { root.append(visitView()); return; }
   if (tab === "plan") { root.append(planView()); return; }
   if (tab === "equip") { root.append(equipmentView()); return; }
   if (known && tab === "known") { root.append(knownCarriers()); return; }
