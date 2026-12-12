@@ -201,6 +201,8 @@ function flowRows() {
       : t("Switched in EDMC: Settings › SHBOXSEARCH › Overlay › Task flow.") }),
     el("label", { class: "st-set" }, el("span", { text: t("Cockpit displays (tablet, own screen)") }), box),
     el("div", { class: "c-dim small", text: t("Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.") }),
+    data.displays ? el("label", { class: "st-set" }, el("span", { text: t("Situation pages on devices over the home network") }), ext) : null,
+    data.displays ? el("div", { class: "c-dim small", text: t("Warnings always come up") }) : null,
     el("button", { onclick: save, text: t("Save") }),
     flowMsg ? el("div", { class: "c-green small", text: flowMsg }) : null,
     // E7: the one profile hint, here too (the profile never changes by itself)
@@ -209,8 +211,6 @@ function flowRows() {
       catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
       render();
     }) : null,
-    data.displays ? el("label", { class: "st-set" }, el("span", { text: t("Situation pages on devices over the home network") }), ext) : null,
-    data.displays ? el("div", { class: "c-dim small", text: t("Warnings always come up") }) : null,
     data.displays ? el("div", { class: "st-set" }, el("span", { text: t("Display links") })) : null,
     data.displays && !lanOn() ? el("div", { class: "c-dim small", text: t("For a tablet: switch on the home network in SETTINGS - the links then carry its address and a QR code.") }) : null,
     ...(data.displays ? DISPLAY_PRESETS.map((p, i) => displayLinkRow(p, i)) : []),

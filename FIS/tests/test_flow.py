@@ -1624,6 +1624,16 @@ class TestDisplayFullscreen(unittest.TestCase):
         self.assertLess(body.index("keys.push(fsKey)"), body.index("disp-gear"), "the key sits before the gear")
         self.assertIn("let fsKey = null;", js)
 
+    def test_auto_external_before_save(self):
+        """5.4.0: one Save covers both boxes - the checkbox sits above the frame's Save button."""
+        js = self._read("js", "views", "settings.js")
+        body = js[js.index("function flowRows()"):]
+        body = body[:body.index("\n}\n")]
+        i_ext = body.index('t("Situation pages on devices over the home network")')
+        self.assertLess(body.index('t("Cockpit displays (tablet, own screen)")'), i_ext)
+        self.assertLess(body.index('t("Warnings always come up")'), body.index("onclick: save"))
+        self.assertLess(i_ext, body.index("onclick: save"), "ticking it must be followed by the Save button")
+
     def test_style_and_kiosk(self):
         css = self._read("css", "fis.css")
         self.assertIn(".disp-osb.disp-fs { flex: 0 0 auto;", css)
