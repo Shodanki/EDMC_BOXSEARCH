@@ -19,7 +19,8 @@ it too) and holds the rules of this task:
   * the plugin database's tables (`SCHEMA_SQL`) and the docked-at points
     near a position (`local_rows`, `carrier_row`; NS3);
   * which points are usable (`usable`; the own carrier's old entries are
-    dropped by `not_own`) and the nearest ones (`nearest`);
+    dropped by `not_own`), each point once (`unique_points`) and the
+    nearest ones (`nearest`);
   * the flight target and the status text (`stop_for`, `point_text`);
   * NS4, the one automatic online lookup: the Spansh request body
     (`online_body`, `online_radius`), its answer (`parse_online`), the cache
@@ -309,10 +310,10 @@ def _enrich(points: Dict[str, dict], favs: dict) -> None:
             p["access"] = o["docking_access"]
 
 
-def points_from_favourites(data: dict, fid: Optional[str], now: float) -> List[dict]:
+def points_from_favourites(data: dict, fid: Optional[str]) -> List[dict]:
     """Carrier points from the FIS favourites file for commander `fid`
-    (`commanders[fid].online`, source "Spansh"); a bad shape gives []. `now` is
-    not used (the age is judged later, in `usable`); it stays for the callers' signature."""
+    (`commanders[fid].online`, source "Spansh"); a bad shape gives []. The
+    age is judged later, in `usable`."""
     try:
         cmdr = data["commanders"][fid]
         online, favs = cmdr.get("online") or {}, cmdr.get("favourites") or {}
@@ -363,6 +364,23 @@ def point_text(p: dict, now: float) -> str:
 
 def _access_all(p: dict) -> bool:
     return "".join(str(p.get("access") or "").lower().split()) == "all"
+
+
+def unique_points(points: Iterable[dict]) -> List[dict]:
+    """The points once each - a carrier by its callsign (any case), else by
+    market, else system and name; the first wins (the callers put the
+    journal's first, so the journal beats Spansh). The plugin and the FIS
+    both use it."""
+    seen, out = set(), []
+    for p in points:
+        if p.get("kind") == "carrier" and p.get("name"):
+            key: Any = ("carrier", str(p["name"]).upper())
+        else:
+            key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
 
 
 def not_own(points: Iterable[dict], own_callsign: Optional[str]) -> List[dict]:
@@ -515,18 +533,9 @@ class AskGate:
                 self._done.discard("low")
             self._ship = ship_key
 
-    def due(self, key: str) -> bool:
-        """True when `key` was not asked yet (in its phase)."""
-        with self._lock:
-            return key not in self._done
-
-    def mark(self, key: str) -> None:
-        """`key` was asked (whatever the answer)."""
-        with self._lock:
-            self._done.add(key)
-
     def take(self, key: str) -> bool:
-        """due() and mark() at once, under the lock: True for exactly one caller."""
+        """True for exactly one caller per `key` (in its phase): checks and
+        marks it asked at once, under the lock, whatever the answer."""
         with self._lock:
             if key in self._done:
                 return False

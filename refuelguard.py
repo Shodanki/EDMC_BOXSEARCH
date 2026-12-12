@@ -102,9 +102,10 @@ def _own_carrier(cx: Any) -> Optional[dict]:
 def local_points(pos: Any, reach: float) -> List[dict]:
     """Every local refuel point near `pos`: the docked-at ones in the cube of
     `reach` ly (one query under ST.lock), the own carrier where it is now
-    and the favourites' known carriers. Any other entry named like the own
-    carrier (an old docking spot, a favourites entry) is dropped
-    (refuel.not_own; final review I2)."""
+    and the favourites' known carriers, each once (refuel.unique_points,
+    the journal's first). Any other entry named like the own carrier (an
+    old docking spot, a favourites entry) is dropped (refuel.not_own;
+    final review I2)."""
     if ST.db is None:
         return []
     own = _own_callsign()
@@ -112,8 +113,8 @@ def local_points(pos: Any, reach: float) -> List[dict]:
         rows = refuel.local_rows(ST.db.cx, pos, reach)
         mine = _own_carrier(ST.db.cx)
         fid = getattr(ST.db, "fid", None)
-    rows = refuel.not_own(rows + refuel.points_from_favourites(_favourites(), fid, _now()), own)
-    return rows + ([mine] if mine is not None else [])
+    rows = refuel.not_own(rows + refuel.points_from_favourites(_favourites(), fid), own)
+    return refuel.unique_points(rows + ([mine] if mine is not None else []))
 
 
 def _ship_key(fs: Any) -> Any:
@@ -312,21 +313,6 @@ def _route_rest(route: List[tuple]) -> List[tuple]:
     return rest if all(p is not None for _n, p in rest) else []
 
 
-def _unique(points: List[dict]) -> List[dict]:
-    """The points once each (a carrier by its callsign, else by market, else
-    system and name); the first wins."""
-    seen, out = set(), []
-    for p in points:
-        if p.get("kind") == "carrier" and p.get("name"):          # review M4: a callsign in any case
-            key = ("carrier", str(p["name"]).upper())
-        else:
-            key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
-        if key not in seen:
-            seen.add(key)
-            out.append(p)
-    return out
-
-
 def _online_known(now: float) -> List[dict]:
     """The points of every fresh stored online answer (nothing with the
     setting off); one short query under ST.lock."""
@@ -348,7 +334,7 @@ def _route_points(fs: Any, here: Any, rest: List[tuple], k: int, now: float) -> 
     with ST.lock:
         rows = refuel.box_rows(ST.db.cx, lo, hi)
     rows = refuel.not_own(rows, _own_callsign())     # the own carrier counts where it is now (local_points)
-    return _unique(rows + local_points(here, fuelsafe.safe_range(fs)))
+    return refuel.unique_points(rows + local_points(here, fuelsafe.safe_range(fs)))
 
 
 def _route_local(fs: Any, rest: List[tuple], here: Any, need: str, now: float) -> Tuple[Optional[dict], List[dict]]:
@@ -363,7 +349,7 @@ def _route_local(fs: Any, rest: List[tuple], here: Any, need: str, now: float) -
     plan = refuel.route_plan(fs, rest, here, points, need, now)
     online = _online_known(now) if not plan["stops"] else []
     if online:
-        points = _unique(points + online)
+        points = refuel.unique_points(points + online)
         plan = refuel.route_plan(fs, rest, here, points, need, now) or plan
     return plan, points
 
@@ -378,7 +364,7 @@ def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key
     if not got:
         return plan
     need = refuel.pad_for(getattr(fs, "ship_type", None))
-    return refuel.route_plan(fs, rest, here, _unique(points + got), need, now) or plan
+    return refuel.route_plan(fs, rest, here, refuel.unique_points(points + got), need, now) or plan
 
 
 def _route_detail(plan: dict, now: float) -> str:

@@ -148,6 +148,77 @@ def fresh(events=(), script=(), online=False):
     return db, gw, sess
 
 
+FIS = {}          # the FIS modules, once imported (the cross-checks below)
+
+
+def fis_near(fav=None, wayfinder=False):
+    """The FIS's near list for the plugin's database and fuel state (one fuel state on both sides)."""
+    live = {"system": {"name": ST.cur_system, "pos": list(ST.cur_pos)}, "wayfinder": {"active": wayfinder}}
+    orig_fs = FIS["model"]._fuel_state
+    FIS["model"]._fuel_state = lambda _live: ST.fuel
+    try:
+        out = FIS["fuel"].fuel_safety(FIS["Database"](ST.db.path), live, [], fav)
+    finally:
+        FIS["model"]._fuel_state = orig_fs
+    return out, [p["name"] for p in out["refuel"]["near"]]
+
+
+def cross_own_favourite():
+    """Final review I2, plugin vs FIS."""
+    print("final review I2: the plugin and the FIS drop the own carrier's favourites entry")
+    stale = {"commanders": {"F1": {"favourites": {}, "markets": {}, "online": {
+        "OWN-01X": {"system": "Old Spot", "pos": [8.0, 0.0, 0.0], "ts": fx.iso(fx.NOW - 60 * 86400),
+                    "access": "none", "services": ["refuel"]}}}}}
+    for docked in (True, False):                    # with and without a Docked at the own carrier
+        db, gw, sess = fresh(fx.docked_events())
+        with open(refuelguard.FAV_FILE, "w", encoding="utf-8") as fh:
+            json.dump(stale, fh)
+        db.fid = "F1"
+        db.set_carrier("Far Away", 1998, (150.0, 0.0, 0.0), "OWN-01X")
+        ST.carrier = {"system": "Far Away", "coords": (150.0, 0.0, 0.0), "id64": 1998, "callsign": "OWN-01X"}
+        if docked:
+            db.keep_refuel_point(refuel.point_from_docked(
+                fx._docked("OWN-01X", "FleetCarrier", "Old Spot", 1997, 3997, None, fx.NOW - 60 * 86400), None))
+        ST.fuel = fx.panther_fs(75.0)
+        refuelguard.refresh()
+        mine = [(p["name"], p["dist"]) for p in refuelguard.STATE["near"]]
+        out, _names = fis_near(stale)
+        theirs = [(p["name"], p["dist"]) for p in out["refuel"]["near"]]
+        want = [("Fixture Rock", 31.0)] + ([("OWN-01X", 150.0)] if docked else [])  # the own one only where it is now
+        check(mine == theirs == want, "docked at it %s: plugin %s, FIS %s" % (docked, mine, theirs))
+        os.remove(refuelguard.FAV_FILE)
+        ST.carrier = None
+
+
+def cross_wayfinder():
+    """Final review I3, plugin vs FIS."""
+    print("final review I3: WAYFINDER cuts the refuel reach to the NAV panel's 20 ly - plugin and FIS alike")
+    from SHBOXSEARCH import wayfinder, wayfindermode  # noqa: E402
+    near15 = fx._pair("Fixture N15", 1078, (15.0, 0.0, 0.0), fx.NOW - 86400,
+                      fx._docked("Panel Port", "Coriolis", "Fixture N15", 1078, 3078, {"Large": 2}, fx.NOW - 86400))
+    orig_wf = wayfindermode.active
+    try:
+        for on, want in ((False, ["Panel Port", "Fixture Rock"]), (True, ["Panel Port"])):
+            wayfindermode.active = lambda on=on: on
+            db, gw, sess = fresh(fx.docked_events() + near15)
+            ST.fuel = fx.panther_fs(75.0)
+            fuelguard.refresh()
+            mine = [p["name"] for p in refuelguard.STATE["near"]]
+            out, theirs = fis_near(wayfinder=on)
+            check(mine == theirs == want, "WAYFINDER %s: plugin %s, FIS %s, want %s" % (on, mine, theirs, want))
+            check(not on or out["reach_ly"] == wayfinder.PANEL_LY, "FIS reach %s" % out["reach_ly"])
+        wayfindermode.active = lambda: True
+        db, gw, sess = fresh(fx.docked_events(), online=True)      # the rock (31 ly) is beyond the panel
+        ST.fuel = fx.panther_fs(75.0)
+        fuelguard.refresh()
+        body = sess.sent[0][3].get("json") if sess.sent else {}
+        want_r = refuel.online_radius(wayfinder.PANEL_LY)
+        check(len(sess.sent) == 1 and body.get("filters", {}).get("distance", {}).get("max") == str(int(want_r)),
+              "nothing within 20 ly: one lookup with the cut radius %.0f ly (%s)" % (want_r, body.get("filters")))
+    finally:
+        wayfindermode.active = orig_wf
+
+
 try:
     fs = fx.panther_fs(75.0)
     c40 = fs.cost_of(40.0)
@@ -249,9 +320,15 @@ try:
     b = {"market_id": None, "name": "q1q-11q", "kind": "carrier", "source": "Spansh"}
     st_a = {"market_id": None, "id64": 5, "name": "Same Name", "kind": "station"}
     st_b = {"market_id": None, "id64": 6, "name": "Same Name", "kind": "station"}
-    got = refuelguard._unique([a, b, st_a, st_b])
+    got = refuel.unique_points([a, b, st_a, st_b])
     check([p["source"] for p in got if p["kind"] == "carrier"] == ["journal"] and len(got) == 3,
           "one carrier (the first), two stations of the same name in two systems: %s" % got)
+    srcs = []
+    for path in ("refuelguard.py", os.path.join("FIS", "fis", "fuelsafety.py")):
+        with open(os.path.join(os.path.dirname(HERE_DIR), path), encoding="utf-8") as fh:
+            srcs.append(fh.read())
+    check(all("def _unique" not in t and "unique_points(" in t for t in srcs),
+          "final review M11: the plugin and the FIS use refuel.unique_points, no copy of their own")
 
     print("NS5: every line fits 44 characters; only the system name is cut")
     long_rock = dict(rock(), system=fx.LONG)
@@ -473,66 +550,9 @@ try:
               % (events[-1]["StationName"] if events else "none", mine[:1], theirs[:1], want))
         check(len(sess.sent) == 0, "offline: nothing asked")
 
-    def fis_near(fav=None, wayfinder=False):
-        """The FIS's near list for the plugin's database and fuel state (one fuel state on both sides)."""
-        live = {"system": {"name": ST.cur_system, "pos": list(ST.cur_pos)}, "wayfinder": {"active": wayfinder}}
-        orig_fs = fis_model._fuel_state
-        fis_model._fuel_state = lambda _live: ST.fuel
-        try:
-            out = fis_fuel.fuel_safety(Database(ST.db.path), live, [], fav)
-        finally:
-            fis_model._fuel_state = orig_fs
-        return out, [p["name"] for p in out["refuel"]["near"]]
-
-    print("final review I2: the plugin and the FIS drop the own carrier's favourites entry")
-    stale = {"commanders": {"F1": {"favourites": {}, "markets": {}, "online": {
-        "OWN-01X": {"system": "Old Spot", "pos": [8.0, 0.0, 0.0], "ts": fx.iso(fx.NOW - 60 * 86400),
-                    "access": "none", "services": ["refuel"]}}}}}
-    for docked in (True, False):                    # with and without a Docked at the own carrier
-        db, gw, sess = fresh(fx.docked_events())
-        with open(refuelguard.FAV_FILE, "w", encoding="utf-8") as fh:
-            json.dump(stale, fh)
-        db.fid = "F1"
-        db.set_carrier("Far Away", 1998, (150.0, 0.0, 0.0), "OWN-01X")
-        ST.carrier = {"system": "Far Away", "coords": (150.0, 0.0, 0.0), "id64": 1998, "callsign": "OWN-01X"}
-        if docked:
-            db.keep_refuel_point(refuel.point_from_docked(
-                fx._docked("OWN-01X", "FleetCarrier", "Old Spot", 1997, 3997, None, fx.NOW - 60 * 86400), None))
-        ST.fuel = fx.panther_fs(75.0)
-        refuelguard.refresh()
-        mine = [(p["name"], p["dist"]) for p in refuelguard.STATE["near"]]
-        out, _names = fis_near(stale)
-        theirs = [(p["name"], p["dist"]) for p in out["refuel"]["near"]]
-        want = [("Fixture Rock", 31.0)] + ([("OWN-01X", 150.0)] if docked else [])  # the own one only where it is now
-        check(mine == theirs == want, "docked at it %s: plugin %s, FIS %s" % (docked, mine, theirs))
-        os.remove(refuelguard.FAV_FILE)
-        ST.carrier = None
-
-    print("final review I3: WAYFINDER cuts the refuel reach to the NAV panel's 20 ly - plugin and FIS alike")
-    from SHBOXSEARCH import wayfinder, wayfindermode  # noqa: E402
-    near15 = fx._pair("Fixture N15", 1078, (15.0, 0.0, 0.0), fx.NOW - 86400,
-                      fx._docked("Panel Port", "Coriolis", "Fixture N15", 1078, 3078, {"Large": 2}, fx.NOW - 86400))
-    orig_wf = wayfindermode.active
-    try:
-        for on, want in ((False, ["Panel Port", "Fixture Rock"]), (True, ["Panel Port"])):
-            wayfindermode.active = lambda on=on: on
-            db, gw, sess = fresh(fx.docked_events() + near15)
-            ST.fuel = fx.panther_fs(75.0)
-            fuelguard.refresh()
-            mine = [p["name"] for p in refuelguard.STATE["near"]]
-            out, theirs = fis_near(wayfinder=on)
-            check(mine == theirs == want, "WAYFINDER %s: plugin %s, FIS %s, want %s" % (on, mine, theirs, want))
-            check(not on or out["reach_ly"] == wayfinder.PANEL_LY, "FIS reach %s" % out["reach_ly"])
-        wayfindermode.active = lambda: True
-        db, gw, sess = fresh(fx.docked_events(), online=True)      # the rock (31 ly) is beyond the panel
-        ST.fuel = fx.panther_fs(75.0)
-        fuelguard.refresh()
-        body = sess.sent[0][3].get("json") if sess.sent else {}
-        want_r = refuel.online_radius(wayfinder.PANEL_LY)
-        check(len(sess.sent) == 1 and body.get("filters", {}).get("distance", {}).get("max") == str(int(want_r)),
-              "nothing within 20 ly: one lookup with the cut radius %.0f ly (%s)" % (want_r, body.get("filters")))
-    finally:
-        wayfindermode.active = orig_wf
+    FIS.update(fuel=fis_fuel, model=fis_model, Database=Database)
+    cross_own_favourite()
+    cross_wayfinder()
 
     print("NS6 review M3: no route plan while the current system is not on the plotted route")
     db, gw, sess = fresh(fx.docked_events())

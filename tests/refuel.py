@@ -85,20 +85,32 @@ check(refuel._epoch("2026-12-10 18:41:19+00") == refuel._epoch("2026-12-10T18:41
 check(refuel._epoch("nonsense") is None and refuel._epoch(None) is None, "unreadable stamp: None")
 
 print("favourites")
-fav = refuel.points_from_favourites(fx.FAVS, "F1", NOW)
+fav = refuel.points_from_favourites(fx.FAVS, "F1")
 byname = {p["name"]: p for p in fav}
 check(set(byname) == {"Y2Y-22Y", "Z3Z-33Z"}, "two carriers")
 check(refuel.usable(byname["Y2Y-22Y"], "L", NOW), "Y2Y (all): usable")
 check(not refuel.usable(byname["Z3Z-33Z"], "L", NOW), "Z3Z (squadron): not usable")
-check(refuel.points_from_favourites([], "F1", NOW) == [] and refuel.points_from_favourites(fx.FAVS, "nobody", NOW) == []
-      and refuel.points_from_favourites({"commanders": {"F1": {"online": 5}}}, "F1", NOW) == [],
+check(refuel.points_from_favourites([], "F1") == [] and refuel.points_from_favourites(fx.FAVS, "nobody") == []
+      and refuel.points_from_favourites({"commanders": {"F1": {"online": 5}}}, "F1") == [],
       "bad shape or missing commander: []")
 y2y = {"system": "Fixture E", "pos": [3, 4, 5], "ts": fx.iso(NOW - 3600), "services": ["refuel"]}
 lookup = {"online": {"found": True, "docking_access": "all"}}
 enriched = {"commanders": {"F1": {"online": {"Y2Y-22Y": y2y}, "favourites": {"Y2Y-22Y": lookup}}}}
-got = refuel.points_from_favourites(enriched, "F1", NOW)
+got = refuel.points_from_favourites(enriched, "F1")
 check(len(got) == 1 and got[0]["access"] == "all" and refuel.usable(got[0], "L", NOW),
       "a favourite's stored lookup adds the docking access")
+
+print("final review M11: one rule for the points once each, no dead code")
+a = {"market_id": 7001, "name": "Q1Q-11Q", "kind": "carrier", "source": "journal"}
+b = {"market_id": None, "name": "q1q-11q", "kind": "carrier", "source": "Spansh"}
+st_a = {"market_id": None, "id64": 5, "name": "Same Name", "kind": "station"}
+st_b = {"market_id": None, "id64": 6, "name": "Same Name", "kind": "station"}
+got = refuel.unique_points([a, b, st_a, st_b, dict(st_a)])
+check([p["source"] for p in got if p["kind"] == "carrier"] == ["journal"] and len(got) == 3,
+      "unique_points: one carrier by callsign in any case (the first), two stations of the same name: %s" % got)
+check(not hasattr(refuel.AskGate, "due") and not hasattr(refuel.AskGate, "mark"), "AskGate: take only")
+check(list(__import__("inspect").signature(refuel.points_from_favourites).parameters) == ["data", "fid"],
+      "points_from_favourites(data, fid): no unused now")
 
 print("stop_and_text")
 rock["dist"] = 31.0

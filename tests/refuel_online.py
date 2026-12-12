@@ -293,7 +293,7 @@ try:
     print("NS4: AskGate.take checks and marks at once (review M2)")
     g = refuel.AskGate()
     g.phase("ship", 5)
-    check(g.take("low") is True and g.take("low") is False and not g.due("low"), "take: once")
+    check(g.take("low") is True and g.take("low") is False, "take: once")
     g.phase("ship", 7)
     g.phase("ship", 5)
     check(g.take("low") is True, "a new phase: once more")

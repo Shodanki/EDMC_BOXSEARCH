@@ -41,7 +41,7 @@ import math
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import wayfind
 
@@ -148,22 +148,6 @@ def _online(rf: Any, db: Any, pos: List[float], now: float) -> Tuple[List[Dict[s
     return points, (max(here) if here else None)
 
 
-def _unique(points: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The points once each - a carrier by its callsign (any case), else by
-    market, else system and name; the first wins (the journal's come first,
-    so the journal beats Spansh)."""
-    seen, out = set(), []
-    for p in points:
-        if p.get("kind") == "carrier" and p.get("name"):          # review M4: a callsign in any case
-            key = ("carrier", str(p["name"]).upper())
-        else:
-            key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
-        if key not in seen:
-            seen.add(key)
-            out.append(p)
-    return out
-
-
 def _own_carrier(rf: Any, cx: Any) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
     """(callsign, refuel point) of the own fleet carrier, as the plugin's
     refuelguard._own_carrier: the point at the position sysdb.set_carrier
@@ -207,9 +191,9 @@ def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[Lis
     if db is not None and db.exists:
         online, checked = _online(rf, db, pos, now)
     cmdrs = (fav or {}).get("commanders") if isinstance(fav, dict) else None
-    favs = [p for fid in (cmdrs if isinstance(cmdrs, dict) else {}) for p in rf.points_from_favourites(fav, fid, now)]
+    favs = [p for fid in (cmdrs if isinstance(cmdrs, dict) else {}) for p in rf.points_from_favourites(fav, fid)]
     journal = rf.not_own(local + event_points(rf, evs) + favs, own) + ([mine] if mine else [])
-    return _unique(journal), _unique(online), checked, own
+    return rf.unique_points(journal), rf.unique_points(online), checked, own
 
 
 def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: Optional[List[Dict[str, Any]]],
@@ -266,7 +250,7 @@ def _route_points(rf: Any, db: Any, fs: Any, here: List[float], rest: List[Tuple
     before the critical jump k (the own carrier's old spots left out)."""
     local, online, _checked, own = _sources(rf, db, here, rf.safe_range(fs), evs, fav, now)
     box = _box(rf, db, [tuple(here)] + [tuple(p) for _n, p in rest[:k - 1]])
-    return _unique(local + rf.not_own(box, own)), online
+    return rf.unique_points(local + rf.not_own(box, own)), online
 
 
 def _route_out(rf: Any, plan: Dict[str, Any], start: int, now: float) -> Dict[str, Any]:
@@ -309,5 +293,5 @@ def route_refuel(db: Any, fs: Any, here: Optional[List[float]], rest: List[Tuple
         local, online = _route_points(rf, db, fs, list(here), rest, plan["critical"]["n"], evs, fav, now)
         plan = rf.route_plan(fs, rest, here, local, need, now)
         if not plan["stops"] and online:
-            plan = rf.route_plan(fs, rest, here, _unique(local + online), need, now) or plan
+            plan = rf.route_plan(fs, rest, here, rf.unique_points(local + online), need, now) or plan
     return _route_out(rf, plan, start, now)

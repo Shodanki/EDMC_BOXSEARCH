@@ -188,6 +188,16 @@ try:
     check(best.get("name") == "Y2Y-22Y" and best.get("dist") == 25.0,
           "best: %s %s" % (best.get("name"), best.get("dist")))
     check(all(p.get("name") != "Z3Z-33Z" for p in refuelguard.STATE["near"]), "Z3Z (squadron) never listed")
+    dup = fresh_db("dup.sqlite", fx.docked_events() + fx._pair(
+        "Fixture E", 1005, (25.0, 0.0, 0.0), fx.NOW - 86400,
+        fx._docked("Y2Y-22Y", "FleetCarrier", "Fixture E", 1005, 3005, None, fx.NOW - 86400)))
+    dup.fid = "F1"
+    setup(75.0, dup)
+    fuelguard.refresh()
+    y2y = [p.get("source") for p in refuelguard.STATE["near"] if p.get("name") == "Y2Y-22Y"]
+    check(y2y == ["journal"], "final review M11: docked at and a favourite - listed once, the journal's (%s)" % y2y)
+    dup.cx.close()
+    setup(75.0, db)
     with open(refuelguard.FAV_FILE, "w", encoding="utf-8") as fh:
         fh.write("{broken")
     fuelguard.refresh()
