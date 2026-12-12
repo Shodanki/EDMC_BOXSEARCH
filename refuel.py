@@ -47,19 +47,25 @@ ONLINE_SIZE = 50              # rows asked of Spansh
 
 PAD_RANK = {"S": 1, "M": 2, "L": 3}
 
-# Our own game knowledge: the landing pad each ship needs, keyed by the
-# journal's lower-case Ship name. Only types we are sure of; anything else
-# counts as L (see pad_for), which is the safe side.
-SHIP_PAD: Dict[str, str] = {}
-for _pad, _names in (
-        ("S", "sidewinder eagle hauler adder viper viper_mkiv cobramkiii cobramkiv diamondback diamondbackxl "
-              "empire_eagle empire_courier vulture"),
-        ("M", "asp asp_scout independant_trader federation_dropship federation_dropship_mkii "
-              "federation_gunship empire_trader ferdelance mamba python python_nx krait_mkii krait_light "
-              "type6 type7 typex typex_2 typex_3"),
-        ("L", "anaconda cutter federation_corvette type9 type9_military belugaliner orca panthermkii")):
-    for _n in _names.split():
-        SHIP_PAD[_n] = _pad
+
+def _ship_pads() -> Dict[str, str]:
+    """Our own game knowledge: the landing pad each ship needs, keyed by the
+    journal's lower-case Ship name. Only types we are sure of; anything else
+    counts as L (see pad_for), which is the safe side."""
+    table: Dict[str, str] = {}
+    for pad, names in (
+            ("S", "sidewinder eagle hauler adder viper viper_mkiv cobramkiii cobramkiv cobramkv diamondback "
+                  "diamondbackxl empire_eagle empire_courier vulture dolphin smallcombat01_nx kestrel_mkii"),
+            ("M", "asp asp_scout independant_trader federation_dropship federation_dropship_mkii "
+                  "federation_gunship empire_trader ferdelance mamba python python_nx krait_mkii krait_light "
+                  "type6 type7 type8 typex typex_2 typex_3 mandalay corsair"),
+            ("L", "anaconda cutter federation_corvette type9 type9_military belugaliner orca panthermkii")):
+        for name in names.split():
+            table[name] = pad
+    return table
+
+
+SHIP_PAD: Dict[str, str] = _ship_pads()
 
 # Station types, normalised (lower case, no spaces or hyphens): journal and Spansh spellings
 TYPE_PAD: Dict[str, str] = {
@@ -129,8 +135,9 @@ def fits(point: dict, need: str) -> bool:
 
 
 def _epoch(ts: Any) -> Optional[float]:
-    """Epoch seconds of a journal or Spansh time ("2026-12-10T19:00:00Z"), None when unreadable."""
-    t = str(ts or "")[:19]
+    """Epoch seconds of a journal or Spansh time ("2026-12-10T19:00:00Z", "2026-12-10 18:41:19+00"),
+    None when unreadable."""
+    t = str(ts or "")[:19].replace(" ", "T")
     try:
         return float(calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%S")))
     except ValueError:
@@ -203,24 +210,22 @@ def _fav_point(cs: str, o: dict) -> Optional[dict]:
 
 
 def _enrich(points: Dict[str, dict], favs: dict) -> None:
-    """A favourite's stored lookup adds a position and the docking access to
-    a callsign already present (it carries no services of its own)."""
+    """A favourite's stored lookup adds the docking access to a callsign
+    already present (the lookup carries no services of its own; every point
+    here has its position from the online entry already)."""
     for cs, f in favs.items():
         o = f.get("online") if isinstance(f, dict) else None
         p = points.get(cs)
         if p is None or not isinstance(o, dict) or not o.get("found"):
             continue
-        xyz = _pos3(o.get("pos"))
-        if xyz and p["x"] is None:
-            p.update(x=xyz[0], y=xyz[1], z=xyz[2], system=p["system"] or o.get("system"),
-                     id64=p["id64"] or o.get("id64"))
         if not p["access"] and o.get("docking_access"):
             p["access"] = o["docking_access"]
 
 
 def points_from_favourites(data: dict, fid: Optional[str], now: float) -> List[dict]:
     """Carrier points from the FIS favourites file for commander `fid`
-    (`commanders[fid].online`, source "Spansh"); a bad shape gives []."""
+    (`commanders[fid].online`, source "Spansh"); a bad shape gives []. `now` is
+    not used (the age is judged later, in `usable`); it stays for the callers' signature."""
     try:
         cmdr = data["commanders"][fid]
         online, favs = cmdr.get("online") or {}, cmdr.get("favourites") or {}
@@ -282,11 +287,14 @@ def nearest(points: Iterable[dict], pos: Sequence[float], reach: float, need: st
             n: int = LIST_N, own_callsign: Optional[str] = None) -> List[dict]:
     """Usable points within `reach` ly of `pos`, nearest first (at most `n`),
     each a copy with `dist` (2 decimals)."""
+    here = _pos3(pos)
+    if here is None:
+        return []
     out: List[dict] = []
     for p in points:
         if p.get("x") is None or not usable(p, need, now, own_callsign):
             continue
-        d = math.dist((p["x"], p["y"], p["z"]), pos)
+        d = math.dist((p["x"], p["y"], p["z"]), here)
         if d <= reach + 1e-6:
             out.append(dict(p, dist=round(d, 2)))
     out.sort(key=lambda q: q["dist"])

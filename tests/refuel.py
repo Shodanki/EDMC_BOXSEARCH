@@ -36,6 +36,9 @@ for ship in ("panthermkii", "type9", "type9_military", "anaconda", "cutter", "fe
 check(refuel.pad_for("python") == "M" and refuel.pad_for("krait_mkii") == "M", "python, krait_mkii: M")
 check(refuel.pad_for("sidewinder") == "S", "sidewinder: S")
 check(refuel.pad_for("PantherMkII") == "L", "case does not matter")
+check(refuel.pad_for("mandalay") == "M" and refuel.pad_for("type8") == "M", "mandalay, type8: M")
+check(refuel.pad_for("dolphin") == "S" and refuel.pad_for("smallcombat01_nx") == "S", "dolphin, kestrel mk ii: S")
+check(refuel.pad_for("explorer_nx") == "L", "explorer_nx: L")
 check(refuel.pad_for(None) == "L" and refuel.pad_for("brand_new_ship") == "L", "unknown ship: L")
 
 print("max_pad")
@@ -46,6 +49,12 @@ check(refuel.max_pad(None, "Drake-Class Carrier") == "L" and refuel.max_pad(None
       "carriers by type: L")
 check(refuel.max_pad(None, "OnFootSettlement") is None, "settlement: unknown")
 check(refuel.max_pad({"large_pads": 0, "medium_pads": 3}, "Coriolis Starport") == "M", "counts beat the type")
+
+check(refuel.max_pad({"Small": 0, "Medium": 0, "Large": 0}, "Outpost") is None, "all counts 0: None")
+check(refuel.max_pad({"has_large_pad": True}, None) == "L", "has_large_pad True: L")
+check(refuel.max_pad({"has_large_pad": False}, "Outpost") == "M", "has_large_pad False, outpost: M")
+check(refuel.max_pad({"has_large_pad": False}, "Coriolis Starport") is None, "has_large_pad False, other: None")
+check(refuel.max_pad({}, "Outpost") == "M" and refuel.max_pad({}, "Orbis Starport") == "L", "empty dict: the type")
 
 print("point_from_docked")
 rock = refuel.point_from_docked(fx.ROCK, (31.0, 0.0, 0.0))
@@ -69,6 +78,10 @@ check(len(one) == 1 and one[0]["ts"] == NOW - 3600 and one[0]["pad"] == "M", "ne
 lost = dict(fx.ROCK, SystemAddress=9999, MarketID=77, StationName="No Position")
 check(all(p["name"] != "No Position" for p in refuel.points_from_events(evs + [lost])),
       "a Docked in a system with no StarPos seen is dropped")
+
+print("time stamps")
+check(refuel._epoch("2026-12-10 18:41:19+00") == refuel._epoch("2026-12-10T18:41:19Z") == NOW - 1152, "Spansh stamp with a space")
+check(refuel._epoch("nonsense") is None and refuel._epoch(None) is None, "unreadable stamp: None")
 
 print("favourites")
 fav = refuel.points_from_favourites(fx.FAVS, "F1", NOW)
@@ -123,6 +136,8 @@ many = [dict(rock, name="P%d" % i, x=float(i + 1), market_id=i) for i in range(1
 got = refuel.nearest(many, HERE, 500, "L", NOW)
 check(len(got) == 10 and [p["dist"] for p in got] == sorted(p["dist"] for p in got), "15 usable: 10, sorted")
 check(len(refuel.nearest([dict(rock, x=100.0)], HERE, 100.0, "L", NOW)) == 1, "a point at exactly reach counts")
+check(refuel.nearest([rock], None, 500, "L", NOW) == [] and refuel.nearest([rock], (0, 0, float("nan")), 500, "L", NOW)
+      == [] and refuel.nearest([rock], (0, 0), 500, "L", NOW) == [], "no usable position: []")
 check(len(refuel.nearest([dict(rock, x=100.5)], HERE, 100.0, "L", NOW)) == 0, "beyond reach: out")
 
 print("ship_type")
