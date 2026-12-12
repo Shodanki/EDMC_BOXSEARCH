@@ -30,7 +30,9 @@ NS6 (5.4.0), the plotted route (route_refuel): the plugin's refuel.route_plan
 - enough fuel, a refuel stop beside the route, a station behind us, or
 one-way - with the same points plus the docked-at ones in a box along the
 route up to the critical jump (as refuelguard.refresh_route). The stored
-online answers count only when the route is one-way without them.
+online answers join only when the local points give no stop beside the
+route (one-way, or only a station behind us) - local first, the plugin's
+order too.
 """
 
 from __future__ import annotations
@@ -294,8 +296,9 @@ def route_refuel(db: Any, fs: Any, here: Optional[List[float]], rest: List[Tuple
     """NS6: refuel.route_plan for the hops ahead `rest` [(name, pos)] of a
     ship without a fuel scoop (fs.scoop False), from `here`; `start`: the
     route index of rest[0]. Plans without points first (the critical
-    jump), then with the local points; one-way, once more with the stored
-    online answers (the plugin's order: local first). None with a scoop, a
+    jump), then with the local points; without a stop among them (one-way
+    or only a station behind us), once more with the stored online answers
+    added (local first, as refuelguard._route_local). None with a scoop, a
     plugin older than 5.4, a hop without a position or no plan."""
     from .model import plugin
     rf = getattr(plugin(), "refuel", None)
@@ -311,6 +314,6 @@ def route_refuel(db: Any, fs: Any, here: Optional[List[float]], rest: List[Tuple
     if not plan["ok"]:
         local, online, own = _route_points(rf, db, fs, list(here), rest, plan["critical"]["n"], evs, fav, now)
         plan = rf.route_plan(fs, rest, here, local, need, now, own)
-        if plan["one_way"] and online:
+        if not plan["stops"] and online:
             plan = rf.route_plan(fs, rest, here, _unique(local + online), need, now, own) or plan
     return _route_out(rf, plan, start, now)

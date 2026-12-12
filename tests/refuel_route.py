@@ -420,6 +420,39 @@ try:
     ST.fuel.scoop = True
     refuelguard.refresh_route()
     check(refuelguard.STATE["plan"] is None, "with a scoop: no route plan")
+
+    print("NS6 review I1: the FIS and the plugin name the same route stop (local first)")
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE_DIR), "FIS"))
+    from fis.config import Config  # noqa: E402
+    from fis import fuelsafety as fis_fuel  # noqa: E402
+    from fis.data import Database  # noqa: E402
+    cfg = Config()
+    cfg.plugin_dir = os.path.dirname(HERE_DIR)
+    cfg.use_plugin_path()
+    from fis import model as fis_model  # noqa: E402
+    keep_path = list(sys.path)                # tests/biosig.py must not shadow the plugin's biosig
+    sys.path[:] = [d for d in sys.path if os.path.abspath(d or ".") != HERE_DIR]
+    try:
+        fis_model.plugin()
+    finally:
+        sys.path[:] = keep_path
+    fis_fuel._now = lambda: float(fx.NOW)
+    beside = dict(fx.spansh_rows()[0], name="Beside Port", system_name="Fixture R1S", system_x=40.0,
+                  system_y=0.0, system_z=3.0)            # 3 ly off R1: a smaller detour than the rock's 18 ly
+    for events, want in ((fx.docked_events(), "Fixture Rock"), ((), "Beside Port"),
+                         (fx.behind_events(), "Beside Port")):        # only a station behind us: no stop
+        db, gw, sess = fresh(events)
+        db.keep_refuel_online("0:0:0", fx.NOW - 3600, (0.0, 0.0, 0.0), 100.0,
+                              refuel.parse_online({"results": [beside]}, fx.NOW - 3600))
+        ST.fuel = fx.panther_fs(75.0)
+        refuelguard.refresh_route()
+        mine = [s["point"]["name"] for s in (refuelguard.STATE["plan"] or {}).get("stops") or []]
+        fis = fis_fuel.route_refuel(Database(db.path), ST.fuel, list(fx.HERE), fx.ROUTE, 1, [], None) or {}
+        theirs = [s["point"]["name"] for s in fis.get("stops") or []]
+        check(mine[:1] == theirs[:1] == [want], "local %s: plugin %s, FIS %s, want %s"
+              % (events[-1]["StationName"] if events else "none", mine[:1], theirs[:1], want))
+        check(len(sess.sent) == 0, "offline: nothing asked")
+
 finally:
     try:
         ST.db.cx.close()

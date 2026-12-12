@@ -31,10 +31,11 @@ at most once per warning phase (refuel.AskGate), and from the cell cache
 (table refuel_online) for 24 h. A failed lookup is not cached.
 
 NS5 (5.4): the plotted route (refresh_route, after refresh in the same
-worker): one box query over the route up to its critical jump, the local
-points and the stored online answers give a refuel stop beside the route
-or a station behind us; with neither, ONE online lookup per plotted route
-at its last safe point ("route:<last system>:<hops>"). One log line per
+worker): one box query over the route up to its critical jump and the local
+points give a refuel stop beside the route or a station behind us; the
+stored online answers join only when the local points give no stop (local
+first, as the FIS plans it - review I1); one-way even then, ONE online
+lookup per plotted route at its last safe point ("route:<last system>:<hops>"). One log line per
 route and verdict; the cockpit reads the cached plan (current_plan).
 
 Read and display only - nothing goes to the game.
@@ -45,7 +46,7 @@ from __future__ import annotations
 import json
 import os
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .state import CFG, ST, cfg_bool, logger
 from . import fuelsafe
@@ -327,10 +328,10 @@ def _online_known(now: float) -> List[dict]:
 
 
 def _route_points(fs: Any, here: Any, rest: List[tuple], k: int, now: float) -> List[dict]:
-    """The refuel points for a route plan: ONE box query over here and the
-    route points before the critical jump k, grown by refuel.SIDE_LY on
+    """The local refuel points for a route plan: ONE box query over here and
+    the route points before the critical jump k, grown by refuel.SIDE_LY on
     each side; the local points within the safe range (for a station
-    behind us); the stored online answers."""
+    behind us). The stored online answers are not among them (_route_local)."""
     pts = [tuple(here)] + [tuple(p) for _n, p in rest[:k - 1]]
     lo = [min(p[i] for p in pts) - refuel.SIDE_LY for i in range(3)]
     hi = [max(p[i] for p in pts) + refuel.SIDE_LY for i in range(3)]
@@ -339,7 +340,25 @@ def _route_points(fs: Any, here: Any, rest: List[tuple], k: int, now: float) -> 
     own = _own_callsign()
     if own:                             # the own carrier counts where it is now (local_points)
         rows = [r for r in rows if str(r.get("name") or "").upper() != own.upper()]
-    return _unique(rows + local_points(here, fuelsafe.safe_range(fs)) + _online_known(now))
+    return _unique(rows + local_points(here, fuelsafe.safe_range(fs)))
+
+
+def _route_local(fs: Any, rest: List[tuple], here: Any, need: str, now: float) -> Tuple[Optional[dict], List[dict]]:
+    """(plan, points) of a route not OK without points: the plan with the
+    local points; without a stop among them (one-way or a station behind
+    us), once more with the stored online answers added - local first, as
+    the FIS plans it (review I1)."""
+    own = _own_callsign()
+    plan = refuel.route_plan(fs, rest, here, [], need, now, own)
+    if plan is None or plan["ok"]:
+        return plan, []
+    points = _route_points(fs, here, rest, plan["critical"]["n"], now)
+    plan = refuel.route_plan(fs, rest, here, points, need, now, own)
+    online = _online_known(now) if not plan["stops"] else []
+    if online:
+        points = _unique(points + online)
+        plan = refuel.route_plan(fs, rest, here, points, need, now, own) or plan
+    return plan, points
 
 
 def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key: str,
@@ -389,8 +408,10 @@ def refresh_route() -> bool:
     """NS5, worker (after refresh, in the fuel worker): the fuel along the
     plotted route for a ship without a fuel scoop - enough, a refuel stop
     beside the route, a station behind us, or one-way. Plans without
-    points first (the critical jump), then with the points of one box
-    query; one-way, it asks online once per plotted route (_route_online).
+    points first (the critical jump), then with the local points of one
+    box query, the stored online answers only without a stop among them
+    (_route_local); one-way, it asks online once per plotted route
+    (_route_online).
     Keeps STATE["plan"] and logs one line per route and verdict. True
     when the route or its verdict is new (the overlay's ROUTE item is put
     again - fuelguard)."""
@@ -402,11 +423,8 @@ def refresh_route() -> bool:
         return False
     now = _now()
     need = refuel.pad_for(getattr(fs, "ship_type", None))
-    plan = refuel.route_plan(fs, rest, here, [], need, now, _own_callsign())
-    if plan is not None and not plan["ok"]:
-        points = _route_points(fs, here, rest, plan["critical"]["n"], now)
-        plan = refuel.route_plan(fs, rest, here, points, need, now, _own_callsign())
-        if plan["one_way"]:
-            plan = _route_online(fs, rest, here, points, key, plan, now)
+    plan, points = _route_local(fs, rest, here, need, now)
+    if plan is not None and plan["one_way"]:
+        plan = _route_online(fs, rest, here, points, key, plan, now)
     STATE.update(plan=plan, route=key if plan is not None else None)
     return _route_log(key, plan, now)

@@ -502,8 +502,9 @@ the age in seconds of a Spansh answer, or of a carrier sighting.
 
   `n` counts route points from here (0); `idx` is the route index the
   `navroute` entries carry as `n`. A navpoint beside a stop has
-  `refuel_stop`. The stored Spansh answers count only when the route is
-  one-way without them.
+  `refuel_stop`. The stored Spansh answers join only when the local points
+  give no stop beside the route (one-way, or only a station behind you) -
+  the plugin plans the route in the same order.
 - `/api/shipstatus` - `emergency` holds the QRH. Without a fuel scoop the scoop
   steps are swapped:
   - `fuel.3n` and `stranded.3n` (check `refuel`) ask for a station or
