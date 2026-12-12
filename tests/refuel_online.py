@@ -271,7 +271,7 @@ try:
     ST.fuel = fx.panther_fs(75.0)
     ST.fuel.scoop = True
     SETTINGS.clear()
-    check(refuelguard._maybe_ask(fx.HERE, 250.0, "low") == [] and len(sess.sent) == 0, "with a scoop: never")
+    check(refuelguard._maybe_ask(fx.HERE, 250.0, "low") == ([], None) and len(sess.sent) == 0, "with a scoop: never")
     # M8 (review): offline still shows a fresh stored answer (it sends nothing); the switch off hides it
     db, gw, sess = fresh()
     db.keep_refuel_online("0:0:0", fx.NOW - 3600, fx.HERE, 250.0, refuel.parse_online(

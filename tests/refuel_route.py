@@ -353,13 +353,32 @@ try:
     ST.fuel = fx.panther_fs(75.0)
     refuelguard.STATE["online"] = {"cell": "0:0:0", "ts": fx.NOW, "radius": 250.0, "cached": True, "fit": True}
     stored, orig_stored = [], refuelguard._stored
-    refuelguard._stored = lambda now: stored.append(now) or []
+    refuelguard._stored = lambda now: stored.append(now) or ([], None)
     try:
         refuelguard.refresh_route()
     finally:
         refuelguard._stored = orig_stored
     check(len(sess.sent) == 1 and stored == [fx.NOW], "HTTP 400: asked once, then the stored answers (%s)" % stored)
-    check(refuelguard.STATE["online"]["fit"] is True, "the fuel phase's online state is restored")
+    check(refuelguard.STATE["online"]["fit"] is True, "the fuel phase's online state is kept")
+
+    print("final review M5: the route lookup never blanks the fuel phase's online state, not even during the call")
+    db, gw, sess = fresh(online=True)
+    ST.fuel = fx.panther_fs(75.0)
+    phase = {"cell": "0:0:0", "ts": fx.NOW, "radius": 250.0, "cached": True, "fit": False}
+    refuelguard.STATE.update(online=phase, pos=ST.cur_pos)
+    seen, orig_request = [], sess.request
+
+    def watching(method, url, **kw):
+        seen.append(refuelguard.no_fit_text(fx.NOW))           # what the panel (main thread) reads meanwhile
+        return orig_request(method, url, **kw)
+    sess.request = watching
+    refuelguard.refresh_route()
+    check(len(sess.sent) == 1 and seen == ["no fitting station in the online answer (Spansh, 0 h ago)"],
+          "during the route lookup the panel still has its no-fit line: %s" % seen)
+    check(refuelguard.STATE["online"] is phase, "after it: the same phase state")
+    got = refuelguard._maybe_ask(fx.HERE, 250.0, "route:none")
+    check(isinstance(got, tuple) and len(got) == 2 and isinstance(got[0], list),
+          "_maybe_ask returns (points, status) - it signals nothing through STATE: %r" % (got,))
 
     print("NS5: refresh_route reads the plotted route once (review M3)")
     src = inspect.getsource(refuelguard.refresh_route)

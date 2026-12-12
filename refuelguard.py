@@ -128,7 +128,9 @@ def refresh(reach: Optional[float] = None) -> Optional[dict]:
     WAYFINDER region, as the FIS cuts it - final review I3) - the local
     points first; while the fuel is low and none of them is in reach, the
     online answer (NS4, _maybe_ask; its radius follows `reach`). Logs one
-    line while the fuel is low. Returns the point (with dist) or None."""
+    line while the fuel is low. Returns the point (with dist) or None.
+    STATE's pos, near and online are set together at the end (final review
+    M5: never blanked while a lookup runs)."""
     fs, pos = ST.fuel, ST.cur_pos
     if ST.db is None or not pos or fs is None:
         return None
@@ -136,23 +138,23 @@ def refresh(reach: Optional[float] = None) -> Optional[dict]:
     need = refuel.pad_for(getattr(fs, "ship_type", None))
     reach = fuelsafe.safe_range(fs) if reach is None else float(reach)
     GATE.phase(_ship_key(fs), fs.jumps_left)
-    STATE["online"] = None
+    info: Optional[dict] = None
     near = refuel.nearest(local_points(pos, reach), pos, reach, need, now)
     lvl = fuelsafe.level_of(fs.jumps_left)
     if lvl and not near:
-        online = _maybe_ask(pos, refuel.online_radius(reach), "low")
+        online, info = _maybe_ask(pos, refuel.online_radius(reach), "low")
         near = refuel.nearest(online, pos, reach, need, now)
-        _online_fit(near)
-    STATE.update(pos=pos, need=need, near=near)
+        _online_fit(info, near)
+    STATE.update(pos=pos, need=need, near=near, online=info)
     if lvl:
         _log(lvl, fs.jumps_left, near, reach, need, now)
     return near[0] if near else None
 
 
-def _online_fit(near: List[dict]) -> None:
-    """Whether the online answer held a fitting station; with one, the
-    answer's time is that of the row the nearest point came from."""
-    o = STATE["online"]
+def _online_fit(o: Optional[dict], near: List[dict]) -> None:
+    """Whether the online answer `o` (_maybe_ask's status) held a fitting
+    station; with one, the answer's time is that of the row the nearest
+    point came from."""
     if o is None:
         return
     o["fit"] = bool(near)
@@ -170,68 +172,72 @@ def _log(lvl: str, jumps_left: Any, near: List[dict], reach: float, need: str, n
     logger.info("fuel | %s, %s jumps left, no fuel scoop, %s (%s pad)", lvl, jumps_left, why, need)
 
 
-def _cached(cell: str, radius: float, now: float) -> Optional[List[dict]]:
-    """The points of a fresh stored answer for the cell that was asked with
-    at least `radius`, else None (one short query under ST.lock)."""
+Online = Tuple[List[dict], Optional[dict]]    # (points, status {cell, ts, radius, cached} or None)
+
+
+def _cached(cell: str, radius: float, now: float) -> Optional[Online]:
+    """The points and status of a fresh stored answer for the cell that was
+    asked with at least `radius`, else None (one short query under ST.lock)."""
     with ST.lock:
         row = ST.db.refuel_online_get(cell)
     if row is None or not refuel.cache_fresh(row[0], row[1], radius, now):
         return None
-    STATE["online"] = {"cell": cell, "ts": row[0], "radius": row[1], "cached": True}
-    return refuel.online_points([(row[0], row[2])], now)
+    info = {"cell": cell, "ts": row[0], "radius": row[1], "cached": True}
+    return refuel.online_points([(row[0], row[2])], now), info
 
 
-def _stored(now: float) -> List[dict]:
+def _stored(now: float) -> Online:
     """Every fresh stored answer (at most refuel.CACHE_CELLS rows): the
     stop found at 5 jumps still counts after a jump into the next cell of
-    the same phase, where nothing is asked."""
+    the same phase, where nothing is asked. ([], None) without one."""
     with ST.lock:
         rows = ST.db.refuel_online_fresh(now)
     if not rows:
-        return []
-    STATE["online"] = {"cell": None, "ts": rows[0][0], "radius": None, "cached": True}
-    return refuel.online_points(rows, now)
+        return [], None
+    return refuel.online_points(rows, now), {"cell": None, "ts": rows[0][0], "radius": None, "cached": True}
 
 
-def _ask(pos: Any, radius: float, cell: str, now: float) -> List[dict]:
+def _ask(pos: Any, radius: float, cell: str, now: float) -> Online:
     """The lookup itself, through the gateway (service refuel.SERVICE). On
     HTTP 200 with readable JSON the answer is kept for its cell; a failed
-    one is not."""
+    one is not and gives ([], None)."""
     from . import planning                  # late: planning's imports lead back to this module
     resp = ST.net.request(refuel.SERVICE, "POST", refuel.SPANSH_STATIONS, "stations/search",
                           json=refuel.online_body(pos, radius), timeout=20)
     planning._flush_net_log()
     if resp is None or getattr(resp, "status_code", 0) != 200:
         logger.info("fuel | online refuel lookup: no answer (%s)", getattr(resp, "status_code", "not sent"))
-        return []
+        return [], None
     try:
         data = resp.json()
     except ValueError:
         logger.info("fuel | online refuel lookup: the answer is unreadable")
-        return []
+        return [], None
     if not isinstance(data, dict) or not isinstance(data.get("results"), list):
         logger.info("fuel | online refuel lookup: no results list in the answer - not kept")
-        return []
+        return [], None
     points = refuel.parse_online(data, now)
     with ST.lock:
         ST.db.keep_refuel_online(cell, now, pos, radius, points)
-    STATE["online"] = {"cell": cell, "ts": now, "radius": radius, "cached": False}
     logger.info("fuel | online refuel lookup: %d stations within %.0f ly (Spansh)", len(points), radius)
-    return [dict(p, checked=now) for p in points]
+    return [dict(p, checked=now) for p in points], {"cell": cell, "ts": now, "radius": radius, "cached": False}
 
 
-def _maybe_ask(pos: Any, radius: float, key: str) -> List[dict]:
+def _maybe_ask(pos: Any, radius: float, key: str) -> Online:
     """NS4, worker: the online refuel points around `pos` - only for a ship
     without a fuel scoop and with the setting on (off: nothing online at
     all). A fresh stored answer for the cell is used without asking;
     otherwise Spansh is asked once per `key` ("low": the warning phase;
     "route:<key>": NS5) - never offline. Not asked (offline, the gate is
     closed) or failed: every fresh stored answer (another cell of the same
-    phase). The caller has made sure nothing local is in reach. [] when
-    nothing is known online."""
+    phase). The caller has made sure nothing local is in reach. Returns
+    (points, status): the status {cell, ts, radius, cached} of the answer
+    used, or None - the caller decides what to keep (final review M5:
+    nothing is signalled through STATE). ([], None) when nothing is known
+    online."""
     if getattr(ST.fuel, "scoop", None) is not False or not cfg_bool(CFG["refuel_online"], True) \
             or ST.db is None:
-        return []
+        return [], None
     now = _now()
     cell = refuel.cell(pos)
     hit = _cached(cell, radius, now)
@@ -239,7 +245,7 @@ def _maybe_ask(pos: Any, radius: float, key: str) -> List[dict]:
         return hit
     if not ST.net.offline and GATE.take(key):      # a failed lookup still counts for its phase
         got = _ask(pos, radius, cell, now)
-        if STATE["online"] is not None:
+        if got[1] is not None:
             return got
     return _stored(now)                     # not asked here (or it failed): the stored answers
 
@@ -366,13 +372,9 @@ def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key
                   plan: dict, now: float) -> dict:
     """One-way with what is known: the online lookup of this route (once
     per plotted route) at its last safe point, and the plan again with
-    its answer. The fuel phase's online state is left as it was."""
-    saved = STATE["online"]
-    try:
-        STATE["online"] = None          # a failed lookup falls back to the stored answers (_maybe_ask)
-        got = _maybe_ask(plan["last_safe"]["pos"], refuel.online_radius(2 * fs.full_jump), "route:" + key)
-    finally:
-        STATE["online"] = saved
+    its answer. The fuel phase's online state is never touched (final
+    review M5: the panel reads it meanwhile)."""
+    got, _info = _maybe_ask(plan["last_safe"]["pos"], refuel.online_radius(2 * fs.full_jump), "route:" + key)
     if not got:
         return plan
     need = refuel.pad_for(getattr(fs, "ship_type", None))
