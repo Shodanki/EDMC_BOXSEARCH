@@ -256,6 +256,24 @@ def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> L
     return [d, u]
 
 
+def _target_bounties(e: Dict[str, Any]) -> Dict[str, Any]:
+    """Game 4.5 (Law & Disorder): ShipTargeted stage 3 no longer sends
+    "Bounty". It sends GlobalBounty, GlobalFine and the local unconfirmed
+    faction and power values instead. -> {"bounty", "fine", "unconfirmed"},
+    only the keys the event carries; an old "Bounty" keeps its place."""
+    out: Dict[str, Any] = {}
+    if e.get("Bounty") is None and isinstance(e.get("GlobalBounty"), (int, float)):
+        out["bounty"] = e["GlobalBounty"]
+    if isinstance(e.get("GlobalFine"), (int, float)):
+        out["fine"] = e["GlobalFine"]
+    local = [e[k] for k in ("LocalUnconfirmedFactionBounty", "LocalUnconfirmedFactionFine",
+                            "LocalUnconfirmedPowerBounty", "LocalUnconfirmedPowerFine")
+             if isinstance(e.get(k), (int, float))]
+    if local:
+        out["unconfirmed"] = sum(local)
+    return out
+
+
 class LiveTracker:
     """Owns the live state. `feed()` and `feed_status()` are pure enough to
     unit-test; `start()` runs the polling thread against real files."""
@@ -717,6 +735,7 @@ class LiveTracker:
                          ("squadron", "SquadronID")):
             if e.get(src) is not None:
                 out[key] = e.get(src)
+        out.update(_target_bounties(e))
         if out.get("pilot") is None and out.get("pilot_key"):
             out["pilot"] = out["pilot_key"]
         for key, src in (("shield", "ShieldHealth"), ("hull", "HullHealth")):

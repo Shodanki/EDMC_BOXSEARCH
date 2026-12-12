@@ -183,6 +183,8 @@ const DE = /*DE*/{
   "{n} jumps left": "noch {n} Sprünge",
   "Locked": "Aufgeschaltet",
   "bounty {n} Cr": "Kopfgeld {n} Cr",
+  "fine {n} Cr": "Strafe {n} Cr",
+  "unconfirmed here {n} Cr": "hier unbestätigt {n} Cr",
   "Shield / hull": "Schild / Rumpf",
   "Subsystem": "Subsystem",
   "Scan stage {n} of 3 - keep the target locked for more.": "Scan-Stufe {n} von 3 – Ziel aufgeschaltet lassen für mehr.",
