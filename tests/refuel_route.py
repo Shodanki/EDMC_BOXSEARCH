@@ -186,6 +186,18 @@ try:
     check(p["stops"] and p["stops"][0]["n"] == 0, "n = 0")
     check(refuel.route_line(p)[0].startswith("REFUEL before jump 1: Fixture N +"), "%r" % (refuel.route_line(p),))
 
+    print("NS5: a station in a route system, with a drive model (review I1)")
+    fs = fx.panther_fs(75.0)
+    curve = fs.cost_of
+    fs.cost_of = lambda d, m=None: None if d <= 0 else curve(d, m)      # as fsdmodel.Drive.fuel does
+    on_r1 = point("On Route", "R1", fx.ROUTE[0][1])
+    p = refuel.route_plan(fs, fx.ROUTE, fx.HERE, [on_r1], "L", fx.NOW)
+    check(p is not None and refuel.route_line(p) == ("REFUEL before jump 2: R1 +0 LY", "warn"),
+          "a stop at R1: %r" % (refuel.route_line(p),))
+    twice = [fx.ROUTE[0], fx.ROUTE[0]] + fx.ROUTE[1:]
+    p = refuel.route_plan(fs, twice, fx.HERE, [], "L", fx.NOW)
+    check(p is not None and p["jumps"] == 7, "a hop of 0 ly does not lose the plan")
+
     print("NS5: neighbours within 20 ly of the route")
     fs, p = plan(75.0, [point("Side Port", "Fixture S", (40.0, 15.0, 0.0))])
     s = p["stops"][0] if p["stops"] else {}

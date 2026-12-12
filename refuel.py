@@ -513,12 +513,19 @@ class AskGate:
 # NS5: the plotted route - enough, a refuel stop, or one-way
 # --------------------------------------------------------------------------
 
+def _leg_cost(fs: Any, d: float) -> Optional[float]:
+    """Fuel for a leg of `d` ly: nothing for one under 0.01 ly (a station in
+    the route system; a drive model has no burn for 0 ly - fsdmodel), else
+    the fuel curve (None without one)."""
+    return 0.0 if d < 0.01 else fs.cost_of(d)
+
+
 def _route_levels(fs: Any, pos: List[tuple]) -> Optional[List[float]]:
     """The tank at each route point (index 0 = here), each jump paid at
     its own length with the fuel curve now; None without a curve."""
     lv = [min(float(fs.level), float(fs.capacity))]
     for a, b in zip(pos, pos[1:]):
-        c = fs.cost_of(math.dist(a, b))
+        c = _leg_cost(fs, math.dist(a, b))
         if c is None:
             return None
         lv.append(lv[-1] - max(0.0, c))
@@ -534,7 +541,7 @@ def _route_stops(fs: Any, pos: List[tuple], lv: List[float], k: int, use: List[d
         xyz = (float(p["x"]), float(p["y"]), float(p["z"]))
         for j in range(k):
             d = math.dist(pos[j], xyz)
-            c = fs.cost_of(d) if d <= SIDE_LY + 1e-6 else None
+            c = _leg_cost(fs, d) if d <= SIDE_LY + 1e-6 else None
             if c is None or lv[j] < c:
                 continue
             det = d + math.dist(xyz, pos[j + 1]) - math.dist(pos[j], pos[j + 1])
