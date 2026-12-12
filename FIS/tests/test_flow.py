@@ -2533,6 +2533,10 @@ class TestSystemPage(unittest.TestCase):
         sec = doc[doc.index("## What changed in 5.4"):doc.index("## What changed in 5.3")]
         for word in ("situation", "SYSTEM", "MINING", "overview"):
             self.assertIn(word, sec)
+        self.assertNotIn("only after a scan or a jump", sec, "SYSTEM reads again whenever the database changed")
+        self.assertIn("Advisories no longer switch the page by default on devices over the home network", sec,
+                      "a 5.3 tablet without a saved profile changes behaviour - say so")
+        self.assertIn("A fixed display is never switched", sec)
 
 
 if __name__ == "__main__":
