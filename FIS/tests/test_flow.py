@@ -1293,6 +1293,16 @@ class TestDisplayFullscreen(unittest.TestCase):
         fs = self._read("js", "fullscreen.js")
         self.assertIn("if (!supported()) b.hidden = true;", fs, "no key where the browser cannot (iPhone)")
 
+    def test_keys_within_visible_height(self):
+        # FS2 (user 12.12., 10" Android tablet, Chrome): 100vh is the height without
+        # the address bar, the body does not scroll - the bottom key row (gear, full
+        # screen) lay under the screen edge, in landscape the whole row. 5.4 pins the
+        # display to the visible edges (position: fixed) and lets it scroll instead.
+        css = self._read("css", "fis.css")
+        self.assertNotIn("body.solo .disp-view { min-height: 100vh; }", css)
+        self.assertIn("body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: auto; overflow: auto; }",
+                      css)
+
 
 if __name__ == "__main__":
     unittest.main()
