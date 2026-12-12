@@ -126,15 +126,36 @@ def _synth_check(rows: List[Dict[str, Any]], key: str) -> Dict[str, Any]:
     return {"state": "ok" if can else "bad", "text": txt}
 
 
+def _nearest_station_old(evs: List[Dict[str, Any]], pos: List[float]) -> Optional[Tuple[float, str, List[str]]]:
+    """help_nearby's own reading of the journal (5.2), for a plugin folder
+    older than 5.4 (no refuel module): a Docked with a StationType that is
+    not "FleetCarrier"."""
+    syspos: Dict[Any, Tuple[float, ...]] = {}
+    best: Optional[Tuple[float, str, List[str]]] = None
+    for e in evs:
+        if e.get("StarPos") and e.get("SystemAddress") is not None:
+            syspos[e["SystemAddress"]] = tuple(e["StarPos"])
+        if e.get("event") == "Docked" and e.get("StationType") not in ("FleetCarrier", None):
+            p = syspos.get(e.get("SystemAddress"))
+            srv = [s for s in ("repair", "refuel", "rearm") if s in (e.get("StationServices") or [])]
+            if p and srv and (best is None or math.dist(pos, p) < best[0]):
+                best = (math.dist(pos, p), e.get("StarSystem") or "?", srv)
+    return best
+
+
 def _nearest_station(evs: List[Dict[str, Any]], pos: Optional[List[float]]) -> Optional[Tuple[float, str, List[str]]]:
     """(ly, system, services) of the nearest station (no carrier) with
     repair, refuel or rearm the journal knows - refuel.points_from_events,
-    with or without a MarketID; None without one or with a plugin older than 5.4."""
+    with or without a MarketID. Since 5.4 a Docked without a StationType
+    counts as a station too (it is no carrier). A plugin folder older than
+    5.4: the old reading (_nearest_station_old). None without one."""
     from .fuelsafety import event_points
     from .model import plugin
-    rf = getattr(plugin(), "refuel", None)
-    if rf is None or not pos:
+    if not pos:
         return None
+    rf = getattr(plugin(), "refuel", None)
+    if rf is None:
+        return _nearest_station_old(evs, pos)
     best: Optional[Tuple[float, str, List[str]]] = None
     for p in event_points(rf, evs):
         srv = [s for s in ("repair", "refuel", "rearm") if s in (p.get("services") or [])]

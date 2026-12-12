@@ -192,7 +192,8 @@ try:
     best = refuelguard.best() or {}
     check(best.get("name") == "Spansh Port" and best.get("source") == "Spansh", "best: %s" % best.get("name"))
     check(refuelguard.STATE["online"] and refuelguard.STATE["online"]["fit"] is True, "online fit")
-    check(any("Spansh 3 h ago" in m for m in LOG), "the log gives the answer's age: %s" % LOG[-1:])
+    # NS6 review M2: a station shows the age of the answer (asked now), not of its data (3 h)
+    check(any("Spansh 0 h ago" in m for m in LOG), "the log gives the answer's age: %s" % LOG[-1:])
     check(fuelguard.stop_target() is not None and fuelguard.stop_target().name == "Fixture G",
           "the fuel stop at 2 jumps is the online point")
     check(db.refuel_online_get("0:0:0") is not None, "the answer is kept for its cell")

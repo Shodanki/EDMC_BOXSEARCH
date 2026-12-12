@@ -302,10 +302,14 @@ def _route_rest(route: List[tuple]) -> List[tuple]:
 
 
 def _unique(points: List[dict]) -> List[dict]:
-    """The points once each (by market, else system and name); the first wins."""
+    """The points once each (a carrier by its callsign, else by market, else
+    system and name); the first wins."""
     seen, out = set(), []
     for p in points:
-        key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
+        if p.get("kind") == "carrier" and p.get("name"):          # review M4: a callsign in any case
+            key = ("carrier", str(p["name"]).upper())
+        else:
+            key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
         if key not in seen:
             seen.add(key)
             out.append(p)

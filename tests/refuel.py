@@ -108,6 +108,16 @@ check(refuel.stop_for(None, rock) is None and refuel.stop_for(1, None) is None, 
 check(refuel.point_text(rock, NOW) == "Fixture Rock in Fixture A 31 ly (L pad)", "point_text")
 online = dict(byname["Y2Y-22Y"], ts=NOW - 3 * 3600 - 10, dist=25.0)
 check(refuel.point_text(online, NOW).endswith("(L pad, Spansh 3 h ago)"), "online point: ends with its age")
+# review M2: a Spansh station shows the age of the answer (checked), a carrier the age of its sighting (ts)
+sp_station = {"name": "Spansh Port", "system": "Fixture G", "kind": "station", "pad": "L", "source": "Spansh",
+              "dist": 30.4, "ts": NOW - 10 * 3600, "checked": NOW - 3 * 3600 - 10}
+check(refuel.point_text(sp_station, NOW).endswith("(L pad, Spansh 3 h ago)"), "online station: the answer's age")
+check(refuel.point_text(dict(sp_station, checked=None), NOW).endswith("(L pad, Spansh 10 h ago)"),
+      "online station without checked: its ts")
+check(refuel.point_text(dict(online, checked=NOW - 600), NOW).endswith("(L pad, Spansh 3 h ago)"),
+      "online carrier: the age of its sighting, not of the answer")
+check(refuel.online_points([(NOW - 3600, '[{"name": "A", "ts": 1.0}]')], NOW)[0]["checked"] == NOW - 3600,
+      "online_points carries checked")
 
 print("pad_fit_panther_never_outpost")
 allpts = refuel.points_from_events(evs)

@@ -337,13 +337,24 @@ def stop_for(jumps_left: Optional[int], p: Optional[dict]) -> Optional[dict]:
                       % (jumps_left, p.get("name"), p.get("pad"))}
 
 
+def shown_ts(p: dict) -> Optional[float]:
+    """The time a point's age is told from: for a Spansh station the time
+    of the online answer (`checked`, online_points), for a carrier - and
+    without `checked` - its `ts` (a carrier's sighting decides whether it
+    counts, CARRIER_STALE_S)."""
+    if p.get("source") == "Spansh" and p.get("kind") != "carrier" and p.get("checked") is not None:
+        return p["checked"]
+    return p.get("ts")
+
+
 def point_text(p: dict, now: float) -> str:
     """"<station> in <system> <d> ly (<P> pad)", with the age of an online
-    answer: "(<P> pad, Spansh <h> h ago)". The panel status, the log and the
-    QRH answer use this one text."""
+    answer: "(<P> pad, Spansh <h> h ago)" (shown_ts). The panel status, the
+    log and the QRH answer use this one text."""
     tail = "%s pad" % p.get("pad")
-    if p.get("source") == "Spansh" and p.get("ts") is not None:
-        tail += ", Spansh %d h ago" % max(0, int((now - p["ts"]) // 3600))
+    ts = shown_ts(p)
+    if p.get("source") == "Spansh" and ts is not None:
+        tail += ", Spansh %d h ago" % max(0, int((now - ts) // 3600))
     return "%s in %s %.0f ly (%s)" % (p.get("name"), p.get("system"), float(p.get("dist") or 0.0), tail)
 
 

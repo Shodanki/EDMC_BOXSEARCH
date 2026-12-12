@@ -22,7 +22,9 @@ refuel.py), nearest first, from - all read only, the FIS never asks online:
 * the FIS archive's own Docked events (journals and the EDD archive);
 * the known carriers of the favourites file (FavouriteStore).
 
-At 2 jumps or fewer the nearest one is the fuel stop.
+As in the plugin, the stored online answers count only when nothing
+docked at (or a known carrier) is in reach. At 2 jumps or fewer the nearest
+one is the fuel stop.
 """
 
 from __future__ import annotations
@@ -139,11 +141,15 @@ def _online(rf: Any, db: Any, pos: List[float], now: float) -> Tuple[List[Dict[s
 
 
 def _unique(points: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The points once each - by market, else system and name; the first wins
-    (the journal's come first, so the journal beats Spansh)."""
+    """The points once each - a carrier by its callsign (any case), else by
+    market, else system and name; the first wins (the journal's come first,
+    so the journal beats Spansh)."""
     seen, out = set(), []
     for p in points:
-        key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
+        if p.get("kind") == "carrier" and p.get("name"):          # review M4: a callsign in any case
+            key = ("carrier", str(p["name"]).upper())
+        else:
+            key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
         if key not in seen:
             seen.add(key)
             out.append(p)
@@ -180,9 +186,12 @@ def _not_own(points: List[Dict[str, Any]], own: Optional[str]) -> List[Dict[str,
 
 
 def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[List[Dict[str, Any]]],
-             fav: Optional[Dict[str, Any]], now: float) -> Tuple[List[Dict[str, Any]], Optional[float], Optional[str]]:
-    """Every known refuel point near `pos` (journal first), the time of the
-    online answer for here and the own carrier's callsign."""
+             fav: Optional[Dict[str, Any]], now: float
+             ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[float], Optional[str]]:
+    """The local refuel points near `pos` (docked at, the own carrier, the
+    favourites' carriers - the plugin's refuelguard.local_points), the
+    points of the stored online answers, the time of the online answer for
+    here and the own carrier's callsign."""
     local: List[Dict[str, Any]] = []
     online: List[Dict[str, Any]] = []
     checked, own, mine = None, None, None
@@ -198,7 +207,7 @@ def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[Lis
     cmdrs = (fav or {}).get("commanders") if isinstance(fav, dict) else None
     favs = [p for fid in (cmdrs if isinstance(cmdrs, dict) else {}) for p in rf.points_from_favourites(fav, fid, now)]
     journal = _not_own(local + event_points(rf, evs), own) + ([mine] if mine else [])
-    return _unique(journal + online + favs), checked, own
+    return _unique(journal + favs), _unique(online), checked, own
 
 
 def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: Optional[List[Dict[str, Any]]],
@@ -209,14 +218,19 @@ def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: 
     out: Dict[str, Any] = {"pad": need, "near": [], "online_checked": None}
     if not pos:
         return out, None
-    points, out["online_checked"], own = _sources(rf, db, list(pos), reach, evs, fav, now)
-    near = rf.nearest(points, pos, reach, need, now, rf.LIST_N, own_callsign=own)
-    out["near"] = [_row(p, now) for p in near]
+    local, online, out["online_checked"], own = _sources(rf, db, list(pos), reach, evs, fav, now)
+    near = rf.nearest(local, pos, reach, need, now, rf.LIST_N, own_callsign=own)
+    if not near:                                   # the plugin's order: online only when nothing local is in reach
+        near = rf.nearest(online, pos, reach, need, now, rf.LIST_N, own_callsign=own)
+    out["near"] = [_row(rf, p, now) for p in near]
     return out, (near[0] if near else None)
 
 
-def _row(p: Dict[str, Any], now: float) -> Dict[str, Any]:
-    """Only what the browser shows; age_s: seconds since the sighting (None unknown)."""
+def _row(rf: Any, p: Dict[str, Any], now: float) -> Dict[str, Any]:
+    """Only what the browser shows; age_s: seconds since the time the age
+    is told from (refuel.shown_ts: a Spansh station's answer, else the
+    sighting; None unknown)."""
     row = {k: p.get(k) for k in NEAR_KEYS[:-1]}
-    row["age_s"] = round(now - p["ts"]) if isinstance(p.get("ts"), (int, float)) else None
+    ts = rf.shown_ts(p)
+    row["age_s"] = round(now - ts) if isinstance(ts, (int, float)) else None
     return row

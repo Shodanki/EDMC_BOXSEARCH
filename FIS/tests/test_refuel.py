@@ -74,10 +74,10 @@ EVS_PORT = _docked_evs("Archive Port", "Fixture Z", 1009, (5.0, 0.0, 0.0), pads=
                        mid=3009)
 
 
-def _db(tmp, name, online=None):
+def _db(tmp, name, online=None, points=POINTS):
     path = fx.make_db(os.path.join(tmp, name))
     cx = sqlite3.connect(path)
-    for mid, st, kind, system, id64, pos, pad, ts in POINTS:
+    for mid, st, kind, system, id64, pos, pad, ts in points:
         cx.execute("INSERT INTO systems (name,id64,x,y,z,quality,visited,sources) VALUES (?,?,?,?,?,?,?,?)",
                    (system, id64, pos[0], pos[1], pos[2], 40, 1, "journal"))
         cx.execute("INSERT INTO refuel_points VALUES (?,?,?,?,?,?,?,?,?)",
@@ -146,14 +146,40 @@ class TestQrhNoScoop(unittest.TestCase):
         self.assertIsNone(fs["stop"])                                            # 5 jumps: no stop yet
 
     def test_online_cache_with_age(self):
+        """Nothing docked at in reach: the stored online answer, with the age
+        of the answer (review M2: a station's data may be older)."""
         ts = NOW - 10800.0
         db = _db(self.tmp, "online.sqlite",
-                 [("0:0:0", ts, 0.0, 0.0, 0.0, 250.0, json.dumps([_spansh_port(ts)]))])
+                 [("0:0:0", ts, 0.0, 0.0, 0.0, 250.0, json.dumps([_spansh_port(NOW - 36000.0)]))], points=())
         rf = fuel_safety(db, _live())["refuel"]
         sp = [p for p in rf["near"] if p["source"] == "Spansh"]
         self.assertEqual([p["name"] for p in sp], ["Spansh Port"])
         self.assertAlmostEqual(sp[0]["age_s"], 10800, delta=5)
         self.assertAlmostEqual(rf["online_checked"], ts, delta=1)
+        ans = self._answer(rf)
+        self.assertEqual(ans["text"], "Spansh Port in Fixture G 30 ly (L pad, Spansh 3 h ago)")
+
+    def test_local_first(self):
+        """Review M3, the plugin's order: the online answer only when nothing
+        docked at (or a known carrier) is in reach - the rock at 31 ly wins over
+        Spansh at 30.4, in the QRH and NEXT HOP alike."""
+        ts = NOW - 10800.0
+        db = _db(self.tmp, "online-local.sqlite",
+                 [("0:0:0", ts, 0.0, 0.0, 0.0, 250.0, json.dumps([_spansh_port(ts)]))])
+        rf = fuel_safety(db, _live())["refuel"]
+        self.assertEqual(rf["near"][0]["name"], "Fixture Rock")
+        self.assertEqual([p for p in rf["near"] if p["source"] == "Spansh"], [])
+        live = _live(30.0)
+        self.assertEqual(nexthop.build_nexthop(db, live)["fuel_stop"]["station"], "Fixture Rock")
+        self.assertEqual(fuel_safety(db, live)["stop"]["station"], "Fixture Rock")
+
+    def test_carrier_once_by_callsign(self):
+        """Review M4: a carrier from the archive and the favourites is listed once (the journal's)."""
+        evs = _docked_evs("Y2Y-22Y", "Fixture E", 1005, (25.0, 0.0, 0.0), kind="FleetCarrier", mid=6001,
+                          ts=NOW - 86400)
+        rf = fuel_safety(self.db, _live(), evs, FAVS)["refuel"]
+        y2y = [p for p in rf["near"] if p["name"].upper() == "Y2Y-22Y"]
+        self.assertEqual([p["source"] for p in y2y], ["journal"])
 
     def test_archive_points(self):
         rf = fuel_safety(self.db, _live(), EVS_PORT)["refuel"]
@@ -236,6 +262,12 @@ class TestQrhNoScoop(unittest.TestCase):
         self.assertEqual(h["carrier_ly"], 3.0)
         self.assertEqual(h["text"], "carrier 3 ly · station in Shack Sys 40 ly (repair)")
         self.assertEqual(h["state"], "ok")
+        # review M1: a Docked without a StationType counts as a station now (it is no carrier)
+        untyped = _docked_evs("Untyped", "Untyped Sys", 7004, (0.0, 30.0, 0.0), kind=None)
+        self.assertEqual(em.help_nearby(evs + untyped, [0.0, 0.0, 0.0], None)["station"]["system"], "Untyped Sys")
+        # review M1: an older plugin folder (no refuel module) - the old reading of the journal
+        with mock.patch.object(model.plugin(), "refuel", None):
+            self.assertEqual(em.help_nearby(evs, [0.0, 0.0, 0.0], None), h)
 
     def test_rats_not_while_station_in_reach(self):
         fs = fuel_safety(self.db, _live(10.0))                 # one shorter jump of ~38 ly; the rock is at 31

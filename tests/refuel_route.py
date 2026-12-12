@@ -243,6 +243,15 @@ try:
     dets = [s["detour_ly"] for s in p["stops"]]
     check(len(dets) == 3 and dets == sorted(dets), "3 stops by detour: %s" % dets)
 
+    print("NS6 review M4: a carrier once, by its callsign in any case")
+    a = {"market_id": 7001, "name": "Q1Q-11Q", "kind": "carrier", "source": "journal"}
+    b = {"market_id": None, "name": "q1q-11q", "kind": "carrier", "source": "Spansh"}
+    st_a = {"market_id": None, "id64": 5, "name": "Same Name", "kind": "station"}
+    st_b = {"market_id": None, "id64": 6, "name": "Same Name", "kind": "station"}
+    got = refuelguard._unique([a, b, st_a, st_b])
+    check([p["source"] for p in got if p["kind"] == "carrier"] == ["journal"] and len(got) == 3,
+          "one carrier (the first), two stations of the same name in two systems: %s" % got)
+
     print("NS5: every line fits 44 characters; only the system name is cut")
     long_rock = dict(rock(), system=fx.LONG)
     fs, p = plan(75.0, [long_rock])
@@ -307,7 +316,8 @@ try:
     check(body == refuel.online_body(safe.get("pos"), radius), "centred on %s, %.0f ly" % (safe.get("pos"), radius))
     p = refuelguard.STATE["plan"] or {}
     check(p.get("stops") and p["stops"][0]["point"]["name"] == "Route Port", "the online station is the stop")
-    check(any("Spansh 2 h ago" in m for m in LOG if "fuel | route of" in m), "the log gives its age: %s" % LOG[-1:])
+    # NS6 review M2: the age of the answer (asked now), not of the station's data (2 h)
+    check(any("Spansh 0 h ago" in m for m in LOG if "fuel | route of" in m), "the log gives its age: %s" % LOG[-1:])
     check(refuelguard.STATE["online"] is None, "the fuel phase's online state is left alone")
     db.cx.execute("DELETE FROM refuel_online")
     refuelguard.refresh_route()
@@ -334,7 +344,7 @@ try:
     ST.fuel = fx.panther_fs(75.0)
     refuelguard.refresh_route()
     check(any(m.startswith("fuel | route of 6 jumps: ONE-WAY: fuel ends at jump %d - best alternative: Far Port "
-                           "in Fixture Far 300 ly (L pad, Spansh 2 h ago)" % k) for m in LOG),
+                           "in Fixture Far 300 ly (L pad, Spansh 1 h ago)" % k) for m in LOG),   # the answer's age
           "a stored answer 300 ly away: the best alternative %s" % LOG[-1:])
 
     print("NS5: a failed route lookup falls back to the stored answers (review M4)")
