@@ -46,6 +46,7 @@ if __package__:     # inside the plugin package (EDMC)
                           parse_name, star_pos)
     from .shells import INHABITED, inhabited_event
     from .biosig import open_bio
+    from . import refuel
 else:               # on its own: the FIS, plain imports
     from procgen import (SectorRegistry, boxel_index_of_coords,
                          boxel_labels, computed_sector_index, decode_id64,
@@ -53,6 +54,7 @@ else:               # on its own: the FIS, plain imports
                          parse_name, star_pos)
     from shells import INHABITED, inhabited_event
     from biosig import open_bio
+    import refuel  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -425,6 +427,7 @@ CREATE TABLE IF NOT EXISTS cmdr_bodies (
 );
 CREATE INDEX IF NOT EXISTS ix_cmdr_bod ON cmdr_bodies(sys_id64);
 """
+SCHEMA += refuel.SCHEMA_SQL         # 5.4 NS3: refuel_points, refuel_online (one source)
 
 # SM1: what a sold mark clears for one commander (open becomes sold)
 _SOLD_SQL = {
@@ -2167,6 +2170,23 @@ class SystemDB:
         self.cx.commit()
         return n
 
+    def keep_refuel_point(self, p: Optional[dict]) -> int:
+        """NS3: store a refuel point (refuel.point_from_docked) - one row per
+        market, a newer Docked replaces an older one. A point without a
+        market id is skipped. Returns 1 when stored."""
+        if not p or p.get("market_id") is None:
+            return 0
+        cur = self.cx.execute(
+            "INSERT INTO refuel_points (market_id, name, kind, sys_id64, system, pad, refuel, services, ts) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(market_id) DO UPDATE SET name=excluded.name, "
+            "kind=excluded.kind, sys_id64=excluded.sys_id64, system=excluded.system, pad=excluded.pad, "
+            "refuel=excluded.refuel, services=excluded.services, ts=excluded.ts "
+            "WHERE refuel_points.ts IS NULL OR IFNULL(excluded.ts, 0) >= refuel_points.ts",
+            (int(p["market_id"]), p.get("name"), p.get("kind"), p.get("id64"), p.get("system"), p.get("pad"),
+             1 if p.get("refuel") else 0, json.dumps(list(p.get("services") or [])), p.get("ts")))
+        self.cx.commit()
+        return 1 if cur.rowcount > 0 else 0
+
     def has_own_scans(self, fid: Optional[str], sys_id64: int) -> bool:
         """True when this commander has scanned a body of the system."""
         return bool(self.cx.execute("SELECT 1 FROM cmdr_bodies WHERE fid=? AND sys_id64=? AND scanned=1 LIMIT 1",
@@ -2800,7 +2820,17 @@ class SystemDB:
         self.set_meta("carrier_name", entry.get("Name") or "")
         return 0
 
+    def _ing_refuel_point(self, entry: dict) -> int:
+        """NS3: the station or carrier of a Docked as a refuel point; never
+        raises (the own-carrier handling after it must still run)."""
+        try:
+            return self.keep_refuel_point(refuel.point_from_docked(entry, None))
+        except Exception:
+            logger.debug("refuel point not stored", exc_info=True)
+            return 0
+
     def _ing_docked(self, ev: str, entry: dict) -> int:
+        self._ing_refuel_point(entry)
         if not (entry.get("StationType") == "FleetCarrier"
                 and self._own_carrier_event(ev, entry)):
             return 0

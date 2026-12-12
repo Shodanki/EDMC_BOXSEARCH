@@ -74,7 +74,8 @@ export const TEMPLATES = [
   // E1: the emergency lists
   N_("FUEL LOW"), N_("HEAT"), N_("HULL DAMAGED"), N_("FSD DAMAGED"), N_("SHIP LOST"),
   N_("{n} full-range jumps left"), N_("Less fuel than one full jump"), N_("Scoop star: {name} · {ly} ly"),
-  N_("Scoop at a KGBFOAM star"), N_("No fuel scoop: refuel at a station or carrier"), N_("Heat damage taken"), N_("The ship is overheating"),
+  N_("Scoop at a KGBFOAM star"), N_("No fuel scoop: refuel at a station or carrier"), N_("Refuel: {name} · {system} · {ly} ly"),
+  N_("No refuel stop known in reach"), N_("Heat damage taken"), N_("The ship is overheating"),
   N_("More distance to the star cools the ship"), N_("Scooping: throttle back or stop"), N_("Hull {pct} %"),
   N_("AFMU on board: it repairs modules, not the hull"), N_("No AFMU on board"), N_("Own carrier {ly} ly away"),
   N_("A station or carrier repairs the hull"), N_("The jet cone damaged the FSD"),

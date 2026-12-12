@@ -21,6 +21,9 @@ SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
   fuel_calibrations), so neither a restart nor a refit back brings it again;
   EDMC's start (the journal replay) shows nothing.
 * The panel's "scoop" button copies the nearest scoop star to the clipboard.
+* NS3 (5.4): without a fuel scoop the same thread asks refuelguard for the
+  nearest station or carrier with a fitting pad (WATCH.refuel); the
+  overlay line, the fuel stop at 2 jumps and the button ("refuel") use it.
 
 Read and display only - nothing goes to the game.
 """
@@ -37,6 +40,8 @@ from .state import ST, logger
 from . import eddstars
 from . import fuelsafe
 from . import panel
+from . import refuel
+from . import refuelguard
 from . import uithread
 from . import wayfinder
 from . import wayfinderlive
@@ -69,12 +74,10 @@ def refresh() -> None:
         return
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
     if WATCH.scoop is False:
-        # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does
+        # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does.
+        # NS3: the nearest one with a fitting pad (refuelguard logs the line)
         WATCH.near, WATCH.pos = None, ST.cur_pos
-        lvl = fuelsafe.level_of(ST.fuel.jumps_left)
-        if lvl:
-            logger.info("fuel | %s, %s jumps left, no fuel scoop fitted - refuel at a station or carrier",
-                        lvl, ST.fuel.jumps_left)
+        WATCH.refuel = refuelguard.refresh()
         uithread._ui(panel._refresh)
         return
     with _LOCK:
@@ -228,16 +231,29 @@ def calib_booted() -> None:
         BOOT.set()
 
 
+def _copy_refuel(survey: Any) -> None:
+    """NS3 button: the refuel point's system to the clipboard; in that
+    system already, or none known, a status line instead."""
+    p = WATCH.refuel if WATCH.pos == ST.cur_pos else None
+    if p and float(p.get("dist") or 0.0) >= 0.05:
+        survey._copy(p.get("system"))
+    elif p:
+        panel._set_status("refuel here: " + refuel.point_text(p, time.time()))
+    else:
+        panel._set_status("no fuel scoop fitted - refuel at a station or carrier")
+
+
 def stop_target() -> Optional[Target]:
     """At 2 jumps or fewer: the fuel stop as a flight target, else None.
-    Gone once you arrive (distance 0) or have scooped."""
+    Gone once you arrive (distance 0) or have scooped. NS3: without a fuel
+    scoop the nearest refuel point (station or carrier with a fitting pad)."""
     if ST.fuel is None or WATCH.pos != ST.cur_pos:
         return None
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
     stop = WATCH.stop(ST.fuel.jumps_left)
     if not stop:
         return None
-    n = WATCH.near or {}
+    n = (WATCH.refuel if WATCH.scoop is False else WATCH.near) or {}
     t = Target(stop["name"], K_FUEL, stop["dist"], pos=(n.get("x"), n.get("y"), n.get("z")),
                detail=stop["reason"], id64=n.get("id64"))
     t.dist_origin = stop["dist"]
@@ -245,10 +261,11 @@ def stop_target() -> Optional[Target]:
 
 
 def copy_scoop() -> None:
-    """Button: the nearest scoop star the fuel reaches, to the clipboard."""
+    """Button: the nearest scoop star the fuel reaches, to the clipboard -
+    without a fuel scoop (NS3) the system of the nearest refuel point."""
     from . import survey
     if ST.fuel is not None and getattr(ST.fuel, "scoop", None) is False:
-        panel._set_status("no fuel scoop fitted - refuel at a station or carrier")
+        _copy_refuel(survey)
         return
     n = WATCH.near if WATCH.pos == ST.cur_pos else None
     if n and n["dist"] >= 0.05:

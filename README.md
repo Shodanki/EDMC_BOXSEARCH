@@ -255,7 +255,8 @@ on first run and is **your data** - never overwrite it on an update.
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
-| `refuel.py` | 301 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one (5.4.0) | `fuelsafe` |
+| `refuel.py` | 370 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one (5.4.0) | `fuelsafe` |
+| `refuelguard.py` | 136 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |

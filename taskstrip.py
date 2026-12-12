@@ -34,6 +34,7 @@ except ImportError:  # pragma: no cover - EDMC always has Tk
 from . import bodyvalue
 from . import overlay
 from . import overlayscene
+from . import refuelguard
 from . import systasks
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, logger
 from .sysdb import CURRENT, VALUABLE_CLASSES
@@ -333,7 +334,7 @@ def gather() -> Dict[str, Any]:
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
-    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None))
+    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact())
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:

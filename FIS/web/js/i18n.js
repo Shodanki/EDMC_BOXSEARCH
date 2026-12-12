@@ -2642,6 +2642,8 @@ const DE = /*DE*/{
   "FUEL CRITICAL - no fuel scoop: dock now": "TREIBSTOFF KRITISCH – kein Fuel Scoop: jetzt andocken",
   "Fuel low - no fuel scoop: refuel at a station or carrier": "Treibstoff knapp – kein Fuel Scoop: an einer Station oder einem Carrier tanken",
   "No fuel scoop: refuel at a station or carrier": "Kein Fuel Scoop: an einer Station oder einem Carrier tanken",
+  "Refuel: {name} · {system} · {ly} ly": "Tanken: {name} · {system} · {ly} Lj",
+  "No refuel stop known in reach": "Kein bekannter Tankstopp in Reichweite",
   "no fuel scoop fitted - refuel at a station or carrier": "kein Fuel Scoop eingebaut – an einer Station oder einem Carrier tanken",
   "DAY": "TAG",
   "MONTH": "MONAT",

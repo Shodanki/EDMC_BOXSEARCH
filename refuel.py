@@ -16,6 +16,8 @@ it too) and holds the rules of this task:
   * refuel points from the journal's `Docked` events (`point_from_docked`,
     `points_from_events`) and from the FIS favourites file
     (`points_from_favourites`);
+  * the plugin database's tables (`SCHEMA_SQL`) and the docked-at points
+    near a position (`local_rows`, `carrier_row`; NS3);
   * which points are usable (`usable`) and the nearest ones (`nearest`);
   * the flight target and the status text (`stop_for`, `point_text`).
 
@@ -26,7 +28,9 @@ system, id64, x, y, z, pad ("S" | "M" | "L" | None), refuel, services, ts
 from __future__ import annotations
 
 import calendar
+import json
 import math
+import sqlite3
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
@@ -46,6 +50,24 @@ CACHE_CELLS = 64              # cache rows kept
 ONLINE_SIZE = 50              # rows asked of Spansh
 
 PAD_RANK = {"S": 1, "M": 2, "L": 3}
+
+# NS3: the plugin database's tables (sysdb appends this to its SCHEMA; the FIS
+# test fixtures use it too). refuel_online is the cache of the online query (NS4).
+SCHEMA_SQL = """
+-- 5.4 NS3: stations and carriers the commander docked at (journal Docked),
+-- one row per market, the newest Docked wins; the position comes from systems
+CREATE TABLE IF NOT EXISTS refuel_points (market_id INTEGER PRIMARY KEY, name TEXT, kind TEXT,
+    sys_id64 INTEGER, system TEXT, pad TEXT, refuel INTEGER, services TEXT, ts REAL);
+-- 5.4 NS4: the answer of the one online query per cache cell
+CREATE TABLE IF NOT EXISTS refuel_online (cell TEXT PRIMARY KEY, ts REAL, ref_x REAL, ref_y REAL,
+    ref_z REAL, radius REAL, rows TEXT);
+"""
+
+_SQL_POINTS = ("SELECT r.market_id, r.name, r.kind, r.sys_id64, IFNULL(r.system, s.name), r.pad, r.refuel, "
+               "r.services, r.ts, s.x, s.y, s.z FROM refuel_points r JOIN systems s ON s.id64 = r.sys_id64 "
+               "WHERE s.x BETWEEN ? AND ? AND s.y BETWEEN ? AND ? AND s.z BETWEEN ? AND ?")
+_SQL_CALLSIGN = ("SELECT market_id, name, kind, sys_id64, system, pad, refuel, services, ts, NULL, NULL, NULL "
+                 "FROM refuel_points WHERE kind = 'carrier' AND UPPER(name) = UPPER(?) ORDER BY ts DESC LIMIT 1")
 
 
 def _ship_pads() -> Dict[str, str]:
@@ -196,6 +218,53 @@ def points_from_events(evs: Iterable[dict]) -> List[dict]:
             if old is None or (p["ts"] or 0.0) >= (old["ts"] or 0.0):
                 best[key] = p
     return list(best.values())
+
+
+def _services(text: Any) -> List[str]:
+    try:
+        v = json.loads(text) if text else []
+    except (TypeError, ValueError):
+        return []
+    return [str(s) for s in v] if isinstance(v, list) else []
+
+
+def _row_point(r: Sequence[Any]) -> dict:
+    """A refuel_points row (see _SQL_POINTS) as a point dict."""
+    return {"market_id": r[0], "name": r[1], "kind": r[2] or "station", "id64": r[3], "system": r[4],
+            "pad": r[5], "refuel": bool(r[6]), "services": _services(r[7]), "ts": r[8],
+            "x": r[9], "y": r[10], "z": r[11], "source": "journal", "access": None}
+
+
+def local_rows(cx: Any, pos: Sequence[float], radius: float) -> List[dict]:
+    """The refuel points the commander docked at, in the cube of `radius` ly
+    around `pos` (positions from the systems table; a point in a system
+    without coordinates is left out), source "journal". `cx`: a sqlite3
+    connection or anything with an execute returning rows. [] on any
+    sqlite error (an older database) or a bad position. The plugin and the
+    FIS both use it."""
+    here = _pos3(pos)
+    if here is None:
+        return []
+    r = float(radius)
+    args = (here[0] - r, here[0] + r, here[1] - r, here[1] + r, here[2] - r, here[2] + r)
+    try:
+        rows = cx.execute(_SQL_POINTS, args).fetchall()
+    except sqlite3.Error:
+        return []
+    return [_row_point(row) for row in rows]
+
+
+def carrier_row(cx: Any, callsign: Optional[str]) -> Optional[dict]:
+    """The newest refuel point stored for a carrier callsign, without a
+    position (the own carrier moves: the caller puts it where it is now);
+    None when unknown or on any sqlite error."""
+    if not callsign:
+        return None
+    try:
+        row = cx.execute(_SQL_CALLSIGN, (str(callsign),)).fetchone()
+    except sqlite3.Error:
+        return None
+    return _row_point(row) if row else None
 
 
 def _fav_point(cs: str, o: dict) -> Optional[dict]:

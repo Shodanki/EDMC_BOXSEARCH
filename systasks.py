@@ -126,6 +126,8 @@ MSG = {
     "fuel_scoop_at": "Scoop star: {name} · {ly} ly",
     "fuel_scoop_any": "Scoop at a KGBFOAM star",
     "fuel_no_scoop": "No fuel scoop: refuel at a station or carrier",
+    "fuel_refuel_at": "Refuel: {name} · {system} · {ly} ly",
+    "fuel_refuel_none": "No refuel stop known in reach",
     "heat_damage": "Heat damage taken",
     "heat_warning": "The ship is overheating",
     "heat_distance": "More distance to the star cools the ship",
@@ -602,14 +604,16 @@ class Alerts:
             return True
         return False
 
-    def facts(self, jumps_left: Any = None, scoop: Any = None) -> Dict[str, Any]:
-        """The facts["alerts"] of build(); scoop False: no fuel scoop fitted (NS1)."""
+    def facts(self, jumps_left: Any = None, scoop: Any = None, refuel: Any = None) -> Dict[str, Any]:
+        """The facts["alerts"] of build(); scoop False: no fuel scoop fitted (NS1).
+        refuel (NS3, no scoop only): the nearest refuel point (a dict with
+        name, system, dist), False when the check found none, None when unknown."""
         out: Dict[str, Any] = {}
         n = _n(jumps_left)
         if self.low_fuel or (n is not None and n < 1):
             out["fuel"] = {"low": True, "jumps_left": n, "at": self.fuel_t if self.low_fuel else None}
             if scoop is False:
-                out["fuel"]["no_scoop"] = True
+                out["fuel"].update(_no_scoop_fact(refuel))
         if self.heat_t is not None:
             out["heat"] = {"at": self.heat_t, "damage": self.heat_damage, "scooping": self.scooping}
         if self.hull is not None:
@@ -621,14 +625,37 @@ class Alerts:
         return out
 
 
+def _no_scoop_fact(refuel: Any) -> Dict[str, Any]:
+    """NS1/NS3: the fuel facts of a ship without a fuel scoop - the refuel
+    point (only what the flow shows) or False when none was found."""
+    out: Dict[str, Any] = {"no_scoop": True}
+    if isinstance(refuel, dict) and refuel.get("name"):
+        out["refuel"] = {k: refuel.get(k) for k in ("name", "system", "dist", "pad", "kind", "source", "ts")}
+    elif refuel is False:
+        out["refuel"] = False
+    return out
+
+
+def _nn_no_scoop(a: Dict[str, Any], n: Optional[int]) -> List[Dict[str, Any]]:
+    """NS1/NS3: refuel at a station or carrier - the nearest known one, or
+    that none is known in reach. Never a scoop star."""
+    items = [msg("fuel_below_one") if n is not None and n < 1 else msg("fuel_jumps", n=n) if n is not None
+             else msg("fuel_no_scoop")]
+    p = a.get("refuel")
+    if isinstance(p, dict) and p.get("name"):
+        items.append(msg("fuel_refuel_at", name=p["name"], system=p.get("system"), ly=_ly(p.get("dist"))))
+        return items
+    if n is not None:
+        items.append(msg("fuel_no_scoop"))
+    if p is False:
+        items.append(msg("fuel_refuel_none"))
+    return items
+
+
 def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     n = _n(a.get("jumps_left"))
     if a.get("no_scoop"):          # NS1: a scoop star is no help without a scoop
-        items = [msg("fuel_below_one") if n is not None and n < 1 else msg("fuel_jumps", n=n) if n is not None
-                 else msg("fuel_no_scoop")]
-        if n is not None:
-            items.append(msg("fuel_no_scoop"))
-        return ("danger" if n is not None and n < 1 else "warn"), items
+        return ("danger" if n is not None and n < 1 else "warn"), _nn_no_scoop(a, n)
     items = [msg("fuel_below_one") if n is not None and n < 1 else
              msg("fuel_jumps", n=n) if n is not None else msg("fuel_scoop_any")]
     sc = a.get("scoop") if isinstance(a.get("scoop"), dict) else None
