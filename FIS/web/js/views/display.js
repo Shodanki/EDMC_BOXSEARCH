@@ -282,7 +282,8 @@ export async function update(ctx, reason) {
   situationStep();
 }
 
-// rule 4 needs a clock: once a second, without fetching
+// rule 4 needs a clock: once a second, without fetching - so does the situation layer (IDLE_S, DWELL_S):
+// a quiet ship sends no change for minutes. Its gates keep a second step in the same second harmless.
 function second() {
   if (!root || !data || !data.enabled || panel) return;
   if (prof.cycle > 0 && disp.pushed === null && now() - lastCycle >= prof.cycle && now() - disp.touched >= prof.cycle) {
@@ -291,6 +292,7 @@ function second() {
     lastCycle = now();
   }
   render(false);
+  situationStep();                                   // the cached data; the hold for the next tick follows layer.busy
   if (lastId === "surface") maybeSurface();          // a move held back by the 2 s
 }
 

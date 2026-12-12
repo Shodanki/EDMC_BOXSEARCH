@@ -1542,6 +1542,11 @@ MFD_FLOWS = {
                                ["poll", {"debrief": [["s:1", 1]]}, {"lamps_level": 3}, 13]],
     "base_advisory_still_comes": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
                                   ["poll", {"debrief": [["s:1", 1]]}, {}, 11]],
+    # fix round 3: the same data again (the 1 s clock, no fetch) - a touch, then 10 s later the layer turns
+    "clock_after_touch": [["poll", {}, {"surface": True, "lamps_level": 3}, 1], ["touch", 2],
+                          ["poll", {}, {"surface": True, "lamps_level": 3}, 3],
+                          ["poll", {}, {"surface": True, "lamps_level": 3}, 11],
+                          ["poll", {}, {"surface": True, "lamps_level": 3}, 12]],
     "caution_blocks_until_clr": [["touch", 0], ["poll", {}, {}, 1], ["poll", {}, {"surface": True}, 5],
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 11],
                                  ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 12], ["clr", 13],
@@ -1638,6 +1643,27 @@ class TestAdvisoriesYield(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         for n, got in zip(names, json.loads(r.stdout)):
             self.assertEqual(run_mfd_py(MFD_FLOWS[n]), got, n)
+
+    def test_clock_after_touch(self):
+        got = self.out("clock_after_touch")
+        self.assertEqual([g[0] for g in got], ["tasks", "tasks", "tasks", "lamps"],
+                         "touched at 2: nothing before 12, then LAMPS with unchanged data")
+
+    def test_layer_steps_on_the_clock(self):
+        """Fix round 3: on a quiet ship /api/display is not fetched for a long time - the layer's IDLE_S and DWELL_S
+        need the 1 s clock (second()), like rule 4, with the cached data and the same guards."""
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views",
+                               "display.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        sec = js[js.index("function second()"):]
+        sec = sec[:sec.index("\n}\n")]
+        self.assertIn("situationStep();", sec)
+        self.assertLess(sec.index("render(false);"), sec.index("situationStep();"), "the tick (and its hold) first")
+        self.assertNotIn("getJSON", sec, "no fetch on the clock")
+        step = js[js.index("function situationStep()"):]
+        step = step[:step.index("\n}\n")]
+        for guard in ("!layer", "!prof.sit", "!data.enabled", "panel", "overview"):
+            self.assertIn(guard, step)
 
     def test_display_sets_the_hold(self):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views",
