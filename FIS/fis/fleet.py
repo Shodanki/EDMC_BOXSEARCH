@@ -103,6 +103,9 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # 5.4.0 TARGET page: settlements known after the approach, a signal source's threat
           "ApproachSettlement", "SupercruiseDestinationDrop")
 _NEEDLES = tuple(('"event":"%s"' % e).encode() for e in EVENTS)
+# load time F1 (5.4): one compiled filter instead of one ``in`` test per
+# needle and line - the same verdicts (tests/test_loadtime_f1.py)
+_KEEP = re.compile(b"|".join(re.escape(n) for n in _NEEDLES))
 
 # CMDR STATUS (5.3.0): game 4.5 reworked crime and may start to log more of
 # it (a crime tier, notoriety). Events whose name holds one of these words
@@ -1099,7 +1102,7 @@ class Archive:
             if b'"event"' not in raw:
                 continue
             compact = raw.replace(b" ", b"")
-            seen_only = not any(n in compact for n in _NEEDLES)
+            seen_only = _KEEP.search(compact) is None
             if seen_only and not _CRIME_EVENT.search(compact, 0, _CRIME_HEAD):
                 continue
             try:
