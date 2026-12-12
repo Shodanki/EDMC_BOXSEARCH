@@ -330,10 +330,15 @@ function overviewBody(pages) {
   return el("div", { class: "disp-tiles" }, tiles);
 }
 
-function step(dir) {
-  const r = ring(), i = r.indexOf(disp.cur);
-  goto(r[((i < 0 ? 0 : i + dir) + r.length) % r.length]);
+/** The page of ring `r` one step from `cur` in `dir` (1 or -1); from a page outside the ring (a
+ *  situation page) forward is the ring's first page, back its last. */
+export function ringStep(r, cur, dir) {
+  const i = r.indexOf(cur);
+  if (i < 0) return dir > 0 ? r[0] : r[r.length - 1];
+  return r[(i + dir + r.length) % r.length];
 }
+
+function step(dir) { goto(ringStep(ring(), disp.cur, dir)); }
 
 // CLR: acknowledge the page that called itself up and go back
 function clr() { if (disp.pushed !== null) goto(disp.back || ring()[0]); }

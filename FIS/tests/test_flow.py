@@ -1886,6 +1886,8 @@ const out = {
   due: [m.surfaceDue({ sig: null, at: 0 }, [1, "a"], 10000), m.surfaceDue({ sig: [1, "a"], at: 9000 }, [1, "a"], 10000),
     m.surfaceDue({ sig: [1, "a"], at: 9000 }, [1, "b"], 10000), m.surfaceDue({ sig: [1, "a"], at: 8000 }, [1, "b"], 10000),
     m.surfaceDue({ sig: [1, "a"], at: 0 }, [1, "a"], 10000), m.surfaceDue({ sig: [1, "a"], at: 0 }, null, 10000)],
+  steps: [["surface", 1], ["surface", -1], ["jump", -1], ["tasks", -1], ["fuel", 1]].map(([c, d]) =>
+    typeof m.ringStep === "function" ? m.ringStep(["tasks", "jump", "fuel"], c, d) : null),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -1926,6 +1928,16 @@ class TestDisplayView(unittest.TestCase):
                          "heading up: the side and the bearing")
         self.assertEqual(got["due"], [True, False, False, True, False, False],
                          "the map again only when the place moved, at most every 2 s")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_step_from_a_page_outside_the_ring(self):
+        """A situation page (PLANET CLOSE) is not in the ring: forward goes to the ring's first, back to its last."""
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views" / "display.js"
+        r = subprocess.run(["node", "--input-type=module", "-e", DISPLAY_RUN % json.dumps(str(js))],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["steps"], ["tasks", "fuel", "tasks", "fuel", "tasks"])
 
 
 class TestDisplayFullscreen(unittest.TestCase):
