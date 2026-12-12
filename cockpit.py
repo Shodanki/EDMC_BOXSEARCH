@@ -346,9 +346,12 @@ def _note_navroute(route: Any) -> None:
 def _route_fuel_line() -> Optional[Tuple[str, str]]:
     """The fuel line of the plotted route: without a fuel scoop the route
     plan of the fuel worker (NS5, refuelguard; cached state only, never
-    worked out on the main thread), else where to scoop (F1)."""
+    worked out on the main thread) - until the worker has planned this
+    route, the NS1 line ("dock to refuel first") -, else where to scoop (F1)."""
     if getattr(ST.fuel, "scoop", None) is False:
-        return refuel.route_line(refuelguard.current_plan())
+        line = refuel.route_line(refuelguard.current_plan())
+        if line:
+            return line
     return scoop_line(_scoop_plan())
 
 

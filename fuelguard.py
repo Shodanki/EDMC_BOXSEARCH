@@ -115,7 +115,9 @@ def _refresh_no_scoop() -> None:
     uithread._ui(panel._refresh)
     if changed:
         taskstrip.request()        # thread-safe: the list is built in its own worker
-    refuelguard.refresh_route()    # NS5: the plotted route, in this worker too
+    if refuelguard.refresh_route():    # NS5: the plotted route, in this worker too
+        from . import cockpitinfo      # late: cockpitinfo -> cockpit -> panel
+        cockpitinfo.route_fuel_item()  # a new route or verdict: the overlay's ROUTE item again
 
 
 def _edd_scoop(pos: Any, reach: float) -> List[dict]:

@@ -188,6 +188,15 @@ def _on_navroute(e: Dict[str, Any]) -> None:
     _put("route", situation.route_lines(hops, cockpit._route_fuel_line()), 25)
 
 
+def route_fuel_item() -> None:
+    """NS5 (worker, after the fuel worker planned the plotted route of a
+    ship without a fuel scoop - a new route or verdict): the ROUTE item
+    again, with the route plan's line instead of the NS1 one."""
+    lines = situation.route_lines(len(ST.navroute or []) - 1, cockpit._route_fuel_line())
+    if lines:
+        _put("route", lines, 25)
+
+
 def route_finds(hops: List[Any]) -> None:
     """F5 (5.1.0, worker after the route check): how many hops of the
     plotted route no database knows - a first discovery possible in passing.

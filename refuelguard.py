@@ -353,30 +353,34 @@ def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key
     return refuel.route_plan(fs, rest, here, _unique(points + got), need, now, _own_callsign()) or plan
 
 
-def _route_log(key: str, plan: Optional[dict], now: float) -> None:
+def _route_log(key: str, plan: Optional[dict], now: float) -> bool:
     """The one log line of a route and its verdict (ok, warn, alert); with
-    the station, its pad and - online - its source and age."""
+    the station, its pad and - online - its source and age. True when it
+    was logged (a new route or verdict)."""
     line = refuel.route_line(plan)
     if not line or STATE["logged"] == (key, line[1]):
-        return
+        return False
     STATE["logged"] = (key, line[1])
     p = plan["stops"][0]["point"] if plan["stops"] else plan["back"]
     logger.info("fuel | route of %d jumps: %s%s", plan["jumps"], line[0],
                 " - " + refuel.point_text(p, now) if p else "")
+    return True
 
 
-def refresh_route() -> None:
+def refresh_route() -> bool:
     """NS5, worker (after refresh, in the fuel worker): the fuel along the
     plotted route for a ship without a fuel scoop - enough, a refuel stop
     beside the route, a station behind us, or one-way. Plans without
     points first (the critical jump), then with the points of one box
     query; one-way, it asks online once per plotted route (_route_online).
-    Keeps STATE["plan"] and logs one line per route and verdict."""
+    Keeps STATE["plan"] and logs one line per route and verdict. True
+    when the route or its verdict is new (the overlay's ROUTE item is put
+    again - fuelguard)."""
     fs, here, key = ST.fuel, ST.cur_pos, route_key(ST.navroute)
     rest = _route_rest()
     if ST.db is None or fs is None or not here or getattr(fs, "scoop", None) is not False or key is None:
         STATE.update(plan=None, route=None)
-        return
+        return False
     now = _now()
     need = refuel.pad_for(getattr(fs, "ship_type", None))
     plan = refuel.route_plan(fs, rest, here, [], need, now, _own_callsign())
@@ -386,4 +390,4 @@ def refresh_route() -> None:
         if plan["one_way"]:
             plan = _route_online(fs, rest, here, points, key, plan, now)
     STATE.update(plan=plan, route=key if plan is not None else None)
-    _route_log(key, plan, now)
+    return _route_log(key, plan, now)

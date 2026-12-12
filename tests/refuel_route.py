@@ -20,13 +20,14 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 
 HERE_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE_DIR)
 import plugin_pkg  # noqa: E402
 plugin_pkg.import_plugin()
 
-from SHBOXSEARCH import cockpit, fuelguard, netgate, refuel, refuelguard, taskstrip, uithread  # noqa: E402
+from SHBOXSEARCH import cockpit, cockpitinfo, fuelguard, netgate, refuel, refuelguard, taskstrip, uithread  # noqa: E402
 from SHBOXSEARCH.deepspace import scoop_line  # noqa: E402
 from SHBOXSEARCH.state import ST  # noqa: E402
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
@@ -326,7 +327,9 @@ try:
     want = refuel.route_line(refuelguard.STATE["plan"])
     check(want is not None and cockpit._route_fuel_line() == want, "no scoop: %r" % (cockpit._route_fuel_line(),))
     ST.navroute = navroute(fx.ROUTE[:4])
-    check(cockpit._route_fuel_line() is None, "another route plotted, not planned yet: no line")
+    ns1 = scoop_line(cockpit._scoop_plan())
+    check(ns1 is not None and cockpit._route_fuel_line() == ns1,
+          "another route plotted, not planned yet: the NS1 line (%r)" % (ns1,))
     ST.navroute = navroute()
     ST.fuel.scoop = True
     check(cockpit._route_fuel_line() == scoop_line(cockpit._scoop_plan()), "with a scoop: the scoop plan")
@@ -343,7 +346,25 @@ try:
     check(asked == [1] and not LOG, "no scoop: _note_navroute starts the worker, logs nothing (%s)" % LOG)
     with open(os.path.join(os.path.dirname(HERE_DIR), "cockpitinfo.py"), encoding="utf-8") as fh:
         src = fh.read()
-    check(src.count("cockpit._route_fuel_line()") == 2 and "_scoop_plan" not in src, "cockpitinfo uses the helper")
+    check(src.count("cockpit._route_fuel_line()") >= 2 and "_scoop_plan" not in src, "cockpitinfo uses the helper")
+
+    print("NS5: the overlay ROUTE item gets the route plan from the worker (review I2)")
+
+    def route_item():
+        return [t for t, _c in cockpitinfo.BOARD.lines(time.time(), ["route"])]
+    db, gw, sess = fresh(fx.docked_events())
+    ST.fuel = fx.panther_fs(75.0)
+    cockpitinfo.BOARD.drop("route")
+    cockpitinfo._on_navroute({})
+    ns1 = scoop_line(cockpit._scoop_plan())
+    check(ns1 is not None and ns1[0][:44] in route_item(), "a fresh route, not planned yet: the NS1 line %s" % route_item())
+    fuelguard.refresh()
+    want = refuel.route_line(refuelguard.STATE["plan"])
+    check(want is not None and want[0] in route_item() and ns1[0][:44] not in route_item(),
+          "after the worker: the route plan %s" % route_item())
+    cockpitinfo.BOARD.drop("route")
+    fuelguard.refresh()
+    check(route_item() == [], "the same route and verdict again: the item is not put again")
 
     print("NS5: the fuel worker plans the route without a scoop")
     db, gw, sess = fresh(fx.docked_events())
