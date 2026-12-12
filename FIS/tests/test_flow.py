@@ -1664,6 +1664,9 @@ class TestDisplayFullscreen(unittest.TestCase):
             self.assertEqual(unit, "em", sel)
             self.assertGreaterEqual(v, 1.0, sel + " is smaller than the cockpit body size")
         self.assertGreaterEqual(sizes[".disp-tile-title"][0], 1.25, "title like .disp-title")
+        # the global `button { font: 600 12px ... }` would pin a tile (a <button>) to 12px: it must say so itself
+        rule = re.search(r"^\.disp-tile\s*\{([^}]*)\}", css, re.M).group(1)
+        self.assertRegex(rule, r"font-size:\s*(inherit|1(\.\d+)?em)\b", ".disp-tile keeps the button's 12px")
 
     def test_auto_external_before_save(self):
         """5.4.0: one Save covers both boxes - the checkbox sits above the frame's Save button."""
