@@ -520,6 +520,13 @@ class TestRefuelRoute(unittest.TestCase):
         self.assertNotIn("Refuel: {name} · {system} · {ly} ly", items)
         d = self._display(self.db, _live(10.0), refuel=None)       # a plugin older than 5.4
         self.assertIn("No fuel scoop: refuel at a station or carrier", self._fuel_items(d))
+        self.assertNotIn("No refuel stop known in reach", self._fuel_items(d))
+
+    def test_display_says_none_in_reach(self):
+        """Final review M7: searched and nothing in reach - the display says so, as the plugin's task flow does."""
+        items = self._fuel_items(self._display(self.empty, _live(10.0)))
+        self.assertIn("No refuel stop known in reach", items)
+        self.assertIn("No fuel scoop: refuel at a station or carrier", items)
 
     def test_collect_route_step(self):
         """Review I2: emergency.collect computes the route plan and answers fuel.6n."""
