@@ -2242,6 +2242,8 @@ const DE = /*DE*/{
   "Squadron carrier deck": "Deck des Squadron Carriers",
   "Colonisation ship deck": "Deck des Kolonisationsschiffs",
   "Pad positions from LandingPad by bgol (GPL)": "Lage nach LandingPad von bgol (GPL)",
+  "LANDING PAD": "LANDEPLATZ",
+  "No landing pad granted - request docking.": "Kein Landeplatz zugeteilt - Andocken anfragen.",
   "{n} key conflicts": "{n} Tastenkonflikte",
   "Trips from sale to sale:": "Reisen von Verkauf zu Verkauf:",
   "{a} – {b} · {cr}": "{a} – {b} · {cr}",

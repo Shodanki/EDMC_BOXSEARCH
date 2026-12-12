@@ -560,9 +560,9 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system, pad |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
-| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig` |
+| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends) |
 | `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -651,6 +651,18 @@ the commander switches to them.
   shows it on tablets with WebGL as the SYSTEM tab's 3D map without
   controls, and reads `/api/system/current` only while the page is shown
   and `sig` changed.
+- `pad` (LANDING PAD): `pad` is the landing pad granted, from docking
+  granted until you are down or the permission ends (cancelled, timed out,
+  denied, undocked, a jump, supercruise, the ship lost), or `null`: as SHIP
+  has it, `{"pad", "station", "type", "ts", "where"}`. `where` is `null`
+  where the layout is not known (outposts, surface ports, megaships); in a
+  starport `{"kind": "starport", "clock", "row"}` (the clock position seen
+  from the entrance, the row `front`, `middle` or `back`); on a carrier
+  `{"kind", "deck", "box", "index"}` (`fleet`, `squadron` or
+  `colonisation`, the deck's pads as rectangles, yours at `index`). The
+  FIS's own display draws SHIP's picture of it large; the situation layer
+  shows the page while a pad is granted, before LAMPS (warnings and cautions
+  still come first). Without a grant the page asks to request docking.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

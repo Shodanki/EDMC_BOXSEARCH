@@ -17,8 +17,10 @@
 //    no advisory calls itself up, and a page called up by advisories only is released - not
 //    acknowledged and not marked seen, so it comes up again once the layer is back at its base page
 
-// 5.4.0: + lamps, target, surface, mining, system - switched to by the commander only, never raised (systasks.DISPLAY_PAGES)
-export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system"];
+// 5.4.0: + lamps, target, surface, mining, system, pad - switched to by the commander or the situation layer, never
+// raised (systasks.DISPLAY_PAGES)
+export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
+  "system", "pad"];
 export const IDLE_S = 10;
 
 export class Displayer {

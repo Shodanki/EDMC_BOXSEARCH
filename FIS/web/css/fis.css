@@ -2061,6 +2061,36 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
   font-size: 1.1em; text-align: center; }
 .disp-sysmap-note[hidden] { display: none; }
 
+/* LANDING PAD (5.4.0): SHIP's pad picture (padmap.js) made large - the number and where it lies on the
+   left, the clock face or the deck on the right; one column on a portrait screen. The picture's own
+   classes (ring, spoke, pad, deck ...) look as in SHIP's frame (.sh-pad). */
+.disp-pad { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; }
+.disp-pad-head { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: baseline; }
+.disp-pad-st { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-pad-pic { flex: 1; min-height: 8em; position: relative; display: flex; flex-direction: column; gap: .3em;
+  padding-right: 62%; }
+.disp-pad-pic > svg { position: absolute; top: 0; right: 0; bottom: 0; width: 60%; height: 100%; display: block; }
+.disp-pad .pad-no { font-size: 5.5em; line-height: 1; color: var(--cyan); font-family: var(--font-mono); }
+.disp-pad .pad-where { font-size: 1.5em; color: var(--text); }
+.disp-S .disp-pad .pad-no { font-size: 3.6em; }
+.disp-S .disp-pad .pad-where { font-size: 1.2em; }
+@media (orientation: portrait) {
+  .disp-pad-pic { padding-right: 0; }
+  .disp-pad-pic > svg { position: static; width: 100%; height: auto; max-height: 44vh; }
+}
+.disp-pad .ring { fill: none; stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
+.disp-pad .spoke { stroke: rgba(var(--cyan-rgb), .14); stroke-width: 1; }
+.disp-pad .hour { fill: var(--dim); font-size: 10px; text-anchor: middle; }
+.disp-pad .slot { fill: none; stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; }
+.disp-pad .green { stroke: var(--green); stroke-width: 2; }
+.disp-pad .red { stroke: var(--red); stroke-width: 2; }
+.disp-pad .pad { fill: var(--amber); stroke: var(--amber); }
+.disp-pad .pad-deck .hull { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .35); stroke-width: .4; }
+.disp-pad .pad-deck .p { fill: none; stroke: rgba(var(--cyan-rgb), .45); stroke-width: .4; }
+.disp-pad .pad-deck .p.pad { fill: var(--amber); stroke: var(--amber); }
+.disp-pad .pad-deck .no { fill: var(--dim); font-size: 4px; text-anchor: middle; }
+.disp-pad .pad-deck .no.on { fill: var(--ink); }
+
 /* ENGINEERS (5.4, experimental) */
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
   border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }

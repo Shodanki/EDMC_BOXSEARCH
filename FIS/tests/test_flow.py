@@ -952,6 +952,14 @@ class TestSituation(unittest.TestCase):
         empty = flowdisplay.situation({}, [], False, "")
         self.assertEqual((empty["ship_locked"], empty["fsd_target"]), (None, None))
 
+    def test_situation_pad(self):
+        """LANDING PAD (5.4): docking granted with a pad known - the live pad state (fis/pads.py), until it ends."""
+        pad = {"pad": 7, "station": "X1X-11X", "type": "FleetCarrier", "ts": 1.0, "where": None}
+        self.assertIs(flowdisplay.situation({"pad": pad}, [], False, "")["pad"], True)
+        self.assertIs(flowdisplay.situation({"pad": None}, [], False, "")["pad"], False)
+        self.assertIs(flowdisplay.situation({}, [], False, "")["pad"], False)
+        self.assertIs(flowdisplay.SITUATION_NONE["pad"], False)
+
     def test_situation_mining_follows_the_gate_not_the_page(self):
         self.assertIs(flowdisplay.situation({}, [{"id": "mining", "mining": None}], False, "")["mining"], False)
         self.assertIs(flowdisplay.situation({}, [{"id": "mining", "mining": {}}], True, "")["mining"], True)
@@ -993,7 +1001,7 @@ class TestMiningPage(unittest.TestCase):
             ring = json.loads(re.search(r"export const DISPLAY_PAGES = (\[[^\]]*\]);", fh.read()).group(1))
         self.assertEqual(list(plugin().systasks.DISPLAY_PAGES), ring)
         self.assertEqual(tuple(ring), flowdisplay.PAGES)
-        self.assertEqual(ring[-3:], ["surface", "mining", "system"])
+        self.assertEqual(ring[-4:], ["surface", "mining", "system", "pad"])
 
 
 class TestDisplayApi(unittest.TestCase):
@@ -1038,7 +1046,7 @@ class TestDisplayApi(unittest.TestCase):
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
         self.assertEqual([p["id"] for p in d["pages"]],
                          ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
-                          "system"])
+                          "system", "pad"])
         for p in d["pages"]:
             self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
         self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
@@ -1128,10 +1136,36 @@ class TestDisplayApi(unittest.TestCase):
             d = self.get("/api/display")
         finally:
             self.cfg.displays = False
-        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "ship_locked", "surface", "sys_sig"]
+        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked", "surface",
+                "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertIs(d["auto_external"], False)
         self.assertIs(d["situation"]["mining"], False)
+
+    def test_pad_page_in_answer(self):
+        """LANDING PAD (5.4): /api/display carries the live pad (fis/pads.py) on the page `pad`, and the
+        situation says so; without a grant the page has `pad` null and one line asking to request docking."""
+        from unittest import mock
+        pad = {"pad": 7, "station": "X1X-11X", "type": "FleetCarrier", "ts": 1_800_000_000.0,
+               "where": {"kind": "fleet", "index": 6, "box": [48, 76], "deck": [[-12, 22, -2, 38, "L"]] * 16}}
+        orig = self.app.live_state
+        self.cfg.displays = True
+        try:
+            with mock.patch.object(self.app, "live_state", lambda: dict(orig(), pad=pad)):
+                on = flowdisplay.build(self.app, {}, 1_800_000_000.0)
+            off = flowdisplay.build(self.app, {}, 1_800_000_000.0)
+        finally:
+            self.cfg.displays = False
+        page = next(p for p in on["pages"] if p["id"] == "pad")
+        self.assertEqual((page["level"], page["causes"], page["title"]), (0, [], {"en": "LANDING PAD", "de": "LANDEPLATZ"}))
+        self.assertEqual(page["pad"], pad, "the live pad dict as SHIP has it")
+        self.assertEqual(page["lines"][0]["text"], "Pad 7 · X1X-11X · fleet carrier")
+        self.assertIs(on["situation"]["pad"], True)
+        empty = next(p for p in off["pages"] if p["id"] == "pad")
+        self.assertIsNone(empty["pad"])
+        self.assertEqual([ln["text"] for ln in empty["lines"]], ["No landing pad granted - request docking."])
+        self.assertIs(off["situation"]["pad"], False)
+        self.assertEqual(on["v"], 1, "a page and a situation key added: the schema stays v1")
 
     def _build_patched(self, **patch):
         from unittest import mock
@@ -1155,7 +1189,8 @@ class TestDisplayApi(unittest.TestCase):
         def boom(*a, **k):
             raise RuntimeError("situation broke")
         d = self._build_patched(situation=boom)
-        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "ship_locked", "surface", "sys_sig"]
+        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked", "surface",
+                "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertEqual((d["situation"]["lamps_level"], d["situation"]["surface"], d["situation"]["mining"]),
                          (0, False, False))
@@ -1391,7 +1426,7 @@ class TestDisplayerParity(unittest.TestCase):
 # 5.4.0: the situation layer - the same flows through systasks.SituationLayer and situation.js
 def _sit(**kw):
     base = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None, "fsd_target": None,
-            "mining": False, "lamps_level": 0, "sys_sig": ""}
+            "mining": False, "lamps_level": 0, "sys_sig": "", "pad": False}
     base.update(kw)
     return base
 
@@ -1400,7 +1435,8 @@ def _dest(key):
     return {"name": key, "key": key}
 
 
-ALL_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system"]
+ALL_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system",
+             "pad"]
 
 
 def _route_hop(k):
@@ -1478,6 +1514,27 @@ SIT_FLOWS = {
         ["step", _sit(), 0, "system", False, -1000],
         ["step", _sit(surface=True, mining=True), 1, "system", False, -1000],
         ["step", _sit(mining=True), 2, "system", False, -1000]]},
+    # LANDING PAD (5.4): docking granted -> the pad at once; when the pad state ends, the base after the dwell
+    "pad_granted_then_ends": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(pad=True), 1, "system", False, -1000],
+        ["step", _sit(pad=True), 5, "pad", False, -1000],
+        ["step", _sit(), 6, "pad", False, -1000],
+        ["step", _sit(), 9, "pad", False, -1000]]},
+    # on approach the gear and lights lamps come on: the pad is what the pilot needs then
+    "pad_beats_lamps": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(pad=True, lamps_level=3, surface=True, mining=True), 1, "system", False, -1000],
+        ["step", _sit(lamps_level=3), 2, "pad", False, -1000]]},
+    # docking granted right after a new jump target: no dwell for the pad (like lamps and surface)
+    "pad_beats_dwell": {"ops": [
+        ["step", _sit(), -1, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}), 0, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}, pad=True), 1, "jump", False, -1000]]},
+    "pad_never_over_pushed": {"ops": [
+        ["step", _sit(), 0, "nn", True, -1000],
+        ["step", _sit(pad=True), 1, "nn", True, -1000],
+        ["step", _sit(pad=True), 2, "nn", False, -1000]]},
     "target_stays_then_no_repeat": {"ops": [
         ["step", _sit(), 0, "system", False, -1000],
         ["step", _sit(destination=_dest("A")), 1, "system", False, -1000],
@@ -1580,6 +1637,20 @@ class TestSituationLayer(unittest.TestCase):
                          [None, None, "target", None, "system", "system", None, None, None, "target"],
                          "stays while selected; re-selecting the same key does not switch again; a new key does")
 
+    def test_pad_granted_then_ends(self):
+        self.assertEqual(self.out("pad_granted_then_ends"), [None, "pad", None, None, "system"],
+                         "the pad at once; its end gives the base page after the dwell, no lock-in beyond it")
+
+    def test_pad_beats_lamps(self):
+        self.assertEqual(self.out("pad_beats_lamps"), [None, "pad", "lamps"],
+                         "the pad over lamps, surface and mining; once it ends the lamps come at once")
+
+    def test_pad_beats_dwell(self):
+        self.assertEqual(self.out("pad_beats_dwell"), [None, "jump", "pad"])
+
+    def test_pad_never_over_pushed(self):
+        self.assertEqual(self.out("pad_never_over_pushed"), [None, None, "pad"])
+
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_same_flows_js(self):
         import pathlib
@@ -1649,6 +1720,18 @@ MFD_FLOWS = {
     # the page turning and the situation layer: the turning wins, the layer pauses
     "cycle_wins": {"prof": {"cycle": 10}, "ops": [
         ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["clock", {}, {"surface": True}, 11], ["clock", {}, {}, 20]]},
+    # LANDING PAD (5.4): a warning that calls its page up beats the pad; after CLR (and IDLE_S) the pad comes
+    "warning_beats_pad": [["poll", {}, {}, 1], ["poll", {"nn": [["hull", 3]]}, {"pad": True}, 2],
+                          ["poll", {"nn": [["hull", 3]]}, {"pad": True}, 20], ["clr", 21],
+                          ["poll", {"nn": [["hull", 3]]}, {"pad": True}, 25],
+                          ["poll", {"nn": [["hull", 3]]}, {"pad": True}, 32]],
+    "pad_waits_for_touch": [["touch", 0], ["poll", {}, {"pad": True}, 1], ["poll", {}, {"pad": True}, 10],
+                            ["poll", {}, {}, 15], ["poll", {}, {}, 18]],
+    "fixed_never_pad": {"prof": {"role": "fixed"}, "ring": ["lamps"], "ops": [
+        ["poll", {}, {}, 1], ["poll", {}, {"pad": True}, 2], ["clock", {}, {"pad": True}, 20]]},
+    "cycle_no_pad": {"prof": {"cycle": 10}, "ops": [["poll", {}, {}, 1], ["clock", {}, {"pad": True}, 5]]},
+    "overview_closes_for_pad": {"overview": True, "ops": [
+        ["touch", 0], ["poll", {}, {"pad": True}, 1], ["clock", {}, {"pad": True}, 10]]},
     # the page turning (cycle 10 s) on the clock only, not on a fetch
     "cycle_on_the_clock": {"prof": {"sit": False, "cycle": 10}, "ops": [
         ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["poll", {}, {}, 15], ["clock", {}, {}, 15], ["clock", {}, {}, 20]]},
@@ -1799,6 +1882,25 @@ class TestAdvisoriesYield(unittest.TestCase):
         self.assertIs(d.hold_advisories, False, "nothing held on a fixed display")
         profs = ({"sit": True, "role": "fixed"}, {"sit": True, "role": "main"}, {"sit": False, "role": "side"})
         self.assertEqual([st.layer_on(p) for p in profs], [False, True, False])
+
+    def test_warning_beats_pad(self):
+        got = self.out("warning_beats_pad")
+        self.assertEqual([g[:2] for g in got], [["tasks", None], ["nn", ["hull"]], ["nn", ["hull"]], ["tasks", None],
+                                                ["pad", None]],
+                         "the warning wins; CLR pauses the layer IDLE_S, then the pad")
+
+    def test_pad_waits_for_touch(self):
+        self.assertEqual([g[0] for g in self.out("pad_waits_for_touch")], ["tasks", "pad", "pad", "system"],
+                         "touched at 0: the pad at 10; its end gives the base page after the dwell")
+
+    def test_pad_never_on_fixed_or_cycling(self):
+        self.assertEqual({g[0] for g in self.out("fixed_never_pad")}, {"lamps"}, "a fixed display is untouched")
+        self.assertEqual([g[0] for g in self.out("cycle_no_pad")], ["tasks", "tasks"], "no layer while cycle > 0")
+
+    def test_overview_closes_for_pad(self):
+        got = self.out("overview_closes_for_pad")
+        self.assertEqual([g[3] for g in got], [True, False], "a busy layer closes the overview after IDLE_S")
+        self.assertEqual(got[-1][0], "pad")
 
     def test_cycle_wins(self):
         self.assertEqual([g[0] for g in self.out("cycle_wins")], ["tasks", "jump", "jump", "fuel"],

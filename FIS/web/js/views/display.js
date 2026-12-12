@@ -29,7 +29,8 @@
 // landed, mining, a new jump target, a stable selection, else SYSTEM (TASKS without it) -
 // while the profile's `sit` is on, never over a warning or caution (advisories wait). Each tick -
 // a fetch and the 1 s clock - is situation.js tickDisplay. SYSTEM is the 3D map (displaysystem.js)
-// on tablets with WebGL; elsewhere the page is dropped.
+// on tablets with WebGL; elsewhere the page is dropped. LANDING PAD (pad) shows the pad granted with
+// SHIP's picture (padmap.js), and the situation layer shows it, above all, from docking granted until down.
 
 import { getJSON, postJSON } from "../api.js";
 import { el, fmt, classDe } from "../ui.js";
@@ -37,7 +38,8 @@ import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
 import { SituationLayer, tickDisplay } from "../situation.js";
 import { systemAvailable, hasWebGL, mount as mountSystem } from "./displaysystem.js";
-import { lampWord, LEGAL_BAD, PAD_DEPTH, PAD_DECK } from "./ship.js";
+import { lampWord, LEGAL_BAD } from "./ship.js";
+import { padRows, padWhere } from "./padmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
@@ -85,7 +87,7 @@ export const TEMPLATES = [
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
   debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE"),
-  mining: N_("MINING"), system: N_("SYSTEM") };
+  mining: N_("MINING"), system: N_("SYSTEM"), pad: N_("LANDING PAD") };
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -503,6 +505,7 @@ function body(id, page) {
   if (id === "surface") return surfacePage(page);
   if (id === "mining") return miningPage(page.mining);
   if (id === "system") return systemPage();
+  if (id === "pad") return padPage(page);
   return el("div");
 }
 
@@ -811,9 +814,7 @@ function tgtShip(sh) {
 }
 
 function padWords(pad) {
-  const W = pad.where;
-  const where = W && W.kind === "starport" ? t("{c} o'clock, {d}", { c: W.clock, d: t(PAD_DEPTH[W.row] || W.row) })
-    : W && W.deck ? t(PAD_DECK[W.kind] || W.kind) : "";
+  const where = padWhere(pad.where);
   return t("pad {n}", { n: pad.pad }) + (where ? " · " + where : "");
 }
 
@@ -838,6 +839,18 @@ function tgtStation(st) {
     st.last_docked ? el("div", { class: "c-dim small", text: t("last docked {d}", { d: day(st.last_docked) }) })
       : !st.known && (PLACES.includes(st.kind) || st.kind === "station")
         ? el("div", { class: "c-dim small", text: t("details after the first docking") }) : null]);
+}
+
+// LANDING PAD (5.4.0): the pad granted, as SHIP's LANDING PAD frame shows it (padmap.js padRows) - the
+// number, where it lies, the clock face or the deck - made large, under the station's name and type.
+// Without a grant one sentence.
+export function padPage(page) {
+  const P = page && page.pad;
+  if (!P) return el("div", { class: "disp-empty c-dim", text: t("No landing pad granted - request docking.") });
+  return el("div", { class: "disp-pad" },
+    el("div", { class: "disp-pad-head" }, el("span", { class: "disp-pad-st", text: P.station || "" }),
+      P.type ? el("span", { class: "c-dim", text: STATION_TYPE[P.type] ? t(STATION_TYPE[P.type]) : P.type }) : null),
+    el("div", { class: "disp-pad-pic" }, padRows(P)));
 }
 
 // PLANET CLOSE (5.4.0): the PLANET map close up, following you, heading up

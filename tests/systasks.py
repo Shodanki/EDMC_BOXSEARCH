@@ -453,6 +453,12 @@ check(systasks.Displayer(["target"], role="fixed").tick(C(nn=[HULL]), 1)["page"]
 # PLANET CLOSE the same way
 check("surface" in systasks.DISPLAY_PAGES and pc["surface"] == [], "PLANET CLOSE: a page, never raised (%s)" % pc.get("surface"))
 check(systasks.Displayer(["surface"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "surface", "a fixed PLANET CLOSE stays")
+# LANDING PAD (5.4) the same way: no cause raises it, the situation layer shows it while a pad is granted
+check("pad" in systasks.DISPLAY_PAGES and pc["pad"] == [], "LANDING PAD: a page, never raised (%s)" % pc.get("pad"))
+check(systasks.Displayer(["pad"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "pad", "a fixed LANDING PAD stays")
+lay = systasks.SituationLayer(systasks.DISPLAY_PAGES)
+check([lay.step({"pad": p, "lamps_level": 3}, t, "system", False, -1000) for p, t in ((False, 0), (True, 1))]
+      == [None, "pad"], "docking granted: the pad over the lamps")
 three = systasks.Displayer(["target", "lamps", "surface"], role="fixed")
 three.go("surface", 0)
 check(three.tick(C(debrief=[("session_end:9", 1)], nn=[HULL]), 1)["page"] == "surface",
