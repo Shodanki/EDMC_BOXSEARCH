@@ -227,8 +227,9 @@ try:
     with open(os.path.join(os.path.dirname(HERE_DIR), "refuelguard.py"), encoding="utf-8") as fh:
         src = fh.read()
     imports = [ln for ln in src.splitlines() if re.match(r"\s*(from|import)\s", ln)]
-    check(not any(re.search(r"\b(fuelguard|panel)\b", ln) for ln in imports),
-          "refuelguard imports neither fuelguard nor panel: %s" % imports)
+    check(not any(re.search(r"\b(fuelguard|panel|wayfinder\w*)\b", ln) for ln in imports),
+          "refuelguard imports neither fuelguard, panel nor wayfinder (final review I3: the caller cuts the reach): %s"
+          % imports)
 
     print("NS3: nothing known - the NS1 text, nothing asked online")
     setup(75.0, fresh_db("empty.sqlite"))

@@ -122,17 +122,19 @@ def _ship_key(fs: Any) -> Any:
     return (tuple(ship[:2]) if isinstance(ship, (list, tuple)) else ship, getattr(fs, "ship_type", None))
 
 
-def refresh() -> Optional[dict]:
-    """Worker: the nearest usable refuel point the fuel still reaches - the
-    local points first; while the fuel is low and none of them is in reach,
-    the online answer (NS4, _maybe_ask). Logs one line while the fuel is
-    low. Returns the point (with dist) or None."""
+def refresh(reach: Optional[float] = None) -> Optional[dict]:
+    """Worker: the nearest usable refuel point within `reach` ly (default
+    the safe range; fuelguard passes it cut to the NAV panel's range in the
+    WAYFINDER region, as the FIS cuts it - final review I3) - the local
+    points first; while the fuel is low and none of them is in reach, the
+    online answer (NS4, _maybe_ask; its radius follows `reach`). Logs one
+    line while the fuel is low. Returns the point (with dist) or None."""
     fs, pos = ST.fuel, ST.cur_pos
     if ST.db is None or not pos or fs is None:
         return None
     now = _now()
     need = refuel.pad_for(getattr(fs, "ship_type", None))
-    reach = fuelsafe.safe_range(fs)
+    reach = fuelsafe.safe_range(fs) if reach is None else float(reach)
     GATE.phase(_ship_key(fs), fs.jumps_left)
     STATE["online"] = None
     near = refuel.nearest(local_points(pos, reach), pos, reach, need, now)

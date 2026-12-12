@@ -81,10 +81,7 @@ def refresh() -> None:
         _refresh_no_scoop()
         return
     with _LOCK:
-        reach = fuelsafe.safe_range(ST.fuel)
-        if wayfinderlive.WAY.active:
-            # WAYFINDER region: only what the NAV panel lists can be selected
-            reach = min(reach, wayfinder.PANEL_LY)
+        reach = _reach()
         radius = min(fuelsafe.NEAR_R, max(reach, float(ST.fuel.max_jump or 0.0)))
         with ST.lock:
             rows = fuelsafe.scoop_rows(ST.db.cx, ST.cur_pos, radius)
@@ -102,14 +99,24 @@ def refresh() -> None:
     uithread._ui(panel._refresh)
 
 
+def _reach() -> float:
+    """The safe range, cut in the WAYFINDER region to what the NAV panel
+    lists (wayfinder.PANEL_LY) - only that can be selected. The scoop star
+    and (final review I3) the refuel point use it, as the FIS does
+    (wayfind.reach)."""
+    reach = fuelsafe.safe_range(ST.fuel)
+    return min(reach, wayfinder.PANEL_LY) if wayfinderlive.WAY.active else reach
+
+
 def _refresh_no_scoop() -> None:
     """Worker, no fuel scoop (NS3): the nearest refuel point and the position
     its check was made at, set together under _LOCK; the panel is redrawn
-    and, when the result changed, the task flow is built again."""
+    and, when the result changed, the task flow is built again. The reach
+    is cut as the scoop branch cuts it (_reach)."""
     with _LOCK:
         before = (WATCH.refuel, WATCH.pos)
         WATCH.near = None
-        WATCH.refuel = refuelguard.refresh()
+        WATCH.refuel = refuelguard.refresh(_reach())
         WATCH.pos = refuelguard.STATE["pos"]
         changed = (WATCH.refuel, WATCH.pos) != before
     uithread._ui(panel._refresh)

@@ -489,6 +489,32 @@ try:
         os.remove(refuelguard.FAV_FILE)
         ST.carrier = None
 
+    print("final review I3: WAYFINDER cuts the refuel reach to the NAV panel's 20 ly - plugin and FIS alike")
+    from SHBOXSEARCH import wayfinder, wayfindermode  # noqa: E402
+    near15 = fx._pair("Fixture N15", 1078, (15.0, 0.0, 0.0), fx.NOW - 86400,
+                      fx._docked("Panel Port", "Coriolis", "Fixture N15", 1078, 3078, {"Large": 2}, fx.NOW - 86400))
+    orig_wf = wayfindermode.active
+    try:
+        for on, want in ((False, ["Panel Port", "Fixture Rock"]), (True, ["Panel Port"])):
+            wayfindermode.active = lambda on=on: on
+            db, gw, sess = fresh(fx.docked_events() + near15)
+            ST.fuel = fx.panther_fs(75.0)
+            fuelguard.refresh()
+            mine = [p["name"] for p in refuelguard.STATE["near"]]
+            out, theirs = fis_near(wayfinder=on)
+            check(mine == theirs == want, "WAYFINDER %s: plugin %s, FIS %s, want %s" % (on, mine, theirs, want))
+            check(not on or out["reach_ly"] == wayfinder.PANEL_LY, "FIS reach %s" % out["reach_ly"])
+        wayfindermode.active = lambda: True
+        db, gw, sess = fresh(fx.docked_events(), online=True)      # the rock (31 ly) is beyond the panel
+        ST.fuel = fx.panther_fs(75.0)
+        fuelguard.refresh()
+        body = sess.sent[0][3].get("json") if sess.sent else {}
+        want_r = refuel.online_radius(wayfinder.PANEL_LY)
+        check(len(sess.sent) == 1 and body.get("filters", {}).get("distance", {}).get("max") == str(int(want_r)),
+              "nothing within 20 ly: one lookup with the cut radius %.0f ly (%s)" % (want_r, body.get("filters")))
+    finally:
+        wayfindermode.active = orig_wf
+
     print("NS6 review M3: no route plan while the current system is not on the plotted route")
     db, gw, sess = fresh(fx.docked_events())
     ST.fuel = fx.panther_fs(75.0)

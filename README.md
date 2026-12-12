@@ -1347,8 +1347,10 @@ fuel low - 4 full-range jumps left, find a KGBFOAM star
 
 A ship without a fuel scoop (5.4) is sent to a station or carrier with a
 pad it fits, never to a star. The stations and carriers you docked at, your
-own carrier and the FIS's known carriers come first. Only when none of them
-is in reach at 5 jumps or fewer does the plugin ask Spansh once, over its
+own carrier and the FIS's known carriers come first; with WAYFINDER on,
+*in reach* means the NAV panel's 20 ly, in the plugin and the FIS alike.
+Only when none of them is in reach at 5 jumps or fewer does the plugin ask
+Spansh once, over its
 own capped service `spansh_fuel` (see *Fuel stops* in section 7). An answer
 with no station the ship fits says so: *no fitting station in the online
 answer (Spansh, n h ago)*.
