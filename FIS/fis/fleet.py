@@ -908,6 +908,8 @@ class Archive:
         # every commander's (MINING asks for both) no longer push each other out
         self._evcache: Dict[Any, List[Dict[str, Any]]] = {}
         self._memos: Dict[str, Tuple[Any, Any]] = {}     # OP1: fleet() / carrier() per journal state
+        # F5 (5.4): (revision, commander()) - the last login, scanned once per revision
+        self._cmdr: Optional[Tuple[int, Tuple[Optional[str], Optional[str]]]] = None
         # the EDDiscovery archive: off until use_edd(path)
         self._edd_path: Optional[str] = None
         self._edd_raw: List[Dict[str, Any]] = []     # every event read from it
@@ -1149,14 +1151,28 @@ class Archive:
         return f(e) if f is not None else e
 
     def commander(self) -> Tuple[Optional[str], Optional[str]]:
-        """(FID, name) of the commander logged in last."""
+        """(FID, name) of the commander logged in last.
+
+        F5 (5.4): scanned once per revision, not on every call (22-27 calls
+        per cockpit display answer). The revision is the whole key: every
+        change of the event lists (journals read, EDDiscovery archive merged
+        or switched) raises it under the same lock hold, and the scan and
+        the memo happen under one lock hold too, so a remembered answer is
+        always the one of the lists of its revision."""
         self.refresh()
         with self._lock:
-            last = None
-            for lst in self._lists():
-                for e in lst:
-                    if e["event"] == "Commander" and e.get("_fid"):
-                        last = e
+            memo = self._cmdr
+            if memo is None or memo[0] != self.rev:
+                memo = self._cmdr = (self.rev, self._last_commander())
+        return memo[1]
+
+    def _last_commander(self) -> Tuple[Optional[str], Optional[str]]:
+        """Under the lock: the full scan for the last login with a FID."""
+        last = None
+        for lst in self._lists():
+            for e in lst:
+                if e["event"] == "Commander" and e.get("_fid"):
+                    last = e
         return (last["_fid"], last.get("Name")) if last else (None, None)
 
     def events(self, fid: Optional[str] = None) -> List[Dict[str, Any]]:
