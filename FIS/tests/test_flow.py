@@ -1905,6 +1905,8 @@ const out = {
     m.surfaceDue({ sig: [1, "a"], at: 0 }, [1, "a"], 10000), m.surfaceDue({ sig: [1, "a"], at: 0 }, null, 10000)],
   steps: [["surface", 1], ["surface", -1], ["jump", -1], ["tasks", -1], ["fuel", 1]].map(([c, d]) =>
     typeof m.ringStep === "function" ? m.ringStep(["tasks", "jump", "fuel"], c, d) : null),
+  ov: [[{ role: "main" }, ["tasks"]], [{ role: "fixed" }, ["target", "lamps", "surface"]], [{ role: "main" }, ["tasks", "jump"]],
+    [{ role: "side" }, ["jump", "fuel"]]].map(([p, r]) => (typeof m.hasOverview === "function" ? m.hasOverview(p, r) : null)),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -1956,6 +1958,19 @@ class TestDisplayView(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(json.loads(r.stdout)["steps"], ["tasks", "fuel", "tasks", "fuel", "tasks"])
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_no_overview_on_one_page_or_fixed(self):
+        """FIS/README: a one-page display has no page buttons - nor the overview key; a fixed display neither."""
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views" / "display.js"
+        r = subprocess.run(["node", "--input-type=module", "-e", DISPLAY_RUN % json.dumps(str(js))],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(json.loads(r.stdout)["ov"], [False, False, True, True])
+        src = js.read_text(encoding="utf-8")
+        self.assertIn("const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];", src)
+        self.assertIn('view.overview = prof.start === "overview" && hasOverview(prof, ring());', src)
+
 
 class TestDisplayFullscreen(unittest.TestCase):
     """FS1 (5.3.0, user 11.12.): display links run with kiosk=1, which hides
@@ -1981,7 +1996,7 @@ class TestDisplayFullscreen(unittest.TestCase):
         js = self._read("js", "views", "display.js")
         body = js[js.index("function osb(id)"):]
         body = body[:body.index("\n}\n")]
-        self.assertIn("const keys = [overviewKey()];", body)
+        self.assertIn("const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];", body)
         self.assertLess(body.index("overviewKey()"), body.index("osbPages(ring()).map"))
         key = js[js.index("function overviewKey()"):]
         self.assertIn('t("◂ OVERVIEW")', key[:key.index("\n}\n")])

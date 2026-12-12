@@ -240,6 +240,7 @@ function setProfile(p) {
   shownSig = "";
   setLayer();                                        // sysOk first: the Displayer gets the device's ring
   disp = new Displayer(ring(), p.role, p.auto, p.side);
+  if (!hasOverview(p, ring())) { view.overview = false; view.allPages = false; }
   wake();
 }
 
@@ -271,7 +272,7 @@ export function mount(r) {
   window.addEventListener("resize", () => drawSurface());
   env.local = isLocal(location.hostname);
   setProfile(profileFrom(location.search, loadStored(), env));
-  view.overview = prof.start === "overview";
+  view.overview = prof.start === "overview" && hasOverview(prof, ring());
   root.addEventListener("pointerdown", () => disp && disp.touch(now()), true);
   root.addEventListener("touchstart", (e) => { swipeX = e.touches && e.touches[0] ? e.touches[0].clientX : null; }, { passive: true });
   root.addEventListener("touchend", (e) => {
@@ -416,6 +417,10 @@ function legend(id, chips) {
 /** The pages that get a button at the edge: none on a one-page display (a page's own link). */
 export function osbPages(pages) { return pages && pages.length > 1 ? pages : []; }
 
+/** The overview (its key, start=overview): only where there is more than one page to pick and the
+ *  display is not fixed. */
+export function hasOverview(p, r) { return !!(p && p.role !== "fixed" && Array.isArray(r) && r.length > 1); }
+
 // FS1 (5.3.0, user 11.12.): display links run with kiosk=1, which hides the
 // window control and its ⛶ - so the page carries its own small key. Made
 // once: osb() runs on every redraw and the key listens on the document.
@@ -423,7 +428,7 @@ let fsKey = null;
 
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
-  const keys = [overviewKey()];
+  const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];
   keys.push(...osbPages(ring()).map((p) => el("button", { class: "disp-osb" + (p === id && !view.overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
