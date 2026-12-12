@@ -193,7 +193,7 @@ for (const [k, id] of [["scan", "opt-scan"], ["motion", "opt-motion"], ["autovie
   box.addEventListener("change", () => { localStorage.setItem(OPTS[k], box.checked ? "1" : "0"); applyOpts(); });
 }
 applyOpts();
-const autoView = () => document.getElementById("opt-autoview").checked;
+const autoView = () => !SOLO && document.getElementById("opt-autoview").checked;   // never in a cockpit display window
 
 // ---------------------------------------------------------------- views
 const mounted = new Set();
