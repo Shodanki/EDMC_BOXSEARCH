@@ -25,7 +25,7 @@ import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
-SCRIPTS = ("ship_sync.py", "ship_swap_fuel.py", "no_scoop.py", "refuel_guard.py", "plugin_hooks.py")
+SCRIPTS = ("ship_sync.py", "ship_swap_fuel.py", "no_scoop.py", "refuel_guard.py", "refuel_route.py", "plugin_hooks.py")
 MARK = "NO-NETWORK SENT:"
 
 

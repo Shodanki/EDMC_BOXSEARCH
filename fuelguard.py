@@ -24,6 +24,7 @@ SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
 * NS3 (5.4): without a fuel scoop the same thread asks refuelguard for the
   nearest station or carrier with a fitting pad (WATCH.refuel); the
   overlay line, the fuel stop at 2 jumps and the button ("refuel") use it.
+  NS5 (5.4): then the plotted route (refuelguard.refresh_route).
 
 Read and display only - nothing goes to the game.
 """
@@ -114,6 +115,7 @@ def _refresh_no_scoop() -> None:
     uithread._ui(panel._refresh)
     if changed:
         taskstrip.request()        # thread-safe: the list is built in its own worker
+    refuelguard.refresh_route()    # NS5: the plotted route, in this worker too
 
 
 def _edd_scoop(pos: Any, reach: float) -> List[dict]:

@@ -30,6 +30,8 @@ from . import oneway
 from . import overlaywin
 from . import panel
 from . import planning
+from . import refuel
+from . import refuelguard
 from . import uithread
 from . import wayfinderlive
 try:                # codex regions (klightspeed's map, MIT) - optional
@@ -201,9 +203,9 @@ def _briefing_visits(info: Dict[str, Any], row) -> None:
 def _briefing_fuel(info: Dict[str, Any], kind: str) -> None:
     """Where to scoop at the latest, and the fuel warning or jumps left."""
     try:
-        sl = scoop_line(_scoop_plan())
+        sl = _route_fuel_line()
         if sl:
-            info["scoop"] = sl          # F1: where to scoop at the latest
+            info["scoop"] = sl          # F1: where to scoop at the latest (NS5: to refuel)
     except Exception:
         logger.debug("scoop plan failed", exc_info=True)
     w = ST.fuel.warning() if ST.fuel else None
@@ -332,10 +334,22 @@ def _note_navroute(route: Any) -> None:
         hops.append((h.get("StarSystem") or "", h.get("StarClass"),
                      star_pos(h.get("StarPos"))))
     ST.navroute = hops
-    if len(hops) > 2:
-        sl = scoop_line(_scoop_plan())
+    if len(hops) > 2 and getattr(ST.fuel, "scoop", None) is False:
+        from . import fuelguard         # late: fuelguard -> panel -> cockpit
+        fuelguard.request()             # NS5: the fuel worker plans the route and logs its one line
+    elif len(hops) > 2:
+        sl = _route_fuel_line()
         if sl:
             logger.info("fuel | route of %d jumps: %s", len(hops) - 1, sl[0])
+
+
+def _route_fuel_line() -> Optional[Tuple[str, str]]:
+    """The fuel line of the plotted route: without a fuel scoop the route
+    plan of the fuel worker (NS5, refuelguard; cached state only, never
+    worked out on the main thread), else where to scoop (F1)."""
+    if getattr(ST.fuel, "scoop", None) is False:
+        return refuel.route_line(refuelguard.current_plan())
+    return scoop_line(_scoop_plan())
 
 
 def _scoop_plan() -> Optional[Dict[str, Any]]:

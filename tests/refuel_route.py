@@ -1,0 +1,354 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+NS5 (5.4.0): a plotted route without a fuel scoop says "FUEL OK", "REFUEL
+before jump k", "REFUEL FIRST" (a station behind us) or "ONE-WAY".
+
+The 10.12.2026 Panther (tests/fixture_1012.py) on the route R1..R6 (40 ly
+hops). Every fuel figure is worked out here from the ship's own fuel curve
+(fs.cost_of), none is typed in. Offline, except the one online check, which
+gets a fake gateway - no test reaches the internet.
+
+    python tests/refuel_route.py      (from the plugin folder)
+"""
+import itertools
+import logging
+import os
+import shutil
+import sys
+import tempfile
+
+HERE_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE_DIR)
+import plugin_pkg  # noqa: E402
+plugin_pkg.import_plugin()
+
+from SHBOXSEARCH import cockpit, fuelguard, netgate, refuel, refuelguard, taskstrip, uithread  # noqa: E402
+from SHBOXSEARCH.deepspace import scoop_line  # noqa: E402
+from SHBOXSEARCH.state import ST  # noqa: E402
+from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
+import fixture_1012 as fx  # noqa: E402
+
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print("  [%s] %s" % ("OK" if ok else "FAIL", what))
+    if not ok:
+        fails += 1
+
+
+class Resp:
+    def __init__(self, status=200, body=None):
+        self.status_code = status
+        self.headers = {}
+        self._body = body
+
+    def json(self):
+        return self._body
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = float(t)
+
+    def __call__(self):
+        return self.t
+
+
+class Session:
+    def __init__(self, script, clock):
+        self.headers = {}
+        self.script, self.clock, self.sent = script, clock, []
+
+    def request(self, method, url, **kw):
+        self.sent.append((self.clock.t, method, url, kw))
+        return self.script.pop(0) if self.script else Resp(200, {"results": []})
+
+
+def gateway(script=()):
+    clock = Clock(fx.NOW)
+    sess = Session(list(script), clock)
+    gw = netgate.Gateway("9.9.9", session_factory=lambda: sess, clock=clock, rand=lambda: 0.0)
+    gw._wait = lambda s: (setattr(clock, "t", clock.t + max(0.0, s)), True)[1]
+    return gw, sess
+
+
+TMP = tempfile.mkdtemp(prefix="shbox-refuel-route-")
+SETTINGS = {}
+plugin_pkg.use_settings(SETTINGS)
+uithread._ui = lambda *a, **k: None          # no Tk
+taskstrip.request = lambda: None             # the task flow is not built here
+refuelguard.FAV_FILE = os.path.join(TMP, "favourites.json")    # missing: no favourites
+refuelguard._now = lambda: fx.NOW
+ST.carrier = None
+ST.net.offline = True
+LOG = []
+
+
+class _Keep(logging.Handler):
+    def emit(self, record):
+        LOG.append(record.getMessage())
+
+
+refuelguard.logger.addHandler(_Keep())
+refuelguard.logger.setLevel(logging.DEBUG)
+
+
+_IDS = itertools.count(5000)
+
+
+def point(name, system, pos, kind="Orbis", pads=None, ts=fx.NOW - 86400):
+    """A refuel point from a Docked at `pos` (L pad, refuel)."""
+    e = fx._docked(name, kind, system, next(_IDS), next(_IDS),
+                   {"Small": 4, "Medium": 4, "Large": 2} if pads is None else pads, ts)
+    return refuel.point_from_docked(e, pos)
+
+
+def plan(level, points=(), route=fx.ROUTE):
+    fs = fx.panther_fs(level)
+    return fs, refuel.route_plan(fs, route, fx.HERE, list(points), "L", fx.NOW)
+
+
+def rock():
+    return refuel.point_from_docked(fx.ROCK, fx.POS["Fixture A"])
+
+
+def navroute(route=fx.ROUTE):
+    """ST.navroute as cockpit._note_navroute keeps it: here first."""
+    return [("Fixture Here", "K", fx.HERE)] + [(n, "K", p) for n, p in route]
+
+
+_N = [0]
+
+
+def fresh(events=(), script=(), online=False):
+    """A new temp database and gateway; the Panther at HERE on ROUTE."""
+    _N[0] += 1
+    if ST.db is not None:
+        ST.db.cx.close()
+    db = SystemDB(os.path.join(TMP, "t%d.sqlite" % _N[0]))
+    for e in events:
+        db.ingest_journal_event(e)
+    gw, sess = gateway(script)
+    gw.offline = not online
+    ST.db, ST.net, ST.cur_pos, ST.cur_system = db, gw, fx.HERE, "Fixture Here"
+    ST.navroute = navroute()
+    refuelguard.GATE = refuel.AskGate()
+    refuelguard.STATE.update(plan=None, route=None, logged=None, online=None)
+    SETTINGS.clear()
+    del LOG[:]
+    return db, gw, sess
+
+
+try:
+    fs = fx.panther_fs(75.0)
+    c40 = fs.cost_of(40.0)
+    full = fs.full_jump_cost
+    print("NS5: fuel curve of the fixture: %.2f t per 40 ly, %.2f t a full jump" % (c40, full))
+
+    print("NS5: enough")
+    fs, p = plan(128.0, route=fx.ROUTE[:3])
+    arrive = round(128.0 - 3 * c40, 1)
+    check(p is not None and p["ok"] and p["jumps"] == 3, "ok over 3 hops")
+    check(p and p["arrive_t"] == arrive, "arrive %s t (%s)" % (p and p["arrive_t"], arrive))
+    check(p and p["jumps_left_end"] == int((128.0 - 3 * c40) / full), "jumps left at the end")
+    line = refuel.route_line(p)
+    check(line and line[0].startswith("FUEL OK - arrive") and line[1] == "ok", "line: %r" % (line,))
+    check(line and line[0] == "FUEL OK - arrive %.0f t (%d jumps left)" % (arrive, p["jumps_left_end"]),
+          "the OK text")
+    check(refuel.route_plan(fs, fx.ROUTE[:1], fx.HERE, [], "L", fx.NOW) is None, "one hop: None")
+    check(refuel.route_plan(fx.panther_fs(0.0), fx.ROUTE, fx.HERE, [], "L", fx.NOW) is None, "no level: None")
+    check(refuel.route_line(None) is None, "route_line(None) is None")
+
+    print("NS5: the critical jump")
+    k = next(i for i in range(1, 7) if 75.0 - i * c40 < 2 * full)
+    fs, p = plan(75.0)
+    check(not p["ok"] and p["critical"] == {"n": k, "name": "R%d" % k}, "critical %s (k = %d)" % (p["critical"], k))
+    check(p["last_safe"]["n"] == k - 1 and p["last_safe"]["pos"] == list(fx.ROUTE[k - 2][1]),
+          "last safe: %s" % p["last_safe"])
+    check(p["arrive_t"] is None and p["jumps_left_end"] is None, "no arrival figures")
+
+    print("NS5: a stop on the route")
+    fs, p = plan(75.0, [rock()])
+    s = p["stops"][0] if p["stops"] else {}
+    check(s.get("n") == 1 and (s.get("point") or {}).get("name") == "Fixture Rock", "the rock at R1: %s" % s.get("n"))
+    check(s.get("detour_ly") == 18.0, "detour 9 + 49 - 40 = %s" % s.get("detour_ly"))
+    check(refuel.route_line(p) == ("REFUEL before jump 2: Fixture A +18 LY", "warn"), "%r" % (refuel.route_line(p),))
+    check(p["back"] is None and not p["one_way"], "a stop: no back, not one-way")
+
+    print("NS5: a stop here")
+    fs, p = plan(75.0, [point("Near Port", "Fixture N", (0.0, 5.0, 0.0))])
+    check(p["stops"] and p["stops"][0]["n"] == 0, "n = 0")
+    check(refuel.route_line(p)[0].startswith("REFUEL before jump 1: Fixture N +"), "%r" % (refuel.route_line(p),))
+
+    print("NS5: neighbours within 20 ly of the route")
+    fs, p = plan(75.0, [point("Side Port", "Fixture S", (40.0, 15.0, 0.0))])
+    s = p["stops"][0] if p["stops"] else {}
+    want = 15.0 + ((40.0 ** 2 + 15.0 ** 2) ** 0.5) - 40.0
+    check(s.get("n") == 1 and abs(s.get("detour_ly", -1) - want) < 0.01, "15 ly off R1: detour %s (%.2f)"
+          % (s.get("detour_ly"), want))
+    fs, p = plan(75.0, [point("Off Port", "Fixture O", (40.0, 25.0, 0.0))])
+    check(not p["stops"], "25 ly off: no stop")
+
+    print("NS5: a point after the critical jump is no stop")
+    fs, p = plan(75.0, [point("Late Port", "Fixture L", fx.ROUTE[4][1])])
+    check(k <= 5 and not p["stops"], "at R5 (k = %d): no stop" % k)
+
+    print("NS5: a stale carrier is no stop")
+    carrier = refuel.point_from_docked(fx.CARRIER, (40.0, 5.0, 0.0))
+    fs, p = plan(75.0, [carrier])
+    check(not p["stops"] and p["back"] is None, "the carrier seen 10 days ago next to R1: no stop")
+    fs, p = plan(75.0, [refuel.point_from_docked(fx.OUTPOST, (40.0, 5.0, 0.0))])
+    check(not p["stops"], "an outpost (M) is no stop for the Panther")
+
+    print("NS5: not one-way while a station is in reach behind us")
+    behind = refuel.point_from_docked(fx.BEHIND, fx.BEHIND_POS)
+    fs, p = plan(75.0, [behind])
+    check(not p["stops"] and p["back"] and p["back"]["name"] == "Fixture Behind", "back: the station behind")
+    check(p["one_way"] is False, "not one-way")
+    check(refuel.route_line(p) == ("REFUEL FIRST: Fixture D 35 LY", "warn"), "%r" % (refuel.route_line(p),))
+    fs, p = plan(75.0, [behind, rock()])
+    check(p["stops"] and p["back"] is None, "with the rock: the stop wins, back None")
+
+    print("NS5: one-way")
+    fs, p = plan(75.0)
+    check(p["one_way"] and p["rats"] and p["alt"] is None, "no points: one-way, rats")
+    check(refuel.route_line(p) == ("ONE-WAY: fuel ends at jump %d" % k, "alert"), "%r" % (refuel.route_line(p),))
+    far = point("Far Port", "Fixture Far", (0.0, 300.0, 0.0))
+    fs, p = plan(75.0, [far])
+    check(p["one_way"] and not p["rats"] and (p["alt"] or {}).get("name") == "Far Port", "300 ly away: alt, no rats")
+
+    print("NS5: the stops are sorted by detour, at most 3")
+    pts = [point("P%d" % i, "Fixture P%d" % i, (40.0 * (i % 4), 2.0 + i, 0.0)) for i in range(6)]
+    fs, p = plan(75.0, pts)
+    dets = [s["detour_ly"] for s in p["stops"]]
+    check(len(dets) == 3 and dets == sorted(dets), "3 stops by detour: %s" % dets)
+
+    print("NS5: every line fits 44 characters; only the system name is cut")
+    long_rock = dict(rock(), system=fx.LONG)
+    fs, p = plan(75.0, [long_rock])
+    text = refuel.route_line(p)[0]
+    check(len(text) <= 44 and text.endswith(" +18 LY") and text.startswith("REFUEL before jump 2: Fixture Thirty"),
+          "%r (%d)" % (text, len(text)))
+    fs, p = plan(75.0, [dict(behind, system=fx.LONG)])
+    text = refuel.route_line(p)[0]
+    check(len(text) <= 44 and text.endswith(" 35 LY") and text.startswith("REFUEL FIRST: Fixture Thirty"),
+          "%r (%d)" % (text, len(text)))
+    for lv, route in ((128.0, fx.ROUTE[:3]), (75.0, fx.ROUTE), (1.0, fx.ROUTE)):
+        fs, p = plan(lv, route=route)
+        text = refuel.route_line(p)[0]
+        check(len(text) <= 44, "%r (%d)" % (text, len(text)))
+
+    print("NS5: box_rows and local_rows")
+    db, gw, sess = fresh(fx.docked_events())
+    rows = refuel.box_rows(db.cx, (20.0, -1.0, -1.0), (40.0, 1.0, 1.0))
+    check([r["name"] for r in rows] == ["Fixture Rock"], "box x 20..40: the rock (%s)" % [r["name"] for r in rows])
+    check(sorted(r["name"] for r in refuel.local_rows(db.cx, fx.HERE, 15.0)) == ["Fixture Post", "X1X-11X"],
+          "local_rows is a cube")
+    check(refuel.box_rows(db.cx, None, (1, 1, 1)) == [], "a bad box: []")
+
+    print("NS5: refresh_route finds the rock in the database (offline)")
+    db, gw, sess = fresh(fx.docked_events())
+    ST.fuel = fx.panther_fs(75.0)
+    refuelguard.refresh_route()
+    p = refuelguard.STATE["plan"] or {}
+    check(p.get("stops") and p["stops"][0]["point"]["name"] == "Fixture Rock", "stop: the rock")
+    check(sum("fuel | route of 6 jumps: REFUEL before jump 2: Fixture A +18 LY" in m for m in LOG) == 1,
+          "one log line: %s" % LOG[-1:])
+    check(any("Fixture Rock in Fixture A" in m and "L pad" in m for m in LOG), "the log names station and pad")
+    refuelguard.refresh_route()
+    check(sum("fuel | route of" in m for m in LOG) == 1, "the same verdict again: no second line")
+    check(len(sess.sent) == 0, "nothing asked")
+
+    print("NS5: the box query reaches beyond the safe range (short hops)")
+    short = [("Q%d" % i, (20.0 * i, 0.0, 0.0)) for i in range(1, 41)]
+    far_ev = fx._pair("Fixture Box", 1077, (300.0, 10.0, 0.0), fx.NOW - 86400,
+                      fx._docked("Box Port", "Coriolis", "Fixture Box", 1077, 3077, {"Large": 2}, fx.NOW - 86400))
+    db, gw, sess = fresh(far_ev)
+    ST.navroute = navroute(short)
+    ST.fuel = fx.panther_fs(75.0)
+    reach = refuelguard.fuelsafe.safe_range(ST.fuel)
+    refuelguard.refresh_route()
+    p = refuelguard.STATE["plan"] or {}
+    check(reach < 290.0 and p.get("stops") and p["stops"][0]["point"]["name"] == "Box Port",
+          "300 ly out, safe range %.0f ly: the stop from the box query" % reach)
+
+    print("NS5: the online check, once per route, at the last safe point")
+    row = {"name": "Route Port", "system_name": "Fixture RP", "system_x": 120.0, "system_y": 10.0,
+           "system_z": 0.0, "type": "Orbis Starport", "large_pads": 3, "services": [{"name": "Refuel"}],
+           "updated_at": fx.iso(fx.NOW - 2 * 3600) + "+00:00"}
+    db, gw, sess = fresh(script=[Resp(200, {"results": [row]})], online=True)
+    ST.fuel = fx.panther_fs(75.0)
+    refuelguard.refresh_route()
+    safe = (refuel.route_plan(ST.fuel, fx.ROUTE, fx.HERE, [], "L", fx.NOW) or {}).get("last_safe") or {}
+    refuelguard.refresh_route()
+    check(len(sess.sent) == 1, "two checks, one request (%d)" % len(sess.sent))
+    body = sess.sent[0][3].get("json") if sess.sent else {}
+    radius = refuel.online_radius(2 * ST.fuel.full_jump)
+    check(body == refuel.online_body(safe.get("pos"), radius), "centred on %s, %.0f ly" % (safe.get("pos"), radius))
+    p = refuelguard.STATE["plan"] or {}
+    check(p.get("stops") and p["stops"][0]["point"]["name"] == "Route Port", "the online station is the stop")
+    check(any("Spansh 2 h ago" in m for m in LOG if "fuel | route of" in m), "the log gives its age: %s" % LOG[-1:])
+    check(refuelguard.STATE["online"] is None, "the fuel phase's online state is left alone")
+    db.cx.execute("DELETE FROM refuel_online")
+    refuelguard.refresh_route()
+    check(len(sess.sent) == 1, "the same route without the cache: still one request (%d)" % len(sess.sent))
+    ST.navroute = navroute(fx.ROUTE[:5])
+    refuelguard.refresh_route()
+    check(len(sess.sent) == 2, "another route: one more request (%d)" % len(sess.sent))
+    db, gw, sess = fresh(online=True)
+    ST.fuel = fx.panther_fs(75.0)
+    gw.offline = True
+    refuelguard.refresh_route()
+    check(len(sess.sent) == 0 and (refuelguard.STATE["plan"] or {}).get("one_way"), "offline: nothing asked")
+
+    print("NS5: the cockpit line - route plan without a scoop, scoop plan with one")
+    db, gw, sess = fresh(fx.docked_events())
+    ST.fuel = fx.panther_fs(75.0)
+    refuelguard.refresh_route()
+    want = refuel.route_line(refuelguard.STATE["plan"])
+    check(want is not None and cockpit._route_fuel_line() == want, "no scoop: %r" % (cockpit._route_fuel_line(),))
+    ST.navroute = navroute(fx.ROUTE[:4])
+    check(cockpit._route_fuel_line() is None, "another route plotted, not planned yet: no line")
+    ST.navroute = navroute()
+    ST.fuel.scoop = True
+    check(cockpit._route_fuel_line() == scoop_line(cockpit._scoop_plan()), "with a scoop: the scoop plan")
+    ST.fuel.scoop = False
+    asked = []
+    orig = fuelguard.request
+    fuelguard.request = lambda: asked.append(1)
+    try:
+        del LOG[:]
+        cockpit._note_navroute([{"StarSystem": n, "StarClass": "K", "StarPos": list(p)}
+                                for n, _c, p in navroute()])
+    finally:
+        fuelguard.request = orig
+    check(asked == [1] and not LOG, "no scoop: _note_navroute starts the worker, logs nothing (%s)" % LOG)
+    with open(os.path.join(os.path.dirname(HERE_DIR), "cockpitinfo.py"), encoding="utf-8") as fh:
+        src = fh.read()
+    check(src.count("cockpit._route_fuel_line()") == 2 and "_scoop_plan" not in src, "cockpitinfo uses the helper")
+
+    print("NS5: the fuel worker plans the route without a scoop")
+    db, gw, sess = fresh(fx.docked_events())
+    ST.fuel = fx.panther_fs(75.0)
+    fuelguard.refresh()
+    check(refuelguard.STATE["plan"] is not None and refuelguard.STATE["route"] == refuelguard.route_key(ST.navroute),
+          "fuelguard.refresh -> refresh_route")
+    ST.fuel.scoop = True
+    refuelguard.refresh_route()
+    check(refuelguard.STATE["plan"] is None, "with a scoop: no route plan")
+finally:
+    try:
+        ST.db.cx.close()
+    except Exception:
+        pass
+    ST.db = None
+    shutil.rmtree(TMP, ignore_errors=True)
+
+print("refuel route: %s" % ("all OK" if not fails else "%d FAILED" % fails))
+sys.exit(1 if fails else 0)

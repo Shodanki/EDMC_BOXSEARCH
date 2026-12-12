@@ -121,6 +121,8 @@ jobs:
         run: python tests/refuel_guard.py
       - name: NS4 - one online refuel lookup at 5 jumps, own Spansh cap, cell cache (5.4)
         run: python tests/refuel_online.py
+      - name: NS5 - plotted route without a fuel scoop - refuel stop, station behind, or one-way (5.4)
+        run: python tests/refuel_route.py
       - name: no test reaches the internet - hook tests with a refusing requests module (NS4 review, 5.4)
         run: python tests/no_network.py
       - name: main star types from EDDiscovery's file - scoop stars, nearest neutron star (NS1, 5.2.0)

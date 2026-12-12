@@ -44,7 +44,6 @@ from . import miningfields
 from . import vouchers
 from . import shells
 from . import situation
-from .deepspace import scoop_line
 from .procgen import parse_name
 from .state import CFG, ST, cfg_bool, logger
 from .sysdb import CURRENT
@@ -186,7 +185,7 @@ def _on_ring_signals(e: Dict[str, Any]) -> None:
 def _on_navroute(e: Dict[str, Any]) -> None:
     """A route plotted: the fuel along it."""
     hops = len(ST.navroute or []) - 1
-    _put("route", situation.route_lines(hops, scoop_line(cockpit._scoop_plan())), 25)
+    _put("route", situation.route_lines(hops, cockpit._route_fuel_line()), 25)
 
 
 def route_finds(hops: List[Any]) -> None:
@@ -205,7 +204,7 @@ def route_finds(hops: List[Any]) -> None:
                 unknown += 1
     extra = situation.route_find_line(unknown, len(hops) - 1)
     if extra:
-        base = situation.route_lines(len(hops) - 1, scoop_line(cockpit._scoop_plan()))
+        base = situation.route_lines(len(hops) - 1, cockpit._route_fuel_line())
         if not base:
             base = [("ROUTE  %d jumps plotted" % (len(hops) - 1), situation.COL["head"])]
         _put("route", base + extra, 60)

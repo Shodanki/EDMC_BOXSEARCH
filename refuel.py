@@ -22,7 +22,10 @@ it too) and holds the rules of this task:
   * the flight target and the status text (`stop_for`, `point_text`);
   * NS4, the one automatic online lookup: the Spansh request body
     (`online_body`, `online_radius`), its answer (`parse_online`), the cache
-    cells (`cell`, `cache_fresh`, `online_points`) and the ask gate (`AskGate`).
+    cells (`cell`, `cache_fresh`, `online_points`) and the ask gate (`AskGate`);
+  * NS5, the plotted route: enough fuel, a refuel stop beside it, a station
+    behind us, or one-way (`route_plan`, `route_line`; the points beside a
+    route come from one box query, `box_rows`).
 
 A refuel point is a dict: market_id, name, kind ("station" | "carrier"),
 system, id64, x, y, z, pad ("S" | "M" | "L" | None), refuel, services, ts
@@ -36,12 +39,12 @@ import math
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 if __package__:
-    from .fuelsafe import STOP_JUMPS, WARN_JUMPS
+    from .fuelsafe import LINE_MAX, STOP_JUMPS, WARN_JUMPS, safe_range
 else:                                      # run on its own / from the FIS
-    from fuelsafe import STOP_JUMPS, WARN_JUMPS  # type: ignore
+    from fuelsafe import LINE_MAX, STOP_JUMPS, WARN_JUMPS, safe_range  # type: ignore
 
 SERVICE = "spansh_fuel"       # the netgate service of the one automatic query (NS4)
 LIST_N = 10                   # usable points kept, nearest first
@@ -240,23 +243,30 @@ def _row_point(r: Sequence[Any]) -> dict:
             "x": r[9], "y": r[10], "z": r[11], "source": "journal", "access": None}
 
 
+def box_rows(cx: Any, lo: Any, hi: Any) -> List[dict]:
+    """The refuel points the commander docked at, in the box from corner
+    `lo` to corner `hi` (positions from the systems table; a point in a
+    system without coordinates is left out), source "journal". `cx`: a
+    sqlite3 connection or anything with an execute returning rows. [] on
+    any sqlite error (an older database) or a bad corner."""
+    a, b = _pos3(lo), _pos3(hi)
+    if a is None or b is None:
+        return []
+    try:
+        rows = cx.execute(_SQL_POINTS, (a[0], b[0], a[1], b[1], a[2], b[2])).fetchall()
+    except sqlite3.Error:
+        return []
+    return [_row_point(row) for row in rows]
+
+
 def local_rows(cx: Any, pos: Sequence[float], radius: float) -> List[dict]:
-    """The refuel points the commander docked at, in the cube of `radius` ly
-    around `pos` (positions from the systems table; a point in a system
-    without coordinates is left out), source "journal". `cx`: a sqlite3
-    connection or anything with an execute returning rows. [] on any
-    sqlite error (an older database) or a bad position. The plugin and the
-    FIS both use it."""
+    """The docked-at refuel points in the cube of `radius` ly around `pos`
+    (box_rows); [] for a bad position. The plugin and the FIS both use it."""
     here = _pos3(pos)
     if here is None:
         return []
     r = float(radius)
-    args = (here[0] - r, here[0] + r, here[1] - r, here[1] + r, here[2] - r, here[2] + r)
-    try:
-        rows = cx.execute(_SQL_POINTS, args).fetchall()
-    except sqlite3.Error:
-        return []
-    return [_row_point(row) for row in rows]
+    return box_rows(cx, [c - r for c in here], [c + r for c in here])
 
 
 def carrier_row(cx: Any, callsign: Optional[str]) -> Optional[dict]:
@@ -497,3 +507,119 @@ class AskGate:
                 return False
             self._done.add(key)
             return True
+
+
+# --------------------------------------------------------------------------
+# NS5: the plotted route - enough, a refuel stop, or one-way
+# --------------------------------------------------------------------------
+
+def _route_levels(fs: Any, pos: List[tuple]) -> Optional[List[float]]:
+    """The tank at each route point (index 0 = here), each jump paid at
+    its own length with the fuel curve now; None without a curve."""
+    lv = [min(float(fs.level), float(fs.capacity))]
+    for a, b in zip(pos, pos[1:]):
+        c = fs.cost_of(math.dist(a, b))
+        if c is None:
+            return None
+        lv.append(lv[-1] - max(0.0, c))
+    return lv
+
+
+def _route_stops(fs: Any, pos: List[tuple], lv: List[float], k: int, use: List[dict]) -> List[dict]:
+    """Usable points within SIDE_LY of a route point j < k whose leg the
+    tank at j pays; per point the j with the smallest detour (on a tie the
+    later j), sorted by detour, then the later j; at most 3."""
+    best: Dict[int, tuple] = {}
+    for i, p in enumerate(use):
+        xyz = (float(p["x"]), float(p["y"]), float(p["z"]))
+        for j in range(k):
+            d = math.dist(pos[j], xyz)
+            c = fs.cost_of(d) if d <= SIDE_LY + 1e-6 else None
+            if c is None or lv[j] < c:
+                continue
+            det = d + math.dist(xyz, pos[j + 1]) - math.dist(pos[j], pos[j + 1])
+            if i not in best or det <= best[i][0] + 1e-9:
+                best[i] = (det, j, d)
+    stops = [{"n": j, "point": dict(use[i], dist=round(d, 2)), "detour_ly": round(max(0.0, det), 2)}
+             for i, (det, j, d) in best.items()]
+    stops.sort(key=lambda s: (s["detour_ly"], -s["n"]))
+    return stops[:3]
+
+
+def _route_start(fs: Any, route: Sequence[Tuple[str, Sequence[float]]],
+                 here: Sequence[float]) -> Optional[Tuple[List[tuple], List[float], float]]:
+    """(positions, tank levels, full-jump cost) of a route, or None without
+    a tank, a level, a fuel curve or a route of 2 hops or more."""
+    if float(getattr(fs, "capacity", 0.0) or 0.0) <= 0 or float(getattr(fs, "level", 0.0) or 0.0) <= 0 \
+            or len(route or ()) < 2:
+        return None
+    pos = [_pos3(here)] + [_pos3(p) for _n, p in route]
+    full = fs.full_jump_cost
+    if any(p is None for p in pos) or not full or full <= 0:
+        return None
+    lv = _route_levels(fs, pos)
+    return (pos, lv, float(full)) if lv is not None else None
+
+
+def route_plan(fs: Any, route: Sequence[Tuple[str, Sequence[float]]], here: Sequence[float],
+               points: List[dict], need: str, now: float, own_callsign: Optional[str] = None) -> Optional[dict]:
+    """NS5: the fuel along a plotted route for a ship without a fuel scoop.
+    `route`: the hops ahead as (name, pos), here not included; `points`:
+    the known refuel points. None without a tank, a level, a fuel curve
+    or a route of 2 hops or more. Else a dict:
+
+      jumps, ok (no jump ends below RESERVE_JUMPS full jumps of fuel),
+      arrive_t and jumps_left_end (when ok), critical {n, name} (the first
+      jump that ends below the reserve), last_safe {n, pos} (the route
+      point before it; 0 = here), stops [{n, point, detour_ly}] (at most 3,
+      usable points within SIDE_LY of a route point j < critical whose leg
+      the tank pays there; the jump j + 1 leaves that point), back (with no
+      stop: the nearest usable point within safe_range of here), one_way
+      (not ok, no stop, no back), alt (the nearest usable point at any
+      range) and rats (one-way with nothing known at all)."""
+    start = _route_start(fs, route, here)
+    if start is None:
+        return None
+    pos, lv, full = start
+    n, reserve = len(route), RESERVE_JUMPS * full
+    k = next((j for j in range(1, n + 1) if lv[j] < reserve), None)
+    plan: Dict[str, Any] = {"jumps": n, "ok": k is None, "arrive_t": None, "jumps_left_end": None,
+                            "critical": None, "last_safe": None, "stops": [], "back": None,
+                            "one_way": False, "alt": None, "rats": False}
+    if k is None:
+        plan.update(arrive_t=round(lv[n], 1), jumps_left_end=int(lv[n] / full))
+        return plan
+    plan.update(critical={"n": k, "name": route[k - 1][0]}, last_safe={"n": k - 1, "pos": list(pos[k - 1])})
+    use = [p for p in points if p.get("x") is not None and usable(p, need, now, own_callsign)]
+    plan["stops"] = _route_stops(fs, pos, lv, k, use)
+    if not plan["stops"]:
+        back = nearest(use, pos[0], safe_range(fs), need, now, 1, own_callsign)
+        plan["back"] = back[0] if back else None
+    alt = nearest(use, pos[0], math.inf, need, now, 1, own_callsign)
+    plan["alt"] = alt[0] if alt else None
+    plan["one_way"] = not plan["stops"] and plan["back"] is None
+    plan["rats"] = plan["one_way"] and plan["alt"] is None
+    return plan
+
+
+def _named(head: str, p: dict, tail: str) -> str:
+    """head + the point's system + tail in LINE_MAX characters; only the
+    system name is cut."""
+    name = str(p.get("system") or p.get("name") or "")[:max(0, LINE_MAX - len(head) - len(tail))].rstrip()
+    return (head + name + tail)[:LINE_MAX]
+
+
+def route_line(plan: Optional[dict]) -> Optional[Tuple[str, str]]:
+    """One overlay line for a route plan: (text, level "ok" | "warn" |
+    "alert"), at most LINE_MAX characters; None without a plan."""
+    if not plan:
+        return None
+    if plan["ok"]:
+        return ("FUEL OK - arrive %.0f t (%d jumps left)" % (plan["arrive_t"], plan["jumps_left_end"]), "ok")
+    if plan["stops"]:
+        s = plan["stops"][0]
+        return (_named("REFUEL before jump %d: " % (s["n"] + 1), s["point"], " +%.0f LY" % s["detour_ly"]), "warn")
+    if plan["back"]:
+        b = plan["back"]
+        return (_named("REFUEL FIRST: ", b, " %.0f LY" % float(b.get("dist") or 0.0)), "warn")
+    return ("ONE-WAY: fuel ends at jump %d" % plan["critical"]["n"], "alert")
