@@ -28,7 +28,7 @@ import plugin_pkg  # noqa: E402
 plugin_pkg.import_plugin()
 
 from SHBOXSEARCH import fuelguard, fuelsafe as fsm, maintenance, panel, refuel, survey, systasks, uithread  # noqa: E402
-from SHBOXSEARCH import refuelguard  # noqa: E402
+from SHBOXSEARCH import refuelguard, taskstrip  # noqa: E402
 from SHBOXSEARCH.state import ST  # noqa: E402
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
 import fixture_1012 as fx  # noqa: E402
@@ -46,6 +46,8 @@ def check(ok, what):
 TMP = tempfile.mkdtemp(prefix="shbox-refuel-")
 UI = []
 uithread._ui = UI.append                   # record; no Tk
+REQ = []
+taskstrip.request = lambda: REQ.append(1)  # record; the task flow is not built here
 refuelguard._now = lambda: fx.NOW
 refuelguard.FAV_FILE = os.path.join(TMP, "favourites.json")
 ST.net.offline = True
@@ -101,6 +103,10 @@ try:
     check(best.get("name") == "Fixture Rock", "best: %s" % best.get("name"))
     check((fuelguard.WATCH.refuel or {}).get("name") == "Fixture Rock", "WATCH.refuel is the rock")
     check(UI == [panel._refresh], "one panel update through uithread._ui")
+    check(fuelguard.WATCH.pos == refuelguard.STATE["pos"] == fx.HERE, "M1: WATCH.pos is the position of the check")
+    check(REQ == [1], "M3: a changed result builds the task flow again: %s" % REQ)
+    fuelguard.refresh()
+    check(REQ == [1], "M3: the same result again - no new build: %s" % REQ)
     ln = line()
     check(ln == "FUEL LOW ~5 JUMPS - REFUEL Fixture A 31 LY" and len(ln) == 42, "overlay: %r" % ln)
     check("SCOOP HERE" not in ln and "KGBFOAM" not in ln and "NO SCOOP" not in ln, "no scoop advice in the line")
@@ -130,6 +136,12 @@ try:
     t = fuelguard.stop_target()
     check(t is not None and t.kind == fuelguard.K_FUEL and t.name == "Fixture A" and "L pad" in t.detail
           and t.x == 31.0, "flight target: %r" % ((t.name, t.detail, t.x) if t else None,))
+    ST.cur_pos = rock_pos = (31.0, 0.0, 0.0)
+    fuelguard.refresh()
+    t = fuelguard.stop_target()
+    check(t is not None and t.name == "Fixture A" and t.dist_origin == 0.0 and fuelguard.WATCH.pos == rock_pos,
+          "M2: in the refuel system (distance 0) the flight target stays: %r"
+          % ((t.name, t.dist_origin) if t else None,))
     setup(75.0, db)
     fuelguard.refresh()
     check(fuelguard.stop_target() is None, "at 5 jumps: no flight target yet")
@@ -143,6 +155,28 @@ try:
     finally:
         survey._copy, panel._set_status = orig_copy, orig_status
     check(copied == ["Fixture A"] and not said, "copied: %s %s" % (copied, said))
+
+    print("NS3: the button's text follows the fuel scoop (M4)")
+
+    class Btn:
+        def __init__(self):
+            self.calls = []
+
+        def config(self, **kw):
+            self.calls.append(kw)
+    btn, orig_btn, orig_fuel = Btn(), panel._btn_scoop, ST.fuel
+    panel._btn_scoop = btn
+    try:
+        for scoop in (False, True, None):
+            ST.fuel = fx.panther_fs(75.0)
+            ST.fuel.scoop = scoop
+            panel._refresh_scoop_button()
+        ST.fuel = None
+        panel._refresh_scoop_button()
+    finally:
+        panel._btn_scoop, ST.fuel = orig_btn, orig_fuel
+    check(btn.calls == [{"text": "refuel"}, {"text": "scoop"}, {"text": "scoop"}, {"text": "scoop"}],
+          "scoop False -> refuel, True / None / no fuel data -> scoop: %s" % btn.calls)
 
     print("NS3: the favourites' known carriers")
     with open(refuelguard.FAV_FILE, "w", encoding="utf-8") as fh:
@@ -210,6 +244,9 @@ try:
     check(systasks.msg("fuel_no_scoop") in items and systasks.msg("fuel_refuel_none") not in items,
           "not searched: as NS1")
     check("refuel" not in al.facts(5, True, refuel=pt)["fuel"], "with a scoop: no refuel fact")
+    lvl, items = systasks._nn_fuel(al.facts(5, False, refuel=dict(pt, system=None))["fuel"])
+    text = [systasks.render(i) for i in items if i["t"] == systasks.MSG["fuel_refuel_at"]]
+    check(text and "None" not in text[0], "M5: a point without a system never says None: %s" % text)
 finally:
     for d in (ST.db, globals().get("db")):
         try:

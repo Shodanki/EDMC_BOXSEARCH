@@ -643,7 +643,7 @@ def _nn_no_scoop(a: Dict[str, Any], n: Optional[int]) -> List[Dict[str, Any]]:
              else msg("fuel_no_scoop")]
     p = a.get("refuel")
     if isinstance(p, dict) and p.get("name"):
-        items.append(msg("fuel_refuel_at", name=p["name"], system=p.get("system"), ly=_ly(p.get("dist"))))
+        items.append(msg("fuel_refuel_at", name=p["name"], system=p.get("system") or "", ly=_ly(p.get("dist"))))
         return items
     if n is not None:
         items.append(msg("fuel_no_scoop"))

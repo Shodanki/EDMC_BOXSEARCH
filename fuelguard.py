@@ -42,6 +42,7 @@ from . import fuelsafe
 from . import panel
 from . import refuel
 from . import refuelguard
+from . import taskstrip
 from . import uithread
 from . import wayfinder
 from . import wayfinderlive
@@ -76,9 +77,7 @@ def refresh() -> None:
     if WATCH.scoop is False:
         # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does.
         # NS3: the nearest one with a fitting pad (refuelguard logs the line)
-        WATCH.near, WATCH.pos = None, ST.cur_pos
-        WATCH.refuel = refuelguard.refresh()
-        uithread._ui(panel._refresh)
+        _refresh_no_scoop()
         return
     with _LOCK:
         reach = fuelsafe.safe_range(ST.fuel)
@@ -100,6 +99,21 @@ def refresh() -> None:
                     ("%s (%s) %.1f ly" % (near["name"], near["star_class"], near["dist"])) if near
                     else "no known scoop star in reach")
     uithread._ui(panel._refresh)
+
+
+def _refresh_no_scoop() -> None:
+    """Worker, no fuel scoop (NS3): the nearest refuel point and the position
+    its check was made at, set together under _LOCK; the panel is redrawn
+    and, when the result changed, the task flow is built again."""
+    with _LOCK:
+        before = (WATCH.refuel, WATCH.pos)
+        WATCH.near = None
+        WATCH.refuel = refuelguard.refresh()
+        WATCH.pos = refuelguard.STATE["pos"]
+        changed = (WATCH.refuel, WATCH.pos) != before
+    uithread._ui(panel._refresh)
+    if changed:
+        taskstrip.request()        # thread-safe: the list is built in its own worker
 
 
 def _edd_scoop(pos: Any, reach: float) -> List[dict]:
@@ -245,8 +259,10 @@ def _copy_refuel(survey: Any) -> None:
 
 def stop_target() -> Optional[Target]:
     """At 2 jumps or fewer: the fuel stop as a flight target, else None.
-    Gone once you arrive (distance 0) or have scooped. NS3: without a fuel
-    scoop the nearest refuel point (station or carrier with a fitting pad)."""
+    With a scoop it is gone once you arrive (distance 0) or have scooped.
+    NS3: without a fuel scoop the nearest refuel point (station or carrier
+    with a fitting pad); it stays at distance 0 too - in its system the ship
+    still has to fly to the station - until the tank is refilled."""
     if ST.fuel is None or WATCH.pos != ST.cur_pos:
         return None
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
