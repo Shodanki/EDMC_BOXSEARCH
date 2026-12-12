@@ -1033,6 +1033,12 @@ class SituationLayer:
         return page
 
 
+def layer_on(prof: Dict[str, Any]) -> bool:
+    """The situation layer runs on this display (situation.js layerOn): the profile's `sit`, never on
+    a fixed display - a fixed page is never taken over."""
+    return bool(prof and prof.get("sit") and prof.get("role") != "fixed")
+
+
 def new_view(overview: bool = False) -> Dict[str, Any]:
     """The view state tick_display keeps across ticks (display.js newView): the overview open,
     its list of all pages, the gear panel open, the pushed set last seen, the last page turning."""
@@ -1070,7 +1076,7 @@ def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[st
         return None
     if clock:
         _cycle_page(disp, prof, view, t)
-    on = layer is not None and bool(prof.get("sit"))
+    on = layer is not None and layer_on(prof)
     disp.hold_advisories = bool(on and layer.busy)
     disp.tick(causes, t)
     _sync_overview(disp, view)

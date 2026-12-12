@@ -1560,6 +1560,12 @@ MFD_FLOWS = {
     # the gear panel open: nothing ticks, nothing turns; closed: the layer turns
     "panel_holds_everything": [["poll", {}, {}, 1], ["panel", True], ["poll", {"fuel": [["fuel", 3]]}, {"surface": True}, 2],
                                ["panel", False], ["poll", {}, {"surface": True}, 3]],
+    # a fixed display (COCKPIT "lamps only", "target · lamps · planet close"): the layer never turns it
+    "fixed_never_taken_over": {"prof": {"role": "fixed"}, "ring": ["lamps"], "ops": [
+        ["poll", {}, {}, 1], ["poll", {}, {"surface": True}, 2], ["clock", {}, {"surface": True}, 20],
+        ["clock", {}, {"mining": True}, 40], ["clock", {}, {}, 60]]},
+    "fixed_three_by_hand": {"prof": {"role": "fixed"}, "ring": ["target", "lamps", "surface"], "ops": [
+        ["poll", {}, {}, 1], ["clock", {}, {}, 20], ["clock", {}, {"lamps_level": 3}, 40]]},
     # the page turning (cycle 10 s) on the clock only, not on a fetch
     "cycle_on_the_clock": {"prof": {"sit": False, "cycle": 10}, "ops": [
         ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["poll", {}, {}, 15], ["clock", {}, {}, 15], ["clock", {}, {}, 20]]},
@@ -1683,6 +1689,19 @@ class TestAdvisoriesYield(unittest.TestCase):
     def test_cycle_on_the_clock(self):
         self.assertEqual([g[0] for g in self.out("cycle_on_the_clock")], ["tasks", "jump", "jump", "jump", "fuel"],
                          "the page turning on the clock only, every 10 s")
+
+    def test_fixed_never_taken_over(self):
+        """User 11.12. / COCKPIT: a fixed display is never taken over - not by the situation layer either."""
+        self.assertEqual({g[0] for g in self.out("fixed_never_taken_over")}, {"lamps"})
+        self.assertEqual({g[0] for g in self.out("fixed_three_by_hand")}, {"target"})
+        from fis.model import plugin
+        st = plugin().systasks
+        d, layer = st.Displayer(["lamps"], "fixed"), st.SituationLayer(ALL_PAGES, True, True)
+        layer.busy = True
+        st.tick_display(d, layer, {"sit": True, "role": "fixed", "cycle": 0}, st.new_view(), {"surface": True}, {}, 1)
+        self.assertIs(d.hold_advisories, False, "nothing held on a fixed display")
+        profs = ({"sit": True, "role": "fixed"}, {"sit": True, "role": "main"}, {"sit": False, "role": "side"})
+        self.assertEqual([st.layer_on(p) for p in profs], [False, True, False])
 
     def test_display_ticks_through_tick_display(self):
         """display.js runs each tick - a fetch and the 1 s clock - through tickDisplay (the flows above)."""
@@ -1927,6 +1946,8 @@ const out = {
   oldLocal: m.profileFrom("", { auto: false }, L), storedSit: m.profileFrom("", { sit: true, auto: false }, X),
   url: m.profileFrom("?sit=1&auto=1&no3d=1&start=overview", null, X), url0: m.profileFrom("?sit=0&no3d=0&start=x", { sit: true, no3d: true }, L),
   dflt: m.profileFrom("", null), stored: m.profileFrom("", { lampsAuto: false, no3d: true, start: "overview" }, X),
+  fixed: [m.profileFrom("?pages=lamps&role=fixed&size=S", null, L), m.profileFrom("?card=lamps", null, L),
+    m.profileFrom("", { role: "fixed", pages: ["target"] }, L), m.profileFrom("?role=fixed&sit=1", null, L)].map((p) => p.sit),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -1971,6 +1992,11 @@ class TestDisplayProfile(unittest.TestCase):
         self.assertEqual((g["url"]["no3d"], g["url"]["start"]), (True, "overview"))
         self.assertEqual((g["stored"]["lampsAuto"], g["stored"]["no3d"], g["stored"]["start"]), (False, True, "overview"))
         self.assertEqual(self.pick(g["dflt"]), (True, True), "no env given: the game PC")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_fixed_display_without_situation_pages(self):
+        """A fixed display (COCKPIT presets, the old card=x) gets no situation pages by default, even on the game PC."""
+        self.assertEqual(self.run_js()["fixed"], [False, False, False, True], "only an explicit sit=1 sets it")
 
 
 class TestDisplayAutoExternal(unittest.TestCase):

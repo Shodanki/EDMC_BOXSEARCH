@@ -83,6 +83,10 @@ export class SituationLayer {
   }
 }
 
+/** The situation layer runs on this display: the profile's `sit`, never on a fixed display -
+ *  a fixed page is never taken over (cockpit.js presets, user 11.12.). */
+export function layerOn(prof) { return !!(prof && prof.sit && prof.role !== "fixed"); }
+
 /** The view state tickDisplay keeps across ticks (display.js holds one): the overview open,
  *  its list of all pages, the ⚙ panel open, the pushed set last seen, the last page turning. */
 export function newView(overview = false) {
@@ -113,7 +117,7 @@ function syncOverview(disp, view) {
 export function tickDisplay(disp, layer, prof, view, sit, causes, t, clock = false) {
   if (view.panel) return null;
   if (clock) cyclePage(disp, prof, view, t);
-  const on = !!(layer && prof.sit);
+  const on = !!layer && layerOn(prof);
   disp.holdAdvisories = on && layer.busy;
   disp.tick(causes, t);
   syncOverview(disp, view);

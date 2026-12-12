@@ -193,7 +193,8 @@ export function layerAvail(sysShown) { return devicePages(PAGE_IDS, sysShown); }
  * The device profile: the URL's settings over the stored ones over the defaults.
  * env: {local, autoExternal} - advisories (auto) and the situation pages (sit) are on at the game PC,
  * off on other devices unless switched on in SETTINGS; a stored value always wins. A profile stored
- * before 5.4 has no `sit`, so it gets the default, and keeps its `auto`.
+ * before 5.4 has no `sit`, so it gets the default, and keeps its `auto`. A fixed display gets no
+ * situation pages by default (it is never taken over; tickDisplay keeps the layer off there anyway).
  */
 export function profileFrom(search = location.search, stored = null, env = { local: true, autoExternal: false }) {
   const q = new URLSearchParams(search);
@@ -203,7 +204,7 @@ export function profileFrom(search = location.search, stored = null, env = { loc
     role: ["main", "side", "fixed"].includes(st.role) ? st.role : "main",
     auto: typeof st.auto === "boolean" ? st.auto : dflt, side: !!st.side,
     cycle: [0, 10, 20, 30, 60].includes(st.cycle) ? st.cycle : 0, wake: !!st.wake,
-    sit: typeof st.sit === "boolean" ? st.sit : dflt, lampsAuto: st.lampsAuto !== false, no3d: st.no3d === true,
+    sit: typeof st.sit === "boolean" ? st.sit : null, lampsAuto: st.lampsAuto !== false, no3d: st.no3d === true,
     start: st.start === "overview" ? "overview" : "page" };
   if (q.get("pages") || q.get("card")) p.pages = pagesFromUrl(search);
   if (q.get("card") && !q.get("role")) p.role = "fixed";
@@ -213,6 +214,7 @@ export function profileFrom(search = location.search, stored = null, env = { loc
   if (q.has("cycle")) p.cycle = Math.max(0, parseInt(q.get("cycle"), 10) || 0);
   if (q.has("wake")) p.wake = q.get("wake") === "1";
   if (q.has("sit")) p.sit = q.get("sit") === "1";
+  if (p.sit === null) p.sit = dflt && p.role !== "fixed";
   if (q.has("no3d")) p.no3d = q.get("no3d") === "1";
   if (["overview", "page"].includes(q.get("start"))) p.start = q.get("start");
   if (!p.pages.length) p.pages = ["tasks"];
