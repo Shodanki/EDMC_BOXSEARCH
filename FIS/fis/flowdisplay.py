@@ -416,6 +416,22 @@ def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None
     return {"id": "debrief", "level": 0, "debrief": app.cached("debrief", sig, make)}
 
 
+# a lamp's level is a word (shipview.PANEL: LAMP_ROW's keys); the situation layer compares numbers
+LAMP_LEVEL = {"warning": 3, "caution": 2, "advisory": 1}
+# the situation when situation() failed: nothing calls a page up
+SITUATION_NONE = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None,
+                  "fsd_target": None, "mining": False, "lamps_level": 0, "sys_sig": ""}
+
+
+def lamp_level(v: Any) -> int:
+    """A lamp's level as a number: "warning" 3, "caution" 2, "advisory" 1; a number as it is; else 0."""
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, (int, float)):
+        return int(v)
+    return LAMP_LEVEL.get(str(v), 0)
+
+
 def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str) -> Dict[str, Any]:
     """MFD 5.4: the facts the browser's situation layer picks a page by."""
     status = live.get("status") or {}
@@ -432,7 +448,7 @@ def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, s
     if tgt and tgt.get("name"):
         ts = tgt.get("ts")
         fsd = {"system": str(tgt["name"]), "ts": float(ts) if isinstance(ts, (int, float)) else 0.0}
-    levels = [int(x.get("level") or 0) for x in (page.get("lamps") or {}).get("lamps") or [] if x.get("on")]
+    levels = [lamp_level(x.get("level")) for x in (page.get("lamps") or {}).get("lamps") or [] if x.get("on")]
     return {"surface": bool((page.get("surface") or {}).get("here")), "gui_focus": status.get("gui_focus"),
             "destination": dest,
             "ship_locked": "%s|%s" % (lock.get("pilot") or lock.get("pilot_key") or "", lock.get("ship_key") or
@@ -471,10 +487,19 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
         p["lines"] = lines(st, p)
-    out["situation"] = situation(live, out["pages"], bool(facts.get("mining")), sys_sig)
+    out["situation"] = _situation(live, out["pages"], bool(facts.get("mining")), sys_sig)
     top = max(out["pages"], key=lambda p: p["level"])
     out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
     return out
+
+
+def _situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str) -> Dict[str, Any]:
+    """situation(); a failure is logged and gives SITUATION_NONE - /api/display still answers."""
+    try:
+        return situation(live, pages, mining, sys_sig)
+    except Exception as exc:
+        _failed("SITUATION", exc)
+        return dict(SITUATION_NONE, sys_sig=sys_sig)
 
 
 def _ln(state: str, text: Any, msg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

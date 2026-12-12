@@ -226,8 +226,10 @@ export function create3D(container, opts = { controls: true }) {
   requestAnimationFrame(loop);
   api.camera = camera; api.controls = controls;
   api.element = renderer.domElement;
-  api.destroy = () => { running = false; clear(); renderer.dispose(); renderer.domElement.remove(); };
-  new ResizeObserver(resize).observe(container);
+  const ro = new ResizeObserver(resize);
+  ro.observe(container);
+  // the GPU context goes at once (a display page made again must not pile up contexts)
+  api.destroy = () => { running = false; ro.disconnect(); clear(); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); };
   resize();
   return api;
 }

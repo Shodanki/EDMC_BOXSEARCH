@@ -167,6 +167,12 @@ export function devicePages(ids, sysShown) {
   return (Array.isArray(ids) ? ids : []).filter((p) => p !== "system" || sysShown);
 }
 
+// the ring this device pages through by hand: the profile's, without SYSTEM where it cannot show
+function ring() {
+  const r = devicePages(prof.pages, sysOk);
+  return r.length ? r : ["tasks"];
+}
+
 /** The pages the situation layer may show (spec 12.6): every page the device can, not only the ring -
  *  the ring is for paging by hand. */
 export function layerAvail(sysShown) { return devicePages(PAGE_IDS, sysShown); }
@@ -280,8 +286,8 @@ export async function update(ctx, reason) {
 function second() {
   if (!root || !data || !data.enabled || panel) return;
   if (prof.cycle > 0 && disp.pushed === null && now() - lastCycle >= prof.cycle && now() - disp.touched >= prof.cycle) {
-    const i = prof.pages.indexOf(disp.cur);
-    disp.turn(prof.pages[(i + 1) % prof.pages.length]);
+    const r = ring(), i = r.indexOf(disp.cur);
+    disp.turn(r[(i + 1) % r.length]);
     lastCycle = now();
   }
   render(false);
@@ -294,7 +300,7 @@ function onKey(e) {
   if (e.key === "ArrowRight" || e.key === " ") { step(1); e.preventDefault(); }
   else if (e.key === "ArrowLeft") { step(-1); e.preventDefault(); }
   else if (e.key === "Escape") clr();
-  else if (/^[1-9]$/.test(e.key) && prof.pages[+e.key - 1]) goto(prof.pages[+e.key - 1]);
+  else if (/^[1-9]$/.test(e.key) && ring()[+e.key - 1]) goto(ring()[+e.key - 1]);
 }
 
 function goto(page) { overview = false; allPages = false; disp.go(page, now()); render(false); }
@@ -323,15 +329,15 @@ function tile(id, page) {
 }
 
 function overviewBody(pages) {
-  const ids = allPages ? devicePages(PAGE_IDS, sysOk) : prof.pages;
+  const ids = allPages ? devicePages(PAGE_IDS, sysOk) : ring();
   const tiles = ids.map((id) => tile(id, pages[id]));
   if (!allPages) tiles.push(el("button", { class: "disp-tile disp-tile-all", onclick: () => { allPages = true; render(true); } }, el("span", { class: "disp-tile-title", text: t("ALL PAGES") })));
   return el("div", { class: "disp-tiles" }, tiles);
 }
 
 function step(dir) {
-  const ring = prof.pages, i = ring.indexOf(disp.cur);
-  goto(ring[((i < 0 ? 0 : i + dir) + ring.length) % ring.length]);
+  const r = ring(), i = r.indexOf(disp.cur);
+  goto(r[((i < 0 ? 0 : i + dir) + r.length) % r.length]);
 }
 
 // CLR: acknowledge the page that called itself up and go back
@@ -390,9 +396,9 @@ function showOverview(id, pages) {
 }
 
 function legend(id, chips) {
-  const ring = osbPages(prof.pages);
+  const dots = osbPages(ring());
   return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
-    ring.length ? el("span", { class: "disp-dots", text: ring.map((x) => (x === id ? "●" : "○")).join(" ") }) : null,
+    dots.length ? el("span", { class: "disp-dots", text: dots.map((x) => (x === id ? "●" : "○")).join(" ") }) : null,
     el("span", { class: "disp-sys c-dim", text: data.system || "" }),
     chips.length ? el("span", { class: "disp-edges" }, chips.map((c) => el("button", {
       class: "disp-edge disp-edge-" + (c.level >= 3 ? "danger" : "warn"), text: "▲ " + t(CAUSE[c.key] || PAGE_TITLE[c.page] || c.key),
@@ -410,7 +416,7 @@ let fsKey = null;
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
   const keys = [overviewKey()];
-  keys.push(...osbPages(prof.pages).map((p) => el("button", { class: "disp-osb" + (p === id && !overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
+  keys.push(...osbPages(ring()).map((p) => el("button", { class: "disp-osb" + (p === id && !overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
   keys.push(fsKey);
@@ -523,7 +529,7 @@ function miningPage(m) {
 function systemPage() {
   if (!sysOk) return el("div", { class: "disp-empty c-dim", text: t("SYSTEM 3D needs a tablet with WebGL and 3D on (⚙).") });
   if (!sysHost) {
-    sysHost = el("div", { class: "disp-sys" });
+    sysHost = el("div", { class: "disp-sysmap" });
     sysView = mountSystem(sysHost, { onFail: webglFailed });
   }
   return sysHost;

@@ -1,6 +1,6 @@
 # SHBOXSEARCH 5.3.0 - SHA-256 of every file of this version (line endings as LF)
 bfeb35af37b5c462d21c74d0bc49832dc8601d41492fdcccddeebdfaed26bb4a  AI_TRANSPARENCY.md
-ded963d12fcef5c2746296377667f70d77507cd381ceed2b4af342ac260633c2  FIS/README.md
+61dd379c1271e87576d29cdebc3882004183405b4fa0b470e78b9fb1f5cbdfb6  FIS/README.md
 443510f60d980d6ce15f22e1304b0b79cb863aaee4e62e5c59126d69969dea71  FIS/fis.ini.example
 f61f3157ccd93a3c00bfd9a6259fdc0d39c1c07db03a9b89dc140be698e7ae00  FIS/fis/__init__.py
 8f859af9b37149a53e8168caa4cb75cf843d1d1167fea88a7eb718f45e43803e  FIS/fis/__main__.py
@@ -35,7 +35,7 @@ ebb8174a235443e212ea8ccf407251da3b41b266b23fa4a8f287a51769e5a5c7  FIS/fis/engine
 1d7eba4c834f9ded18f7b1ac7f2290c46413c0ec9213baf6fa2dd9655e359f4c  FIS/fis/fieldrating.py
 457a0e6276b8e2f8209a15567764f553d24a2c38e24d3a971943bb8e5697d4d2  FIS/fis/files.py
 0e63aed878e6613c911e0139136dcda9f39802778a0c850f17c70c3c90068533  FIS/fis/fleet.py
-2bd4fd12256258b559835298b777e32694bd174a9455bb4dc42f59cda0551b6c  FIS/fis/flowdisplay.py
+75a1cfdf1ddcb1a8232a3693cb7f32513b3188b8233c244e0b6a3d10d530873d  FIS/fis/flowdisplay.py
 fafeb72cd90c317b50c0b0f6c6b84c949950f7c5ddeef9cfe9a30a6d2bb361e3  FIS/fis/flowfacts.py
 8e413b5ed7f1117adda0d0f6c60685d36b706cc6040474afa039ffdfc2ec0285  FIS/fis/forecast.py
 ce77e01d14660e1ad11d0b88b4cb027b4b2b9737168c3cacc6529b429af9acae  FIS/fis/fuelsafety.py
@@ -87,7 +87,7 @@ c00ac308d3cabbea1e7a4d8c3cb8cbd4e912d18404b82c9001a2ada22b13ab69  FIS/fis/vendor
 e29fb680cb7596eb5998ddcbcf4c268431cda0a0614bdbe408101fe0c777971f  FIS/fis/wayfindmode.py
 164c4e010c4b1bc464951dbd95014f9b35e2981da9aaefe0063d7007dad2cec8  FIS/fis_settings.bat
 16ef564018c295f40f9112b9aeec574bf12bc229f756983a72236c6f39c122d9  FIS/start_fis.bat
-cc08f33eae621c52b0153b7220798ddfca240dff587c473f90f4e984cef61a68  FIS/web/css/fis.css
+66dbda62bd8e349d816d7476d7a407d3ac4c23f2df29f63ac0dce369150a4ccd  FIS/web/css/fis.css
 7383278606727493f849c721ec2ec24c49b3f1b68930d72d384038d20d0a98b4  FIS/web/icon.svg
 18c68531f6ebb3854aa897ccd3a36cd5bb15499c3978b9bb815964d8381aea39  FIS/web/index.html
 f9d5a413bd5a41fb4f02954d69e4713e6ff3fa9aa18806a66e46e7abbc189af7  FIS/web/js/api.js
@@ -112,8 +112,8 @@ ec31e06cd33e2cd1ecf39bcb4c47d9e8b678975c37e8759d6ffbad952f86bd13  FIS/web/js/vie
 d64d8964f7bbf24173ec2aa0e7a29ebf7088bfa3ed3e8ea419dc93420bdf3212  FIS/web/js/views/cmdrstatus.js
 173a7f33a140991219e37bc6445b94bbecfdec39ea6afaa1a88465689dc467ee  FIS/web/js/views/cockpit.js
 2f6a6ffee20d2e533f38b5e05281ea10598e1a2e58d94799675804b56516c7a7  FIS/web/js/views/colony.js
-c918dd3c0271119bfb2b957a174f9099aa8d216efbd673f57ac0252f3a963721  FIS/web/js/views/display.js
-67d80519c5a06a1aeb568b2a3f4e2b9bd968b7d27874a63b144116d9acabdd11  FIS/web/js/views/displaysystem.js
+5ba268c2b09a8f9ce8b254efe83ff9cee2250c6140bb51649b13cf53221219b6  FIS/web/js/views/display.js
+51ecfb5bdb753df7f5a18d89d2d92e80646cbd5b7047a6eb35e10995ee6e9fae  FIS/web/js/views/displaysystem.js
 cee6eb2e9ec5e2827ae8010a18919f6b6f9265f207b6136a17e9b2662d8d52bf  FIS/web/js/views/engineers.js
 aaf8a9ebc3086c8754cdf56eca3bc136931381786a88b6d104efe9c4482ad5c4  FIS/web/js/views/equipment.js
 7dbd651476b0b1b605f7600a1616278d2bb960f37c8178bd96bb313ae2880797  FIS/web/js/views/galaxy.js
@@ -124,7 +124,7 @@ aaf8a9ebc3086c8754cdf56eca3bc136931381786a88b6d104efe9c4482ad5c4  FIS/web/js/vie
 bb0d0f5b7c32ab047e53094ebae4b9569d1969bc243d99f535a12394f6cdecdd  FIS/web/js/views/mining.js
 6dfa52d8abc3e6ad1f68730fbcd17a31225daa37395e3dd0c07b0c8b1e93cc79  FIS/web/js/views/planet.js
 1c7da8d5204adb0395e5c50c31cb040778eb0756650b23df207ee56dde1b3952  FIS/web/js/views/render2d.js
-3cc0b0190fb07794d77789e3dde8bc6bcf2c2cc8066ec46def75b574f1146199  FIS/web/js/views/render3d.js
+b1c2a746b8e303adb084d74fdf2af4f3ed1d9405bc4f9e0ad9b80142ffb3010a  FIS/web/js/views/render3d.js
 555c91ee187720ae115d4fb16c1cc44e219ad977dfec259524c4e2ca5ad4804e  FIS/web/js/views/returnpoints.js
 514dbd693baa9700607a6eb80e414747b536e05709f16bf72cd2fb480a0a0375  FIS/web/js/views/rhino.js
 1731d4a02b3a9264af5cf390a42a225e55763bf86c49b3ca110e3b41f92b744d  FIS/web/js/views/scene.js

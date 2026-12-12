@@ -1100,6 +1100,34 @@ class TestDisplayApi(unittest.TestCase):
         self.assertIs(d["auto_external"], False)
         self.assertIs(d["situation"]["mining"], False)
 
+    def _build_patched(self, **patch):
+        from unittest import mock
+        self.cfg.displays = True
+        try:
+            with mock.patch.multiple(flowdisplay, **patch):
+                return flowdisplay.build(self.app, {}, 1_800_000_000.0)
+        finally:
+            self.cfg.displays = False
+
+    def test_build_with_lamps_on(self):
+        """Fix round 1: lamp levels are words ("warning", "caution") - a lit lamp must not take /api/display down."""
+        both = self._build_patched(_ship_lamps=lambda *a: {"panel": _panel(on={"overheat", "heat"}), "live": True})
+        self.assertEqual(both["situation"]["lamps_level"], 3)
+        caution = self._build_patched(_ship_lamps=lambda *a: {"panel": _panel(on={"heat"}), "live": True})
+        self.assertEqual(caution["situation"]["lamps_level"], 2)
+        self.assertEqual(flowdisplay.situation({}, [{"id": "lamps", "lamps": [{"level": "advisory", "on": True}]}],
+                                               False, "")["lamps_level"], 1)
+
+    def test_build_survives_a_failing_situation(self):
+        def boom(*a, **k):
+            raise RuntimeError("situation broke")
+        d = self._build_patched(situation=boom)
+        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "ship_locked", "surface", "sys_sig"]
+        self.assertEqual(sorted(d["situation"]), keys)
+        self.assertEqual((d["situation"]["lamps_level"], d["situation"]["surface"], d["situation"]["mining"]),
+                         (0, False, False))
+        self.assertIn("pages", d)
+
     def test_schema_v1(self):
         """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
         self.cfg.displays = False
@@ -1644,7 +1672,7 @@ class TestDisplayFullscreen(unittest.TestCase):
         body = js[js.index("function osb(id)"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("const keys = [overviewKey()];", body)
-        self.assertLess(body.index("overviewKey()"), body.index("osbPages(prof.pages).map"))
+        self.assertLess(body.index("overviewKey()"), body.index("osbPages(ring()).map"))
         key = js[js.index("function overviewKey()"):]
         self.assertIn('t("◂ OVERVIEW")', key[:key.index("\n}\n")])
         self.assertIn("let overview = false", js)
@@ -2023,6 +2051,12 @@ const out = {
     sys.frameView({ extent: 50, fix: null, route: [{ b: [30, 0, 0], isNext: true }] }),
     sys.frameView({ extent: 50, fix: { p: [10, 0, 0] }, route: [] }),
     sys.frameView(null)],
+  // portrait (601x962): the fix and the stop side by side must fit the narrower horizontal field
+  portrait: [0.625, 1.6].map((aspect) => {
+    const f = sys.frameView({ extent: 500, fix: { p: [-20, 0, 0] }, route: [{ b: [20, 0, 0], isNext: true }] }, aspect);
+    const halfH = f.d * Math.tan(22.5 * Math.PI / 180);       // the vertical half-field at distance d (fov 45)
+    return { d: f.d, halfW: halfH * Math.min(1, aspect) };
+  }),
 };
 process.stdout.write(JSON.stringify(out));
 """
@@ -2093,6 +2127,14 @@ class TestSystemPage(unittest.TestCase):
             self.assertEqual((g["c"], round(g["d"], 6)), ([0, 0, 0], 110), why)
         self.assertIsNone(f[3])
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_system_camera_fits_portrait(self):
+        """Fix round 1: the framing counts the stage's aspect - in portrait the horizontal half-extent (20) fits."""
+        portrait, landscape = self.run_js()["portrait"]
+        self.assertGreater(portrait["halfW"], 20)
+        self.assertGreater(landscape["halfW"], 20)
+        self.assertGreater(portrait["d"], landscape["d"], "portrait steps back further")
+
     def test_display_wires_the_layer(self):
         js = self._read("js", "views", "display.js")
         self.assertIn("const p = layer.step(data.situation, now(), disp.cur, disp.pushed !== null, disp.touched);", js)
@@ -2101,6 +2143,41 @@ class TestSystemPage(unittest.TestCase):
         self.assertIn("isTablet(screen.width, screen.height)", js, "the device size, not the viewport")
         over = js[js.index("function overviewBody(pages)"):]
         self.assertIn("devicePages(PAGE_IDS", over[:over.index("\n}\n")], "ALL PAGES drops SYSTEM where it cannot show")
+
+    def test_disp_selectors_defined_once(self):
+        """Fix round 1: the SYSTEM map's host once reused .disp-sys (the system name in the legend) - blank page."""
+        css = self._read("css", "fis.css")
+        seen = {}
+        for sel in re.findall(r"^(\.disp-[\w-]+)\s*\{", css, re.M):
+            seen[sel] = seen.get(sel, 0) + 1
+        self.assertEqual(seen.get(".disp-sys"), 1)
+        # .disp-page keeps its transition in a rule of its own, beside the reduced-motion switch (5.3)
+        self.assertEqual([k for k, n in seen.items() if n > 1 and k != ".disp-page"], [], "each top-level .disp-* rule once")
+        for js in (self._read("js", "views", "display.js"), self._read("js", "views", "displaysystem.js")):
+            self.assertNotIn('"disp-sys-', js)
+        self.assertIn('"disp-sysmap"', self._read("js", "views", "display.js"))
+
+    def test_render3d_releases_the_context(self):
+        js = self._read("js", "views", "render3d.js")
+        d = js[js.index("api.destroy"):]
+        d = d[:d.index("\n")]
+        self.assertIn("forceContextLoss()", d)
+        self.assertIn("ro.disconnect()", d)
+        self.assertIn("WEBGL_lose_context", self._read("js", "views", "displaysystem.js"))
+
+    def test_ring_buttons_without_system(self):
+        """Fix round 1: a ring with SYSTEM shows no SYSTEM button (nor dot, key, tile) where SYSTEM cannot show."""
+        js = self._read("js", "views", "display.js")
+        ring = js[js.index("function ring()"):]
+        self.assertIn("devicePages(prof.pages, sysOk)", ring[:ring.index("\n}\n")])
+        for fn in ("function osb(id)", "function legend(id, chips)"):
+            body = js[js.index(fn):]
+            self.assertIn("osbPages(ring())", body[:body.index("\n}\n")], fn)
+        for fn in ("function step(dir)", "function overviewBody(pages)", "function onKey(e)"):
+            body = js[js.index(fn):]
+            body = body[:body.index("\n}\n")]
+            self.assertIn("ring()", body, fn)
+            self.assertNotIn("prof.pages", body, fn)
 
     def test_system_texts_i18n(self):
         i18n = self._read("js", "i18n.js")

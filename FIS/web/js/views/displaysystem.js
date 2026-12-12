@@ -27,22 +27,29 @@ export function systemAvailable(o) {
 export function hasWebGL() {
   try {
     const c = document.createElement("canvas");
-    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
+    const gl = window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl"));
+    if (!gl) return false;
+    const lose = gl.getExtension("WEBGL_lose_context");     // the probe's context goes at once
+    if (lose) lose.loseContext();
+    return true;
   } catch (e) { return false; }
 }
 
 /** Where the camera looks and from how far: the midpoint of the fix and the next stop,
- *  both in the picture; without one of them the whole system. null without a scene. */
-export function frameView(scene) {
+ *  both in the picture; without one of them the whole system. null without a scene.
+ *  aspect: the stage's width / height - narrower than high (portrait) steps back, as the
+ *  vertical field of view is fixed. */
+export function frameView(scene, aspect = 1) {
   if (!scene) return null;
-  const whole = { c: [0, 0, 0], d: (scene.extent || 10) * 2.2 };
+  const k = 1 / Math.min(1, aspect > 0 ? aspect : 1);
+  const whole = { c: [0, 0, 0], d: (scene.extent || 10) * 2.2 * k };
   const route = Array.isArray(scene.route) ? scene.route : [];
   const stop = route.find((l) => l && l.isNext) || route.find((l) => l && !l.done);
   const a = scene.fix && scene.fix.p, b = stop && stop.b;
   if (!a || !b) return whole;
   const c = [0, 1, 2].map((i) => (a[i] + b[i]) / 2);
   const half = Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) / 2;
-  return { c, d: Math.min(whole.d, Math.max(6, half * 3)) };
+  return { c, d: Math.min(whole.d, Math.max(6, half * 3) * k) };
 }
 
 // the SYSTEM tab's empty-map hint (tactical.js mapNoteText), its texts
@@ -59,14 +66,18 @@ const EMPTY = { bodies: [], route: [], rings: [], extent: 10, byId: new Map() };
 
 /** The page in `host`: update(sig) when it is shown, destroy() when the display drops it. */
 export function mount(host, opts = {}) {
-  const stage = el("div", { class: "disp-sys-stage" });
+  const stage = el("div", { class: "disp-sysmap-stage" });
   const overlay = el("canvas", { class: "tac-overlay" });
-  const note = el("div", { class: "disp-sys-note c-dim", hidden: true });
+  const note = el("div", { class: "disp-sysmap-note c-dim", hidden: true });
   stage.append(overlay, note);
   host.append(stage);
-  let r3 = null, scene = null, shown = null, busy = false, dead = false;
+  let r3 = null, scene = null, shown = null, busy = false, dead = false, aspect = 0;
+
+  const stageAspect = () => (stage.clientWidth > 0 && stage.clientHeight > 0 ? stage.clientWidth / stage.clientHeight : 0);
 
   function labels() {
+    const a = stageAspect();
+    if (r3 && scene && a && Math.abs(a - aspect) > 0.01) { frame(); return; }   // turned or resized: frame again
     const dpr = window.devicePixelRatio || 1;
     const w = Math.max(1, stage.clientWidth * dpr), h = Math.max(1, stage.clientHeight * dpr);
     if (overlay.width !== w || overlay.height !== h) { overlay.width = w; overlay.height = h; }
@@ -75,11 +86,17 @@ export function mount(host, opts = {}) {
     drawOverlay(g, w, h, scene, r3.project, { selected: null, hover: null, radius: (b) => r3.radiusPx(b.size, b.p) });
   }
 
+  // the camera at once, for the stage's shape now (none while the stage has no size yet)
+  function frame() {
+    aspect = stageAspect();
+    const f = frameView(scene, aspect || 1);
+    if (f) r3.view(f.c, f.d);
+  }
+
   function place() {
     if (!r3) return;
     r3.setScene(scene || EMPTY, false);
-    const f = frameView(scene);
-    if (f) r3.view(f.c, f.d);
+    frame();
     labels();
   }
 

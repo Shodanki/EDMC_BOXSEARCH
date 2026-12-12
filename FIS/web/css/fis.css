@@ -2048,12 +2048,12 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-S .disp-rock-name { font-size: 1.15em; }
 
 /* SYSTEM (5.4.0): the SYSTEM tab's 3D map without controls - a drag or swipe passes through to the page */
-.disp-sys { flex: 1; display: flex; min-height: 0; }
-.disp-sys-stage { position: relative; flex: 1; min-height: 12em; overflow: hidden; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
-.disp-sys .tac-gl { pointer-events: none; touch-action: auto; }
-.disp-sys-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: max-content; max-width: 86%;
+.disp-sysmap { flex: 1; display: flex; min-height: 0; }
+.disp-sysmap-stage { position: relative; flex: 1; min-height: 12em; overflow: hidden; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-sysmap .tac-gl { pointer-events: none; touch-action: auto; }
+.disp-sysmap-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: max-content; max-width: 86%;
   font-size: 1.1em; text-align: center; }
-.disp-sys-note[hidden] { display: none; }
+.disp-sysmap-note[hidden] { display: none; }
 
 /* ENGINEERS (5.4, experimental) */
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
