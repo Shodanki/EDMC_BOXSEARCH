@@ -2427,6 +2427,7 @@ const DE = /*DE*/{
   "Advisories switch the page (after 10 s untouched)": "Hinweise schalten die Seite um (nach 10 s ohne Bedienung)",
   "There is a side display (main display: warnings only)": "Es gibt eine Nebenanzeige (Hauptanzeige: nur Warnungen)",
   "Turn the pages": "Seiten durchschalten",
+  "(the situation pages pause meanwhile)": "(die Lageseiten pausieren solange)",
   "Keep the screen awake": "Bildschirm wach halten",
   "Keeping the screen awake works on this PC or over HTTPS only.": "Wach halten geht nur an diesem PC oder über HTTPS.",
   "The browser did not keep the screen awake.": "Der Browser hält den Bildschirm nicht wach.",

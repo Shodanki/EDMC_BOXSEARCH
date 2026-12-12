@@ -1616,6 +1616,9 @@ MFD_FLOWS = {
         ["clock", {}, {"mining": True}, 40], ["clock", {}, {}, 60]]},
     "fixed_three_by_hand": {"prof": {"role": "fixed"}, "ring": ["target", "lamps", "surface"], "ops": [
         ["poll", {}, {}, 1], ["clock", {}, {}, 20], ["clock", {}, {"lamps_level": 3}, 40]]},
+    # the page turning and the situation layer: the turning wins, the layer pauses
+    "cycle_wins": {"prof": {"cycle": 10}, "ops": [
+        ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["clock", {}, {"surface": True}, 11], ["clock", {}, {}, 20]]},
     # the page turning (cycle 10 s) on the clock only, not on a fetch
     "cycle_on_the_clock": {"prof": {"sit": False, "cycle": 10}, "ops": [
         ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["poll", {}, {}, 15], ["clock", {}, {}, 15], ["clock", {}, {}, 20]]},
@@ -1760,6 +1763,15 @@ class TestAdvisoriesYield(unittest.TestCase):
         self.assertIs(d.hold_advisories, False, "nothing held on a fixed display")
         profs = ({"sit": True, "role": "fixed"}, {"sit": True, "role": "main"}, {"sit": False, "role": "side"})
         self.assertEqual([st.layer_on(p) for p in profs], [False, True, False])
+
+    def test_cycle_wins(self):
+        self.assertEqual([g[0] for g in self.out("cycle_wins")], ["tasks", "jump", "jump", "fuel"],
+                         "the page turning pauses the situation layer - each turned page stays its 10 s")
+        from fis.model import plugin
+        self.assertIs(plugin().systasks.layer_on({"sit": True, "role": "main", "cycle": 10}), False)
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "i18n.js"),
+                  encoding="utf-8") as fh:
+            self.assertIn('"(the situation pages pause meanwhile)": "', fh.read(), "the gear says so, EN + DE")
 
     def test_display_ticks_through_tick_display(self):
         """display.js runs each tick - a fetch and the 1 s clock - through tickDisplay (the flows above)."""

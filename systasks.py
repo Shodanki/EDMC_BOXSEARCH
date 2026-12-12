@@ -1053,8 +1053,9 @@ class SituationLayer:
 
 def layer_on(prof: Dict[str, Any]) -> bool:
     """The situation layer runs on this display (situation.js layerOn): the profile's `sit`, never on
-    a fixed display - a fixed page is never taken over."""
-    return bool(prof and prof.get("sit") and prof.get("role") != "fixed")
+    a fixed display - a fixed page is never taken over - and not while the pages turn by themselves
+    (`cycle`): the turning wins."""
+    return bool(prof and prof.get("sit") and prof.get("role") != "fixed" and not (prof.get("cycle") or 0) > 0)
 
 
 def new_view(overview: bool = False) -> Dict[str, Any]:
