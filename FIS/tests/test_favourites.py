@@ -44,6 +44,31 @@ class TestStore(unittest.TestCase):
         self.assertEqual(FavouriteStore(self.path).get("F1")["favourites"], {})
         self.assertFalse(os.path.exists(self.path + ".tmp"))
 
+    def test_save_retries_while_the_plugin_reads(self):
+        """Final review M9: on Windows os.replace fails with PermissionError while the
+        plugin (refuelguard) has the file open; the store tries again shortly."""
+        from unittest import mock
+        from fis import favourites as favmod
+        real, calls = os.replace, []
+
+        def busy(src, dst):
+            calls.append(dst)
+            if len(calls) <= 2:
+                raise PermissionError(13, "The process cannot access the file", dst)
+            return real(src, dst)
+        st = FavouriteStore(self.path)
+        with mock.patch.object(favmod.os, "replace", busy), mock.patch.object(favmod.time, "sleep", lambda s: None):
+            st.set_favourite("F1", "Q2W-3ER", True, info={"system": "Test Beta", "pos": [1, 2, 3]})
+        self.assertEqual(len(calls), 3)
+        self.assertIn("Q2W-3ER", FavouriteStore(self.path).get("F1")["favourites"])
+
+        def always(src, dst):
+            raise PermissionError(13, "busy", dst)
+        with mock.patch.object(favmod.os, "replace", always), mock.patch.object(favmod.time, "sleep", lambda s: None):
+            with self.assertRaises(PermissionError):           # still busy: the old file stays, the error is told
+                st.set_favourite("F1", "Q2W-3ER", False)
+        self.assertIn("Q2W-3ER", FavouriteStore(self.path).get("F1")["favourites"])
+
     def test_bad_input(self):
         st = FavouriteStore(self.path)
         for cs in ("", "Q2W3ER", "../x", "q2w-3er"):

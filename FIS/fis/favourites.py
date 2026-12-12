@@ -44,10 +44,27 @@ _FID = re.compile(r"^[A-Za-z0-9_]{1,24}$")
 _POS_KEYS = ("name", "market_id", "system", "id64", "pos", "ts", "how")
 MAX_ONLINE = 300
 KEEP_DAYS = 90            # KNOWN CARRIERS forgets what was not seen for this long
+REPLACE_TRIES = 5         # os.replace attempts while another process reads the file (Windows)
+REPLACE_WAIT_S = 0.05     # the pause between them
 
 
 def _fid(fid: Optional[str]) -> str:
     return fid if fid and _FID.match(fid) else "_"
+
+
+def _replace(tmp: str, path: str) -> None:
+    """os.replace, tried again shortly on PermissionError: on Windows it
+    fails while another process - the plugin's fuel worker (refuelguard)
+    reads the known carriers - has the file open (final review M9). The
+    last failure is raised; the old file stays whole."""
+    for i in range(REPLACE_TRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == REPLACE_TRIES - 1:
+                raise
+            time.sleep(REPLACE_WAIT_S)
 
 
 class FavouriteStore:
@@ -88,7 +105,11 @@ class FavouriteStore:
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(self._data, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+        try:
+            _replace(tmp, self.path)
+        except OSError:
+            self._data = None           # not written: the next read takes the file as it is
+            raise
         try:
             self._mtime = os.path.getmtime(self.path)
         except OSError:
