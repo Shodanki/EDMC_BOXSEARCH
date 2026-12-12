@@ -509,7 +509,12 @@ Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
 it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
 `lines` - the page as plain English text, `[{"state", "mark", "text"}]`
 with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
-device that only shows text needs nothing else. The page's own data follows
+device that only shows text needs nothing else. Since 5.4.0 a line may also
+carry `msg`, the same text as a template the FIS translates: `{"t", "a"}`
+(the English template with `{name}` placeholders and its arguments), plus
+`"d"` (`{name: decimals}`) for a float argument and `"raw": true` for a name.
+`t` filled in with `a` gives exactly `text`. The change only adds a key, so
+the schema stays `"v": 1`. The page's own data follows
 under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`, and
 `jump`, `ship`, `station`, `order` on `target`, `here`, `body`, `heading`,
 `near` on `surface`); its

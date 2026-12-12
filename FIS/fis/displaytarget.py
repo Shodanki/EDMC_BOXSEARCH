@@ -28,6 +28,7 @@ import re
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
+from . import linemsg
 from .live import parse_ts
 
 # the services a station offers, in plain words (StationServices, lower case);
@@ -477,62 +478,73 @@ def _pct(v: Any) -> str:
     return "–" if v is None else "%d" % round(float(v) * 100)
 
 
-def _lines_jump(j: Dict[str, Any]) -> List[Tuple[str, str]]:
-    bits = [j["name"], "%.1f ly" % j["ly"] if j.get("ly") is not None else "– ly",
-            "star %s" % (j.get("star_class") or "?")]
+# a line: (state, message) - linemsg gives the English text and the message for the display language
+_Line = Tuple[str, Dict[str, Any]]
+
+
+def _lines_jump(j: Dict[str, Any]) -> List[_Line]:
+    m = linemsg.msg
+    parts = [m("JUMP TARGET"), m("{name}", name=j["name"]),
+             m("{ly} ly", ly=round(float(j["ly"]), 1) if j.get("ly") is not None else "–"),
+             m("star {star}", star=j.get("star_class") or "?")]
     if j.get("scoop"):
-        bits.append("scoopable")
+        parts.append(m("scoopable"))
     if j.get("remaining"):
-        bits.append("%s jump%s left" % (j["remaining"], "" if j["remaining"] == 1 else "s"))
-    out = [("active", "JUMP TARGET · " + " · ".join(bits))]
+        parts.append(m("{n} jump left" if j["remaining"] == 1 else "{n} jumps left", n=j["remaining"]))
+    out = [("active", linemsg.join(parts))]
     if j.get("visited") is not None:
-        seen = "Visited %s" % _day(j.get("visited_ts")) if j.get("visited") else "Not visited yet"
-        out.append(("done" if j.get("visited") else "open", "%s · %d bodies known · %d discovered by you"
-                    % (seen, j.get("bodies") or 0, j.get("first") or 0)))
+        seen = m("Visited {day}", day=_day(j.get("visited_ts"))) if j.get("visited") else m("Not visited yet")
+        out.append(("done" if j.get("visited") else "open", linemsg.join([
+            seen, m("{n} bodies known", n=int(j.get("bodies") or 0)),
+            m("{first} discovered by you", first=int(j.get("first") or 0))])))
     return out
 
 
-def _lines_ship(sh: Dict[str, Any]) -> List[Tuple[str, str]]:
-    who = sh.get("pilot") or "?"
-    if sh.get("kind"):
-        who += " (%s)" % sh["kind"].upper()
-    bits = [sh["ship"], who] + [str(sh[k]) for k in ("rank", "legal", "faction", "power") if sh.get(k)]
-    out = [("warn" if sh.get("legal") in LEGAL_BAD else "active", "SHIP · " + " · ".join(bits))]
+def _lines_ship(sh: Dict[str, Any]) -> List[_Line]:
+    m = linemsg.msg
+    who = m("{pilot} ({kind})", pilot=sh.get("pilot") or "?", kind=sh["kind"].upper()) if sh.get("kind") \
+        else m("{pilot}", pilot=sh.get("pilot") or "?")
+    bits = [m("SHIP"), m("{ship}", ship=sh["ship"]), who]
+    bits += [m("{%s}" % k, **{k: str(sh[k])}) for k in ("rank", "legal", "faction", "power") if sh.get(k)]
+    out = [("warn" if sh.get("legal") in LEGAL_BAD else "active", linemsg.join(bits))]
     if sh.get("shield") is not None or sh.get("hull") is not None:
-        out.append(("open", "Shield %s %% · hull %s %% · scan %s/3"
-                    % (_pct(sh.get("shield")), _pct(sh.get("hull")), sh.get("stage") or 0)))
+        out.append(("open", linemsg.join([m("Shield {shield} %", shield=_pct(sh.get("shield"))),
+                                          m("hull {hull} %", hull=_pct(sh.get("hull"))),
+                                          m("scan {n}/3", n=sh.get("stage") or 0)])))
     money = [("bounty", sh.get("bounty"))] + [(dict(FINES)[f["key"]], f["value"]) for f in sh.get("fines") or []]
-    out += [("open", "%s %s Cr" % (word, "{:,}".format(int(v)))) for word, v in money if v]
+    out += [("open", m("{word} {cr} Cr", word=word, cr="{:,}".format(int(v)))) for word, v in money if v]
     return out
 
 
-def _station_bits(st: Dict[str, Any]) -> List[str]:
+def _station_bits(st: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Name, kind or type, the body (a place AT its parent body, T2), distance, threat."""
+    m = linemsg.msg
     kind = dict(STATION_TYPES).get(st.get("type"), st.get("type"))
     name = dict(USS_TYPES).get(st.get("uss")) or st.get("name") or "?"
-    bits = [str(name)] + (["construction site"] if st.get("kind") == "construction" else [])
+    bits = [m("{name}", name=str(name))] + ([m("construction site")] if st.get("kind") == "construction" else [])
     if kind:
-        bits.append(str(kind))
+        bits.append(m("{kind}", kind=str(kind)))
     if st.get("body"):
-        bits.append(("place at %s" if st.get("kind") in PLACES else "%s") % st["body"])
+        bits.append(m("place at {body}" if st.get("kind") in PLACES else "{body}", body=st["body"]))
     if st.get("body_id") is not None:
-        bits.append("body %s" % st["body_id"])
+        bits.append(m("body {n}", n=st["body_id"]))
     if st.get("dist_ls") is not None:
-        bits.append("%d LS" % round(float(st["dist_ls"])))
+        bits.append(m("{ls} LS", ls=round(float(st["dist_ls"]))))
     if st.get("threat") is not None:
-        bits.append("threat %s" % st["threat"])
+        bits.append(m("threat {threat}", threat=st["threat"]))
     return bits
 
 
-def _lines_station(st: Dict[str, Any]) -> List[Tuple[str, str]]:
-    head = "STATION" if st.get("kind") in ("station", "settlement") else "DESTINATION"
-    out = [("active", head + " · " + " · ".join(_station_bits(st)))]
+def _lines_station(st: Dict[str, Any]) -> List[_Line]:
+    m = linemsg.msg
+    head = m("STATION") if st.get("kind") in ("station", "settlement") else m("DESTINATION")
+    out = [("active", linemsg.join([head] + _station_bits(st)))]
     if st.get("pad"):
-        out.append(("active", "Pad %s" % st["pad"].get("pad")))
+        out.append(("active", m("Pad {pad}", pad=st["pad"].get("pad"))))
     if st.get("last_docked"):
-        out.append(("done", "Last docked %s" % _day(st["last_docked"])))
+        out.append(("done", m("Last docked {day}", day=_day(st["last_docked"]))))
     elif not st.get("known") and st.get("kind") in ("place", "station", "construction"):
-        out.append(("na", "Details after the first docking."))
+        out.append(("na", m("Details after the first docking.")))
     return out
 
 
@@ -543,14 +555,19 @@ def _day(ts: Any) -> str:
         return "?"
 
 
-def lines(page: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """The page as plain (state, text) lines, newest block first."""
+def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
+    """The page as plain (state, text, message) lines, newest block first (5.4.0: linemsg)."""
     fn = {"jump": _lines_jump, "ship": _lines_ship, "station": _lines_station}
-    out: List[Tuple[str, str]] = []
+    out: List[_Line] = []
     for k in page.get("order") or []:
         if page.get(k):
             out += fn[k](page[k])
-    return out or [("na", "Nothing selected.")]
+    return [linemsg.line(state, m) for state, m in out or [("na", linemsg.msg("Nothing selected."))]]
 
 
-__all__ = ["page_target", "lines", "SERVICES", "FINES", "STATION_TYPES", "USS_TYPES"]
+def lines(page: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """The page as plain (state, text) lines, newest block first."""
+    return [(state, text) for state, text, _m in msg_lines(page)]
+
+
+__all__ = ["page_target", "lines", "msg_lines", "SERVICES", "FINES", "STATION_TYPES", "USS_TYPES"]

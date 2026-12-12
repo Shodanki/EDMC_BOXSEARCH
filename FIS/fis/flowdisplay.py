@@ -20,7 +20,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from . import displaysurface, displaytarget, flowfacts
+from . import displaysurface, displaytarget, flowfacts, linemsg
 
 # a page that fails is logged to the FIS console (not passed off as "no data")
 log = logging.getLogger("fis.display")
@@ -477,13 +477,27 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     return out
 
 
-def _ln(state: str, text: Any) -> Dict[str, Any]:
-    return {"state": state, "mark": STATE_MARK.get(state, "○"), "text": str(text)}
+def _ln(state: str, text: Any, msg: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    out = {"state": state, "mark": STATE_MARK.get(state, "○"), "text": str(text)}
+    if msg is not None:
+        out["msg"] = msg
+    return out
+
+
+def _lt(state: str, m: Dict[str, Any]) -> Dict[str, Any]:
+    """A line from a message (linemsg): the text is the message in English."""
+    return _ln(state, linemsg.text(m), m)
+
+
+def _lm(state: str, st: Any, m: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """A line from a text of the task model: as the plugin renders it, the message passed on."""
+    return _ln(state, st.render(m), linemsg.task(m))
 
 
 def lines(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     """E8c: a page as plain English lines with a state (done/active/open/part/
-    na/warn) - for a device that shows text only (e-ink, a button box)."""
+    na/warn) - for a device that shows text only (e-ink, a button box).
+    Since 5.4.0 each line also carries its text as a message (`msg`, linemsg)."""
     fn = _LINES.get(page.get("id"))
     try:
         return fn(st, page) if fn else []
@@ -493,51 +507,64 @@ def lines(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 def _lines_tasks(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     r = page.get("tasks") or {}
-    out = [_ln("warn", st.render(x.get("title"))) for x in r.get("nn") or []]
+    out = [_lm("warn", st, x.get("title")) for x in r.get("nn") or []]
     for s in r.get("steps") or []:
         c = s.get("count")
         part = c and s.get("state") != "done" and 0 < c[0] < c[1]
-        cnt = " %d/%d" % (c[0], c[1]) if c and s.get("state") != "done" else ""
-        out.append(_ln("part" if part and s.get("state") == "open" else s.get("state") or "open",
-                       st.render(s.get("label")) + cnt))
+        state = "part" if part and s.get("state") == "open" else s.get("state") or "open"
+        if c and s.get("state") != "done":
+            out.append(_lt(state, linemsg.wrap("{msg} {have}/{of}", s.get("label"), have=int(c[0]), of=int(c[1]))))
+        else:
+            out.append(_lm(state, st, s.get("label")))
     nxt = (r.get("next") or {}).get("text")
     if nxt:
-        out.append(_ln("active", "Next: " + st.render(nxt)))
+        out.append(_lt("active", linemsg.wrap("Next: {msg}", nxt)))
     return out
+
+
+def _ly_msg(ly: Any) -> Dict[str, Any]:
+    return linemsg.msg("{ly} ly", ly=round(float(ly), 1) if ly is not None else "–")
 
 
 def _lines_jump(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     j = page.get("jump") or {}
     if not j.get("name"):
-        return [_ln("na", "No target selected and no route plotted.")]
-    ly = "%.1f" % j["ly"] if j.get("ly") is not None else "–"
-    scoop = " · scoopable" if j.get("scoop") else ""
-    head = "%s · %s ly · star %s%s" % (j["name"], ly, j.get("star_class") or "?", scoop)
-    out = [_ln("active", head)]
+        return [_lt("na", linemsg.msg("No target selected and no route plotted."))]
+    parts = [linemsg.msg("{name}", name=j["name"]), _ly_msg(j.get("ly")),
+             linemsg.msg("star {star}", star=j.get("star_class") or "?")]
+    if j.get("scoop"):
+        parts.append(linemsg.msg("scoopable"))
+    out = [_lt("active", linemsg.join(parts))]
     for c in j.get("checks") or []:
         state = "done" if c.get("state") == "done" else "warn" if c.get("warn") else "open"
-        out.append(_ln(state, st.render(c.get("text"))))
+        out.append(_lm(state, st, c.get("text")))
     return out
+
+
+# the fuel warning's line (fuel_state)
+FUEL_STATE_LINE = {"critical": "Fuel critical", "low": "Fuel low"}
 
 
 def _lines_fuel(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     f = page.get("fuel") or {}
     if f.get("main") is None:
-        return [_ln("na", "Fuel unknown.")]
+        return [_lt("na", linemsg.msg("Fuel unknown."))]
     jl = f.get("jumps_left")
-    text = "%.1f t of %s t · %s full jumps" % (f["main"], f.get("capacity") or "?", "?" if jl is None else jl)
-    out = [_ln("warn" if f.get("state") else "done", text)]
+    m = linemsg.join([linemsg.msg("{main} t of {cap} t", main=round(float(f["main"]), 1), cap=f.get("capacity") or "?"),
+                      linemsg.msg("{jumps} full jumps", jumps="?" if jl is None else jl)])
+    out = [_lt("warn" if f.get("state") else "done", m)]
     if f.get("state"):
-        out.append(_ln("warn", "Fuel %s" % f["state"]))
+        out.append(_lt("warn", linemsg.msg(FUEL_STATE_LINE.get(f["state"], "Fuel {state}"), state=f["state"])))
     return out
 
 
 def _lines_plan(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     p = page.get("plan")
     if not p:
-        return [_ln("na", "No active sphere.")]
-    return [_ln("done" if p.get("done") == p.get("total") else "part",
-                "Sphere %s/%s · %s" % (p.get("done"), p.get("total"), st.eta_text(p.get("hours"))))]
+        return [_lt("na", linemsg.msg("No active sphere."))]
+    return [_lt("done" if p.get("done") == p.get("total") else "part",
+                linemsg.join([linemsg.msg("Sphere {done}/{total}", done=p.get("done"), total=p.get("total")),
+                              linemsg.msg("{eta}", eta=st.eta_text(p.get("hours")))]))]
 
 
 def _lines_debrief(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -545,57 +572,66 @@ def _lines_debrief(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     s = d.get("session")
     out = []
     if s:
-        out.append(_ln("done" if s.get("closed") else "active", "Session: %d systems · %.1f ly · %s min · %d first"
-                       % (s.get("systems") or 0, s.get("ly") or 0, s.get("minutes") if s.get("minutes") is not None
-                          else "–", s.get("first") or 0)))
+        mins = s.get("minutes")
+        out.append(_lt("done" if s.get("closed") else "active", linemsg.join([
+            linemsg.msg("Session: {systems} systems", systems=int(s.get("systems") or 0)),
+            linemsg.msg("{ly} ly", ly=round(float(s.get("ly") or 0), 1)),
+            linemsg.msg("{min} min", min=mins if mins is not None else "–"),
+            linemsg.msg("{n} first", n=int(s.get("first") or 0))])))
     for r in d.get("systems") or []:
         dss = r.get("dss") or [0, 0]
-        out.append(_ln("active" if r.get("open") else "done", "%s · FSS %s · DSS %d/%d · bio %d"
-                       % (r.get("name") or "?", "✓" if r.get("fss") else "–", dss[0], dss[1], r.get("bio") or 0)))
+        out.append(_lt("active" if r.get("open") else "done", linemsg.join([
+            linemsg.msg("{name}", name=r.get("name") or "?"),
+            linemsg.msg("FSS {fss}", fss="✓" if r.get("fss") else "–"),
+            linemsg.msg("DSS {dss}/{dss_of}", dss=int(dss[0]), dss_of=int(dss[1])),
+            linemsg.msg("bio {n}", n=int(r.get("bio") or 0))])))
     return out
 
 
 def _lines_nn(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     out = []
     for x in page.get("nn") or []:
-        out.append(_ln("warn", st.render(x.get("title"))))
-        out += [_ln("open", st.render(i)) for i in x.get("items") or []]
+        out.append(_lm("warn", st, x.get("title")))
+        out += [_lm("open", st, i) for i in x.get("items") or []]
     return out
 
 
 def _lines_lamps(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not page.get("live"):
-        return [_ln("na", "No ship status yet.")]
-    out = [_ln("active" if x["level"] == "advisory" else "warn", "%s · %s%s" % (
-        LAMP_ROW.get(x["level"], x["level"]), LAMP_DETAIL.get(x.get("detail")) or LAMP_NAMES.get(x["key"], x["key"]),
-        "?" if x.get("probable") else ""))
+        return [_lt("na", linemsg.msg("No ship status yet."))]
+    out = [_lt("active" if x["level"] == "advisory" else "warn", linemsg.msg(
+        "{row} · {lamp}{prob}", row=LAMP_ROW.get(x["level"], x["level"]),
+        lamp=LAMP_DETAIL.get(x.get("detail")) or LAMP_NAMES.get(x["key"], x["key"]),
+        prob="?" if x.get("probable") else ""))
         for x in page.get("lamps") or [] if x.get("on")]
-    return out or [_ln("done", "All clear.")]
+    return out or [_lt("done", linemsg.msg("All clear."))]
 
 
 def _lines_target(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [_ln(state, text) for state, text in displaytarget.lines(page)]
+    return [_ln(state, text, m) for state, text, m in displaytarget.msg_lines(page)]
 
 
 def _lines_surface(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
-    return [_ln(state, text) for state, text in displaysurface.lines(page)]
+    return [_ln(state, text, m) for state, text, m in displaysurface.msg_lines(page)]
 
 
-def _num(v: Any) -> str:
-    return "–" if v is None else str(v)
+def _num(v: Any) -> Any:
+    return "–" if v is None else v
 
 
 def _lines_mining(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     m = page.get("mining")
     if not m:
         return []
-    out = [_ln("active", "Hold: %s limpets · %s t ore · %s t free" % (_num(m.get("limpets")), _num(m.get("ore")),
-                                                                      _num(m.get("free")))),
-           _ln("open", "Rate: %s t/h" % _num(m.get("per_hour")))]
+    out = [_lt("active", linemsg.join([linemsg.msg("Hold: {limpets} limpets", limpets=_num(m.get("limpets"))),
+                                       linemsg.msg("{ore} t ore", ore=_num(m.get("ore"))),
+                                       linemsg.msg("{free} t free", free=_num(m.get("free")))])),
+           _lt("open", linemsg.msg("Rate: {rate} t/h", rate=_num(m.get("per_hour"))))]
     last = m.get("last")
     if last:
-        name, pct, content = (_num(last.get(k)) for k in ("name", "pct", "content"))
-        out.append(_ln("open", "Last rock: %s %s %% · %s" % (name, pct, content)))
+        out.append(_lt("open", linemsg.join([
+            linemsg.msg("Last rock: {name} {pct} %", name=_num(last.get("name")), pct=_num(last.get("pct"))),
+            linemsg.msg("{content}", content=_num(last.get("content")))])))
     return out
 
 

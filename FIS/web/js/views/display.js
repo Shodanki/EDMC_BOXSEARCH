@@ -88,13 +88,53 @@ const PROFILE = { full: N_("profile full"), bio: N_("profile bio"), mapping: N_(
   quick: N_("profile quick"), custom: N_("profile custom") };
 const SOURCE = { target: N_("selected"), sphere: N_("sphere"), route: N_("plotted route") };
 
-/** A text of the task model in the display language: template + arguments. */
+// 5.4.0: the plain lines' own templates (flowdisplay, displaytarget, displaysurface: linemsg) - a template
+// joined by " · " without an entry of its own is translated part by part (tm)
+export const LINE_TEMPLATES = [
+  N_("Next: {msg}"), N_("Next: Finish the FSS: {n} bodies open"), N_("Next: DSS: map {body} · {why} · {ls} LS"),
+  N_("Next: Fly to {body}: {work} · {ls} LS"), N_("Next: System done – jump: {name} · {ly} ly"),
+  N_("Next: Fly to the hotspot: {name}"), N_("Next: Fill the hold: {n} t free"),
+  N_("Next: Free flight – no task here · today: {n} systems, {ly} ly"),
+  N_("{ly} ly"), N_("{ls} LS"), N_("star {star}"), N_("scoopable"), N_("No target selected and no route plotted."),
+  N_("Fuel unknown."), N_("{main} t of {cap} t"), N_("{jumps} full jumps"), N_("Fuel critical"), N_("Fuel low"),
+  N_("No active sphere."), N_("Sphere {done}/{total}"), N_("Session: {systems} systems"), N_("{min} min"), N_("{n} first"),
+  N_("FSS {fss}"), N_("DSS {dss}/{dss_of}"), N_("No ship status yet."), N_("All clear."),
+  N_("{n} jump left"), N_("{n} jumps left"), N_("Visited {day}"), N_("Not visited yet"), N_("{n} bodies known"),
+  N_("{first} discovered by you"), N_("Shield {shield} %"), N_("hull {hull} %"), N_("scan {n}/3"), N_("{word} {cr} Cr"),
+  N_("bounty"), N_("construction site"), N_("place at {body}"), N_("body {n}"), N_("threat {threat}"), N_("Pad {pad}"),
+  N_("Last docked {day}"), N_("Details after the first docking."), N_("Nothing selected."), N_("No body below you."),
+  N_("heading {heading}°"), N_("No open bio mark."), N_("BIO"), N_("{dist} m"), N_("far enough"), N_("too close ({m} m)"),
+  N_("Hold: {limpets} limpets"), N_("{ore} t ore"), N_("{free} t free"), N_("Rate: {rate} t/h"),
+  N_("Last rock: {name} {pct} %"),
+];
+
+// a template in the display language: whole, or - joined by " · " and without an entry of its own - part by part
+function tmText(s, a) {
+  if (t(s) !== s || !s.includes(" · ")) return t(s, a);
+  return s.split(" · ").map((x) => t(x, a)).join(" · ");
+}
+
+/** A text of the task model (or a plain line's msg) in the display language: template + arguments;
+ *  a float argument with its decimals (`d`) in the display's own number format. */
 export function tm(m) {
   if (!m) return "";
+  if (typeof m === "string") return t(m);
+  if (typeof m.t !== "string") return "";
   if (m.raw) return m.t;
-  const a = {};
-  for (const [k, v] of Object.entries(m.a || {})) a[k] = typeof v === "string" ? t(v) : v;
-  return t(m.t, a);
+  const a = {}, d = m.d || {};
+  for (const [k, v] of Object.entries(m.a || {})) {
+    a[k] = typeof v === "string" ? t(v) : typeof v === "number" && Number.isInteger(d[k]) ? fmt(v, d[k]) : v;
+  }
+  return tmText(m.t, a);
+}
+
+/** A plain line of /api/display on a tile: its msg in the display language, else its English text.
+ *  Never throws - a line without text or msg is empty. */
+export function tileLine(l) {
+  if (!l) return "";
+  const text = typeof l.text === "string" ? l.text : "";
+  if (!l.msg || typeof l.msg.t !== "string") return text;
+  try { return tm(l.msg); } catch (e) { return text; }
 }
 
 /** The pages this display shows: pages=a,b,c - or the older card=x. */
@@ -235,7 +275,7 @@ function overviewKey() {
 // a tile: the page title and its first two lines, the border by the page's level (3 red, 2 amber)
 function tile(id, page) {
   const lvl = page && page.level >= 3 ? " disp-tile-3" : page && page.level === 2 ? " disp-tile-2" : "";
-  const lines = ((page && page.lines) || []).slice(0, 2).map((l) => el("div", { class: "disp-tile-line st-" + (l.state || "open") }, el("span", { class: "disp-mark", text: l.mark || "" }), " " + tm(l.text)));
+  const lines = ((page && page.lines) || []).slice(0, 2).map((l) => el("div", { class: "disp-tile-line st-" + (l.state || "open") }, el("span", { class: "disp-mark", text: l.mark || "" }), " " + tileLine(l)));
   return el("button", { class: "disp-tile" + lvl, onclick: () => goto(id) }, el("span", { class: "disp-tile-title", text: t(PAGE_TITLE[id]) }), lines);
 }
 

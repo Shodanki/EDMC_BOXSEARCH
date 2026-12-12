@@ -1077,6 +1077,18 @@ class TestDisplayApi(unittest.TestCase):
         self.assertIsNone(next(p for p in d["pages"] if p["id"] == "mining")["mining"])
         self.assertIs(d["situation"]["mining"], True)
 
+    def test_lines_carry_msg(self):
+        """5.4.0: the fixture's /api/display - every line of every page has its message."""
+        self.cfg.displays = True
+        try:
+            d = self.get("/api/display")
+        finally:
+            self.cfg.displays = False
+        lines = [ln for p in d["pages"] for ln in p["lines"]]
+        self.assertGreater(len(lines), 5)
+        for ln in lines:
+            _check_line(self, ln)
+
     def test_display_answer_has_situation(self):
         self.cfg.displays = True
         try:
@@ -1113,7 +1125,9 @@ class TestDisplayApi(unittest.TestCase):
             for c in p["causes"]:
                 self.assertEqual(sorted(c), ["key", "level"])
             for ln in p["lines"]:
-                self.assertEqual(sorted(ln), ["mark", "state", "text"])
+                self.assertIn(sorted(ln), (["mark", "state", "text"], ["mark", "msg", "state", "text"]))
+                if "msg" in ln:
+                    self.assertTrue(set(ln["msg"]) <= {"t", "a", "d", "raw"}, ln["msg"])
                 self.assertIn(ln["state"], flowdisplay.STATE_MARK)
                 self.assertEqual(ln["mark"], flowdisplay.STATE_MARK[ln["state"]])
                 self.assertIsInstance(ln["text"], str)
@@ -1652,11 +1666,12 @@ class TestDisplayFullscreen(unittest.TestCase):
             self.assertIn('"%s": "%s' % (key, de), i18n)
 
     def test_tile_lines_translated(self):
-        """Tile lines are server texts (message + arguments): they go through tm() like the pages' lines."""
+        """Tile lines show the line's message (msg) in the display language - through tileLine(l), never tm(l.text)."""
         js = self._read("js", "views", "display.js")
         body = js[js.index("function tile(id, page)"):]
         body = body[:body.index("\n}\n")]
-        self.assertIn("tm(l.text", body)
+        self.assertIn("tileLine(l)", body)
+        self.assertNotIn("tm(l.text", body)
 
     def test_tile_text_not_smaller_than_pages(self):
         """Spec 10: tile text is at least as large as the cockpit pages' (title like .disp-title, lines >= 1em)."""
@@ -1777,6 +1792,199 @@ class TestDisplayAutoExternal(unittest.TestCase):
         cfg.save()
         self.assertIs(Config().load(ini).display_auto_external, False)
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+# --- 5.4.0 (Task 5 fix): every plain line carries a translatable message ----------------------------------
+
+
+def _dummy_args(tpl):
+    return {k: "x" for k in re.findall(r"\{(\w+)\}", tpl)}
+
+
+def _sample_pages():
+    """Every branch of the display's plain lines (E8c) as pages - with what each line builder may meet."""
+    from fis.model import plugin
+    S = plugin().systasks
+    M = S.msg
+    steps = [{"label": M("fss"), "state": "open", "count": [2, 5]}, {"label": M("dss"), "state": "done", "count": [3, 3]},
+             {"label": M("jump"), "state": "active"}, {"label": M("panel"), "state": "open", "count": [0, 4]}]
+    pages = [{"id": "tasks", "tasks": {"nn": [{"title": M("nn_fuel")}], "steps": steps, "next": {"text": M("do_honk")}}}]
+    pages += [{"id": "tasks", "tasks": {"next": {"text": {"t": v, "a": _dummy_args(v)}}}}
+              for k, v in S.MSG.items() if k.startswith(("do_", "bubble"))]
+    checks = [{"state": "done", "text": M("pj_fuel_ok", n=4)}, {"state": "open", "warn": True, "text": M("pj_fuel_one")},
+              {"state": "open", "text": M("pj_scoop_route", n=3)}]
+    pages += [{"id": "jump", "jump": {}},
+              {"id": "jump", "jump": {"name": "Col 285 Sector AB-C d1-2", "ly": 12.35, "star_class": "K", "scoop": True,
+                                      "checks": checks}},
+              {"id": "jump", "jump": {"name": "Sol", "ly": None}}, {"id": "jump", "jump": {"name": "Sol", "ly": 7}},
+              {"id": "fuel", "fuel": {}},
+              {"id": "fuel", "fuel": {"main": 140.04, "capacity": 176.0, "jumps_left": 1, "state": "critical"}},
+              {"id": "fuel", "fuel": {"main": 30, "capacity": 32, "jumps_left": 4, "state": "low"}},
+              {"id": "fuel", "fuel": {"main": 30.0, "jumps_left": None}},
+              {"id": "flightplan", "plan": None}, {"id": "flightplan", "plan": {"done": 3, "total": 37, "hours": 1.83}},
+              {"id": "flightplan", "plan": {"done": 37, "total": 37, "hours": None}},
+              {"id": "debrief", "debrief": {"session": {"systems": 12, "ly": 345.67, "minutes": 81, "first": 2,
+                                                        "closed": True},
+                                            "systems": [{"name": "Sol", "fss": True, "dss": [1, 3], "bio": 2, "open": True},
+                                                        {"name": "X", "fss": False}]}},
+              {"id": "debrief", "debrief": {"session": {"minutes": None}}},
+              {"id": "nn", "nn": [{"title": M("nn_hull"), "items": [M("hull_pct", pct=55), M("hull_no_afmu")]},
+                                  {"title": M("nn_fuel"), "items": [M("fuel_scoop_at", name="Sol", ly="4.2")]}]},
+              flowdisplay.page_lamps(None), flowdisplay.page_lamps({"panel": _panel(on={"lights"}), "live": True})]
+    panel = _panel(on={"life_support", "heat", "gear", "fsd_charging"}, probable={"life_support"})
+    next(p for p in panel if p["key"] == "fsd_charging")["detail"] = "jump"
+    pages.append(flowdisplay.page_lamps({"panel": panel, "live": True}))
+    jump = {"name": "Gamma", "ly": 7.04, "star_class": "M", "scoop": True, "remaining": 1, "visited": True,
+            "visited_ts": 1.7e9, "bodies": 12, "first": 3}
+    jump2 = {"name": "Delta", "ly": None, "remaining": 4, "visited": False}
+    ship = {"ship": "Anaconda", "pilot": "Bob", "kind": "npc", "rank": "Elite", "legal": "Wanted", "faction": "F",
+            "power": "P", "shield": 0.5, "hull": 0.873, "stage": 3, "bounty": 125000,
+            "fines": [{"key": "global_fine", "value": 5000}, {"key": "unconfirmed_power_bounty", "value": 7}]}
+    station = {"name": "Ring Hub", "type": "Ocellus", "kind": "station", "body": "Foo 1", "body_id": 8,
+               "dist_ls": 123.6, "threat": 2, "pad": {"pad": 12}, "last_docked": 1.7e9}
+    pages += [{"id": "target", "order": ["jump", "ship", "station"], "jump": jump, "ship": ship, "station": station},
+              {"id": "target", "order": []},
+              {"id": "target", "order": ["jump", "ship", "station"], "jump": jump2, "ship": {"ship": "Cobra"},
+               "station": {"name": "Site", "kind": "construction", "body": "Foo 2", "known": False}},
+              {"id": "target", "order": ["station"], "station": {"uss": "Distress", "kind": "uss"}},
+              {"id": "target", "order": ["station"], "station": {"name": "P", "kind": "place", "body": "B 3"}},
+              {"id": "surface", "here": False}, {"id": "surface", "here": True, "body": "A 1", "heading": 271.6},
+              {"id": "surface", "here": True, "body": "A 1",
+               "near": {"species": "Stratum", "samples": 2, "dist_m": 40.6, "bearing": 5.2, "ok": False, "range_m": 500}},
+              {"id": "surface", "here": True, "near": {"species": "Bacterium", "dist_m": 588, "bearing": 270, "ok": True}},
+              {"id": "mining", "mining": {"limpets": 40, "ore": 12.5, "free": 100, "per_hour": 33.3,
+                                          "last": {"name": "Platinum", "pct": 30.0, "content": "high"}}},
+              {"id": "mining", "mining": {"limpets": None}}]
+    return S, pages
+
+
+def _check_line(tc, ln):
+    """A line's msg: template + arguments that give exactly its text (Python format semantics)."""
+    tc.assertIn("msg", ln, ln)
+    m = ln["msg"]
+    tc.assertIsInstance(m["t"], str, ln)
+    tc.assertIsInstance(m["a"], dict, ln)
+    tc.assertEqual(m["t"].format(**m["a"]), ln["text"], "text and msg drift apart")
+    for k, d in (m.get("d") or {}).items():
+        tc.assertIsInstance(m["a"][k], float)
+        tc.assertEqual(len(str(m["a"][k]).split(".")[1]), d)
+
+
+def _all_lines():
+    S, pages = _sample_pages()
+    out = []
+    for p in pages:
+        got = flowdisplay.lines(S, p)
+        assert got, "no lines (a builder raised?): %r" % (p,)
+        out += got
+    return out
+
+
+class TestDisplayLineMsg(unittest.TestCase):
+    """5.4.0: a plain line keeps its English `text` (EDMC panels, overlays, text-only devices) and carries
+    the same text as a message (`msg`: template + arguments) - the tiles show it in the display language."""
+
+    def test_every_branch_has_msg(self):
+        for ln in _all_lines():
+            _check_line(self, ln)
+
+    def test_texts_unchanged(self):
+        S, pages = _sample_pages()
+        texts = {ln["text"] for p in pages for ln in flowdisplay.lines(S, p)}
+        for want in ("FSS 2/5", "DSS", "Next: Honk: discovery scan", "Col 285 Sector AB-C d1-2 · 12.3 ly · star K · scoopable",
+                     "Sol · – ly · star ?", "Sol · 7.0 ly · star ?", "140.0 t of 176.0 t · 1 full jumps", "Fuel critical",
+                     "Sphere 3/37 · ~1h50", "Session: 12 systems · 345.7 ly · 81 min · 2 first",
+                     "Sol · FSS ✓ · DSS 1/3 · bio 2", "X · FSS – · DSS 0/0 · bio 0",
+                     "Session: 0 systems · 0.0 ly · – min · 0 first",
+                     "JUMP TARGET · Gamma · 7.0 ly · star M · scoopable · 1 jump left",
+                     "Visited 2023-11-14 · 12 bodies known · 3 discovered by you",
+                     "JUMP TARGET · Delta · – ly · star ? · 4 jumps left", "Not visited yet · 0 bodies known · 0 discovered by you",
+                     "SHIP · Anaconda · Bob (NPC) · Elite · Wanted · F · P", "Shield 50 % · hull 87 % · scan 3/3",
+                     "bounty 125,000 Cr", "global fine 5,000 Cr",
+                     "STATION · Ring Hub · Ocellus starport · Foo 1 · body 8 · 124 LS · threat 2", "Pad 12",
+                     "Last docked 2023-11-14", "DESTINATION · Site · construction site · place at Foo 2",
+                     "Details after the first docking.", "Nothing selected.", "SHIP · Cobra · ?",
+                     "A 1 · heading 272°", "No open bio mark.", "BIO · Stratum 2/3 · 40 m · 5° · too close (500 m)",
+                     "BIO · Bacterium 0/3 · 588 m · 270° · far enough",
+                     "Hold: 40 limpets · 12.5 t ore · 100 t free", "Rate: 33.3 t/h", "Last rock: Platinum 30.0 % · high",
+                     "Hold: – limpets · – t ore · – t free", "Rate: – t/h", "ALARM · LIFE SUPPORT?",
+                     "INFORMATION · FSD CHARGING · JUMP", "All clear.", "No ship status yet."):
+            self.assertIn(want, texts)
+
+    def test_floats_keep_their_digits(self):
+        """A float argument says its decimals ("d"), so the display shows 140,0 in German, not 140."""
+        S, pages = _sample_pages()
+        fuel = flowdisplay.lines(S, pages[[p.get("id") for p in pages].index("fuel") + 1])[0]["msg"]
+        self.assertEqual(fuel["a"]["main"], 140.0)
+        self.assertEqual(fuel["d"]["main"], 1)
+
+    def test_templates_translated(self):
+        """Every template (or, joined by " · ", each of its parts) and every word argument has a German entry."""
+        from tests.test_i18n import german
+        from fis import displaytarget
+        de = german()
+        missing = set()
+        for ln in _all_lines():
+            m = ln["msg"]
+            if m.get("raw") or m["t"] in de:
+                continue
+            for seg in m["t"].split(" · "):
+                if re.search(r"[A-Za-z]", re.sub(r"\{\w+\}", "", seg)) and seg not in de:
+                    missing.add(seg)
+        words = (list(flowdisplay.LAMP_ROW.values()) + list(flowdisplay.LAMP_NAMES.values())
+                 + list(flowdisplay.LAMP_DETAIL.values()) + [w for _, w in displaytarget.FINES] + ["bounty"])
+        missing |= {w for w in words if w not in de}
+        self.assertEqual(sorted(missing), [])
+
+
+TILE_RUN = r"""
+import fs from "node:fs";
+const [i18nPath, dispPath] = %s;
+const i18n = fs.readFileSync(i18nPath, "utf8").replace(/^export /gm, "");
+let src = fs.readFileSync(dispPath, "utf8").replace(/^import .*$/gm, "");
+src = i18n + String.fromCharCode(10) + "const el = () => null; const LAMP = {}; const LEGAL_BAD = new Set();"
+  + " const PAD_DEPTH = {}; const PAD_DECK = {}; const drawMap = () => null;"
+  + " const fmt = (v, d = 0) => (v === null || v === undefined || Number.isNaN(v) ? '–'"
+  + " : Number(v).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }));"
+  + String.fromCharCode(10) + src + String.fromCharCode(10) + "export function __lang(l) { current = l; }";
+const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
+const lines = [{ text: "x" }, {}, null, { text: "Fuel critical" }, { msg: {} }, { msg: { t: 5 }, text: "y" },
+  { text: "140.0 t of 176.0 t · 1 full jumps", msg: { t: "{main} t of {cap} t · {jumps} full jumps",
+    a: { main: 140, cap: 176, jumps: 1 }, d: { main: 1, cap: 1 } } },
+  { text: "Next: Fill the hold: 3 t free", msg: { t: "Next: Fill the hold: {n} t free", a: { n: 3 } } },
+  { text: "ALARM · HEAT", msg: { t: "{row} · {lamp}{prob}", a: { row: "ALARM", lamp: "HEAT", prob: "" } } },
+  { text: "FSS 2/5", msg: { t: "{msg} {have}/{of}", a: { msg: "FSS", have: 2, of: 5 } } }];
+const out = {};
+for (const l of ["en", "de"]) {
+  m.__lang(l);
+  out[l] = lines.map((x) => { try { return m.tileLine(x); } catch (e) { return "THROW " + e.message; } });
+}
+process.stdout.write(JSON.stringify(out));
+"""
+
+
+class TestTileLine(unittest.TestCase):
+    """The overview's tile line runs in a real browser language (the static checks missed a crash)."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_tile_line_never_throws(self):
+        import pathlib
+        web = pathlib.Path(__file__).resolve().parent.parent / "web" / "js"
+        paths = [str(web / "i18n.js"), str(web / "views" / "display.js")]
+        r = subprocess.run(["node", "--input-type=module", "-e", TILE_RUN % json.dumps(paths)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got["en"], ["x", "", "", "Fuel critical", "", "y", "140.0 t of 176.0 t · 1 full jumps",
+                                     "Next: Fill the hold: 3 t free", "ALARM · HEAT", "FSS 2/5"])
+        de = got["de"]
+        self.assertEqual(de[:3], ["x", "", ""])
+        self.assertFalse([x for x in de if x.startswith("THROW")], de)
+        self.assertTrue(de[6].startswith("140,0 t"), de[6])
+        self.assertIn("176,0", de[6])
+        self.assertNotIn("full jumps", de[6])
+        self.assertNotEqual(de[7], "Next: Fill the hold: 3 t free")
+        self.assertIn("3", de[7])
 
 
 if __name__ == "__main__":

@@ -16,7 +16,9 @@ import json
 import math
 from typing import Any, Dict, List, Optional, Tuple
 
-__all__ = ["page_surface", "lines", "nearest_open", "surface_answer"]
+from . import linemsg
+
+__all__ = ["page_surface", "lines", "msg_lines", "nearest_open", "surface_answer"]
 
 
 def _empty(here: bool = False) -> Dict[str, Any]:
@@ -83,18 +85,25 @@ def page_surface(app: Any, live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return out
 
 
-def lines(page: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """The page as plain (state, text) lines."""
+def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
+    """The page as plain (state, text, message) lines (5.4.0: linemsg)."""
+    m = linemsg.msg
     if not page.get("here"):
-        return [("na", "No body below you.")]
-    head = str(page.get("body") or "?")
+        return [linemsg.line("na", m("No body below you."))]
+    head = [m("{body}", body=str(page.get("body") or "?"))]
     if page.get("heading") is not None:
-        head += " · heading %d°" % round(float(page["heading"]))
-    out = [("active", head)]
+        head.append(m("heading {heading}°", heading=round(float(page["heading"]))))
+    out = [linemsg.line("active", linemsg.join(head))]
     n = page.get("near")
     if not n:
-        return out + [("na", "No open bio mark.")]
-    why = "far enough" if n.get("ok") else "too close (%s m)" % (n.get("range_m") or "?")
-    out.append(("active" if n.get("ok") else "open", "BIO · %s %s/3 · %d m · %d° · %s"
-                % (n.get("species") or "?", n.get("samples") or 0, n["dist_m"], n["bearing"], why)))
+        return out + [linemsg.line("na", m("No open bio mark."))]
+    why = m("far enough") if n.get("ok") else m("too close ({m} m)", m=n.get("range_m") or "?")
+    out.append(linemsg.line("active" if n.get("ok") else "open", linemsg.join([
+        m("BIO"), m("{species} {samples}/3", species=n.get("species") or "?", samples=n.get("samples") or 0),
+        m("{dist} m", dist=int(n["dist_m"])), m("{bearing}°", bearing=int(n["bearing"])), why])))
     return out
+
+
+def lines(page: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """The page as plain (state, text) lines."""
+    return [(state, text) for state, text, _m in msg_lines(page)]
