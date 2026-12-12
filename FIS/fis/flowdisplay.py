@@ -21,6 +21,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 from . import displaysurface, displaytarget, flowfacts, linemsg
+from .live import on_surface
 
 # a page that fails is logged to the FIS console (not passed off as "no data")
 log = logging.getLogger("fis.display")
@@ -469,7 +470,7 @@ def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, s
         ts = tgt.get("ts")
         fsd = {"system": str(tgt["name"]), "ts": float(ts) if isinstance(ts, (int, float)) else 0.0}
     levels = [lamp_level(x.get("level")) for x in (page.get("lamps") or {}).get("lamps") or [] if x.get("on")]
-    return {"surface": bool((page.get("surface") or {}).get("here")), "gui_focus": status.get("gui_focus"),
+    return {"surface": on_surface(status), "gui_focus": status.get("gui_focus"),
             "destination": dest,
             "ship_locked": "%s|%s" % (lock.get("pilot") or lock.get("pilot_key") or "", lock.get("ship_key") or
                                       lock.get("ship") or "") if lock else None,

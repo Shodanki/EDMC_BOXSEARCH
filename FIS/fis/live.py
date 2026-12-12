@@ -131,6 +131,15 @@ FIX_EVENTS = {"ApproachBody", "SupercruiseExit", "Touchdown", "Liftoff",
               "ApproachSettlement", "LeaveBody"}
 
 
+def on_surface(status: Dict[str, Any]) -> bool:
+    """On the ground with a position (the live status's flags, flags2, lat): landed (Flags bit 1),
+    in the SRV (bit 26) or on foot (Flags2 bit 0) - the surface map applies. Gliding or orbital
+    cruise is not on the ground."""
+    st = status or {}
+    flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
+    return bool(st.get("lat") is not None and (flags & 2 or flags & (1 << 26) or flags2 & 1))
+
+
 def _populated(e: Dict[str, Any]) -> bool:
     """FL (5.3.0): people live in the system (Population of the arrival)."""
     try:
@@ -883,11 +892,7 @@ class LiveTracker:
         self._emit("status", {"ts": ts, "gui_focus": new["gui_focus"], "flags": new["flags"],
                               "fuel": dict(self.state["fuel"]),
                               "fix": fx.get("body") or fx.get("body_id"),
-                              # landed (Flags bit 1), in the SRV (bit 26) or on foot
-                              # (Flags2 bit 0) with a position: the surface map applies
-                              "on_surface": bool(new["lat"] is not None and (
-                                  new["flags"] & 2 or new["flags"] & (1 << 26)
-                                  or new["flags2"] & 1))})
+                              "on_surface": on_surface(new)})
         if dest_changed:
             self._emit("target", {"ts": ts, "destination": new["destination"]})
         return "status"

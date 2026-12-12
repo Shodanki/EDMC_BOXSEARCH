@@ -893,10 +893,20 @@ class TestSituation(unittest.TestCase):
     """MFD 5.4: flowdisplay.situation() - the facts for the browser's situation layer."""
 
     def test_situation_surface_and_focus(self):
-        sit = flowdisplay.situation({"status": {"gui_focus": 10}}, [{"id": "surface", "here": True}], False, "s")
+        sit = flowdisplay.situation({"status": {"gui_focus": 10, "flags": 2, "flags2": 0, "lat": 1.0}},
+                                    [{"id": "surface", "here": True}], False, "s")
         self.assertIs(sit["surface"], True)
         self.assertEqual(sit["gui_focus"], 10)
         self.assertEqual(sit["sys_sig"], "s")
+
+    def test_situation_surface_is_on_the_ground(self):
+        """Spec 12.1: landed, in the SRV or Nomad, on foot - not the PLANET CLOSE page's orbital cruise or glide."""
+        here = [{"id": "surface", "here": True}]
+
+        def surf(flags, flags2=0, lat=12.5):
+            return flowdisplay.situation({"status": {"flags": flags, "flags2": flags2, "lat": lat}}, here, False, "")["surface"]
+        self.assertEqual([surf(2), surf(1 << 26), surf(0, 1), surf(1 << 24), surf(0), surf(2, lat=None)],
+                         [True, True, True, False, False, False], "landed, SRV, on foot | glide, orbital cruise, no position")
 
     def test_situation_destination_key(self):
         dest = {"system": 1, "body": 5, "name": "Ring A", "name_key": "$x;"}
