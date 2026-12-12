@@ -197,6 +197,9 @@ def _ask(pos: Any, radius: float, cell: str, now: float) -> List[dict]:
     except ValueError:
         logger.info("fuel | online refuel lookup: the answer is unreadable")
         return []
+    if not isinstance(data, dict) or not isinstance(data.get("results"), list):
+        logger.info("fuel | online refuel lookup: no results list in the answer - not kept")
+        return []
     points = refuel.parse_online(data, now)
     with ST.lock:
         ST.db.keep_refuel_online(cell, now, pos, radius, points)
@@ -207,22 +210,22 @@ def _ask(pos: Any, radius: float, cell: str, now: float) -> List[dict]:
 
 def _maybe_ask(pos: Any, radius: float, key: str) -> List[dict]:
     """NS4, worker: the online refuel points around `pos` - only for a ship
-    without a fuel scoop, with the setting on and not offline. A fresh
-    stored answer for the cell is used without asking; otherwise Spansh is
-    asked once per `key` ("low": the warning phase; "route:<key>": NS5).
-    Not asked (the gate is closed) or failed: every fresh stored answer
-    (another cell of the same phase). The caller has made sure nothing
-    local is in reach. [] when nothing is known online."""
+    without a fuel scoop and with the setting on (off: nothing online at
+    all). A fresh stored answer for the cell is used without asking;
+    otherwise Spansh is asked once per `key` ("low": the warning phase;
+    "route:<key>": NS5) - never offline. Not asked (offline, the gate is
+    closed) or failed: every fresh stored answer (another cell of the same
+    phase). The caller has made sure nothing local is in reach. [] when
+    nothing is known online."""
     if getattr(ST.fuel, "scoop", None) is not False or not cfg_bool(CFG["refuel_online"], True) \
-            or ST.net.offline or ST.db is None:
+            or ST.db is None:
         return []
     now = _now()
     cell = refuel.cell(pos)
     hit = _cached(cell, radius, now)
     if hit is not None:
         return hit
-    if GATE.due(key):
-        GATE.mark(key)                      # a failed lookup still counts for its phase
+    if not ST.net.offline and GATE.take(key):      # a failed lookup still counts for its phase
         got = _ask(pos, radius, cell, now)
         if STATE["online"] is not None:
             return got

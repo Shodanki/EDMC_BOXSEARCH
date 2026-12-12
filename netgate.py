@@ -28,7 +28,9 @@ plugin makes goes through one Gateway, which keeps them polite:
   asks once a day); then the service rests until midnight UTC;
 * NS4 (5.4): "spansh_fuel", the one automatic lookup (refuel stops for a
   ship without a fuel scoop), has its own cap of 50 but shares Spansh's
-  pace (PACE_WITH): one Spansh server, one pause between two requests;
+  pace (PACE_WITH): one Spansh server, one pause between two requests, and
+  a rest Spansh asked for (Retry-After, rate limit) holds both - the
+  daily-cap rest and a rest until the restart stay each service's own;
 * an offline switch: nothing is sent at all;
 * every attempt is recorded (time, service, endpoint, HTTP status, ok,
   duration) for the call log in the database.
@@ -68,6 +70,9 @@ SESSION_REST = float("inf")
 DAILY_CAP = {"edsm": 50, "spansh": 50, "spansh_fuel": 50, "github": 50}
 # NS4 (5.4): services that keep the pause of another one (the same server); their caps stay apart
 PACE_WITH = {"spansh_fuel": "spansh"}
+
+
+CAP_WHY = "daily cap"       # the reason of the daily-cap rest (never shared, see _shared_rest)
 
 
 def _pace_key(service: str) -> str:
@@ -152,7 +157,24 @@ class Gateway:
         return self._factory is not None
 
     def resting(self, service: str) -> Optional[str]:
-        """Why the service is resting, or None when it may be asked."""
+        """Why the service is resting, or None when it may be asked - its own
+        rest, or a timed rest of a service it shares the pace with (PACE_WITH)."""
+        return self._own_rest(service) or self._shared_rest(service)
+
+    def _shared_rest(self, service: str) -> Optional[str]:
+        """A timed rest (not the daily cap, not until restart) of another
+        service on the same pace clock, e.g. Spansh's Retry-After."""
+        key = _pace_key(service)
+        for other in [s for s in list(self._rest_until) if s != service and _pace_key(s) == key]:
+            if self._rest_until.get(other) == SESSION_REST or self._rest_why.get(other, "").startswith(CAP_WHY):
+                continue
+            why = self._own_rest(other)
+            if why:
+                return "%s: %s" % (other, why)
+        return None
+
+    def _own_rest(self, service: str) -> Optional[str]:
+        """Why the service itself is resting, or None."""
         until = self._rest_until.get(service)
         if until is None:
             return None
@@ -344,7 +366,7 @@ class Gateway:
             self._take_others(service)
         if cap and self.today(service) >= cap:
             midnight = (int(self._clock() // 86400) + 1) * 86400.0
-            self._rest(service, midnight, "daily cap of %d requests reached" % cap)
+            self._rest(service, midnight, "%s of %d requests reached" % (CAP_WHY, cap))
             return True
         return False
 

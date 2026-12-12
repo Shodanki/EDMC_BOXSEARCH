@@ -380,10 +380,11 @@ start on/off, what counts as needing a visit.
 
 **Data** — EDDiscovery / Spansh / EDSM individually switchable, offline,
 fuel stops online (5.4, on by default: the one Spansh lookup for a ship
-without a fuel scoop, see section 7), path to `EDDSystem.sqlite` with a file picker, the journal folder (empty = the
-game's default folder; EDMC's own setting is not read), per-source status line; read
-NavRoute, read target selection, auto-copy; the update check; the main
-commander when several fly on this PC.
+without a fuel scoop, see section 7), path to `EDDSystem.sqlite` with a
+file picker, the journal folder (empty = the game's default folder; EDMC's
+own setting is not read), per-source status line; read NavRoute, read
+target selection, auto-copy; the update check; the main commander when
+several fly on this PC.
 
 **Overlay** — draw with EDMCModernOverlay or the own window, position, the
 blocks (route targets, briefing, surface compass, mining) and the situation
@@ -854,17 +855,21 @@ by name).
 
 *Fuel stops (5.4).* This is the first request the fuel state starts on
 its own - not a survey shell, not a click, not the daily update check. It
-happens when a ship without a fuel scoop runs low (5 full-range jumps or fewer) and no station or carrier it can
-land at is known in reach from your own journal or the FIS's known carriers.
-It is ONE Spansh `stations/search` for the 50 stations nearest to you
-within the fuel's reach (at most 500 ly). The request has a service of its
-own in the gateway, `spansh_fuel`, with its own cap of 50 a UTC day, so it
-never uses up the survey's Spansh requests; it keeps Spansh's 1 s pause.
-It asks at most once per low-fuel phase: the phase ends when you refuel or
-change ship, and a failed request counts too. The answer is kept for 24 h
-per 50 ly cell, and a refuel stop it gives is always shown with its age.
-*fuel stops online* in the plugin's settings (on by default) switches it
-off; *offline* always wins.
+happens when a ship without a fuel scoop runs low (5 full-range jumps or
+fewer) and no station or carrier it can land at is known in reach from
+your own journal or the FIS's known carriers. It is ONE Spansh
+`stations/search` for the 50 stations nearest to you within the fuel's
+reach (at most 500 ly). The request has a service of its own in the
+gateway, `spansh_fuel`, with its own cap of 50 a UTC day, so it never uses
+up the survey's Spansh requests; it keeps Spansh's 1 s pause, and while
+Spansh asks the plugin to wait, it waits too. It asks at most once per
+low-fuel phase: the phase ends when you refuel or change ship, and a failed
+request counts too. The answer is kept for 24 h per 50 ly cell and still
+counts after a jump into the next cell; a refuel stop it gives is always
+shown with its age in the panel, the log and the FIS. *fuel stops online*
+in the plugin's settings (on by default) switches it off, and then no
+online answer is shown at all. *offline* sends nothing; a stored answer is
+still shown.
 
 *Limits.* At most 50 requests per service and UTC day (a 50 ly survey needs
 about five), at most 20 Spansh pages (10 000 systems) per shell. The

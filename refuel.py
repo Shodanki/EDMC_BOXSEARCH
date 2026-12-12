@@ -489,3 +489,11 @@ class AskGate:
         """`key` was asked (whatever the answer)."""
         with self._lock:
             self._done.add(key)
+
+    def take(self, key: str) -> bool:
+        """due() and mark() at once, under the lock: True for exactly one caller."""
+        with self._lock:
+            if key in self._done:
+                return False
+            self._done.add(key)
+            return True

@@ -146,9 +146,34 @@ def _here_ls() -> Optional[float]:
     return float(r[0]) if r and r[0] is not None else None
 
 
+_REQ_LOCK = threading.Lock()
+_busy = False               # a fuel worker runs
+_again = False              # asked again meanwhile: one more check when it ends
+
+
 def request() -> None:
-    """Main thread: start the lookup in its own thread (never blocks)."""
-    threading.Thread(target=_guarded, daemon=True, name="SHBOX-fuel").start()
+    """Main thread: start the lookup in its own thread (never blocks). One
+    worker at a time; calls while it runs (an online lookup may take
+    a while - NS4) coalesce into one more check after it."""
+    global _busy, _again
+    with _REQ_LOCK:
+        if _busy:
+            _again = True
+            return
+        _busy = True
+    threading.Thread(target=_worker, daemon=True, name="SHBOX-fuel").start()
+
+
+def _worker() -> None:
+    """The fuel worker: checks until no request came in during the last one."""
+    global _busy, _again
+    while True:
+        _guarded()
+        with _REQ_LOCK:
+            if not _again:
+                _busy = False
+                return
+            _again = False
 
 
 def _guarded() -> None:

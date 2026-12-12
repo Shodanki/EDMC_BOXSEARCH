@@ -271,6 +271,70 @@ try:
     ST.fuel.scoop = True
     SETTINGS.clear()
     check(refuelguard._maybe_ask(fx.HERE, 250.0, "low") == [] and len(sess.sent) == 0, "with a scoop: never")
+    # M8 (review): offline still shows a fresh stored answer (it sends nothing); the switch off hides it
+    db, gw, sess = fresh()
+    db.keep_refuel_online("0:0:0", fx.NOW - 3600, fx.HERE, 250.0, refuel.parse_online(
+        {"results": fx.spansh_rows()}, fx.NOW - 3600))
+    gw.offline = True
+    at(75.0)
+    check(len(sess.sent) == 0 and (refuelguard.best() or {}).get("name") == "Spansh Port",
+          "offline: the stored answer is shown, nothing sent (%s)" % (refuelguard.best() or {}).get("name"))
+    at(30.0, (60.0, 0.0, 0.0))
+    check(len(sess.sent) == 0 and (refuelguard.best() or {}).get("source") == "Spansh",
+          "offline in another cell: the stored answers too")
+    gw.offline = False
+    SETTINGS[CFG["refuel_online"]] = False
+    at(75.0)
+    check(len(sess.sent) == 0 and refuelguard.best() is None and refuelguard.STATE["online"] is None,
+          "switch off: no online answer at all")
+    SETTINGS.clear()
+
+    print("NS4: AskGate.take checks and marks at once (review M2)")
+    g = refuel.AskGate()
+    g.phase("ship", 5)
+    check(g.take("low") is True and g.take("low") is False and not g.due("low"), "take: once")
+    g.phase("ship", 7)
+    g.phase("ship", 5)
+    check(g.take("low") is True, "a new phase: once more")
+    g, got = refuel.AskGate(), []
+    gate = __import__("threading").Barrier(8)
+
+    def racer():
+        gate.wait()
+        got.append(g.take("route:x"))
+    threads = [__import__("threading").Thread(target=racer) for _ in range(8)]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    check(got.count(True) == 1, "8 threads at once: one take (%s)" % got)
+    with open(os.path.join(os.path.dirname(HERE_DIR), "refuelguard.py"), encoding="utf-8") as fh:
+        rg = fh.read()
+    check("GATE.take(key)" in rg and "GATE.due(" not in rg, "_maybe_ask uses take")
+
+    print("NS4: fuel checks coalesce behind a slow one (review M3)")
+    import threading as _th
+    release, started, calls = _th.Event(), _th.Event(), []
+
+    def slow():
+        calls.append(1)
+        started.set()
+        release.wait(5)
+    orig_refresh = fuelguard.refresh
+    fuelguard.refresh = slow
+    try:
+        fuelguard.request()
+        started.wait(5)
+        for _ in range(5):
+            fuelguard.request()
+        workers = [t for t in _th.enumerate() if t.name == "SHBOX-fuel"]
+        release.set()
+        for t in workers:
+            t.join(5)
+    finally:
+        fuelguard.refresh = orig_refresh
+    check(len(calls) == 2, "six requests during a slow check: two checks (%d)" % len(calls))
+    check(len(workers) == 1, "one fuel worker thread (%d)" % len(workers))
 
     print("NS4: its own cap, Spansh's pace")
     check(netgate.DAILY_CAP["spansh_fuel"] == 50 and netgate.MIN_INTERVAL["spansh_fuel"] == 1.0,
@@ -291,6 +355,21 @@ try:
     gw.request("spansh_fuel", "GET", "u")
     gw.request("edsm", "GET", "u")
     check(sess.sent[1][0] == sess.sent[0][0], "EDSM does not wait for spansh_fuel")
+    # M1 (review): a time-based rest of the shared pace stops both; the daily cap stays apart
+    gw, sess, clock = gateway()
+    gw._rest("spansh", clock.t + 600.0, "HTTP 429, asked to wait 600 s")
+    check(bool(gw.resting("spansh_fuel")) and gw.request("spansh_fuel", "POST", "u") is None and not sess.sent,
+          "Spansh rests (Retry-After): spansh_fuel waits too (%s)" % gw.resting("spansh_fuel"))
+    clock.t += 601.0
+    check(gw.resting("spansh_fuel") is None and gw.resting("spansh") is None, "and both go on after it")
+    gw._rest("spansh_fuel", clock.t + 300.0, "HTTP 503, asked to wait 300 s")
+    check(bool(gw.resting("spansh")), "and the other way round")
+    gw, sess, clock = gateway()
+    gw.seed_today({"spansh": 50})
+    gw.request("spansh", "POST", "u")
+    check(bool(gw.resting("spansh")) and gw.resting("spansh_fuel") is None, "Spansh's daily cap: spansh_fuel ready")
+    gw._rest("spansh", netgate.SESSION_REST, "HTTP 429 after 3 tries")
+    check(gw.resting("spansh_fuel") is None, "a rest until restart is Spansh's own")
     with open(os.path.join(os.path.dirname(HERE_DIR), "netgate.py"), encoding="utf-8") as fh:
         src = fh.read()
     check(len(re.findall(r"_next_ok\[_pace_key\(service\)\]|_next_ok\.get\(_pace_key\(service\)", src)) >= 4
@@ -305,6 +384,11 @@ try:
     db, gw, sess = fresh([Resp(200, bad_json=True)])
     at(75.0)
     check(len(sess.sent) == 1 and db.refuel_online_get("0:0:0") is None, "unreadable JSON: nothing stored")
+    for body in ({}, {"results": None}, ["x"]):           # M4 (review): no results list is a failed lookup
+        db, gw, sess = fresh([Resp(200, body)])
+        at(75.0)
+        check(len(sess.sent) == 1 and db.refuel_online_get("0:0:0") is None
+              and any("no results list" in m for m in LOG), "HTTP 200 %r: nothing stored, logged" % (body,))
 
     print("NS4: the call is logged")
     db, gw, sess = fresh([Resp(200, {"results": fx.spansh_rows()})])
@@ -323,6 +407,11 @@ try:
     check("spansh_fuel" in readme, "README names spansh_fuel")
     check("automatic" in sec1 and "spansh_fuel" in sec1, "CONTRIBUTING section 1: the automatic request")
     check("tests/refuel_online.py" in contrib, "CONTRIBUTING R02 lists the test")
+    check("**The fuel state's automatic request.** The survey asks as it runs, the update check once a day, "
+          "everything else only on a click." in sec1, "CONTRIBUTING: the automatic request, said without contradiction")
+    flat = " ".join(readme.split())
+    check("shown with its age in the panel, the log and the FIS" in flat, "README: where the age is shown")
+    check("a stored answer is still shown" in flat, "README: offline still shows a stored answer")
 finally:
     try:
         ST.db.cx.close()
