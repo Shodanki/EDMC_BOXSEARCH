@@ -1161,6 +1161,23 @@ class TestDisplayApi(unittest.TestCase):
                          (0, False, False))
         self.assertIn("pages", d)
 
+    def test_build_survives_a_failing_database(self):
+        """The current system comes from the database when the journal has none (db.last_visited) - a locked
+        or broken database must not take /api/display down (500); the SYSTEM page's sig then has no id64."""
+        import sqlite3
+        from unittest import mock
+
+        def locked():
+            raise sqlite3.OperationalError("database is locked")
+        self.cfg.displays = True
+        try:
+            with mock.patch.object(self.app, "current_id64", side_effect=locked):
+                d = flowdisplay.build(self.app, {}, 1_800_000_000.0)
+        finally:
+            self.cfg.displays = False
+        self.assertIn("pages", d)
+        self.assertTrue(d["situation"]["sys_sig"].startswith("None:"), d["situation"]["sys_sig"])
+
     def test_schema_v1(self):
         """E8c: /api/display follows schema v1 as FIS/README.md describes it."""
         self.cfg.displays = False

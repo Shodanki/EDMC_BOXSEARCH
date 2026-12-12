@@ -223,11 +223,27 @@ def _pos_reader(db: Any) -> Any:
     return pos_of
 
 
+def _current_id64(app: Any) -> Optional[int]:
+    """The current system (app.current_id64: the journal, else db.last_visited); a failing database
+    gives None - /api/display still answers."""
+    try:
+        return app.current_id64()
+    except Exception as exc:
+        _failed("current system", exc)
+        return None
+
+
+def _sys_sig(app: Any) -> str:
+    """The SYSTEM page's sig: the current system and the database's change time, each None when
+    it cannot be read (like displaysurface._mtime)."""
+    return "%s:%s" % (_current_id64(app), displaysurface._mtime(app))
+
+
 def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The facts of the current system from the records the FIS serves."""
     from . import panelsweep
     live = app.live_state()
-    id64 = app.current_id64()
+    id64 = _current_id64(app)
     sysrec = None
     if id64:
         try:
@@ -492,7 +508,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     except Exception:
         ship = {}
     facts = gather(app, settings, ship)
-    sys_sig = "%s:%s" % (app.current_id64(), app.db.mtime())
+    sys_sig = _sys_sig(app)
     res = st.build(facts, now)
     out["system"] = res.get("system")
     out["tasks"] = res
