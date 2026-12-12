@@ -3273,6 +3273,12 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 ### Works well with
 * A new README section [Works well with](#works-well-with) links community tools for what SHBOXSEARCH does not build (trade, engineering, BGS, voice, a live orrery, galaxy maps). The FIS shows a quiet *Works well with* line at the foot of TRADE, SHIP › MATERIALS, COLONISATION and SYSTEM. Plain links: fixed addresses, a new tab, nothing loaded before a click, nothing sent.
 
+### Law & Disorder (game 4.5)
+* 5.3 was checked against the game's 4.5 update with real journals from before and after it: no journal event was added or removed; the new fields are read where they matter, the rest is left alone.
+* **Target info:** 4.5 no longer sends a locked ship's `Bounty`; SHIP › TARGET now shows the bounty from the new global value, the fine, and what is still unconfirmed here. The game's new legal state *Unknown* shows dim.
+* **CMDR STATUS** (see above) reads the new crime and smuggling statistics; security and government show in the game's own words, so *Low Criminal* and *Criminal* (the former anarchies) appear as the game names them.
+* Bounties handed in after 4.5 (at an Administrative Contact, per faction) clear the vouchers at stake in LEDGER as before; the LEDGER text no longer names Interstellar Factors, which the game removed.
+
 ### Smaller things
 * FIS SETTINGS in three pages - GENERAL, DEVICES (home network with the QR codes, display links, the app), COCKPIT - and the page scrolls when it is taller than the screen.
 * The tab bar wraps on a tablet instead of cutting off the last tab (one scrolling row on a phone).
