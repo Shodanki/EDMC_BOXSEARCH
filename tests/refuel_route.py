@@ -14,6 +14,7 @@ gets a fake gateway - no test reaches the internet.
 
     python tests/refuel_route.py      (from the plugin folder)
 """
+import inspect
 import itertools
 import logging
 import os
@@ -319,6 +320,40 @@ try:
     gw.offline = True
     refuelguard.refresh_route()
     check(len(sess.sent) == 0 and (refuelguard.STATE["plan"] or {}).get("one_way"), "offline: nothing asked")
+
+    print("NS5: the one-way log line names the best alternative or the Fuel Rats (review M5)")
+    db, gw, sess = fresh()
+    ST.fuel = fx.panther_fs(75.0)
+    refuelguard.refresh_route()
+    check(sum(m == "fuel | route of 6 jumps: ONE-WAY: fuel ends at jump %d - Fuel Rats" % k for m in LOG) == 1,
+          "nothing known: Fuel Rats %s" % LOG[-1:])
+    far_row = dict(row, name="Far Port", system_name="Fixture Far", system_x=0.0, system_y=300.0)
+    db, gw, sess = fresh()
+    db.keep_refuel_online("0:6:0", fx.NOW - 3600, (0.0, 300.0, 0.0), 100.0,
+                          refuel.parse_online({"results": [far_row]}, fx.NOW - 3600))
+    ST.fuel = fx.panther_fs(75.0)
+    refuelguard.refresh_route()
+    check(any(m.startswith("fuel | route of 6 jumps: ONE-WAY: fuel ends at jump %d - best alternative: Far Port "
+                           "in Fixture Far 300 ly (L pad, Spansh 2 h ago)" % k) for m in LOG),
+          "a stored answer 300 ly away: the best alternative %s" % LOG[-1:])
+
+    print("NS5: a failed route lookup falls back to the stored answers (review M4)")
+    db, gw, sess = fresh(script=[Resp(400, {"error": "bad"})], online=True)
+    ST.fuel = fx.panther_fs(75.0)
+    refuelguard.STATE["online"] = {"cell": "0:0:0", "ts": fx.NOW, "radius": 250.0, "cached": True, "fit": True}
+    stored, orig_stored = [], refuelguard._stored
+    refuelguard._stored = lambda now: stored.append(now) or []
+    try:
+        refuelguard.refresh_route()
+    finally:
+        refuelguard._stored = orig_stored
+    check(len(sess.sent) == 1 and stored == [fx.NOW], "HTTP 400: asked once, then the stored answers (%s)" % stored)
+    check(refuelguard.STATE["online"]["fit"] is True, "the fuel phase's online state is restored")
+
+    print("NS5: refresh_route reads the plotted route once (review M3)")
+    src = inspect.getsource(refuelguard.refresh_route)
+    check(src.count("ST.navroute") == 1 and "_route_rest(nav)" in src and "route_key(nav)" in src,
+          "one read of ST.navroute")
 
     print("NS5: the cockpit line - route plan without a scoop, scoop plan with one")
     db, gw, sess = fresh(fx.docked_events())

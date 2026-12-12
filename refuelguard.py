@@ -274,7 +274,9 @@ def fact() -> Any:
 
 def route_key(navroute: Any) -> Optional[str]:
     """A plotted route's key: its last system's name and its hop count;
-    None without a route."""
+    None without a route. Two routes to the same destination with the same
+    hop count share a key - they count as one route (one online lookup,
+    one log line per verdict)."""
     if not navroute or len(navroute) < 2:
         return None
     return "%s:%d" % (navroute[-1][0], len(navroute) - 1)
@@ -287,11 +289,10 @@ def current_plan() -> Optional[dict]:
     return plan if plan is not None and STATE["route"] == route_key(ST.navroute) else None
 
 
-def _route_rest() -> List[tuple]:
-    """The hops of the plotted route still ahead as (name, pos), counted
-    from the current system as cockpit._scoop_plan does; [] when a hop has
-    no position."""
-    route = list(ST.navroute or [])
+def _route_rest(route: List[tuple]) -> List[tuple]:
+    """The hops of the plotted route `route` (ST.navroute) still ahead as
+    (name, pos), counted from the current system as cockpit._scoop_plan
+    does; [] when a hop has no position."""
     start = 0
     for i, h in enumerate(route):
         if h[0] == ST.cur_system:
@@ -344,6 +345,7 @@ def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key
     its answer. The fuel phase's online state is left as it was."""
     saved = STATE["online"]
     try:
+        STATE["online"] = None          # a failed lookup falls back to the stored answers (_maybe_ask)
         got = _maybe_ask(plan["last_safe"]["pos"], refuel.online_radius(2 * fs.full_jump), "route:" + key)
     finally:
         STATE["online"] = saved
@@ -353,17 +355,29 @@ def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key
     return refuel.route_plan(fs, rest, here, _unique(points + got), need, now, _own_callsign()) or plan
 
 
+def _route_detail(plan: dict, now: float) -> str:
+    """The tail of the route's log line: " - <point>" for a stop or a
+    station behind us; one-way " - best alternative: <point>" or " - Fuel Rats"."""
+    p = plan["stops"][0]["point"] if plan["stops"] else plan["back"]
+    if p:
+        return " - " + refuel.point_text(p, now)
+    if plan["one_way"]:
+        return " - best alternative: " + refuel.point_text(plan["alt"], now) if plan["alt"] else " - Fuel Rats"
+    return ""
+
+
 def _route_log(key: str, plan: Optional[dict], now: float) -> bool:
     """The one log line of a route and its verdict (ok, warn, alert); with
-    the station, its pad and - online - its source and age. True when it
-    was logged (a new route or verdict)."""
+    the station, its pad and - online - its source and age; one-way, the
+    best alternative (plan["alt"]: the nearest of the points loaded for
+    the plan - the box along the route, the safe range, the favourites and
+    the stored online answers - not of every point known) or the Fuel
+    Rats. True when it was logged (a new route or verdict)."""
     line = refuel.route_line(plan)
     if not line or STATE["logged"] == (key, line[1]):
         return False
     STATE["logged"] = (key, line[1])
-    p = plan["stops"][0]["point"] if plan["stops"] else plan["back"]
-    logger.info("fuel | route of %d jumps: %s%s", plan["jumps"], line[0],
-                " - " + refuel.point_text(p, now) if p else "")
+    logger.info("fuel | route of %d jumps: %s%s", plan["jumps"], line[0], _route_detail(plan, now))
     return True
 
 
@@ -376,8 +390,9 @@ def refresh_route() -> bool:
     Keeps STATE["plan"] and logs one line per route and verdict. True
     when the route or its verdict is new (the overlay's ROUTE item is put
     again - fuelguard)."""
-    fs, here, key = ST.fuel, ST.cur_pos, route_key(ST.navroute)
-    rest = _route_rest()
+    nav = list(ST.navroute or [])
+    fs, here, key = ST.fuel, ST.cur_pos, route_key(nav)
+    rest = _route_rest(nav)
     if ST.db is None or fs is None or not here or getattr(fs, "scoop", None) is not False or key is None:
         STATE.update(plan=None, route=None)
         return False

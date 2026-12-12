@@ -582,8 +582,10 @@ def route_plan(fs: Any, route: Sequence[Tuple[str, Sequence[float]]], here: Sequ
       usable points within SIDE_LY of a route point j < critical whose leg
       the tank pays there; the jump j + 1 leaves that point), back (with no
       stop: the nearest usable point within safe_range of here), one_way
-      (not ok, no stop, no back), alt (the nearest usable point at any
-      range) and rats (one-way with nothing known at all)."""
+      (not ok, no stop, no back), alt (the nearest usable point of
+      `points` at any range - in the plugin only the points loaded for the
+      plan: the box along the route, the safe range, the favourites and
+      the stored online answers) and rats (one-way, no alt)."""
     start = _route_start(fs, route, here)
     if start is None:
         return None
