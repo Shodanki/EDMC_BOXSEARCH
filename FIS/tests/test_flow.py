@@ -1526,6 +1526,129 @@ class TestSituationLayer(unittest.TestCase):
             self.assertEqual(run_sit_py(f), got, n)
 
 
+# Fix round 2 (spec 5): the Displayer and the situation layer together, as display.js runs them each poll:
+# hold advisories while the layer wants a situation page, tick, then the layer turns. An op:
+# ["poll", causes, sit, t] | ["touch", t] | ["clr", t]; out per poll: [cur, pushed (sorted) or None, acked keys]
+MFD_FLOWS = {
+    "surface_beats_advisory": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
+                               ["poll", {"debrief": [["s:1", 1]]}, {"surface": True}, 5],
+                               ["poll", {"debrief": [["s:1", 1]]}, {"surface": True}, 11]],
+    "lamps_beat_advisory": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
+                            ["poll", {"debrief": [["s:1", 1]]}, {"lamps_level": 3}, 5],
+                            ["poll", {"debrief": [["s:1", 1]]}, {"lamps_level": 3}, 11]],
+    "advisory_push_released": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
+                               ["poll", {"debrief": [["s:1", 1]]}, {}, 11],
+                               ["poll", {"debrief": [["s:1", 1]]}, {"lamps_level": 3}, 12],
+                               ["poll", {"debrief": [["s:1", 1]]}, {"lamps_level": 3}, 13]],
+    "base_advisory_still_comes": [["touch", 0], ["poll", {"debrief": [["s:1", 1]]}, {}, 1],
+                                  ["poll", {"debrief": [["s:1", 1]]}, {}, 11]],
+    "caution_blocks_until_clr": [["touch", 0], ["poll", {}, {}, 1], ["poll", {}, {"surface": True}, 5],
+                                 ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 11],
+                                 ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 12], ["clr", 13],
+                                 ["poll", {"fuel": [["fuel", 2]]}, {"surface": True}, 24]],
+}
+
+
+def run_mfd_py(ops):
+    from fis.model import plugin
+    st = plugin().systasks
+    d, layer, out = st.Displayer(["tasks", "jump", "fuel"]), st.SituationLayer(ALL_PAGES, True, True), []
+    for op in ops:
+        if op[0] == "touch":
+            d.touch(op[1])
+        elif op[0] == "clr":
+            d.go(d.back or d.ring[0], op[1])
+        else:
+            d.hold_advisories = layer.busy
+            d.tick(_causes(op[1]), op[3])
+            p = layer.step(op[2], op[3], d.cur, d.pushed is not None, d.touched)
+            if p:
+                d.turn(p)
+            out.append([d.cur, sorted(d.pushed) if d.pushed is not None else None, sorted(d.acked)])
+    return out
+
+
+MFD_JS_RUN = """
+import { readFileSync } from "node:fs";
+const a = readFileSync(%s, "utf8");
+const b = readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
+const { Displayer, SituationLayer } = await import("data:text/javascript;base64," + Buffer.from(a + "\\n" + b).toString("base64"));
+const all = %s;
+const causes = (c) => Object.fromEntries(Object.entries(c).map(([p, v]) => [p, v.map(([key, level]) => ({ key, level }))]));
+let raw = "";
+process.stdin.on("data", (c) => { raw += c; });
+process.stdin.on("end", () => {
+  const res = [];
+  for (const ops of JSON.parse(raw)) {
+    const d = new Displayer(["tasks", "jump", "fuel"]), layer = new SituationLayer(all, true, true), out = [];
+    for (const op of ops) {
+      if (op[0] === "touch") d.touch(op[1]);
+      else if (op[0] === "clr") d.go(d.back || d.ring[0], op[1]);
+      else {
+        d.holdAdvisories = layer.busy;
+        d.tick(causes(op[1]), op[3]);
+        const p = layer.step(op[2], op[3], d.cur, d.pushed !== null, d.touched);
+        if (p) d.turn(p);
+        out.push([d.cur, d.pushed !== null ? [...d.pushed].sort() : null, [...d.acked.keys()].sort()]);
+      }
+    }
+    res.push(out);
+  }
+  process.stdout.write(JSON.stringify(res));
+});
+"""
+
+
+class TestAdvisoriesYield(unittest.TestCase):
+    """Fix round 2 (spec 5, controller 12.12.): only warnings and cautions outrank the situation layer;
+    an advisory comes up by itself only while the layer has nothing situational to show."""
+
+    def out(self, name):
+        return run_mfd_py(MFD_FLOWS[name])
+
+    def test_surface_beats_advisory(self):
+        self.assertEqual(self.out("surface_beats_advisory")[-1], ["surface", None, []])
+
+    def test_lamps_beat_advisory(self):
+        self.assertEqual(self.out("lamps_beat_advisory")[-1], ["lamps", None, []])
+
+    def test_advisory_push_released_without_ack(self):
+        got = self.out("advisory_push_released")
+        self.assertEqual(got[1], ["debrief", ["s:1"], []], "nothing situational: the advisory came up")
+        self.assertEqual(got[-1], ["lamps", None, []], "released, not acknowledged, and the layer turned")
+
+    def test_base_advisory_still_comes(self):
+        self.assertEqual(self.out("base_advisory_still_comes")[-1], ["debrief", ["s:1"], []])
+
+    def test_caution_blocks_until_clr(self):
+        got = self.out("caution_blocks_until_clr")
+        self.assertEqual(got[2], ["fuel", ["fuel"], []], "a caution still calls up its page")
+        self.assertEqual(got[3], ["fuel", ["fuel"], []], "and the layer waits")
+        self.assertEqual(got[4], ["surface", None, ["fuel"]], "after CLR (and IDLE_S) the layer turns")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_same_flows_js(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js"
+        names = sorted(MFD_FLOWS)
+        r = subprocess.run(["node", "--input-type=module", "-e",
+                            MFD_JS_RUN % (json.dumps(str(js / "displayer.js")), json.dumps(str(js / "situation.js")),
+                                          json.dumps(ALL_PAGES))],
+                           input=json.dumps([MFD_FLOWS[n] for n in names]), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for n, got in zip(names, json.loads(r.stdout)):
+            self.assertEqual(run_mfd_py(MFD_FLOWS[n]), got, n)
+
+    def test_display_sets_the_hold(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views",
+                               "display.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        body = js[js.index("function render(fresh)"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("disp.holdAdvisories = !!(prof.sit && layer && layer.busy);", body)
+        self.assertLess(body.index("disp.holdAdvisories"), body.index("disp.tick("))
+
+
 COCKPIT_RUN = r"""
 import fs from "node:fs";
 let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");

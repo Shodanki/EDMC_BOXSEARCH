@@ -27,7 +27,7 @@
 //
 // 5.4.0: below the Displayer a situation layer (situation.js) picks the page that fits -
 // landed, mining, a new jump target, a stable selection, else SYSTEM (TASKS without it) -
-// on every poll while the profile's `sit` is on, never over a called-up page. SYSTEM is
+// on every poll while the profile's `sit` is on, never over a warning or caution (advisories wait). SYSTEM is
 // the 3D map (displaysystem.js) on tablets with WebGL; elsewhere the page is dropped.
 
 import { getJSON, postJSON } from "../api.js";
@@ -364,6 +364,8 @@ function render(fresh) {
   if (!data.enabled) return note(t("COCKPIT DISPLAYS"), t("Off. Switch them on on the game PC: FIS › SETTINGS › COCKPIT DISPLAYS."));
   if (panel) return;
   const pages = Object.fromEntries((data.pages || []).map((p) => [p.id, p]));
+  // spec 5: only warnings and cautions outrank the situation layer - advisories wait while it wants a page
+  disp.holdAdvisories = !!(prof.sit && layer && layer.busy);
   const r = disp.tick(Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now());
   syncOverview();
   const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null, overview, allPages]);

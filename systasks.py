@@ -842,6 +842,10 @@ class Displayer:
     4. An advisory (level 1) waits until the display was left alone IDLE_S,
        and only with `auto` on; caution and warning come at once.
 
+    5.4.0 (spec 5): while `hold_advisories` is set - the situation layer wants a
+    situation page - no advisory calls itself up, and a page called up by
+    advisories only is released (not acknowledged), so the layer can turn.
+
     Times are passed in (seconds); nothing here reads a clock.
     """
 
@@ -856,6 +860,7 @@ class Displayer:
         self.seen: set = set()
         self.touched = float("-inf")
         self._causes: Dict[str, List[Dict[str, Any]]] = {}
+        self.hold_advisories = False
 
     def takes(self, level: int) -> bool:
         """Rule 1: which levels this display calls up."""
@@ -878,6 +883,11 @@ class Displayer:
         self.cur, self.back, self.pushed = page, None, None
         self.touch(t)
 
+    def turn(self, page: str) -> None:
+        """Page turning and the situation layer (displayer.js turn): no acknowledgement, never over a called-up page."""
+        if self.pushed is None:
+            self.cur = page
+
     def _quiet(self, c: Dict[str, Any]) -> bool:
         return c["key"] in self.acked or (c["level"] == 1 and c["key"] in self.seen)
 
@@ -889,7 +899,7 @@ class Displayer:
                 lv = c["level"]
                 if page == self.cur or self._quiet(c) or not self.takes(lv) or lv <= here:
                     continue
-                if lv == 1 and (not self.auto or t - self.touched < IDLE_S):
+                if lv == 1 and (self.hold_advisories or not self.auto or t - self.touched < IDLE_S):
                     continue
                 rank = (lv, 1 if page in self.ring else 0, -i, page)
                 if best is None or rank > best:
@@ -906,6 +916,7 @@ class Displayer:
         self.seen &= set(live)
         if self.pushed is not None and not (self.pushed & set(live)):
             self.cur, self.back, self.pushed = self.back or self.ring[0], None, None      # rule 2
+        self._yield_advisories(live)
         pick = self._pick(causes, t)
         if pick is not None:
             if self.pushed is None:
@@ -917,6 +928,12 @@ class Displayer:
                 self.seen.add(c["key"])
         self._causes = causes
         return {"page": self.cur, "back": self.back, "chips": self.chips(causes)}
+
+    def _yield_advisories(self, live: Dict[str, int]) -> None:
+        """5.4.0: a page called up by advisories only gives way to the situation layer - released
+        where it stands, nothing acknowledged."""
+        if self.hold_advisories and self.pushed is not None and all(live.get(k) == 1 for k in self.pushed):
+            self.back, self.pushed = None, None
 
     def chips(self, causes: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
         """The edge chips: each caution or warning not on the page shown,
@@ -957,6 +974,7 @@ class SituationLayer:
         self._jump_t: Optional[float] = None        # when a new ts was first seen
         self._switch_t = float("-inf")              # the layer's last switch
         self._target_key: Optional[str] = None      # the selection the layer last switched to target for
+        self.busy = False                           # the last step wanted a situation page (not the base)
 
     def _has(self, page: str) -> bool:
         return page in self.avail and (page != "system" or self.tablet3d)
@@ -1001,9 +1019,10 @@ class SituationLayer:
         sit = sit if isinstance(sit, dict) else {}
         first = not self._init
         self._track(sit, t)
+        page = self._wanted(sit, t, cur)
+        self.busy = page != self.base() and self._has(page)     # the Displayer holds advisories meanwhile
         if first or pushed or t - touched < IDLE_S:
             return None
-        page = self._wanted(sit, t, cur)
         if page == cur or not self._has(page):
             return None
         if page not in ("lamps", "surface") and t - self._switch_t < DWELL_S:

@@ -13,6 +13,8 @@
 // 2. when the cause is over, back to the page before
 // 3. switching away acknowledges (CLR) until the level rises; a chip stays
 // 4. an advisory (1) only after IDLE_S untouched and with `auto` on
+// 5.4.0 (spec 5): while holdAdvisories is set (the situation layer wants a situation page)
+//    no advisory calls itself up, and a page called up by advisories only is released, not acknowledged
 
 // 5.4.0: + lamps, target, surface, mining, system - switched to by the commander only, never raised (systasks.DISPLAY_PAGES)
 export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system"];
@@ -32,6 +34,7 @@ export class Displayer {
     this.seen = new Set();       // advisories shown once
     this.touched = -Infinity;
     this.causes = {};
+    this.holdAdvisories = false;
   }
 
   takes(level) {
@@ -64,7 +67,7 @@ export class Displayer {
       for (const c of causes[page] || []) {
         const lv = c.level;
         if (page === this.cur || this.quiet(c) || !this.takes(lv) || lv <= here) continue;
-        if (lv === 1 && (!this.auto || t - this.touched < IDLE_S)) continue;
+        if (lv === 1 && (this.holdAdvisories || !this.auto || t - this.touched < IDLE_S)) continue;
         const rank = [lv, this.ring.includes(page) ? 1 : 0, -i];
         if (!best || cmp(rank, best.rank) > 0) best = { rank, page, level: lv };
       }
@@ -86,6 +89,7 @@ export class Displayer {
     if (this.pushed !== null && ![...this.pushed].some((k) => live.has(k))) {
       this.cur = this.back || this.ring[0]; this.back = null; this.pushed = null;
     }
+    this.yieldAdvisories(live);
     const pick = this.pick(cs, t);
     if (pick) {
       if (this.pushed === null) this.back = this.cur;
@@ -95,6 +99,13 @@ export class Displayer {
     for (const c of cs[this.cur]) if (c.level === 1) this.seen.add(c.key);
     this.causes = cs;
     return { page: this.cur, back: this.back, chips: this.chips(cs) };
+  }
+
+  /** a page called up by advisories only gives way to the situation layer - released where it stands, nothing acknowledged */
+  yieldAdvisories(live) {
+    if (this.holdAdvisories && this.pushed !== null && [...this.pushed].every((k) => live.get(k) === 1)) {
+      this.back = null; this.pushed = null;
+    }
   }
 
   chips(cs) {

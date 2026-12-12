@@ -30,6 +30,7 @@ export class SituationLayer {
     this.jumpT = null;           // when a new ts was first seen
     this.switchT = -Infinity;    // the layer's last switch
     this.targetKey = null;       // the selection the layer last switched to target for
+    this.busy = false;           // the last step wanted a situation page (not the base)
   }
 
   has(page) { return this.avail.includes(page) && (page !== "system" || this.tablet3d); }
@@ -68,8 +69,9 @@ export class SituationLayer {
     sit = sit && typeof sit === "object" ? sit : {};
     const first = !this.inited;
     this.track(sit, t);
-    if (first || pushed || t - touched < IDLE_S) return null;
     const page = this.wanted(sit, t, cur);
+    this.busy = page !== this.base() && this.has(page);    // the Displayer holds advisories meanwhile
+    if (first || pushed || t - touched < IDLE_S) return null;
     if (page === cur || !this.has(page)) return null;
     if (page !== "lamps" && page !== "surface" && t - this.switchT < DWELL_S) return null;
     this.switchT = t;
