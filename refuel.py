@@ -1,0 +1,293 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+NS2 (5.4.0): fuel for a ship without a fuel scoop - the pad size of a ship
+and the places where it can refuel.
+
+A ship that cannot scoop must be sent to a station or carrier it can land at,
+never to a star. This module is pure (standard library only; the FIS imports
+it too) and holds the rules of this task:
+
+  * the pad each ship needs (`pad_for`) and the largest pad a station has
+    (`max_pad`); a station whose pad is unknown is never recommended;
+  * refuel points from the journal's `Docked` events (`point_from_docked`,
+    `points_from_events`) and from the FIS favourites file
+    (`points_from_favourites`);
+  * which points are usable (`usable`) and the nearest ones (`nearest`);
+  * the flight target and the status text (`stop_for`, `point_text`).
+
+A refuel point is a dict: market_id, name, kind ("station" | "carrier"),
+system, id64, x, y, z, pad ("S" | "M" | "L" | None), refuel, services, ts
+(epoch seconds or None), source ("journal" | "Spansh") and access.
+"""
+from __future__ import annotations
+
+import calendar
+import math
+import time
+from typing import Any, Dict, Iterable, List, Optional, Sequence
+
+if __package__:
+    from .fuelsafe import STOP_JUMPS
+else:                                      # run on its own / from the FIS
+    from fuelsafe import STOP_JUMPS  # type: ignore
+
+SERVICE = "spansh_fuel"       # the netgate service of the one automatic query (NS4)
+LIST_N = 10                   # usable points kept, nearest first
+CARRIER_STALE_S = 7 * 86400   # another commander's carrier counts this long after its sighting
+SIDE_LY = 20.0                # a refuel stop may lie this far from a route system
+RESERVE_JUMPS = 2             # full-range jumps kept in the tank on a route
+CELL_LY = 50.0                # edge of a cache cell
+CACHE_S = 86400               # an online answer is fresh this long
+CACHE_CELLS = 64              # cache rows kept
+ONLINE_SIZE = 50              # rows asked of Spansh
+
+PAD_RANK = {"S": 1, "M": 2, "L": 3}
+
+# Our own game knowledge: the landing pad each ship needs, keyed by the
+# journal's lower-case Ship name. Only types we are sure of; anything else
+# counts as L (see pad_for), which is the safe side.
+SHIP_PAD: Dict[str, str] = {}
+for _pad, _names in (
+        ("S", "sidewinder eagle hauler adder viper viper_mkiv cobramkiii cobramkiv diamondback diamondbackxl "
+              "empire_eagle empire_courier vulture"),
+        ("M", "asp asp_scout independant_trader federation_dropship federation_dropship_mkii "
+              "federation_gunship empire_trader ferdelance mamba python python_nx krait_mkii krait_light "
+              "type6 type7 typex typex_2 typex_3"),
+        ("L", "anaconda cutter federation_corvette type9 type9_military belugaliner orca panthermkii")):
+    for _n in _names.split():
+        SHIP_PAD[_n] = _pad
+
+# Station types, normalised (lower case, no spaces or hyphens): journal and Spansh spellings
+TYPE_PAD: Dict[str, str] = {
+    "coriolis": "L", "coriolisstarport": "L", "orbis": "L", "orbisstarport": "L",
+    "ocellus": "L", "ocellusstarport": "L", "bernal": "L", "dodec": "L", "dodecstarport": "L",
+    "asteroidbase": "L", "craterport": "L", "planetaryport": "L",
+    "fleetcarrier": "L", "drakeclasscarrier": "L",
+    "outpost": "M",
+}
+CARRIER_TYPES = ("fleetcarrier", "drakeclasscarrier")
+
+_PAD_KEYS = (("L", ("Large", "large_pads")), ("M", ("Medium", "medium_pads")), ("S", ("Small", "small_pads")))
+
+
+def pad_for(ship_type: Optional[str]) -> str:
+    """The pad size a ship needs; an unknown or missing type counts as "L"."""
+    if isinstance(ship_type, str):
+        return SHIP_PAD.get(ship_type.strip().lower(), "L")
+    return "L"
+
+
+def _norm(station_type: Any) -> str:
+    return "".join(c for c in str(station_type or "").lower() if c not in " -_")
+
+
+def _count(pads: dict, keys: Sequence[str]) -> Optional[float]:
+    for k in keys:
+        v = pads.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return v
+    return None
+
+
+def _pad_from_counts(pads: dict) -> Optional[str]:
+    """Largest pad with a count > 0, or None; "" when no count is given at all."""
+    seen = False
+    for pad, keys in _PAD_KEYS:
+        n = _count(pads, keys)
+        if n is not None:
+            seen = True
+            if n > 0:
+                return pad
+    return None if seen else ""
+
+
+def max_pad(pads: Optional[dict], station_type: Optional[str]) -> Optional[str]:
+    """The largest pad a station has: from the journal's `LandingPads` or
+    Spansh's pad counts (counts beat the type), else from the station type;
+    None when it cannot be told (such a station is never recommended)."""
+    kind = TYPE_PAD.get(_norm(station_type))
+    if isinstance(pads, dict):
+        found = _pad_from_counts(pads)
+        if found != "":
+            return found
+        flag = pads.get("has_large_pad")
+        if flag is True:
+            return "L"
+        if flag is False:                  # no large pad: at best a medium one
+            return "M" if _norm(station_type) == "outpost" else None
+    return kind
+
+
+def fits(point: dict, need: str) -> bool:
+    """True when the point's pad is at least `need`; False when it is unknown."""
+    have = PAD_RANK.get(point.get("pad") or "")
+    return have is not None and have >= PAD_RANK.get(need, PAD_RANK["L"])
+
+
+def _epoch(ts: Any) -> Optional[float]:
+    """Epoch seconds of a journal or Spansh time ("2026-12-10T19:00:00Z"), None when unreadable."""
+    t = str(ts or "")[:19]
+    try:
+        return float(calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%S")))
+    except ValueError:
+        return None
+
+
+def _pos3(pos: Any) -> Optional[tuple]:
+    if not isinstance(pos, (list, tuple)) or len(pos) != 3:
+        return None
+    try:
+        v = tuple(float(c) for c in pos)
+    except (TypeError, ValueError):
+        return None
+    return v if all(math.isfinite(c) for c in v) else None
+
+
+def point_from_docked(e: dict, pos: Optional[Sequence[float]]) -> Optional[dict]:
+    """A refuel point from a `Docked` event and the system's position, or
+    None when the entry is no `Docked`."""
+    if not isinstance(e, dict) or e.get("event") != "Docked":
+        return None
+    kind_t = e.get("StationType")
+    services = [str(s).lower() for s in (e.get("StationServices") or []) if isinstance(s, str)]
+    xyz = _pos3(pos)
+    mid = e.get("MarketID")
+    return {
+        "market_id": mid if isinstance(mid, int) and not isinstance(mid, bool) else None,
+        "name": e.get("StationName"),
+        "kind": "carrier" if _norm(kind_t) in CARRIER_TYPES else "station",
+        "system": e.get("StarSystem"), "id64": e.get("SystemAddress"),
+        "x": xyz[0] if xyz else None, "y": xyz[1] if xyz else None, "z": xyz[2] if xyz else None,
+        "pad": max_pad(e.get("LandingPads"), kind_t),
+        "refuel": "refuel" in services, "services": services,
+        "ts": _epoch(e.get("timestamp")), "source": "journal", "access": None,
+    }
+
+
+def points_from_events(evs: Iterable[dict]) -> List[dict]:
+    """Refuel points from journal events. Positions come from the `StarPos` of
+    earlier Location, FSDJump and CarrierJump events (by `SystemAddress`);
+    the newest `Docked` per market wins; one without a known position is dropped."""
+    where: Dict[Any, Sequence[float]] = {}
+    best: Dict[Any, dict] = {}
+    for e in evs:
+        if not isinstance(e, dict):
+            continue
+        ev = e.get("event")
+        if ev in ("Location", "FSDJump", "CarrierJump") and _pos3(e.get("StarPos")):
+            where[e.get("SystemAddress")] = e["StarPos"]
+        elif ev == "Docked":
+            p = point_from_docked(e, where.get(e.get("SystemAddress")))
+            if p is None or p["x"] is None:
+                continue
+            key = p["market_id"] if p["market_id"] is not None else (p["id64"], p["name"])
+            old = best.get(key)
+            if old is None or (p["ts"] or 0.0) >= (old["ts"] or 0.0):
+                best[key] = p
+    return list(best.values())
+
+
+def _fav_point(cs: str, o: dict) -> Optional[dict]:
+    xyz = _pos3(o.get("pos"))
+    if xyz is None:
+        return None
+    services = [str(s).lower() for s in (o.get("services") or []) if isinstance(s, str)]
+    return {"market_id": None, "name": cs, "kind": "carrier", "system": o.get("system"),
+            "id64": o.get("id64"), "x": xyz[0], "y": xyz[1], "z": xyz[2], "pad": "L",
+            "refuel": "refuel" in services, "services": services, "ts": _epoch(o.get("ts")),
+            "source": "Spansh", "access": o.get("access")}
+
+
+def _enrich(points: Dict[str, dict], favs: dict) -> None:
+    """A favourite's stored lookup adds a position and the docking access to
+    a callsign already present (it carries no services of its own)."""
+    for cs, f in favs.items():
+        o = f.get("online") if isinstance(f, dict) else None
+        p = points.get(cs)
+        if p is None or not isinstance(o, dict) or not o.get("found"):
+            continue
+        xyz = _pos3(o.get("pos"))
+        if xyz and p["x"] is None:
+            p.update(x=xyz[0], y=xyz[1], z=xyz[2], system=p["system"] or o.get("system"),
+                     id64=p["id64"] or o.get("id64"))
+        if not p["access"] and o.get("docking_access"):
+            p["access"] = o["docking_access"]
+
+
+def points_from_favourites(data: dict, fid: Optional[str], now: float) -> List[dict]:
+    """Carrier points from the FIS favourites file for commander `fid`
+    (`commanders[fid].online`, source "Spansh"); a bad shape gives []."""
+    try:
+        cmdr = data["commanders"][fid]
+        online, favs = cmdr.get("online") or {}, cmdr.get("favourites") or {}
+        if not isinstance(online, dict) or not isinstance(favs, dict):
+            return []
+        points: Dict[str, dict] = {}
+        for cs, o in online.items():
+            p = _fav_point(cs, o) if isinstance(o, dict) else None
+            if p is not None:
+                points[cs] = p
+        _enrich(points, favs)
+        return list(points.values())
+    except (KeyError, TypeError, AttributeError):
+        return []
+
+
+def stop_for(jumps_left: Optional[int], p: Optional[dict]) -> Optional[dict]:
+    """The flight target once the tank is down to STOP_JUMPS: the refuel
+    point and why, else None."""
+    if p is None or jumps_left is None or jumps_left > STOP_JUMPS:
+        return None
+    return {"name": p.get("system"), "station": p.get("name"), "pad": p.get("pad"), "dist": p.get("dist"),
+            "x": p.get("x"), "y": p.get("y"), "z": p.get("z"), "id64": p.get("id64"),
+            "reason": "refuel stop: %d full-range jumps left, %s (%s pad)"
+                      % (jumps_left, p.get("name"), p.get("pad"))}
+
+
+def point_text(p: dict, now: float) -> str:
+    """"<station> in <system> <d> ly (<P> pad)", with the age of an online
+    answer: "(<P> pad, Spansh <h> h ago)". The panel status, the log and the
+    QRH answer use this one text."""
+    tail = "%s pad" % p.get("pad")
+    if p.get("source") == "Spansh" and p.get("ts") is not None:
+        tail += ", Spansh %d h ago" % max(0, int((now - p["ts"]) // 3600))
+    return "%s in %s %.0f ly (%s)" % (p.get("name"), p.get("system"), float(p.get("dist") or 0.0), tail)
+
+
+def _access_all(p: dict) -> bool:
+    return "".join(str(p.get("access") or "").lower().split()) == "all"
+
+
+def usable(p: dict, need: str, now: float, own_callsign: Optional[str] = None) -> bool:
+    """A point is usable when it sells fuel, fits the pad, and - for a
+    carrier that is not the own one - was seen within CARRIER_STALE_S and
+    is open to all (online) or was docked at (journal)."""
+    if not p.get("refuel") or not fits(p, need):
+        return False
+    if p.get("kind") != "carrier":
+        return True
+    if own_callsign and str(p.get("name") or "").upper() == str(own_callsign).upper():
+        return True
+    ts = p.get("ts")
+    if ts is None or now - ts > CARRIER_STALE_S:
+        return False
+    return p.get("source") == "journal" or _access_all(p)
+
+
+def nearest(points: Iterable[dict], pos: Sequence[float], reach: float, need: str, now: float,
+            n: int = LIST_N, own_callsign: Optional[str] = None) -> List[dict]:
+    """Usable points within `reach` ly of `pos`, nearest first (at most `n`),
+    each a copy with `dist` (2 decimals)."""
+    out: List[dict] = []
+    for p in points:
+        if p.get("x") is None or not usable(p, need, now, own_callsign):
+            continue
+        d = math.dist((p["x"], p["y"], p["z"]), pos)
+        if d <= reach + 1e-6:
+            out.append(dict(p, dist=round(d, 2)))
+    out.sort(key=lambda q: q["dist"])
+    return out[:n]

@@ -115,6 +115,8 @@ jobs:
         run: python tests/ship_swap_fuel.py
       - name: NS1 - no scoop advice for a ship without a fuel scoop (overlay, route, panel, task flow)
         run: python tests/no_scoop.py
+      - name: NS2 - pad size per ship and refuel points from Docked (5.4)
+        run: python tests/refuel.py
       - name: main star types from EDDiscovery's file - scoop stars, nearest neutron star (NS1, 5.2.0)
         run: python tests/edd_stars.py
       - name: WAYFINDER - hops through the NAVIGATION panel <= 20 ly, rating a selection (NH2, 5.2.0)

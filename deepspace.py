@@ -269,6 +269,7 @@ class FuelState:
         # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
         # Without one, no scoop star is ever advised (a Panther Mk II was sent to KGBFOAM stars)
         self.scoop: Optional[bool] = None
+        self.ship_type: Optional[str] = None   # NS2: the journal's Ship name, lower case
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -309,6 +310,7 @@ class FuelState:
             self.book.loadout(cmdr, e)
         elif v == "LoadGame" and e.get("ShipID") is not None:
             self.book.ship(cmdr, e.get("ShipID"))
+            self._note_type(e)
             if self.set_ship((cmdr, e.get("ShipID"))):
                 self.scoop = None                  # the next Loadout tells
             if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
@@ -353,6 +355,12 @@ class FuelState:
             return "%.2f t used, the drive (%s) burns %.2f t for %.1f ly" % (used, dm.label(), want, dist)
         return None
 
+    def _note_type(self, e: Dict[str, Any]) -> None:
+        """NS2: remember the ship's type (Loadout/LoadGame `Ship`), lower case."""
+        t = e.get("Ship")
+        if isinstance(t, str) and t.strip():
+            self.ship_type = t.strip().lower()
+
     def _loadout(self, e: Dict[str, Any], cmdr: Any) -> None:
         """Loadout: ship and mass step, FSD, tank size, jump range, fuel scoop.
         NS7: another ship than before (a swap at the shipyard) has a tank of
@@ -362,6 +370,7 @@ class FuelState:
             self.set_ship((cmdr, e.get("ShipID")), e.get("UnladenMass"))
             if before is not None and before != (cmdr, e.get("ShipID")):
                 self.level = 0.0
+        self._note_type(e)
         fitted = scoop_fitted(e)
         if fitted is not None:
             self.scoop = fitted
