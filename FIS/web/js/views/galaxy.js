@@ -683,7 +683,9 @@ function hopFrame() {
     const fsb = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(hop.fuel_stop.name, fsb) });
     fuel.push(el("div", { class: "hop-row c-red" }, fsb, el("span", { class: "c-red", text: " " + t("FUEL STOP") + " " + hop.fuel_stop.name }),
-      el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · " + (hop.fuel_stop.star_class || "?")
+      el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · "
+        + (hop.fuel_stop.station ? hop.fuel_stop.station + " · " + t("{p} pad", { p: hop.fuel_stop.pad || "?" })   // NS6
+          : (hop.fuel_stop.star_class || "?"))
         + " · " + t("full-range jumps left: {n}", { n: hop.fuel.jumps_left }) })));
   } else if (hop.fuel) {
     const f = hop.fuel;

@@ -9,6 +9,7 @@ Independent of the real data, so the tests also run without the copy in
 tests/data/. Tests that need real systems (HIP 31189 ...) skip without it.
 """
 
+import ast
 import json
 import os
 import sqlite3
@@ -68,6 +69,21 @@ def _body(cx, **kw):
                tuple(kw.values()))
 
 
+def refuel_schema():
+    """The plugin's refuel tables (refuel.SCHEMA_SQL, NS3/NS4), read from the
+    plugin's source - one source for plugin, FIS and these fixtures; "" when
+    the plugin is older than 5.4."""
+    try:
+        with open(os.path.join(PLUGIN_DIR, "refuel.py"), encoding="utf-8") as fh:
+            tree = ast.parse(fh.read())
+    except OSError:
+        return ""
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", None) == "SCHEMA_SQL" for t in node.targets):
+            return ast.literal_eval(node.value)
+    return ""
+
+
 def make_db(path=None):
     """Create the synthetic database, return its path."""
     if path is None:
@@ -76,6 +92,7 @@ def make_db(path=None):
         os.unlink(path)
     cx = sqlite3.connect(path)
     cx.executescript(SCHEMA)
+    cx.executescript(refuel_schema())          # 5.4: refuel_points, refuel_online
     cx.execute("PRAGMA journal_mode=WAL")
     cx.execute("INSERT INTO systems (name,id64,x,y,z,quality,star_class,visited,visited_ts,body_count,"
                "fss_complete,sources) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",

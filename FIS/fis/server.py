@@ -178,6 +178,16 @@ class App:
         s["wayfinder"] = self.wayfinder(s)
         return s
 
+    def fuel_favourites(self) -> Optional[Dict[str, Any]]:
+        """NS6 (5.4): the logged-in commander's favourites file entry as
+        {"commanders": {fid: ...}} (the store /api/carriers/known reads) -
+        the known carriers for a ship without a fuel scoop; None on error."""
+        try:
+            fid = self.archive.commander()[0]
+            return {"commanders": {fid: self.favourites.get(fid)}}
+        except Exception:
+            return None
+
     def permit_marked(self) -> Any:
         """WF4: marked(name, id64) for the own permit marks, or None (no
         plugin module, or no marks)."""
@@ -2014,7 +2024,7 @@ class Handler(BaseHTTPRequestHandler):
         if not out.get("empty"):
             try:
                 from . import emergency                     # SG3/SG4 (5.2.0): QRH, Fuel Rats
-                out["emergency"] = emergency.collect(app.db, app.archive, live, out)
+                out["emergency"] = emergency.collect(app.db, app.archive, live, out, app.fuel_favourites())
             except Exception:
                 out["emergency"] = None
         return self._json(out)
@@ -2023,7 +2033,8 @@ class Handler(BaseHTTPRequestHandler):
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
         live = self.app.live_state()
-        out = nexthop.build_nexthop(self.app.db, live, since=self.app._learn_marks().get("exist"),   # LN3
+        out = nexthop.build_nexthop(self.app.db, live, self.app.archive.events(), self.app.fuel_favourites(),  # NS6
+                                    since=self.app._learn_marks().get("exist"),                  # LN3
                                     marked=self.app.permit_marked())                             # WF4
         out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY
         return self._json(out)

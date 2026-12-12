@@ -202,7 +202,12 @@ export const QRH_STEP = [N_("Stop jumping at full range - shorter hops burn far 
   N_("Oxygen timer showing? If yes: quit to the main menu now"), N_("Scoop star in reach"),
   N_("Synthesis: FSD injection - a longer jump to a scoop star"), N_("Carrier nearby that can come"),
   N_("Call the Fuel Rats (card below) - free, no strings"), N_("Do not jump with the FSD below 80 % unless you must"),
-  N_("AFMU: repair the frame shift drive"), N_("Synthesis: AFMU refill"), N_("Station or carrier with repair in reach")];
+  N_("AFMU: repair the frame shift drive"), N_("Synthesis: AFMU refill"), N_("Station or carrier with repair in reach"),
+  // NS6 (5.4): a ship without a fuel scoop - these replace the scoop steps
+  N_("Station or carrier with a fitting landing pad in reach - plot to it"),
+  N_("Dock, refuel, and check the tank is full before the next jump"),
+  N_("Station or carrier with a fitting landing pad in reach"),
+  N_("Synthesis: FSD injection - a longer jump to a station or carrier")];
 const QRH_MARK = { ok: ["✓", "c-green"], bad: ["✗", "c-red"], open: ["○", "c-dim"] };
 // the server words its answers in English with numbers and names; each form
 // has its own translation here (names stay as the game writes them)
@@ -219,6 +224,13 @@ const QRH_PAT = [
   [/^no repair limpet controller \((\d+) limpets\)$/, (m) => t("no repair limpet controller ({n} limpets)", { n: m[1] })],
   [/^carrier (\d+) ly$/, (m) => t("carrier {d} ly", { d: m[1] })],
   [/^station in (.+) (\d+) ly \((.+)\)$/, (m) => t("station in {s} {d} ly ({w})", { s: m[1], d: m[2], w: m[3] })],
+  // NS6 (5.4): the plugin's refuel.point_text and why none fits
+  [/^(.+?) in (.+) (\d+) ly \(([SML]) pad\)$/, (m) => t("{st} in {s} {d} ly ({p} pad)", { st: m[1], s: m[2], d: m[3], p: m[4] })],
+  [/^(.+?) in (.+) (\d+) ly \(([SML]) pad, Spansh (\d+) h ago\)$/,
+    (m) => t("{st} in {s} {d} ly ({p} pad, Spansh {h} h ago)", { st: m[1], s: m[2], d: m[3], p: m[4], h: m[5] })],
+  [/^no station or carrier with an ([SML]) pad known in reach$/, (m) => t("no station or carrier with an {p} pad known in reach", { p: m[1] })],
+  [/^no fitting station in the online answer \(Spansh, (\d+) h ago\)$/,
+    (m) => t("no fitting station in the online answer (Spansh, {h} h ago)", { h: m[1] })],
 ];
 const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
   N_("no fuel scoop fitted - refuel at a station or carrier"),
@@ -310,7 +322,9 @@ function ratsCard(inQrh) {
     R.nearest_system_ly != null ? t("nearest known system {d} ly", { d: fmt(R.nearest_system_ly, 1) }) : t("no known system nearby"),
     R.carrier_ly != null ? t("carrier {d} ly", { d: fmt(R.carrier_ly, 0) }) : t("no carrier known nearby")].filter(Boolean).join(" · ");
   const body = [
-    el("div", { class: "c-red", text: t("No jump left and no scoop star in reach. The Fuel Rats bring fuel for free.") }),
+    el("div", { class: "c-red", text: R.scoop === false
+      ? t("No jump left and no station or carrier with a fitting landing pad in reach. The Fuel Rats bring fuel for free.")
+      : t("No jump left and no scoop star in reach. The Fuel Rats bring fuel for free.") }),
     el("div", { class: "c-amber", text: t("Is an oxygen timer showing in the top right? If yes: quit to the main menu NOW, then call them.") }),
     copyRow(t("CMDR name"), R.cmdr), copyRow(t("System name"), R.system), copyRow(t("Platform"), R.platform),
     copyRow(t("For the chat"), extra),

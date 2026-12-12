@@ -10,22 +10,53 @@ first. The rules are the plugin's (fuelsafe.py); the data is the plugin
 database (read only) and the live state - nothing online.
 
 SG3 (Fuel Rats) and SG4 (QRH) ask the same function.
+
+NS6 (5.4.0): a ship without a fuel scoop gets the stations and carriers with
+a landing pad it fits instead (key "refuel"; the rules are the plugin's
+refuel.py), nearest first, from - all read only, the FIS never asks online:
+
+* the plugin database: the stations and carriers the commander docked at
+  (refuel_points) and the stored answers of the plugin's one online lookup
+  (refuel_online, each with its age);
+* the FIS archive's own Docked events (journals and the EDD archive);
+* the known carriers of the favourites file (FavouriteStore).
+
+At 2 jumps or fewer the nearest one is the fuel stop.
 """
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+import math
+import threading
+import time
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import wayfind
 
-__all__ = ["fuel_safety"]
+__all__ = ["fuel_safety", "event_points"]
+
+NEAR_KEYS = ("name", "system", "dist", "pad", "kind", "source", "age_s")
+_EVC_LOCK = threading.Lock()
+_EVC: Dict[str, Any] = {"key": None, "points": []}
 
 
-def fuel_safety(db: Any, live: Dict[str, Any]) -> Dict[str, Any]:
+def _now() -> float:
+    """The time the checks are made at (tests set it)."""
+    return time.time()
+
+
+def fuel_safety(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, Any]]] = None,
+                fav: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """{level, jumps_left, reach_ly, pct, near, est, stop, why}: level None /
     "low" / "critical"; near the nearest reachable scoop star {name, dist,
     star_class, source}; est the learnt share {p, n, mc} for "~"; stop the
-    fuel stop {name, dist, star_class, reason} at 2 jumps or fewer."""
+    fuel stop {name, dist, star_class, reason} at 2 jumps or fewer.
+
+    NS6 (5.4): without a fuel scoop "refuel" {pad, near: [{name, system,
+    dist, pad, kind, source, age_s}] (at most refuel.LIST_N), online_checked}
+    and the stop {name (the system), station, pad, dist, reason} - with a
+    plugin older than 5.4 no "refuel" and no stop. evs: the FIS archive's
+    events; fav: {"commanders": {fid: favourites}} (FavouriteStore.get)."""
     from .model import _fuel_state, plugin
     fsm = getattr(plugin(), "fuelsafe", None)
     out: Dict[str, Any] = {"level": None, "jumps_left": None, "reach_ly": None, "pct": None,
@@ -43,6 +74,10 @@ def fuel_safety(db: Any, live: Dict[str, Any]) -> Dict[str, Any]:
     out.update(level=fsm.level_of(jl), jumps_left=jl, reach_ly=round(reach, 1), pct=round(fs.pct, 1))
     if out["scoop"] is False:
         out["why"] = "no fuel scoop fitted"        # NS1: no scoop star is looked for
+        rf = getattr(plugin(), "refuel", None)
+        if rf is not None:                         # NS6: a station or carrier with a fitting pad
+            out["refuel"], first = _refuel(rf, db, live, fs, reach, evs, fav, _now())
+            out["stop"] = rf.stop_for(jl, first)
         return out
     cur = (live or {}).get("system") or {}
     pos = cur.get("pos")
@@ -69,3 +104,86 @@ def _clean(near: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
         return None
     return {"name": near["name"], "dist": near["dist"], "star_class": near.get("star_class"),
             "source": near.get("source")}
+
+
+def event_points(rf: Any, evs: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """refuel.points_from_events of the archive's events, kept while the
+    events are the same (the archive hands out a new list with the same
+    event dicts; QRH and NEXT HOP ask often)."""
+    if not evs:
+        return []
+    first, last = evs[0], evs[-1]
+    with _EVC_LOCK:
+        k = _EVC["key"]
+        if k is not None and k[0] == len(evs) and k[1] is first and k[2] is last:
+            return _EVC["points"]
+    points = rf.points_from_events(evs)
+    with _EVC_LOCK:
+        _EVC.update(key=(len(evs), first, last), points=points)
+    return points
+
+
+def _online(rf: Any, db: Any, pos: List[float], now: float) -> Tuple[List[Dict[str, Any]], Optional[float]]:
+    """The points of the plugin's stored online answers (fresh ones only)
+    and the time of the newest fresh answer asked around a circle that holds
+    `pos` (None without one)."""
+    if not db.has_table("refuel_online"):
+        return [], None
+    rows = db.query("SELECT ts, rows, ref_x, ref_y, ref_z, radius FROM refuel_online")
+    points = rf.online_points(((r[0], r[1]) for r in rows), now)
+    here = [r[0] for r in rows if isinstance(r[0], (int, float)) and now - r[0] < rf.CACHE_S
+            and None not in (r[2], r[3], r[4], r[5]) and math.dist(pos, (r[2], r[3], r[4])) <= r[5]]
+    return points, (max(here) if here else None)
+
+
+def _unique(points: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The points once each - by market, else system and name; the first wins
+    (the journal's come first, so the journal beats Spansh)."""
+    seen, out = set(), []
+    for p in points:
+        key = p.get("market_id") if p.get("market_id") is not None else (p.get("id64"), p.get("name"))
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
+    return out
+
+
+def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[List[Dict[str, Any]]],
+             fav: Optional[Dict[str, Any]], now: float) -> Tuple[List[Dict[str, Any]], Optional[float]]:
+    """Every known refuel point near `pos` (journal first) and the time of
+    the online answer for here."""
+    local: List[Dict[str, Any]] = []
+    online: List[Dict[str, Any]] = []
+    checked = None
+    if db is not None and db.exists and db.has_table("refuel_points") and db.has_table("systems"):
+        cx = db.connect()
+        try:
+            local = rf.local_rows(cx, pos, reach)
+        finally:
+            cx.close()
+    if db is not None and db.exists:
+        online, checked = _online(rf, db, pos, now)
+    cmdrs = (fav or {}).get("commanders") if isinstance(fav, dict) else None
+    favs = [p for fid in (cmdrs if isinstance(cmdrs, dict) else {}) for p in rf.points_from_favourites(fav, fid, now)]
+    return _unique(local + event_points(rf, evs) + online + favs), checked
+
+
+def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: Optional[List[Dict[str, Any]]],
+            fav: Optional[Dict[str, Any]], now: float) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
+    """({pad, near, online_checked}, the nearest usable point or None)."""
+    need = rf.pad_for(getattr(fs, "ship_type", None))
+    pos = ((live or {}).get("system") or {}).get("pos")
+    out: Dict[str, Any] = {"pad": need, "near": [], "online_checked": None}
+    if not pos:
+        return out, None
+    points, out["online_checked"] = _sources(rf, db, list(pos), reach, evs, fav, now)
+    near = rf.nearest(points, pos, reach, need, now, rf.LIST_N)
+    out["near"] = [_row(p, now) for p in near]
+    return out, (near[0] if near else None)
+
+
+def _row(p: Dict[str, Any], now: float) -> Dict[str, Any]:
+    """Only what the browser shows; age_s: seconds since the sighting (None unknown)."""
+    row = {k: p.get(k) for k in NEAR_KEYS[:-1]}
+    row["age_s"] = round(now - p["ts"]) if isinstance(p.get("ts"), (int, float)) else None
+    return row

@@ -86,6 +86,7 @@ def plugin():
         p.existmodel = _optional("existmodel")     # plugin 5.2+: where a system exists, learnt (LN1)
         p.permitmarks = _optional("permitmarks")   # plugin 5.2+: own permit marks (WF4)
         p.systasks = _optional("systasks")         # plugin 5.3+: the task flow (FL)
+        p.refuel = _optional("refuel")             # plugin 5.4+: fuel without a fuel scoop (NS6)
         _plugin = p
     return _plugin
 
@@ -1906,6 +1907,9 @@ def _fuel_state(live: Dict[str, Any]):
     sf = getattr(ds, "scoop_fitted", None)
     if sf is not None and isinstance(live.get("loadout"), dict):
         fs.scoop = sf(live["loadout"])
+    # NS6 (5.4): the ship type for the landing pad it needs (refuel.pad_for)
+    if isinstance(live.get("loadout"), dict):
+        fs.ship_type = live["loadout"].get("Ship")
     return fs
 
 

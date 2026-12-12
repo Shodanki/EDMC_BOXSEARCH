@@ -1,0 +1,256 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""NS6 (5.4.0): the QRH for a ship without a fuel scoop - the stations and
+carriers with a fitting pad in reach (the plugin's refuel points, its stored
+online answers, the FIS archive and the favourites' carriers), the fuel stop
+at 2 jumps, the swapped QRH steps and the stranded rule.
+
+The data copies the 10.12. Panther sequence (tests/fixture_1012.py of the
+plugin): made-up names, a temp database, no user file."""
+
+import calendar
+import json
+import os
+import sqlite3
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+from fis import emergency as em
+from fis import fuelsafety, model, nexthop
+from fis.config import Config
+from fis.data import Database
+from fis.fuelsafety import fuel_safety
+from tests import fixtures as fx
+
+NOW = calendar.timegm((2026, 12, 10, 19, 0, 31))
+HERE = [0.0, 0.0, 0.0]
+PANTHER = {"event": "Loadout", "Ship": "panthermkii", "ShipID": 9, "UnladenMass": 1100.0, "MaxJumpRange": 44.1,
+           "FuelCapacity": {"Main": 128.0, "Reserve": 1.11},
+           "Modules": [{"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size7_class5"},
+                       {"Slot": "Slot01_Size8", "Item": "int_cargorack_size8_class1"}]}
+SERVICES = ["dock", "autodock", "commodities", "refuel", "repair", "rearm"]
+
+
+def _iso(ep):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ep))
+
+
+# (market, station, type, system, id64, pos, largest pad, ts): ROCK, OUTPOST, CARRIER of the fixture
+POINTS = [(3001, "Fixture Rock", "station", "Fixture A", 1001, (31.0, 0.0, 0.0), "L", NOW - 3 * 86400),
+          (3002, "Fixture Post", "station", "Fixture B", 1002, (10.0, 0.0, 0.0), "M", NOW - 3 * 86400 + 60),
+          (3003, "X1X-11X", "carrier", "Fixture C", 1003, (12.0, 0.0, 0.0), "L", NOW - 10 * 86400)]
+
+FAVS = {"commanders": {"F1": {"favourites": {}, "markets": {}, "online": {
+    "Y2Y-22Y": {"system": "Fixture E", "id64": 1005, "pos": [25.0, 0.0, 0.0], "ts": _iso(NOW - 2 * 86400),
+                "access": "all", "services": ["refuel", "repair"], "checked": _iso(NOW - 86400)},
+    "Z3Z-33Z": {"system": "Fixture F", "id64": 1006, "pos": [0.0, 20.0, 0.0], "ts": _iso(NOW - 2 * 86400),
+                "access": "squadron", "services": ["refuel", "repair"], "checked": _iso(NOW - 86400)}}}}}
+
+
+def _live(level=75.0, pos=HERE):
+    """The Panther without a fuel scoop: 44 ly, 128 t, 14.4 t a full jump (level 75: 5 jumps, 30: 2)."""
+    return {"system": {"name": "Fixture Here", "id64": 1000, "pos": list(pos)},
+            "ship": {"max_jump": 44.0, "fuel_capacity": 128.0}, "fuel": {"main": level},
+            "jumps": [[44.0, 14.4]] * 19, "loadout": PANTHER}
+
+
+def _docked_evs(name, system, id64, pos, kind="Coriolis", pads=None, mid=None, services=SERVICES, ts=NOW - 3600):
+    d = {"timestamp": _iso(ts), "event": "Docked", "StationName": name, "StationType": kind,
+         "StarSystem": system, "SystemAddress": id64, "StationServices": list(services)}
+    if pads is not None:
+        d["LandingPads"] = pads
+    if mid is not None:
+        d["MarketID"] = mid
+    return [{"timestamp": _iso(ts - 5), "event": "Location", "StarSystem": system, "SystemAddress": id64,
+             "StarPos": list(pos)}, d]
+
+
+EVS_PORT = _docked_evs("Archive Port", "Fixture Z", 1009, (5.0, 0.0, 0.0), pads={"Small": 4, "Medium": 4, "Large": 2},
+                       mid=3009)
+
+
+def _db(tmp, name, online=None):
+    path = fx.make_db(os.path.join(tmp, name))
+    cx = sqlite3.connect(path)
+    for mid, st, kind, system, id64, pos, pad, ts in POINTS:
+        cx.execute("INSERT INTO systems (name,id64,x,y,z,quality,visited,sources) VALUES (?,?,?,?,?,?,?,?)",
+                   (system, id64, pos[0], pos[1], pos[2], 40, 1, "journal"))
+        cx.execute("INSERT INTO refuel_points VALUES (?,?,?,?,?,?,?,?,?)",
+                   (mid, st, kind, id64, system, pad, 1, json.dumps(SERVICES), ts))
+    for row in online or []:
+        cx.execute("INSERT INTO refuel_online VALUES (?,?,?,?,?,?,?)", row)
+    cx.commit()
+    cx.close()
+    return Database(path)
+
+
+def _spansh_port(ts):
+    return {"market_id": 4001, "name": "Spansh Port", "kind": "station", "system": "Fixture G", "id64": 1007,
+            "x": 30.0, "y": 0.0, "z": 5.0, "pad": "L", "refuel": True, "services": ["refuel"], "ts": ts,
+            "source": "Spansh", "access": None}
+
+
+class TestQrhNoScoop(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cfg = Config()
+        cfg.plugin_dir = fx.PLUGIN_DIR
+        cfg.use_plugin_path()
+        cls.tmp = tempfile.mkdtemp(prefix="fis-refuel-")      # the open databases stay (Windows locks them)
+        cls.db = _db(cls.tmp, "db.sqlite")
+
+    def setUp(self):
+        p = mock.patch.object(fuelsafety, "_now", lambda: float(NOW))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_fuel_safety_lists_refuel(self):
+        fs = fuel_safety(self.db, _live())
+        self.assertEqual((fs["level"], fs["jumps_left"]), ("low", 5))
+        rf = fs["refuel"]
+        self.assertEqual(rf["pad"], "L")
+        self.assertEqual(rf["near"][0]["name"], "Fixture Rock")
+        self.assertEqual(rf["near"][0]["system"], "Fixture A")
+        self.assertEqual(rf["near"][0]["pad"], "L")
+        self.assertEqual(set(rf["near"][0]), {"name", "system", "dist", "pad", "kind", "source", "age_s"})
+        self.assertNotIn("Fixture Post", [p["name"] for p in rf["near"]])        # the outpost has no L pad
+        self.assertNotIn("X1X-11X", [p["name"] for p in rf["near"]])             # the carrier is 10 days old
+        self.assertLessEqual(len(rf["near"]), 10)
+        self.assertIsNone(rf["online_checked"])
+        self.assertIsNone(fs["stop"])                                            # 5 jumps: no stop yet
+
+    def test_online_cache_with_age(self):
+        ts = NOW - 10800.0
+        db = _db(self.tmp, "online.sqlite",
+                 [("0:0:0", ts, 0.0, 0.0, 0.0, 250.0, json.dumps([_spansh_port(ts)]))])
+        rf = fuel_safety(db, _live())["refuel"]
+        sp = [p for p in rf["near"] if p["source"] == "Spansh"]
+        self.assertEqual([p["name"] for p in sp], ["Spansh Port"])
+        self.assertAlmostEqual(sp[0]["age_s"], 10800, delta=5)
+        self.assertAlmostEqual(rf["online_checked"], ts, delta=1)
+
+    def test_archive_points(self):
+        rf = fuel_safety(self.db, _live(), EVS_PORT)["refuel"]
+        self.assertEqual(rf["near"][0]["name"], "Archive Port")
+        self.assertEqual(rf["near"][0]["source"], "journal")
+        self.assertEqual([p["name"] for p in rf["near"]].count("Fixture Rock"), 1)
+
+    def test_favourite_carrier(self):
+        rf = fuel_safety(self.db, _live(), None, FAVS)["refuel"]
+        self.assertEqual(rf["near"][0]["name"], "Y2Y-22Y")
+        self.assertEqual(rf["near"][0]["kind"], "carrier")
+        self.assertNotIn("Z3Z-33Z", [p["name"] for p in rf["near"]])             # squadron only
+
+    def test_stop_at_two(self):
+        fs = fuel_safety(self.db, _live(30.0))
+        self.assertEqual(fs["jumps_left"], 2)
+        stop = fs["stop"]
+        self.assertEqual(stop["name"], "Fixture A")
+        self.assertEqual(stop["station"], "Fixture Rock")
+        self.assertEqual(stop["pad"], "L")
+        self.assertIn("refuel", stop["reason"])
+
+    def test_nexthop_same_points(self):
+        live = _live(30.0)
+        out = nexthop.build_nexthop(self.db, live, EVS_PORT, FAVS)
+        self.assertEqual(out["fuel_stop"], fuel_safety(self.db, live, EVS_PORT, FAVS)["stop"])
+        self.assertEqual(out["fuel_stop"]["station"], "Archive Port")          # known only from the archive
+
+    def test_qrh_steps_swapped(self):
+        fs = fuel_safety(self.db, _live())
+        out = em.build({"ship": {"hull": 1.0}}, _live(), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+        lists = {x["key"]: x for x in out["lists"]}
+        fuel = [s["id"] for s in lists["fuel"]["steps"]]
+        self.assertEqual(fuel[:5], ["fuel.1", "fuel.2", "fuel.3n", "fuel.4n", "fuel.5"])
+        stranded = [s["id"] for s in lists["stranded"]["steps"]]
+        self.assertEqual(stranded, ["stranded.1", "stranded.2", "stranded.3n", "stranded.4n", "stranded.5",
+                                    "stranded.6"])
+        for key in ("fuel", "stranded"):
+            for s in lists[key]["steps"]:
+                self.assertNotIn("scoop", s["text"].lower(), s["id"])
+        by = {s["id"]: s for s in lists["fuel"]["steps"]}
+        self.assertEqual(by["fuel.3n"]["check"], "refuel")
+        self.assertIsNone(by["fuel.4n"]["check"])
+        self.assertEqual({s["id"]: s["check"] for s in lists["stranded"]["steps"]}["stranded.4n"], "synth")
+        # with a scoop, the ids are unchanged
+        out2 = em.build({"ship": {"hull": 1.0}}, _live(), dict(fs, scoop=True), PANTHER, [], {},
+                        {"state": "bad", "text": "-"})
+        for x in out2["lists"]:
+            self.assertEqual([s[0] for s in em.STEPS[x["key"]]], [s["id"] for s in x["steps"]])
+
+    def _answer(self, rf, scoop=False):
+        fs = {"jumps_left": 3, "level": "low", "reach_ly": 132.0, "near": None, "scoop": scoop, "refuel": rf}
+        out = em.build({"ship": {"hull": 1.0}}, _live(), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+        fuel = next(x for x in out["lists"] if x["key"] == "fuel")
+        return {s["id"]: s for s in fuel["steps"]}["fuel.3n"]["answer"]
+
+    def test_qrh_refuel_answer(self):
+        rock = {"name": "Fixture Rock", "system": "Fixture A", "dist": 31.0, "pad": "L", "kind": "station",
+                "source": "journal", "age_s": 3 * 86400}
+        port = {"name": "Spansh Port", "system": "Fixture G", "dist": 30.41, "pad": "L", "kind": "station",
+                "source": "Spansh", "age_s": 10800}
+        self.assertEqual(self._answer({"pad": "L", "near": [rock], "online_checked": None}),
+                         {"state": "ok", "text": "Fixture Rock in Fixture A 31 ly (L pad)"})
+        self.assertEqual(self._answer({"pad": "L", "near": [port], "online_checked": NOW - 10800.0}),
+                         {"state": "ok", "text": "Spansh Port in Fixture G 30 ly (L pad, Spansh 3 h ago)"})
+        for pad in ("L", "M", "S"):
+            self.assertEqual(self._answer({"pad": pad, "near": [], "online_checked": None}),
+                             {"state": "bad", "text": "no station or carrier with an %s pad known in reach" % pad})
+        self.assertEqual(self._answer({"pad": "L", "near": [], "online_checked": NOW - 7300.0}),
+                         {"state": "bad", "text": "no fitting station in the online answer (Spansh, 2 h ago)"})
+
+    def test_help_nearby_filters(self):
+        evs = (_docked_evs("X9X-99X", "Carrier Sys", 7001, (3.0, 0.0, 0.0), kind="FleetCarrier", mid=5001)
+               + _docked_evs("Repair Shack", "Shack Sys", 7002, (0.0, 40.0, 0.0), kind="Outpost",
+                             services=["dock", "repair"])
+               + _docked_evs("Far Port", "Far Sys", 7003, (0.0, 0.0, 90.0), mid=5003))
+        h = em.help_nearby(evs, [0.0, 0.0, 0.0], None)
+        self.assertEqual(h["station"], {"system": "Shack Sys", "ly": 40.0, "services": ["repair"]})
+        self.assertEqual(set(h), {"carrier_ly", "station", "state", "text"})
+        self.assertEqual(h["carrier_ly"], 3.0)
+        self.assertEqual(h["text"], "carrier 3 ly · station in Shack Sys 40 ly (repair)")
+        self.assertEqual(h["state"], "ok")
+
+    def test_rats_not_while_station_in_reach(self):
+        fs = fuel_safety(self.db, _live(10.0))                 # one shorter jump of ~38 ly; the rock is at 31
+        self.assertEqual(fs["jumps_left"], 0)
+        out = em.build({"ship": {"hull": 1.0}}, _live(10.0), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+        self.assertFalse(out["stranded"])
+        self.assertNotIn("rats", out)
+        fs = fuel_safety(self.db, _live(5.0))                  # ~30 ly: nothing fitting in reach
+        out = em.build({"ship": {"hull": 1.0}}, _live(5.0), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+        self.assertTrue(out["stranded"])
+        self.assertIn("rats", out)
+
+    def test_texts_in_both_languages(self):
+        """The new step texts are in the SHIP view and every new text has German."""
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "i18n.js"), encoding="utf-8") as fh:
+            de = fh.read()
+        with open(os.path.join(web, "views", "ship.js"), encoding="utf-8") as fh:
+            ship = fh.read()
+        for _sid, text, _check in em.STEPS_NO_SCOOP.values():
+            self.assertIn('N_("%s")' % text, ship, text)
+            self.assertIn('"%s":' % text, de, text)
+        for key in ("{st} in {s} {d} ly ({p} pad)", "{st} in {s} {d} ly ({p} pad, Spansh {h} h ago)",
+                    "no station or carrier with an {p} pad known in reach",
+                    "no fitting station in the online answer (Spansh, {h} h ago)", "{p} pad"):
+            self.assertIn('"%s":' % key, de, key)
+
+    def test_old_plugin_degrades(self):
+        with mock.patch.object(model.plugin(), "refuel", None):
+            fs = fuel_safety(self.db, _live(30.0), EVS_PORT, FAVS)
+            self.assertNotIn("refuel", fs)
+            self.assertIsNone(fs["stop"])
+            out = em.build({"ship": {"hull": 1.0}}, _live(30.0), fs, PANTHER, [], {}, {"state": "bad", "text": "-"})
+            fuel = next(x for x in out["lists"] if x["key"] == "fuel")
+            self.assertEqual({s["id"]: s for s in fuel["steps"]}["fuel.3n"]["answer"]["text"], em.NO_SCOOP)
+
+
+if __name__ == "__main__":
+    unittest.main()
