@@ -900,9 +900,32 @@ class TestSituation(unittest.TestCase):
 
     def test_situation_destination_key(self):
         dest = {"system": 1, "body": 5, "name": "Ring A", "name_key": "$x;"}
-        sit = flowdisplay.situation({"status": {"destination": dest}}, [], False, "")
+        sit = flowdisplay.situation({"system": {"id64": 1, "name": "Sol"}, "status": {"destination": dest}}, [], False, "")
         self.assertEqual(sit["destination"], {"name": "Ring A", "key": "1:5:$x;"})
         self.assertIsNone(flowdisplay.situation({"status": {}}, [], False, "")["destination"])
+
+    def test_situation_destination_only_here(self):
+        """Spec 12.1: the destination is a body or station in this system - Status.json also names a system
+        picked in the galaxy map (Body 0 under the system's name), and on a route the next system."""
+        here = {"id64": 10, "name": "Sol"}
+
+        def dest(**d):
+            return flowdisplay.situation({"system": here, "status": {"destination": d}}, [], False, "")["destination"]
+        self.assertIsNone(dest(system=10, body=0, name="Sol", name_key="Sol"), "this system itself")
+        self.assertIsNone(dest(system=11, body=0, name="Alpha", name_key="Alpha"), "the next system of a route")
+        self.assertIsNone(dest(system=11, body=3, name="Alpha 2", name_key="Alpha 2"), "a body elsewhere")
+        self.assertEqual(dest(system=10, body=3, name="Earth", name_key="Earth")["name"], "Earth")
+        self.assertEqual(dest(system=10, body=0, name="Daedalus", name_key="Daedalus")["name"], "Daedalus",
+                         "a station around the star (Body 0) is a station")
+        self.assertIsNone(flowdisplay.situation({"status": {"destination": {"system": 10, "body": 3, "name": "Earth"}}},
+                                                [], False, "")["destination"], "no current system known: none")
+
+    def test_readme_situation_fields(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md"),
+                  encoding="utf-8") as fh:
+            row = next(ln for ln in fh if ln.startswith("| `situation` |"))
+        self.assertIn("a body or station in the current system", row)
+        self.assertIn("unix seconds", row)
 
     def test_situation_lamps_level(self):
         lamps = {"id": "lamps", "lamps": [{"level": 2, "on": True}, {"level": 3, "on": False}]}
@@ -1351,8 +1374,22 @@ def _dest(key):
 
 
 ALL_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system"]
+
+
+def _route_hop(k):
+    """flowdisplay.situation() in system k of a plotted route: Status.json's destination is the next system."""
+    live = {"system": {"id64": 100 + k, "name": "S%d" % k}, "target": {"name": "S%d" % (k + 1), "ts": 1000.0 + k},
+            "status": {"destination": {"system": 101 + k, "body": 0, "name": "S%d" % (k + 1), "name_key": "S%d" % (k + 1)}}}
+    return flowdisplay.situation(live, [], False, "")
+
+
 # an op: ["step", sit, t, cur, pushed, touched]; touched -1000 = long untouched
 SIT_FLOWS = {
+    # a route flight: NEXT JUMP after each FSDTarget, then the base page - the next system is no TARGET
+    "route_flight": {"ops": [
+        ["step", _route_hop(0), 0, "system", False, -1000], ["step", _route_hop(1), 40, "system", False, -1000],
+        ["step", _route_hop(1), 49, "jump", False, -1000], ["step", _route_hop(2), 80, "system", False, -1000],
+        ["step", _route_hop(2), 89, "jump", False, -1000]]},
     "target_needs_stable_selection": {"ops": [
         ["step", _sit(destination=_dest("A")), 0, "system", False, -1000],
         ["step", _sit(destination=_dest("B")), 1, "system", False, -1000],
@@ -1502,6 +1539,10 @@ class TestSituationLayer(unittest.TestCase):
 
     def test_idle_gate(self):
         self.assertEqual(self.out("idle_gate"), [None, None, "surface"])
+
+    def test_route_flight(self):
+        self.assertEqual(self.out("route_flight"), [None, "jump", "system", "jump", "system"],
+                         "each hop: NEXT JUMP, then SYSTEM - never TARGET for the next system")
 
     def test_no_fall_through(self):
         self.assertEqual(self.out("not_on_device_no_fall_through"), [None, None, None],

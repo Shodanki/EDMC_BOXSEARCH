@@ -432,16 +432,36 @@ def lamp_level(v: Any) -> int:
     return LAMP_LEVEL.get(str(v), 0)
 
 
+def _id(v: Any) -> Optional[int]:
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return None
+
+
+def destination(live: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Status.json's destination when it is a body or station in the current system (spec 12.1),
+    as {name, key}. Status.json also names a system - one picked in the galaxy map (Body 0 under
+    the system's own name) or the next system of a route: that is no destination here, and
+    neither is any when the current system is not known."""
+    dest = (live.get("status") or {}).get("destination") or None
+    if not dest or not (dest.get("name") or dest.get("name_key")):
+        return None
+    here = live.get("system") or {}
+    name = str(dest.get("name") or "")
+    if _id(here.get("id64")) is None or _id(dest.get("system")) != _id(here.get("id64")):
+        return None
+    if name.casefold() == str(here.get("name") or "").casefold():
+        return None
+    return {"name": name,
+            "key": "%s:%s:%s" % (dest.get("system"), dest.get("body"), dest.get("name_key") or dest.get("name"))}
+
+
 def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str) -> Dict[str, Any]:
     """MFD 5.4: the facts the browser's situation layer picks a page by."""
     status = live.get("status") or {}
     page = {p.get("id"): p for p in pages}
-    dest = status.get("destination") or None
-    if dest and (dest.get("name") or dest.get("name_key")):
-        dest = {"name": str(dest.get("name") or ""),
-                "key": "%s:%s:%s" % (dest.get("system"), dest.get("body"), dest.get("name_key") or dest.get("name"))}
-    else:
-        dest = None
+    dest = destination(live)
     lock = live.get("ship_target") or None
     tgt = live.get("target") or None
     fsd = None
