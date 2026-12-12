@@ -293,6 +293,25 @@ class TestQrhNoScoop(unittest.TestCase):
         self.assertEqual((own[0]["system"], own[0]["dist"], own[0]["kind"]), ("New Spot", 20.0, "carrier"))
         self.assertEqual(rf["near"][0]["name"], "OWN-01X")  # 10 days old, but the own one: no stale rule
 
+    def test_own_carrier_favourite_old_spot(self):
+        """Final review I2: the own carrier's favourites entry (60 days old, access none) never counts."""
+        far = _own_db(self.tmp, "own-fav.sqlite", NOW - 2 * 86400, (900.0, 0.0, 0.0))
+        fav = {"commanders": {"F1": {"favourites": {}, "markets": {}, "online": {
+            "OWN-01X": {"system": "Old Spot", "pos": [8.0, 0.0, 0.0], "ts": _iso(NOW - 60 * 86400),
+                        "access": "none", "services": ["refuel"]}}}}}
+        rf = fuel_safety(far, _live(), [], fav)["refuel"]
+        self.assertNotIn("OWN-01X", [p["name"] for p in rf["near"]])
+        self.assertEqual(rf["near"][0]["name"], "Fixture Rock")
+        bare = _db(self.tmp, "own-fav-bare.sqlite")          # never docked at it: no refuel row, no own point
+        cx = sqlite3.connect(bare.path)
+        cx.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)",
+                       [("carrier_pos", "900.0,0.0,0.0"), ("carrier_callsign", "OWN-01X")])
+        cx.commit()
+        cx.close()
+        rf = fuel_safety(bare, _live(), [], fav)["refuel"]
+        self.assertNotIn("OWN-01X", [p["name"] for p in rf["near"]])
+        self.assertEqual(rf["near"][0]["name"], "Fixture Rock")
+
     def test_own_carrier_phantom_keeps_stranded(self):
         """I1: at 0 jumps an old docking spot of the own carrier does not hide the Fuel Rats card."""
         far = _own_db(self.tmp, "own-rats.sqlite", NOW - 2 * 86400, (900.0, 0.0, 0.0))

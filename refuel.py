@@ -18,7 +18,8 @@ it too) and holds the rules of this task:
     (`points_from_favourites`);
   * the plugin database's tables (`SCHEMA_SQL`) and the docked-at points
     near a position (`local_rows`, `carrier_row`; NS3);
-  * which points are usable (`usable`) and the nearest ones (`nearest`);
+  * which points are usable (`usable`; the own carrier's old entries are
+    dropped by `not_own`) and the nearest ones (`nearest`);
   * the flight target and the status text (`stop_for`, `point_text`);
   * NS4, the one automatic online lookup: the Spansh request body
     (`online_body`, `online_radius`), its answer (`parse_online`), the cache
@@ -29,7 +30,8 @@ it too) and holds the rules of this task:
 
 A refuel point is a dict: market_id, name, kind ("station" | "carrier"),
 system, id64, x, y, z, pad ("S" | "M" | "L" | None), refuel, services, ts
-(epoch seconds or None), source ("journal" | "Spansh") and access.
+(epoch seconds or None), source ("journal" | "Spansh") and access; the own
+carrier's point at its current position also has own=True.
 """
 from __future__ import annotations
 
@@ -363,15 +365,26 @@ def _access_all(p: dict) -> bool:
     return "".join(str(p.get("access") or "").lower().split()) == "all"
 
 
-def usable(p: dict, need: str, now: float, own_callsign: Optional[str] = None) -> bool:
+def not_own(points: Iterable[dict], own_callsign: Optional[str]) -> List[dict]:
+    """The points without any named like the own carrier's callsign (any
+    case): its old docking spots and a favourites entry are not where it is
+    now. The plugin and the FIS drop them before adding the own carrier's
+    point at its current position (flag "own")."""
+    if not own_callsign:
+        return list(points)
+    own = str(own_callsign).upper()
+    return [p for p in points if str(p.get("name") or "").upper() != own]
+
+
+def usable(p: dict, need: str, now: float) -> bool:
     """A point is usable when it sells fuel, fits the pad, and - for a
     carrier that is not the own one - was seen within CARRIER_STALE_S and
-    is open to all (online) or was docked at (journal)."""
+    is open to all (online) or was docked at (journal). The own carrier's
+    point built at its current position (flag "own", never a name match)
+    counts at any age."""
     if not p.get("refuel") or not fits(p, need):
         return False
-    if p.get("kind") != "carrier":
-        return True
-    if own_callsign and str(p.get("name") or "").upper() == str(own_callsign).upper():
+    if p.get("kind") != "carrier" or p.get("own") is True:
         return True
     ts = p.get("ts")
     if ts is None or now - ts > CARRIER_STALE_S:
@@ -380,7 +393,7 @@ def usable(p: dict, need: str, now: float, own_callsign: Optional[str] = None) -
 
 
 def nearest(points: Iterable[dict], pos: Sequence[float], reach: float, need: str, now: float,
-            n: int = LIST_N, own_callsign: Optional[str] = None) -> List[dict]:
+            n: int = LIST_N) -> List[dict]:
     """Usable points within `reach` ly of `pos`, nearest first (at most `n`),
     each a copy with `dist` (2 decimals)."""
     here = _pos3(pos)
@@ -388,7 +401,7 @@ def nearest(points: Iterable[dict], pos: Sequence[float], reach: float, need: st
         return []
     out: List[dict] = []
     for p in points:
-        if p.get("x") is None or not usable(p, need, now, own_callsign):
+        if p.get("x") is None or not usable(p, need, now):
             continue
         d = math.dist((p["x"], p["y"], p["z"]), here)
         if d <= reach + 1e-6:
@@ -581,7 +594,7 @@ def _route_start(fs: Any, route: Sequence[Tuple[str, Sequence[float]]],
 
 
 def route_plan(fs: Any, route: Sequence[Tuple[str, Sequence[float]]], here: Sequence[float],
-               points: List[dict], need: str, now: float, own_callsign: Optional[str] = None) -> Optional[dict]:
+               points: List[dict], need: str, now: float) -> Optional[dict]:
     """NS5: the fuel along a plotted route for a ship without a fuel scoop.
     `route`: the hops ahead as (name, pos), here not included; `points`:
     the known refuel points. None without a tank, a level, a fuel curve
@@ -611,12 +624,12 @@ def route_plan(fs: Any, route: Sequence[Tuple[str, Sequence[float]]], here: Sequ
         plan.update(arrive_t=round(lv[n], 1), jumps_left_end=int(lv[n] / full))
         return plan
     plan.update(critical={"n": k, "name": route[k - 1][0]}, last_safe={"n": k - 1, "pos": list(pos[k - 1])})
-    use = [p for p in points if p.get("x") is not None and usable(p, need, now, own_callsign)]
+    use = [p for p in points if p.get("x") is not None and usable(p, need, now)]
     plan["stops"] = _route_stops(fs, pos, lv, k, use)
     if not plan["stops"]:
-        back = nearest(use, pos[0], safe_range(fs), need, now, 1, own_callsign)
+        back = nearest(use, pos[0], safe_range(fs), need, now, 1)
         plan["back"] = back[0] if back else None
-    alt = nearest(use, pos[0], math.inf, need, now, 1, own_callsign)
+    alt = nearest(use, pos[0], math.inf, need, now, 1)
     plan["alt"] = alt[0] if alt else None
     plan["one_way"] = not plan["stops"] and plan["back"] is None
     plan["rats"] = plan["one_way"] and plan["alt"] is None

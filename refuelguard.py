@@ -95,14 +95,16 @@ def _own_carrier(cx: Any) -> Optional[dict]:
     if p is None or not coords or len(coords) != 3:
         return None
     p.update(x=float(coords[0]), y=float(coords[1]), z=float(coords[2]),
-             system=c.get("system") or p.get("system"), id64=c.get("id64") or p.get("id64"))
+             system=c.get("system") or p.get("system"), id64=c.get("id64") or p.get("id64"), own=True)
     return p
 
 
 def local_points(pos: Any, reach: float) -> List[dict]:
     """Every local refuel point near `pos`: the docked-at ones in the cube of
     `reach` ly (one query under ST.lock), the own carrier where it is now
-    (its stored row is not used twice) and the favourites' known carriers."""
+    and the favourites' known carriers. Any other entry named like the own
+    carrier (an old docking spot, a favourites entry) is dropped
+    (refuel.not_own; final review I2)."""
     if ST.db is None:
         return []
     own = _own_callsign()
@@ -110,11 +112,8 @@ def local_points(pos: Any, reach: float) -> List[dict]:
         rows = refuel.local_rows(ST.db.cx, pos, reach)
         mine = _own_carrier(ST.db.cx)
         fid = getattr(ST.db, "fid", None)
-    if own:
-        rows = [r for r in rows if str(r.get("name") or "").upper() != own.upper()]
-    if mine is not None:
-        rows.append(mine)
-    return rows + refuel.points_from_favourites(_favourites(), fid, _now())
+    rows = refuel.not_own(rows + refuel.points_from_favourites(_favourites(), fid, _now()), own)
+    return rows + ([mine] if mine is not None else [])
 
 
 def _ship_key(fs: Any) -> Any:
@@ -136,11 +135,11 @@ def refresh() -> Optional[dict]:
     reach = fuelsafe.safe_range(fs)
     GATE.phase(_ship_key(fs), fs.jumps_left)
     STATE["online"] = None
-    near = refuel.nearest(local_points(pos, reach), pos, reach, need, now, own_callsign=_own_callsign())
+    near = refuel.nearest(local_points(pos, reach), pos, reach, need, now)
     lvl = fuelsafe.level_of(fs.jumps_left)
     if lvl and not near:
         online = _maybe_ask(pos, refuel.online_radius(reach), "low")
-        near = refuel.nearest(online, pos, reach, need, now, own_callsign=_own_callsign())
+        near = refuel.nearest(online, pos, reach, need, now)
         _online_fit(near)
     STATE.update(pos=pos, need=need, near=near)
     if lvl:
@@ -340,9 +339,7 @@ def _route_points(fs: Any, here: Any, rest: List[tuple], k: int, now: float) -> 
     hi = [max(p[i] for p in pts) + refuel.SIDE_LY for i in range(3)]
     with ST.lock:
         rows = refuel.box_rows(ST.db.cx, lo, hi)
-    own = _own_callsign()
-    if own:                             # the own carrier counts where it is now (local_points)
-        rows = [r for r in rows if str(r.get("name") or "").upper() != own.upper()]
+    rows = refuel.not_own(rows, _own_callsign())     # the own carrier counts where it is now (local_points)
     return _unique(rows + local_points(here, fuelsafe.safe_range(fs)))
 
 
@@ -351,16 +348,15 @@ def _route_local(fs: Any, rest: List[tuple], here: Any, need: str, now: float) -
     local points; without a stop among them (one-way or a station behind
     us), once more with the stored online answers added - local first, as
     the FIS plans it (review I1)."""
-    own = _own_callsign()
-    plan = refuel.route_plan(fs, rest, here, [], need, now, own)
+    plan = refuel.route_plan(fs, rest, here, [], need, now)
     if plan is None or plan["ok"]:
         return plan, []
     points = _route_points(fs, here, rest, plan["critical"]["n"], now)
-    plan = refuel.route_plan(fs, rest, here, points, need, now, own)
+    plan = refuel.route_plan(fs, rest, here, points, need, now)
     online = _online_known(now) if not plan["stops"] else []
     if online:
         points = _unique(points + online)
-        plan = refuel.route_plan(fs, rest, here, points, need, now, own) or plan
+        plan = refuel.route_plan(fs, rest, here, points, need, now) or plan
     return plan, points
 
 
@@ -378,7 +374,7 @@ def _route_online(fs: Any, rest: List[tuple], here: Any, points: List[dict], key
     if not got:
         return plan
     need = refuel.pad_for(getattr(fs, "ship_type", None))
-    return refuel.route_plan(fs, rest, here, _unique(points + got), need, now, _own_callsign()) or plan
+    return refuel.route_plan(fs, rest, here, _unique(points + got), need, now) or plan
 
 
 def _route_detail(plan: dict, now: float) -> str:

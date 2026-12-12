@@ -204,6 +204,23 @@ try:
     check(best.get("name") == "X1X-11X" and best.get("dist") == 5.0 and best.get("system") == "Fixture Z",
           "own carrier at its current position: %s" % best)
     check(sum(1 for p in refuelguard.STATE["near"] if p.get("name") == "X1X-11X") == 1, "listed once")
+
+    print("final review I2: the own carrier's favourites entry (an old spot) never counts")
+    stale = {"commanders": {"F1": {"favourites": {}, "markets": {}, "online": {
+        "X1X-11X": {"system": "Old Spot", "pos": [8.0, 0.0, 0.0], "ts": fx.iso(fx.NOW - 60 * 86400),
+                    "access": "none", "services": ["refuel"]}}}}}
+    with open(refuelguard.FAV_FILE, "w", encoding="utf-8") as fh:
+        json.dump(stale, fh)
+    db.fid = "F1"
+    ST.carrier = {"system": "Far Away", "coords": (150.0, 0.0, 0.0), "id64": 1998, "callsign": "X1X-11X"}
+    fuelguard.refresh()
+    best = refuelguard.best() or {}
+    own = [p.get("dist") for p in refuelguard.STATE["near"] if p.get("name") == "X1X-11X"]
+    check(best.get("name") == "Fixture Rock" and own == [150.0],
+          "60 days old, access none, 8 ly: not listed; the own carrier only where it is now (150 ly: %s); "
+          "the rock is best (%s %s)" % (own, best.get("name"), best.get("dist")))
+    os.remove(refuelguard.FAV_FILE)
+    db.fid = None
     ST.carrier = None
 
     print("NS3: source - no import cycle")

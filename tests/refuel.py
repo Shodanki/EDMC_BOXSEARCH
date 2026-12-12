@@ -139,8 +139,13 @@ on = dict(byname["Y2Y-22Y"], access="squadronfriends")
 check(not refuel.usable(on, "L", NOW), "access squadronfriends: not usable")
 check(refuel.usable(dict(on, access="All"), "L", NOW), "access All: usable")
 old = dict(car, ts=NOW - 40 * 86400)
-check(refuel.usable(old, "L", NOW, own_callsign="x1x-11x") and not refuel.usable(old, "L", NOW),
-      "the own callsign is usable at any age")
+check(refuel.usable(dict(old, own=True), "L", NOW) and not refuel.usable(old, "L", NOW),
+      "the own carrier where it is now (flag own) is usable at any age; by name alone it is not")
+check(not refuel.usable(dict(old, access="none", source="Spansh"), "L", NOW),
+      "final review I2: a 40-day-old entry named like the own carrier, access none: not usable")
+pts = [dict(car, name="X1X-11X"), dict(car, name="x1x-11x", source="Spansh"), dict(car, name="Q2Q-22Q")]
+check([p["name"] for p in refuel.not_own(pts, "X1x-11x")] == ["Q2Q-22Q"] and refuel.not_own(pts, None) == pts,
+      "not_own drops the own callsign's entries in any case")
 
 print("nearest_limit")
 many = [dict(rock, name="P%d" % i, x=float(i + 1), market_id=i) for i in range(15)]

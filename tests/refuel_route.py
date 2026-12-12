@@ -16,6 +16,7 @@ gets a fake gateway - no test reaches the internet.
 """
 import inspect
 import itertools
+import json
 import logging
 import os
 import shutil
@@ -452,6 +453,41 @@ try:
         check(mine[:1] == theirs[:1] == [want], "local %s: plugin %s, FIS %s, want %s"
               % (events[-1]["StationName"] if events else "none", mine[:1], theirs[:1], want))
         check(len(sess.sent) == 0, "offline: nothing asked")
+
+    def fis_near(fav=None, wayfinder=False):
+        """The FIS's near list for the plugin's database and fuel state (one fuel state on both sides)."""
+        live = {"system": {"name": ST.cur_system, "pos": list(ST.cur_pos)}, "wayfinder": {"active": wayfinder}}
+        orig_fs = fis_model._fuel_state
+        fis_model._fuel_state = lambda _live: ST.fuel
+        try:
+            out = fis_fuel.fuel_safety(Database(ST.db.path), live, [], fav)
+        finally:
+            fis_model._fuel_state = orig_fs
+        return out, [p["name"] for p in out["refuel"]["near"]]
+
+    print("final review I2: the plugin and the FIS drop the own carrier's favourites entry")
+    stale = {"commanders": {"F1": {"favourites": {}, "markets": {}, "online": {
+        "OWN-01X": {"system": "Old Spot", "pos": [8.0, 0.0, 0.0], "ts": fx.iso(fx.NOW - 60 * 86400),
+                    "access": "none", "services": ["refuel"]}}}}}
+    for docked in (True, False):                    # with and without a Docked at the own carrier
+        db, gw, sess = fresh(fx.docked_events())
+        with open(refuelguard.FAV_FILE, "w", encoding="utf-8") as fh:
+            json.dump(stale, fh)
+        db.fid = "F1"
+        db.set_carrier("Far Away", 1998, (150.0, 0.0, 0.0), "OWN-01X")
+        ST.carrier = {"system": "Far Away", "coords": (150.0, 0.0, 0.0), "id64": 1998, "callsign": "OWN-01X"}
+        if docked:
+            db.keep_refuel_point(refuel.point_from_docked(
+                fx._docked("OWN-01X", "FleetCarrier", "Old Spot", 1997, 3997, None, fx.NOW - 60 * 86400), None))
+        ST.fuel = fx.panther_fs(75.0)
+        refuelguard.refresh()
+        mine = [(p["name"], p["dist"]) for p in refuelguard.STATE["near"]]
+        out, _names = fis_near(stale)
+        theirs = [(p["name"], p["dist"]) for p in out["refuel"]["near"]]
+        want = [("Fixture Rock", 31.0)] + ([("OWN-01X", 150.0)] if docked else [])  # the own one only where it is now
+        check(mine == theirs == want, "docked at it %s: plugin %s, FIS %s" % (docked, mine, theirs))
+        os.remove(refuelguard.FAV_FILE)
+        ST.carrier = None
 
     print("NS6 review M3: no route plan while the current system is not on the plotted route")
     db, gw, sess = fresh(fx.docked_events())

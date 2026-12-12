@@ -182,22 +182,16 @@ def _own_carrier(rf: Any, cx: Any) -> Tuple[Optional[str], Optional[Dict[str, An
         xyz = []
     if p is None or len(xyz) != 3:
         return own, None
-    p.update(x=xyz[0], y=xyz[1], z=xyz[2], system=meta.get("carrier_system") or p.get("system"))
+    p.update(x=xyz[0], y=xyz[1], z=xyz[2], system=meta.get("carrier_system") or p.get("system"), own=True)
     return own, p
-
-
-def _not_own(points: List[Dict[str, Any]], own: Optional[str]) -> List[Dict[str, Any]]:
-    """The points without the own carrier's (its old docking spots)."""
-    if not own:
-        return points
-    return [p for p in points if str(p.get("name") or "").upper() != own.upper()]
 
 
 def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[List[Dict[str, Any]]],
              fav: Optional[Dict[str, Any]], now: float
              ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[float], Optional[str]]:
     """The local refuel points near `pos` (docked at, the own carrier, the
-    favourites' carriers - the plugin's refuelguard.local_points), the
+    favourites' carriers - the plugin's refuelguard.local_points; any other
+    entry named like the own carrier is dropped, refuel.not_own), the
     points of the stored online answers, the time of the online answer for
     here and the own carrier's callsign."""
     local: List[Dict[str, Any]] = []
@@ -214,8 +208,8 @@ def _sources(rf: Any, db: Any, pos: List[float], reach: float, evs: Optional[Lis
         online, checked = _online(rf, db, pos, now)
     cmdrs = (fav or {}).get("commanders") if isinstance(fav, dict) else None
     favs = [p for fid in (cmdrs if isinstance(cmdrs, dict) else {}) for p in rf.points_from_favourites(fav, fid, now)]
-    journal = _not_own(local + event_points(rf, evs), own) + ([mine] if mine else [])
-    return _unique(journal + favs), _unique(online), checked, own
+    journal = rf.not_own(local + event_points(rf, evs) + favs, own) + ([mine] if mine else [])
+    return _unique(journal), _unique(online), checked, own
 
 
 def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: Optional[List[Dict[str, Any]]],
@@ -226,10 +220,10 @@ def _refuel(rf: Any, db: Any, live: Dict[str, Any], fs: Any, reach: float, evs: 
     out: Dict[str, Any] = {"pad": need, "near": [], "online_checked": None}
     if not pos:
         return out, None
-    local, online, out["online_checked"], own = _sources(rf, db, list(pos), reach, evs, fav, now)
-    near = rf.nearest(local, pos, reach, need, now, rf.LIST_N, own_callsign=own)
+    local, online, out["online_checked"], _own = _sources(rf, db, list(pos), reach, evs, fav, now)
+    near = rf.nearest(local, pos, reach, need, now, rf.LIST_N)
     if not near:                                   # the plugin's order: online only when nothing local is in reach
-        near = rf.nearest(online, pos, reach, need, now, rf.LIST_N, own_callsign=own)
+        near = rf.nearest(online, pos, reach, need, now, rf.LIST_N)
     out["near"] = [_row(rf, p, now) for p in near]
     return out, (near[0] if near else None)
 
@@ -264,15 +258,15 @@ def _box(rf: Any, db: Any, pts: List[Tuple[float, float, float]]) -> List[Dict[s
 
 def _route_points(rf: Any, db: Any, fs: Any, here: List[float], rest: List[Tuple[str, Any]], k: int,
                   evs: Optional[List[Dict[str, Any]]], fav: Optional[Dict[str, Any]], now: float
-                  ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[str]]:
-    """(local points, stored online points, own callsign) for a route plan:
+                  ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """(local points, stored online points) for a route plan:
     the docked-at points within the safe range of here, the archive's, the
     favourites' carriers and the own carrier where it is now (_sources),
     and the docked-at ones in the box over here and the route points
     before the critical jump k (the own carrier's old spots left out)."""
     local, online, _checked, own = _sources(rf, db, here, rf.safe_range(fs), evs, fav, now)
     box = _box(rf, db, [tuple(here)] + [tuple(p) for _n, p in rest[:k - 1]])
-    return _unique(local + _not_own(box, own)), online, own
+    return _unique(local + rf.not_own(box, own)), online
 
 
 def _route_out(rf: Any, plan: Dict[str, Any], start: int, now: float) -> Dict[str, Any]:
@@ -312,8 +306,8 @@ def route_refuel(db: Any, fs: Any, here: Optional[List[float]], rest: List[Tuple
     if plan is None:
         return None
     if not plan["ok"]:
-        local, online, own = _route_points(rf, db, fs, list(here), rest, plan["critical"]["n"], evs, fav, now)
-        plan = rf.route_plan(fs, rest, here, local, need, now, own)
+        local, online = _route_points(rf, db, fs, list(here), rest, plan["critical"]["n"], evs, fav, now)
+        plan = rf.route_plan(fs, rest, here, local, need, now)
         if not plan["stops"] and online:
-            plan = rf.route_plan(fs, rest, here, _unique(local + online), need, now, own) or plan
+            plan = rf.route_plan(fs, rest, here, _unique(local + online), need, now) or plan
     return _route_out(rf, plan, start, now)
