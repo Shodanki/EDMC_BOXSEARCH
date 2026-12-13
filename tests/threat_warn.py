@@ -557,13 +557,34 @@ def check_limits():
     check(c["end"] >= c["last"], "end is never before the last hit")
 
 
+def check_rejoin_cleared():
+    print("Watch: a later non-quiet close clears the rejoin slot")
+    here = {"event": "FSDJump", "StarSystem": "Test System", "SystemSecurity": "$SYSTEM_SECURITY_low;"}
+    away = {"event": "FSDJump", "StarSystem": "Other System", "SystemSecurity": "$SYSTEM_SECURITY_low;"}
+    cases = (("Docked+Undocked", (("Docked", {}), ("Undocked", {}))), ("LoadGame", (("LoadGame", {}),)),
+             ("Shutdown", (("Shutdown", {}),)), ("jump away and back", (("FSDJump", away), ("FSDJump", here))))
+    for label, evs in cases:
+        w = new_watch()
+        interdicted(w, "Pinky Nicholson", T0)
+        w.tick(T0 + 60)
+        first = w.snapshot()["closed"][0]
+        for i, (ev, e) in enumerate(evs):
+            w.feed(ev, dict(e, event=ev), T0 + 70 + i)
+        under_attack(w, T0 + 100)
+        s = w.snapshot()
+        check(s["open"] is not None and s["open"]["start"] == T0 + 100 and s["closed"][0] == first,
+              "%s: a new encounter, the first unchanged" % label)
+        w.tick(T0 + 200)
+        check(len(tw.history(w.snapshot(), T0 + 300)) == 2, "%s: two history lines" % label)
+
+
 for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
-           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_limits):
+           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits):
     fn()
 
 print("\nfails = %d" % fails)

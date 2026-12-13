@@ -340,10 +340,13 @@ class Watch:
 
     def _close(self, t: float, outcome: Optional[str] = None, quiet: bool = False) -> None:
         enc = self._open
+        if not quiet:
+            self._rejoin, self._rejoin_end = None, 0.0     # no later hit rejoins an encounter this ended
         if enc is None:
             return
         self._open = None
-        self._rejoin, self._rejoin_end = (enc, t) if quiet else (None, 0.0)
+        if quiet:
+            self._rejoin, self._rejoin_end = enc, t
         self._touch()
         if enc["level"] < 3:
             return
