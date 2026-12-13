@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import config as config_mod
-from . import __version__, setup
+from . import __version__, jsonsafe, setup
 from . import qr as qr_mod
 from .config import WEB_DIR, Config
 from .data import Database
@@ -1666,11 +1666,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, "bad request")
         if pm is None or not isinstance(body, dict):
             return self._error(400, "bad request")
-        name, id64 = str(body.get("name") or "")[:80], body.get("id64")
-        try:
-            id64 = int(id64) if id64 is not None else None
-        except (TypeError, ValueError):
-            id64 = None
+        name, raw_id = str(body.get("name") or "")[:80], body.get("id64")
+        id64 = jsonsafe.to_id64(raw_id) if raw_id is not None else None
+        if raw_id is not None and id64 is None:
+            return self._error(400, "bad id64")                 # audit 5.4 S-B6
         try:
             with self.app._wayfinder_lock:
                 if body.get("action") == "remove":
@@ -1715,10 +1714,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, "bad request")
         app = self.app
         name = str(body.get("name") or "")[:80]
-        try:
-            id64 = int(body["id64"]) if body.get("id64") else None
-        except (TypeError, ValueError):
-            return self._error(400, "bad id64")
+        id64 = jsonsafe.to_id64(body["id64"]) if body.get("id64") else None
+        if body.get("id64") and id64 is None:
+            return self._error(400, "bad id64")                 # audit 5.4 S-B6: range too
         try:
             if body.get("action") == "remove":
                 app.return_points.remove(app.fid(), name, id64)
@@ -2005,10 +2003,9 @@ class Handler(BaseHTTPRequestHandler):
         own = jumpplan.own_stars(app.db, app.archive.events())
         permits = edd.permits() if edd else set()
         own.drop(permits)                    # a carrier cannot go to a permit-locked system
-        try:
-            id64 = int(body["id64"]) if body.get("id64") else None
-        except (TypeError, ValueError):
-            return self._error(400, "bad id64")
+        id64 = jsonsafe.to_id64(body["id64"]) if body.get("id64") else None
+        if body.get("id64") and id64 is None:
+            return self._error(400, "bad id64")                 # audit 5.4 S-B6: range too
         target = jumpplan.resolve(own, edd, name=str(body.get("name") or "")[:80] or None, id64=id64)
         if target is None:
             return self._json({"error": "target unknown", "spansh": True}, 404)
@@ -2228,14 +2225,15 @@ class Handler(BaseHTTPRequestHandler):
             return route(self, qs)
         app = self.app
         m = app.model
-        mm = _RE_SYS.match(path)
-        if mm:
-            return self._json(app.system(int(mm.group(1)), _pos_choice(qs)))
-        mm = _RE_BODY.match(path)
+        mm = _RE_SYS.match(path) or _RE_BODY.match(path)
+        ids = [jsonsafe.to_id64(g) for g in mm.groups()] if mm else []
+        if None in ids:
+            return self._error(400, "bad id64")                 # audit 5.4 S-B6: beyond SQLite's range
+        if mm and mm.re is _RE_SYS:
+            return self._json(app.system(ids[0], _pos_choice(qs)))
         if mm:
             loading = app.archive_loading()            # F9: no journal parts until the archive is loaded
-            out = m.build_body(app.db, int(mm.group(1)), int(mm.group(2)), None if loading else app.archive,
-                               fid=app.fid())
+            out = m.build_body(app.db, ids[0], ids[1], None if loading else app.archive, fid=app.fid())
             if out is None:
                 return self._error(404, "body not found")
             if loading:
@@ -2494,11 +2492,13 @@ class Handler(BaseHTTPRequestHandler):
         m = app.model
         sid = (qs.get("sys") or [None])[0]
         body = (qs.get("body") or [None])[0]
+        if sid and jsonsafe.to_id64(sid) is None:
+            return self._error(400, "bad id64")                 # audit 5.4 S-B6: "²", too many digits
         # 5.4.0: once per state (displaysurface.surface_answer) - PLANET and
         # PLANET CLOSE ask on every live change; the cached answer stays untouched
         from . import displaysurface
         out = displaysurface.surface_answer(app, app.live_state(),
-                                            int(sid) if sid and sid.isdigit() else None, body or None)
+                                            jsonsafe.to_id64(sid) if sid else None, body or None)
         if out.get("life"):
             out = dict(out, backpack=m.backpack(app.cfg.journal_dir))     # on foot (M5)
         return self._json(out)

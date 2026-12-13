@@ -642,6 +642,45 @@ class TestServer(_Base):
         st, h, _b = self.get("/api/health")
         self.assertEqual(h.get("Cache-Control"), "no-store")            # data never cached
 
+    def test_id64_beyond_range_is_400(self):
+        """Audit 5.4 S-B6: an id64 beyond SQLite's INTEGER (or "²") overflowed in sqlite3 - a 500 with a
+        stack trace in the console per request. Every route that takes an id64 answers 400."""
+        from unittest import mock
+        from fis import jsonsafe
+        big, huge = str(2 ** 63), "1" + "0" * 30
+        for path in ("/api/system/" + big, "/api/system/" + huge, "/api/body/%s/1" % huge, "/api/body/%d/%s"
+                     % (fx.SYS_ID, huge), "/api/surface?sys=" + huge, "/api/surface?sys=%C2%B2"):
+            with self.assertRaises(urllib.error.HTTPError, msg=path) as cm:
+                self.get(path)
+            self.assertEqual(cm.exception.code, 400, path)
+            cm.exception.close()
+        hdr = {"X-FIS-Settings": "1", "Origin": self.base, "Content-Type": "application/json"}
+
+        def post(path, body):
+            req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST",
+                                         headers=hdr)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code
+        with mock.patch.object(self.app, "carrier_now", return_value={"pos": [0.0, 0.0, 0.0], "system": "X"}):
+            for path, body in (("/api/returnpoints", {"action": "add", "id64": huge}),
+                               ("/api/returnpoints", {"action": "add", "id64": int(huge)}),
+                               ("/api/returnpoints", {"action": "remove", "name": "x", "id64": 2 ** 63}),
+                               ("/api/permitmarks", {"action": "add", "scope": "system", "name": "x",
+                                                     "id64": int(huge)}),
+                               ("/api/jumpplan/plan", {"id64": int(huge)}),
+                               ("/api/wayfinder", {"action": "on", "goal": {"kind": "system", "id64": int(huge)}})):
+                self.assertEqual(post(path, body), 400, "%s %s" % (path, body))
+        self.assertEqual(self.getj("/api/system/%d" % fx.SYS_ID)[0], 200, "a real id64 as before")
+        self.assertEqual((jsonsafe.to_id64(fx.SYS_ID), jsonsafe.to_id64(str(fx.SYS_ID)), jsonsafe.to_id64(5.0)),
+                         (fx.SYS_ID, fx.SYS_ID, 5))
+        for bad in (2 ** 63, -1, "²", "١٢", "12a", "", 1.5, True, None, [1], "9" * 20):
+            self.assertIsNone(jsonsafe.to_id64(bad), repr(bad))
+        self.assertEqual(jsonsafe.to_id64(2 ** 63 - 1), 2 ** 63 - 1)
+
     def test_no_framing_on_any_response(self):
         """Audit 5.4 S-B3: another site could show the FIS in a hidden frame and lure clicks on its own
         buttons (the frame is same-origin). Every response forbids framing - the 304 and errors too."""

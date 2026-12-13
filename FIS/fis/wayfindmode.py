@@ -31,6 +31,8 @@ import os
 import time
 from typing import Any, Dict, Optional
 
+from . import jsonsafe
+
 FILE_NAME = "wayfinder_mode.json"
 KINDS = ("system", "carrier", "region")
 NOTE_S = 600.0              # "goal reached" is shown this long
@@ -144,10 +146,9 @@ def goal_from(body: Any, db: Any = None) -> Dict[str, Any]:
     if kind == "region":
         return {"kind": "region", "name": None, "id64": None, "pos": None}
     name = str(body.get("name") or "")[:80] or None
-    try:
-        id64 = int(body["id64"]) if body.get("id64") is not None else None
-    except (TypeError, ValueError):
-        id64 = None
+    id64 = jsonsafe.to_id64(body["id64"]) if body.get("id64") is not None else None
+    if body.get("id64") is not None and id64 is None and str(body["id64"]).strip().isdigit():
+        return {"error": "id64"}            # audit 5.4 S-B6: beyond SQLite's range (was a 500)
     pos = body.get("pos")
     pos = [_num(v) for v in pos] if isinstance(pos, (list, tuple)) and len(pos) == 3 else None
     if pos is not None and None in pos:
