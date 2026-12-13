@@ -30,7 +30,7 @@ export async function update(ctx, reason) {
   if (!root || busy) return;
   if (reason !== "show" && reason !== "data" && data) return;
   busy = true;
-  try { data = await getJSON("/api/engineers"); } catch (e) { data = null; }
+  try { data = await getJSON(targetTrip() ? "/api/engineers?target=1" : "/api/engineers"); } catch (e) { data = null; }
   busy = false;
   render();
 }
@@ -56,23 +56,42 @@ function shipFrame() {
     : el("div", { class: "empty", text: t("No engineered module on this ship.") }));
 }
 
-function tripFrame() {
-  const trip = (data && data.trip) || { legs: [], open: [] };
-  const body = [];
-  if (!trip.legs.length && !trip.open.length) body.push(el("div", { class: "empty", text: t("No visit needed - the rest goes over the Remote Workshop.") }));
-  trip.legs.forEach((l, i) => body.push(el("div", { class: "eng-row" },
+/** The rows of a trip's legs (VISITS and, for a target build, TARGET BUILD VISITS). */
+function legRows(trip) {
+  return trip.legs.map((l, i) => el("div", { class: "eng-row" },
     el("div", { class: "eng-mod" }, el("b", { text: (i + 1) + ". " + l.name }),
       el("span", { class: "c-dim small", text: " · " + l.station + " · " + l.work.join(", ") })),
     el("div", { class: "eng-state" },
       el("button", { text: l.system, title: t("copy the system name"),
         onclick: (e) => copyText(l.system, e.currentTarget) }),
-      el("span", { class: "c-dim small", text: " " + fmt(l.leg, 0) + " ly · Σ " + fmt(l.total, 0) + " ly" })))));
+      el("span", { class: "c-dim small", text: " " + fmt(l.leg, 0) + " ly · Σ " + fmt(l.total, 0) + " ly" }))));
+}
+
+function tripFrame() {
+  const trip = (data && data.trip) || { legs: [], open: [] };
+  const body = [];
+  if (!trip.legs.length && !trip.open.length) body.push(el("div", { class: "empty", text: t("No visit needed - the rest goes over the Remote Workshop.") }));
+  body.push(...legRows(trip));
   if (trip.open.length) body.push(el("div", { class: "c-amber small",
     text: t("No workshop position known for: {s}. Dock there once and the FIS knows it.", { s: trip.open.join(", ") }) }));
   if (trip.legs.length) body.push(el("div", { class: "c-dim small",
     text: (trip.exact ? t("Shortest trip") : t("Best trip found, not proven shortest"))
       + " · " + t("from {s}, one stop fewer is worth {n} ly", { s: data.start || "?", n: fmt(data.stop_ly, 0) }) }));
   return frame(t("VISITS"), trip.legs.length ? fmt(trip.ly, 0) + " ly" : "", body);
+}
+
+// 5.4 TARGET BUILD: "plan the trip" on the EQUIPMENT page sets the flag; the trip for the open steps
+// of the target build that need a visit in person (the same legs as VISITS)
+function targetTrip() { try { return sessionStorage.getItem("fis.eng.target") === "1"; } catch (e) { return false; } }
+
+function targetFrame() {
+  const trip = (data && data.target_trip) || { legs: [], open: [] };
+  const body = [];
+  if (!trip.legs.length && !trip.open.length) body.push(el("div", { class: "empty", text: t("No visit needed - the rest goes over the Remote Workshop.") }));
+  body.push(...legRows(trip));
+  if (trip.open.length) body.push(el("div", { class: "c-amber small",
+    text: t("No workshop position known for: {s}. Dock there once and the FIS knows it.", { s: trip.open.join(", ") }) }));
+  return frame(t("TARGET BUILD VISITS"), trip.legs.length ? fmt(trip.ly, 0) + " ly" : "", body);
 }
 
 function engineersFrame() {
@@ -102,5 +121,5 @@ function render() {
     return;
   }
   root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll" },
-    withPopout(shipFrame(), "engineers"), tripFrame(), engineersFrame(), howFrame())));
+    withPopout(shipFrame(), "engineers"), targetTrip() ? targetFrame() : null, tripFrame(), engineersFrame(), howFrame())));
 }

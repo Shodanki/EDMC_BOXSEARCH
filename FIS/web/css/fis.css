@@ -2096,6 +2096,21 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
   border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }
 .eng-row .eng-state { text-align: right; }
 
+/* TARGET BUILD (5.4): the section of CARRIER > EQUIPMENT */
+.tb-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.tb-link { color: var(--cyan); margin-left: auto; }
+.tb-text { width: 100%; box-sizing: border-box; min-height: 8em; font: 12px var(--font-mono, monospace); resize: vertical; }
+.tb-actions { display: flex; gap: 8px; margin-top: 4px; }
+.tb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.tb-list { max-height: 46vh; }
+.tb-tab td, .tb-tab th { vertical-align: top; }
+.tb-mats, .tb-engs, .tb-stats, .tb-others { margin-top: 10px; }
+.tb-frame h3 { font-size: 12px; letter-spacing: .12em; margin: 0 0 4px; }
+.tb-eng { padding: 3px 0; border-bottom: 1px solid rgba(var(--dim-rgb), .18); }
+.tb-eng .chip { margin-left: 8px; }
+.tb-trip { margin-top: 6px; }
+.tb-note { margin-top: 10px; }
+
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text
    column (names, dates, notes) keeps heading and cells left, so names stay

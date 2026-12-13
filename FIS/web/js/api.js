@@ -34,7 +34,11 @@ export async function postJSON(path, body) {
     try { d = await r.clone().json(); } catch (e) { /* no body */ }
     if (journalsBusy(d)) throw journalsError();
   }
-  if (!r.ok) throw new Error("HTTP " + r.status);
+  if (!r.ok) {
+    const e = new Error("HTTP " + r.status);       // the message stays; the parsed error body rides along
+    try { e.data = await r.json(); } catch (x) { e.data = null; }
+    throw e;
+  }
   return r.json();
 }
 
