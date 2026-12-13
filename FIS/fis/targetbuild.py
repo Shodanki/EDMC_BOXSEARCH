@@ -29,6 +29,8 @@ import threading
 from typing import Any, Dict, Optional
 
 from . import favourites, userfile
+from .targetnames import (ARMOUR, CORE, GROUPS, MATERIAL_EXCEPTIONS, RATING, SHIPS, VARIANTS,  # noqa: F401
+                          family_of, norm, ship_symbol)
 
 log = logging.getLogger("fis.targetbuild")
 

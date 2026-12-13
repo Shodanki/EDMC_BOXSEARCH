@@ -235,6 +235,7 @@ _NAMES = [
     ("int_hullreinforcement", "Hull Reinforcement"), ("int_guardianhullreinforcement", "Guardian Hull Reinf."),
     ("int_modulereinforcement", "Module Reinforcement"), ("int_guardianmodulereinforcement", "Guardian Module Reinf."),
     ("int_metaalloyhullreinforcement", "Meta-Alloy Hull Reinf."),
+    ("int_fsdinterdictor", "FSD Interdictor"),
     ("int_cargorack", "Cargo Rack"), ("int_corrosionproofcargorack", "Corrosion-proof Cargo"),
     ("int_fuelscoop", "Fuel Scoop"), ("int_refinery", "Refinery"),
     ("int_repairer", "AFM Unit"), ("int_detailedsurfacescanner", "Detailed Surface Scanner"),
