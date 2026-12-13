@@ -492,18 +492,24 @@ def parse_at(view: str, at: Optional[str], now: float) -> Optional[Tuple[str, st
 
 
 def build_parts(events: Iterable[Dict[str, Any]], balance: Any, carrier: Optional[Dict[str, Any]],
-                frontier: Optional[Dict[str, Any]], now: float) -> Dict[str, Any]:
+                frontier: Optional[Dict[str, Any]], now: float,
+                activity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The heavy parts of every view, built once per archive revision: {items, seconds, mains, carrier
     (carrier_daily), carrier_raw, months (the ledger's month entries by label, for the income statement's
-    result), first_day (earliest day with an item or a carrier day, else None)}."""
+    result), first_day (earliest day with an item or a carrier day, else None)}. ``activity`` (F4):
+    statement.activity_table(events), shared with the statement, when the caller has it."""
     from .ledger import build_ledger
     evs = list(events)
     led = build_ledger(evs, None, now=now, balance_now=balance, items=True)
     items = led.get("items") or []
     daily = carrier_daily(carrier, evs, frontier, now)
     days = {i["day"] for i in items} | set(daily)
-    spans = list(statement.timed_spans(evs, None, statement.GAP_S))      # I4: walked once for all three
-    mains = activity_locator(evs, statement.main_segments(evs, spans=spans), spans=spans)
+    if activity is None:
+        spans = list(statement.timed_spans(evs, None, statement.GAP_S))      # I4: walked once for all three
+        raw = statement.main_segments(evs, spans=spans)
+    else:
+        spans, raw = list(activity["spans"]), activity["mains"]
+    mains = activity_locator(evs, raw, spans=spans)
     return {"items": items, "seconds": activity_by_day(evs, spans=spans), "mains": mains, "carrier": daily,
             "carrier_raw": carrier or {}, "first_day": min(days) if days else None,
             "months": {e["label"]: e for e in (led.get("periods") or {}).get("month") or []}}

@@ -537,13 +537,29 @@ def build_ledger(events: Iterable[Dict[str, Any]], days: Optional[float] = None,
     as an item under "items"."""
     now = time.time() if now is None else now
     since = now - days * 86400 if days else None
+    return close(*replay(events, since, items), now=now, balance_now=balance_now)
+
+
+def replay(events: Iterable[Dict[str, Any]], since: Optional[float],
+           items: bool = False) -> Tuple[_Ledger, Optional[float], Optional[float]]:
+    """F4 (5.4): the first half of build_ledger - every event booked from
+    ``since`` on, nothing of the time now: (ledger, first, last). ``since``
+    is only compared with the events' own times (``ts < since``), so any
+    ``since`` with the same events before it gives the same ledger."""
     events = events if isinstance(events, list) else list(events)
     L = _Ledger(since, items)
     L.own = own_market_ids(events)
     first, last = _replay(L, events)
+    return L, first, last
+
+
+def close(L: _Ledger, first: Optional[float], last: Optional[float], now: float,
+          balance_now: Any = None) -> Dict[str, Any]:
+    """F4 (5.4): the second half of build_ledger - the balance now closes the
+    last stretch, then the answer. Changes ``L``: give it a copy to keep one."""
     if balance_now is not None:
         L.known_balance(now, balance_now)
-    res = _result(L, since, first, last)
+    res = _result(L, L.since, first, last)
     if L.items is not None:
         res["items"] = L.items
     return res

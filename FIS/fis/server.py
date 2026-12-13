@@ -14,6 +14,7 @@ with a local Host) passes without it (5.0.1).
 from __future__ import annotations
 
 import argparse
+import copy
 import gzip
 import hmac
 import json
@@ -24,6 +25,7 @@ import sys
 import threading
 import time
 import traceback
+from bisect import bisect_left
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -188,6 +190,53 @@ class App:
         from . import shipview
         return shipview._unsold(self.archive, self.cfg.unsold, self._learn_marks().get("value"),
                                 self._sold_marks())
+
+    def _ledger_sig(self, days: Optional[int], since: Optional[float]) -> Tuple[Any, ...]:
+        """F4 (5.4): the key of a ledger replay - the journal state, the
+        period and, for a period, how many of the archive's times lie before
+        its start. Every test of the start in the replay is ``ts >= since``
+        (or ``ts < since``) on one of those times, so the same count gives
+        the same replay however far the start has moved meanwhile. Read
+        before the events: a newer state then only costs a rebuild."""
+        cut = bisect_left(self.archive.timestamps(), since) if since is not None else None
+        return (self.archive.state_key(), days, cut)
+
+    def ledger_book(self, days: Optional[int], now: float, balance: Any) -> Dict[str, Any]:
+        """F4 (5.4): ledger.build_ledger(events, days, now=now,
+        balance_now=balance), the replay cached per journal state and
+        period (_ledger_sig); the balance now and the time now close a copy
+        of it on every call, so the answer is the uncached one."""
+        from . import ledger
+        since = now - days * 86400 if days else None
+        sig = self._ledger_sig(days, since)
+        evs = self.archive.events()
+        book, first, last = self.cached("ledger_state:%s" % days, sig, lambda: ledger.replay(evs, since))
+        book = copy.deepcopy(book)
+        book.since = since
+        return ledger.close(book, first, last, now, balance)
+
+    def ledger_extras(self, days: Optional[int], since: Optional[float]) -> Dict[str, Any]:
+        """F4 (5.4): the GAIN / LOSS parts that read only the journal state
+        and the period (key: _ledger_sig) - ship names, unredeemed vouchers,
+        the carrier's upkeep and its money in the journal. Read only: the
+        caller copies what it hands on."""
+        sig = self._ledger_sig(days, since)
+        evs = self.archive.events()
+
+        def build() -> Dict[str, Any]:
+            from . import carriermoney
+            from .fleet import upkeep_between
+            from .model import _optional
+            vb = _optional("vouchers")                    # ST13: unredeemed bounties, bonds, codex
+            car = self.archive.carrier()
+            own_id = ((car or {}).get("stats") or {}).get("CarrierID")
+            return {"names": self.archive.ship_names(evs),
+                    "vouchers": vb.VoucherBook().feed_all(evs).totals() if vb else None,
+                    "carrier": bool(car),
+                    "upkeep": (upkeep_between(car.get("balances") or [], car.get("transfers") or [], since)
+                               if car else None),
+                    "journal": carriermoney.journal(car, evs, own_id, since) if car else None}
+        return self.cached("ledger_extras:%s" % days, sig, build)
 
     def _leg_ls(self, id64: int, a: str, b: str, at: float) -> Optional[float]:
         """Distance body a -> body b at time `at`, from the plugin's orbits."""
@@ -843,6 +892,14 @@ def same_token(given: str, stored: str) -> bool:
     TypeError on a str with non-ASCII characters (A1, 5.0.1); every token
     check goes through here (S-02, audit 05.12.2026)."""
     return hmac.compare_digest(given.encode("utf-8", "replace"), stored.encode("utf-8", "replace"))
+
+
+def _activity(archive: Any) -> Optional[Dict[str, Any]]:
+    """F4 (5.4): the archive's activity table (spans once per journal state,
+    shared by the statement and DAILY P&L); None from a stand-in archive
+    without one - then each builder walks the events itself."""
+    get = getattr(archive, "activity", None)
+    return get() if get is not None else None
 
 
 def _days(qs: Dict[str, Any]) -> Optional[int]:
@@ -2256,34 +2313,29 @@ class Handler(BaseHTTPRequestHandler):
     def _get_ledger(self, qs: Dict[str, Any]) -> None:
         """5.0 GAIN / LOSS of the active commander, per ship, over ?days= (0: all)."""
         app = self.app
-        from . import ledger
         days = _days(qs)              # M2: only the spans the pages offer
         app.archive.refresh()
-        evs = app.archive.events()
         bal = ((app.live_state() or {}).get("status") or {}).get("balance")
-        out = ledger.build_ledger(evs, days, balance_now=bal)
+        out = app.ledger_book(days, time.time(), bal)          # F4: the replay once per journal state
         # B6: the open block - unsold data as UNSOLD DATA values it
         un = app._unsold_now()
         out["open"] = ({"bio": un["bio"]["value"], "bio_count": un["bio"]["count"],
                         "systems": un["exploration"]["systems"], "explo": un["exploration"].get("value")}
                        if un else None)
-        from .model import _optional
-        vb = _optional("vouchers")                    # ST13: unredeemed bounties, bonds, codex
-        out["vouchers"] = vb.VoucherBook().feed_all(evs).totals() if vb else None
-        names = app.archive.ship_names(evs)
-        from .fleet import type_label, upkeep_between
+        part = app.ledger_extras(days, out.get("since"))
+        out["vouchers"] = copy.deepcopy(part["vouchers"])        # ST13: unredeemed bounties, bonds, codex
+        from .fleet import type_label
         for s in out["ships"]:
-            s["type_name"] = type_label(names, s.get("type"))      # PL2: readable without a localised name
+            s["type_name"] = type_label(part["names"], s.get("type"))   # PL2: readable without a localised name
         for d in out["deaths"]:
-            d["type_name"] = type_label(names, d.get("type"))
+            d["type_name"] = type_label(part["names"], d.get("type"))
         # PL2: the carrier's upkeep over the period - an estimate from its balance
-        car = app.archive.carrier()
-        if car:
-            out["carrier"]["upkeep"] = upkeep_between(car.get("balances") or [], car.get("transfers") or [],
-                                                      out.get("since"))
-        # CT2: the carrier's money - Frontier's figures and the journal's
+        if part["carrier"]:
+            out["carrier"]["upkeep"] = copy.deepcopy(part["upkeep"])
+        # CT2: the carrier's money - Frontier's figures (read now: their age) and the journal's
         from . import capi, carriermoney
-        out["carrier"]["money"] = carriermoney.build(capi.path_for(app.cfg.plugin_dir), car, evs, out.get("since"))
+        out["carrier"]["money"] = ({"frontier": carriermoney.frontier(capi.path_for(app.cfg.plugin_dir)),
+                                    "journal": copy.deepcopy(part["journal"])} if part["carrier"] else None)
         return self._json(out)
 
     def _get_regions(self, qs: Dict[str, Any]) -> None:
@@ -2320,16 +2372,17 @@ class Handler(BaseHTTPRequestHandler):
         """5.0 GV1: GAIN / LOSS as an annual statement - income statement per
         week, month and year, balance sheet, segments, outlook."""
         app = self.app
-        from . import capi, carriermoney, ledger, statement
+        from . import capi, carriermoney, statement
         app.archive.refresh()
         evs = app.archive.events()
         bal = ((app.live_state() or {}).get("status") or {}).get("balance")
-        led = ledger.build_ledger(evs, None, balance_now=bal)
+        led = app.ledger_book(None, time.time(), bal)           # F4: the replay once per journal state
         un = app._unsold_now()
         open_ = {"bio": un["bio"]["value"], "explo": un["exploration"].get("value")} if un else None
         return self._json(statement.build(led, app.archive.carrier(),
                                           carriermoney.frontier(capi.path_for(app.cfg.plugin_dir)),
-                                          app.archive.fleet()["ships"], evs, bal, open_))
+                                          app.archive.fleet()["ships"], evs, bal, open_,
+                                          activity=_activity(app.archive)))     # F4: spans once per state
 
     def _get_dailypnl(self, qs: Dict[str, Any]) -> None:
         """5.4 DAILY P&L: the books of one UTC day, month or year (?view=day|month|year&at=...), cut from
@@ -2345,7 +2398,8 @@ class Handler(BaseHTTPRequestHandler):
         bal = ((app.live_state() or {}).get("status") or {}).get("balance")
         fr = carriermoney.frontier(capi.path_for(app.cfg.plugin_dir))
         sig = (app.archive.rev, bal, dailypnl.day_key(now), (fr or {}).get("saved"))
-        parts = app.cached("dailypnl", sig, lambda: dailypnl.build_parts(evs, bal, app.archive.carrier(), fr, now))
+        parts = app.cached("dailypnl", sig, lambda: dailypnl.build_parts(evs, bal, app.archive.carrier(), fr, now,
+                                                                         activity=_activity(app.archive)))
         return self._json(dailypnl.respond(want[0], want[1], parts))
 
     def _get_trade(self, qs: Dict[str, Any]) -> None:

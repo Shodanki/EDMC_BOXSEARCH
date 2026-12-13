@@ -329,12 +329,15 @@ def _pieces(ctx: _Context, seg: str, travelling: bool, last: float, ts: float
         yield (c if travelling or c == "combat" else None) or seg, a, b
 
 
-def timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float
+def timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: float,
+                ends: Optional[List[float]] = None
                 ) -> Iterable[Tuple[str, float, float, Optional[float], Optional[int]]]:
     """(segment, start, end, session, ship) for each counted stretch: the
     time after an event goes to the segment that event puts you in, until the
     next one - travel to the activity it serves (see _Context). Session: the
-    LoadGame's time; ship: as the ledger flies it."""
+    LoadGame's time; ship: as the ledger flies it. ``ends`` (F4): gets, for
+    each span, the time of the event that closed its stretch - the time
+    ``since`` is compared with."""
     events = events if isinstance(events, list) else list(events)
     seg: Optional[str] = None
     travelling = False
@@ -349,6 +352,8 @@ def timed_spans(events: Iterable[Dict[str, Any]], since: Optional[float], gap: f
         ev = e.get("event")
         if last is not None and seg and 0 < ts - last <= gap and (since is None or ts > since):
             for name, a, b in _pieces(ctx, seg, travelling, last, ts):
+                if ends is not None:
+                    ends.append(ts)
                 yield name, a, b, session, ship
         if last is not None and ts - last > gap:
             seg = None                    # after a pause: in no segment until the next such event
@@ -391,6 +396,29 @@ def activity_time(events: Iterable[Dict[str, Any]], since: Optional[float] = Non
 
 
 Span = Tuple[str, float, float, Optional[float], Optional[int]]
+
+
+def activity_table(events: Iterable[Dict[str, Any]], gap: float = GAP_S) -> Dict[str, Any]:
+    """F4 (5.4): timed_spans walked once, for every caller of one journal
+    state: {"spans": the spans (timed_spans(events, None, gap)), "ends": the
+    time that closed each one's stretch, "mains": main_segments, "all":
+    activity_time(events)}. Spans and ends are tuples; nothing in it depends
+    on the time now."""
+    events = events if isinstance(events, list) else list(events)
+    ends: List[float] = []
+    spans = tuple(timed_spans(events, None, gap, ends))
+    return {"spans": spans, "ends": tuple(ends), "mains": main_segments(events, gap, spans),
+            "all": activity_since(spans, ends, None)}
+
+
+def activity_since(spans: Iterable[Span], ends: Iterable[float], since: Optional[float]) -> Dict[str, float]:
+    """activity_time(events, since) from activity_table's spans and ends:
+    the same stretches (closed after ``since``), summed in the same order."""
+    out: Dict[str, float] = {}
+    for (seg, a, b, _se, _sh), end in zip(spans, ends):
+        if since is None or end > since:
+            out[seg] = out.get(seg, 0.0) + (b - a)
+    return out
 
 
 def main_segments(events: Iterable[Dict[str, Any]], gap: float = GAP_S,
@@ -567,11 +595,22 @@ def _course(pts: Iterable[Tuple[float, Any]], keep: int = 300) -> List[List[floa
     return [[round(t), int(b)] for t, b in pts]
 
 
+def _activity(events: List[Dict[str, Any]], activity: Optional[Dict[str, Any]], d30: float
+              ) -> Tuple[Dict[Tuple[Optional[float], int], str], Dict[str, float], Dict[str, float]]:
+    """(main segments, activity time of all time, since d30) - from the
+    events, or (F4) from activity_table(events) without walking them again."""
+    if activity is None:
+        return main_segments(events), activity_time(events), activity_time(events, d30)
+    return activity["mains"], activity["all"], activity_since(activity["spans"], activity["ends"], d30)
+
+
 def build(ledger: Dict[str, Any], carrier: Optional[Dict[str, Any]], frontier: Optional[Dict[str, Any]],
           ships: List[Dict[str, Any]], events: List[Dict[str, Any]], cash: Optional[int] = None,
-          open_: Optional[Dict[str, Any]] = None, now: Optional[float] = None) -> Dict[str, Any]:
+          open_: Optional[Dict[str, Any]] = None, now: Optional[float] = None,
+          activity: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """GV1: the annual statement of the commander's company from the
-    all-time ledger (build_ledger(days=None)) and the carrier."""
+    all-time ledger (build_ledger(days=None)) and the carrier. ``activity``
+    (F4): activity_table(events), when the caller has it already."""
     now = time.time() if now is None else now
     periods = ledger.get("periods") or {}
     share = (frontier["services"] / frontier["per_week"]) if frontier and frontier.get("per_week") else None
@@ -583,12 +622,12 @@ def build(ledger: Dict[str, Any], carrier: Optional[Dict[str, Any]], frontier: O
     every = _merge(periods.get("year") or [], "all")
     d30 = now - 30 * 86400
     recent = _merge([e for e in periods.get("week") or [] if bounds("week", e["label"])[1] > d30], "30d")
-    mains = main_segments(events)
+    mains, time_all, time_recent = _activity(events, activity, d30)
     sc = ledger.get("ship_costs") or []
     rweeks = {e["label"] for e in periods.get("week") or [] if bounds("week", e["label"])[1] > d30}
-    seg = {"all": segments(every, upkeep_between(bals, trs, None) if bals else None, activity_time(events),
+    seg = {"all": segments(every, upkeep_between(bals, trs, None) if bals else None, time_all,
                            allocate(sc, mains)),
-           "recent": segments(recent, upkeep_between(bals, trs, d30) if bals else None, activity_time(events, d30),
+           "recent": segments(recent, upkeep_between(bals, trs, d30) if bals else None, time_recent,
                               allocate(sc, mains, rweeks))}
     carrier_price = ((ledger.get("totals") or {}).get("invest_rows") or [])
     carrier_price = next((r["cr"] for r in carrier_price if r["key"] == "carrier"), None)

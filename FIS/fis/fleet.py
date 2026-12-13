@@ -1386,7 +1386,7 @@ class Archive:
         (anything else - files, the database, the time - belongs outside or
         in the caller's own key). Two requests at once may both build; each
         result is whole, the later one stays."""
-        key = (self.rev, self.commander()[0], (self.edd_state or {}).get("state"))
+        key = self.state_key()
         with self._lock:
             hit = self._memos.get(name)
         if hit is None or hit[0] != key:
@@ -1394,6 +1394,34 @@ class Archive:
             with self._lock:
                 self._memos[name] = hit
         return clone(hit[1])
+
+    def state_key(self) -> Tuple[Any, Optional[str], Any]:
+        """The journal state memo() keys on: (revision, commander, EDDiscovery
+        archive state). F4 (5.4): read it before the events you build from -
+        then a newer state can only cost a rebuild, never a stale hit."""
+        return (self.rev, self.commander()[0], (self.edd_state or {}).get("state"))
+
+    def activity(self) -> Dict[str, Any]:
+        """F4 (5.4): statement.activity_table of events() once per journal
+        state - the statement and DAILY P&L walked the same spans apiece
+        (timed_spans, ~0.3 s each with the archive on). Spans and ends are
+        tuples, shared; the dicts are the caller's own copies."""
+        from . import statement
+        return self.memo("activity", lambda: statement.activity_table(self.events()),
+                         clone=lambda t: dict(t, mains=dict(t["mains"]), all=dict(t["all"])))
+
+    def timestamps(self) -> Tuple[float, ...]:
+        """F4 (5.4): every time a period cut (``since``) is compared with -
+        the events' and the own carrier's balance readings and transfers -
+        sorted, once per journal state (shared: a tuple)."""
+        def build() -> Tuple[float, ...]:
+            got = {parse_ts(e.get("timestamp")) for e in self.events()}
+            car = self.carrier() or {}
+            got.update(t for t, _b in car.get("balances") or [])
+            got.update(x.get("ts") for x in car.get("transfers") or [])
+            got.discard(None)
+            return tuple(sorted(got))
+        return self.memo("timestamps", build, clone=lambda t: t)
 
     def known_carriers(self) -> Dict[str, Dict[str, Any]]:
         """F8 (5.4): carriers.known_carriers of events() once per journal
