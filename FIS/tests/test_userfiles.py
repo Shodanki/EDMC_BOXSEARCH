@@ -4,7 +4,9 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """The FIS's user files (CONTRIBUTING.md section 7): git never takes them
-into a commit (audit 5.4 C-01: jump_plan.json was missing in .gitignore)."""
+into a commit (audit 5.4 C-01: jump_plan.json was missing in .gitignore),
+and the README's update note names every one (C-04: fis_calls.json was
+missing)."""
 
 import os
 import re
@@ -39,6 +41,14 @@ class UserFilesTest(unittest.TestCase):
                 res = subprocess.run(["git", "-C", ROOT, "check-ignore", "-q", "--no-index", rel],
                                      capture_output=True)
                 self.assertEqual(res.returncode, 0, "%s is not in .gitignore" % rel)
+
+    def test_readme_update_note_names_every_one(self):
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        start = text.index("SHBOX FIS keeps running when EDMC is closed")
+        note = text[start:text.index("\n\n", start)]
+        for n in fis_user_files():
+            self.assertIn("`FIS/%s`" % n, note, "README: keep FIS/%s on an update" % n)
 
 
 if __name__ == "__main__":
