@@ -2908,14 +2908,17 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(400, "bad ship")
         app = self.app
         ar = app.archive
-        key = ar.state_key()                                   # first: a newer state can only cost a rebuild
+        ar.refresh()                                           # the revision is current ...
+        key = ar.state_key()                                   # ... and read first: a newer state only costs a rebuild
+        now = time.time()
+        if ship not in rolecheck.ships_by_id(ar, now):
+            return self._json({"generated": now, "error": "unknown ship"})     # nothing cached for arbitrary ids
         snap = equipment.latest_snapshot(app.cfg.journal_dir, key[1])
         live = app.live_state()
         edd = ar.edd_source()
-        now = time.time()
-        sig = (key, (snap or {}).get("timestamp"), rolecheck.files_sig(app.cfg.journal_dir, edd), edd,
+        sig = (ship, key, (snap or {}).get("timestamp"), rolecheck.files_sig(app.cfg.journal_dir, edd), edd,
                tuple((live.get("system") or {}).get("pos") or ()), int(now // 60))
-        return self._json(app.cached("rolecheck:%d" % ship, sig, lambda: rolecheck.build(
+        return self._json(app.cached("rolecheck", sig, lambda: rolecheck.build(
             ar, live, app.cfg.journal_dir, edd, ship, now)))
 
     def _target_pending(self) -> bool:

@@ -292,6 +292,13 @@ class TestOutfittingLists(unittest.TestCase):
         self.assertEqual(len(got), 1)
         self.assertEqual((got[0]["iso"], got[0]["items"]), ("2026-03-01T00:00:00Z", ["int_repairer_size3_class5"]))
 
+    def test_items_with_a_name_that_is_not_text_are_skipped(self):
+        e = line("2026-04-01T00:00:00Z", "Outfitting", MarketID=79, StationName="Odd", StarSystem="Testia",
+                 Items=[{"Name": 5}, {"Name": ["x"]}, {"Name": ""}, {"Name": "$int_repairer_size3_class5_name;"}])
+        self.add_rows([(e["timestamp"], json.dumps(e))])
+        got = [x for x in eddarchive.outfitting_lists(self.db) if x["market"] == 79]
+        self.assertEqual(got[0]["items"], ["int_repairer_size3_class5"])
+
 
 if __name__ == "__main__":
     unittest.main()

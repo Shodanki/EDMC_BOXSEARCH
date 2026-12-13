@@ -304,6 +304,25 @@ def own_fittings(evs: List[Dict[str, Any]], fleet_ships: List[Dict[str, Any]]) -
     return out
 
 
+def storage_places(archive: Any, evs: Iterable[Dict[str, Any]], snap: Dict[str, Any]
+                   ) -> Tuple[Any, Dict[Any, str], Optional[str]]:
+    """(carrier id, market id -> place name, the carrier's name) as EQUIPMENT
+    names the places of stored modules; the carrier's own name wins."""
+    cs = (archive.carrier() or {}).get("stats") or {}
+    carrier_id = cs.get("CarrierID")
+    stations = _stations(evs, snap)
+    name = None
+    if carrier_id is not None:
+        name = " ".join(x for x in (cs.get("Name"), cs.get("Callsign")) if x)
+        stations[carrier_id] = name
+    return carrier_id, stations, name
+
+
+def where_name(x: Dict[str, Any], carrier_id: Any, stations: Dict[Any, str]) -> str:
+    """The place name EQUIPMENT shows for a stored module."""
+    return _where(x, carrier_id, stations)[1]
+
+
 def _where(x: Dict[str, Any], carrier_id: Any, stations: Dict[Any, str]) -> Tuple[str, str]:
     if carrier_id is not None and x["market"] == carrier_id:
         return "carrier", stations.get(carrier_id) or ""
@@ -372,12 +391,7 @@ def build_equipment(archive: Any, journal_dir: Optional[str], now: float) -> Dic
     snap = latest_snapshot(journal_dir, fid)
     if not snap:
         return {"generated": now, "empty": True}
-    car = archive.carrier()
-    carrier_id = ((car or {}).get("stats") or {}).get("CarrierID")
-    stations = _stations(evs, snap)
-    if carrier_id is not None:
-        cs = (car or {}).get("stats") or {}
-        stations[carrier_id] = " ".join(x for x in (cs.get("Name"), cs.get("Callsign")) if x)
+    carrier_id, stations, carrier_name = storage_places(archive, evs, snap)
     ships = own_fittings(evs, archive.fleet()["ships"])
     rows = _rows(stored_now(snap, evs), ships, carrier_id, stations, now)
     places: Dict[str, int] = {}
@@ -390,6 +404,6 @@ def build_equipment(archive: Any, journal_dir: Optional[str], now: float) -> Dic
         s.pop("eng")
         s.pop("loadout")
     return {"generated": now, "list_ts": snap.get("timestamp"), "list_at": snap.get("StationName"),
-            "carrier": stations.get(carrier_id) if carrier_id is not None else None,
+            "carrier": carrier_name,
             "count": sum(r["count"] for r in rows), "rows": rows, "ships": ships,
             "places": sorted(places.items(), key=lambda p: -p[1])}

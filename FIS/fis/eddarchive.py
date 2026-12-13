@@ -215,8 +215,8 @@ def outfitting_lists(path: str) -> List[Dict[str, Any]]:
                 continue
             if not isinstance(e, dict) or not isinstance(e.get("Items"), list):
                 continue
-            keys = [sys.intern(item_key(str(it["Name"])))
-                    for it in e["Items"] if isinstance(it, dict) and it.get("Name")]
+            keys = [sys.intern(item_key(it["Name"]))
+                    for it in e["Items"] if isinstance(it, dict) and isinstance(it.get("Name"), str) and it["Name"]]
             iso = e.get("timestamp")
             if not keys or not isinstance(iso, str):
                 continue

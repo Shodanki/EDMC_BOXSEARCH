@@ -331,6 +331,7 @@ def _other_hits(prefixes: Tuple[str, ...], ship: Dict[str, Any], others: List[Di
             if item.startswith(prefixes):
                 c = classify(item)
                 out.append({"name": o.get("name"), "module": fleet.module_name(item), "where": o.get("where") or "",
+                            "current": bool(o.get("current")),
                             "fits": any(fits_slot(item, c, s) for s in ship.get("slots") or [])})
                 break
     return out
@@ -392,8 +393,14 @@ def files_sig(journal_dir: Optional[str], edd_path: Optional[str]) -> Tuple[Any,
     """(mtime, size) of the files a role check reads besides the archive -
     Outfitting.json, Cargo.json and EDDiscovery's file: a cached answer is
     only good while they are the same."""
-    paths = [os.path.join(journal_dir, n) for n in ("Outfitting.json", "Cargo.json")] if journal_dir else []
-    return tuple(eddarchive.signature(p) for p in paths + ([edd_path] if edd_path else []))
+    sigs: List[Any] = []
+    for n in ("Outfitting.json", "Cargo.json") if journal_dir else ():
+        try:
+            st = os.stat(os.path.join(journal_dir or "", n))
+            sigs.append((st.st_mtime_ns, st.st_size))
+        except OSError:
+            sigs.append(None)
+    return tuple(sigs) + ((eddarchive.signature(edd_path),) if edd_path else ())
 
 
 def _newest_per_place(lists: Iterable[Optional[Dict[str, Any]]]) -> List[Dict[str, Any]]:
@@ -411,24 +418,20 @@ def _newest_per_place(lists: Iterable[Optional[Dict[str, Any]]]) -> List[Dict[st
     return [v[1] for v in best.values()]
 
 
-def _ship_entry(archive: Any, ship_id: int) -> Optional[Dict[str, Any]]:
-    return next((s for s in archive.fleet()["ships"] if s.get("id") == ship_id), None)
+def ships_by_id(archive: Any, now: float) -> Dict[Any, Dict[str, Any]]:
+    """The fleet's ships by id (Archive.fleet at `now`)."""
+    return {sh.get("id"): sh for sh in archive.fleet(now)["ships"]}
 
 
 def _storage(archive: Any, journal_dir: Optional[str], evs: List[Dict[str, Any]]
              ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
-    """The modules in storage with a "where" (carrier or station name as
-    EQUIPMENT names it) and the time of the storage list."""
+    """The modules in storage with a "where" (the place name EQUIPMENT shows)
+    and the time of the storage list."""
     snap = equipment.latest_snapshot(journal_dir, archive.commander()[0])
     if not snap:
         return [], None
-    car = archive.carrier()
-    cs = (car or {}).get("stats") or {}
-    carrier_id = cs.get("CarrierID")
-    stations = equipment._stations(evs, snap)
-    if carrier_id is not None:
-        stations[carrier_id] = " ".join(x for x in (cs.get("Name"), cs.get("Callsign")) if x)
-    out = [dict(x, where=equipment._where(x, carrier_id, stations)[1]) for x in equipment.stored_now(snap, evs)]
+    carrier_id, stations, _name = equipment.storage_places(archive, evs, snap)
+    out = [dict(x, where=equipment.where_name(x, carrier_id, stations)) for x in equipment.stored_now(snap, evs)]
     return out, snap.get("timestamp")
 
 
@@ -440,7 +443,7 @@ def _checks_with_finders(res: Dict[str, Any], fitted: Optional[Dict[str, Any]], 
     for role, rows in res["roles"].items():
         out[role] = []
         for c in rows:
-            c = dict(c)
+            c = dict(c, findable=bool(_prefixes(rules[c["id"]])))
             if fitted is not None and c["status"] == "missing":
                 c["find"] = find_missing(rules[c["id"]], fitted, ctx["stored"], ctx["others"], ctx["sales"],
                                          ctx["here"], ctx["positions"], ctx["now"])
@@ -455,11 +458,12 @@ def build(archive: Any, live: Optional[Dict[str, Any]], journal_dir: Optional[st
     their 0-5 dots. Reads the archive, Cargo.json and Outfitting.json of the
     journal folder and, while `edd_path` is given, EDDiscovery's outfitting
     lists; nothing here changes what the archive holds."""
-    entry = _ship_entry(archive, ship_id)
+    ships = ships_by_id(archive, now)
+    entry = ships.get(ship_id)
     if entry is None:
         return {"generated": now, "error": "unknown ship"}
     evs = archive.events()
-    fittings = equipment.own_fittings(evs, archive.fleet()["ships"])
+    fittings = equipment.own_fittings(evs, list(ships.values()))
     fitted = next((f for f in fittings if f["id"] == ship_id), None)
     stored, storage_ts = _storage(archive, journal_dir, evs)
     live_list = live_outfitting(journal_dir)
@@ -469,7 +473,7 @@ def build(archive: Any, live: Optional[Dict[str, Any]], journal_dir: Optional[st
     cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) if journal_dir else None
     current = bool(entry.get("current"))
     res = check_ship(fitted["loadout"] if fitted else None, limpets_aboard(cargo, current))
-    others = [dict(f, where=(_ship_entry(archive, f["id"]) or {}).get("location") or "")
+    others = [dict(f, where=(ships.get(f["id"]) or {}).get("location") or "")
               for f in fittings if f["id"] != ship_id]
     ctx = {"stored": stored, "others": others, "sales": sales, "here": here, "positions": archive.positions(),
            "now": now}
@@ -485,4 +489,4 @@ def build(archive: Any, live: Optional[Dict[str, Any]], journal_dir: Optional[st
             "not_rated": res["not_rated"],
             "links": {"edsy": fitted["edsy"], "coriolis": fitted["coriolis"]} if fitted else None,
             "fsd": fleet.fsd_of(lo) if lo else None,
-            "sources": {"outfitting_now": live_list is not None, "edd": bool(edd_path), "storage_ts": storage_ts}}
+            "sources": {"outfitting_now": live_list is not None, "edd": bool(edd), "storage_ts": storage_ts}}

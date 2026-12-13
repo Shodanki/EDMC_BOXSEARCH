@@ -442,6 +442,13 @@ class FindMissing(unittest.TestCase):
         got = self.find("exploration.scoop", ship, others=[big, small])["ships"]
         self.assertEqual([(s["name"], s["fits"]) for s in got], [("Big", False), ("Small", True)])
 
+    def test_other_ship_says_whether_it_is_flown_now(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        flown = dict(self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=2, name="Flown"), current=True)
+        parked = self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=3, name="Parked")
+        got = self.find("exploration.dss", ship, others=[flown, parked])["ships"]
+        self.assertEqual([(s["name"], s["current"]) for s in got], [("Flown", True), ("Parked", False)])
+
     def test_other_ship_without_id_is_not_skipped(self):
         ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"), sid=None)
         other = self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=None, name="Other")
@@ -577,7 +584,10 @@ class BuildTest(unittest.TestCase):
         from fis.fleet import Archive
         self.ar = Archive(self.dir)
         self.ar.refresh()
-        out = self.build(ship=8)
+        from unittest import mock
+        with mock.patch.object(rc, "edd_outfitting", side_effect=AssertionError("no finder, no lists")) as m:
+            out = self.build(ship=8, edd="x")
+        self.assertFalse(m.called)
         self.assertFalse(out["known"])
         self.assertIsNone(out["links"])
         for r in out["roles"]:
@@ -627,18 +637,61 @@ class BuildTest(unittest.TestCase):
 
     def test_build_does_not_change_the_archive_loadouts(self):
         import copy
-        before = copy.deepcopy(self.ar.fleet()["ships"])
+        before = copy.deepcopy([e for e in self.ar.events() if e["event"] == "Loadout"])
+        self.assertEqual(len(before), 2)
         self.build()
         self.build(ship=7)
-        self.assertEqual(self.ar.fleet()["ships"], before)
+        self.assertEqual([e for e in self.ar.events() if e["event"] == "Loadout"], before)
 
-    def test_limpets_from_cargo_only_for_the_current_ship(self):
-        self.put("Cargo.json", {"Vessel": "Ship", "Inventory": [{"Name": "drones", "Count": 4}]})
-        for sid, want in ((52, "ok"), (7, "unknown")):
-            out = self.build(ship=sid)
-            mining = next(r for r in out["roles"] if r["role"] == "mining")["checks"]
-            self.assertEqual(next(c for c in mining if c["id"] == "mining.limpets")["status"],
-                             "ok" if sid == 52 else want)
+    def test_mutating_check_would_be_caught(self):
+        """The guard above is not vacuous: a check that renames the ship's Loadout fails it."""
+        import copy
+        from unittest import mock
+        before = copy.deepcopy([e for e in self.ar.events() if e["event"] == "Loadout"])
+        real = rc.check_ship
+
+        def evil(lo, limpets):
+            if lo:
+                lo["ShipName"] = "Hacked"
+            return real(lo, limpets)
+        with mock.patch.object(rc, "check_ship", evil):
+            self.build()
+        self.assertNotEqual([e for e in self.ar.events() if e["event"] == "Loadout"], before)
+
+    def test_findable_only_for_rules_with_a_finder(self):
+        out = self.build()
+        got = {c["id"]: c["findable"] for r in out["roles"] for c in r["checks"]}
+        rules = {r.id: r for rs in rc.RULES.values() for r in rs}
+        self.assertEqual(set(got), set(rules))
+        for rid, flag in got.items():
+            self.assertEqual(flag, rules[rid].kind in ("module", "limpet"), rid)
+        self.assertTrue(got["exploration.dss"])
+        self.assertFalse(got["transport.cargo"])
+        self.assertFalse(got["combat.weapon"])
+        self.assertFalse(got["exploration.fsd_a"])
+        self.assertFalse(got["mining.limpets"])
+
+    def test_found_ship_is_marked_current(self):
+        out = self.build(ship=7)
+        dss = next(c for r in out["roles"] for c in r["checks"] if c["id"] == "exploration.scoop")
+        self.assertEqual(dss["status"], "missing")
+        self.assertEqual([(s["name"], s["current"]) for s in dss["find"]["ships"]], [("Probe", True)])
+
+    def test_sources_edd_only_when_lists_were_read(self):
+        from unittest import mock
+        with mock.patch.object(rc, "edd_outfitting", return_value=[]):
+            self.assertFalse(self.build(edd="x")["sources"]["edd"])
+        lst = {"market": 1, "station": "S", "system": "X", "iso": "2026-12-01T00:00:00Z", "items": ["k"]}
+        with mock.patch.object(rc, "edd_outfitting", return_value=[lst]):
+            self.assertTrue(self.build(edd="x")["sources"]["edd"])
+
+    def test_storage_names_are_the_equipment_names(self):
+        """The "where" of a stored module is the one EQUIPMENT shows for it."""
+        from fis import equipment
+        out = self.build()
+        afmu = next(c for r in out["roles"] for c in r["checks"] if c["id"] == "exploration.afmu")
+        eq = equipment.build_equipment(self.ar, self.dir, self.NOW)
+        self.assertEqual(afmu["find"]["stored"][0]["where"], eq["rows"][0]["where"])
 
 
 class LiveRobust(unittest.TestCase):
@@ -666,50 +719,116 @@ class LiveRobust(unittest.TestCase):
 
 
 class RouteTest(unittest.TestCase):
-    def test_route_over_http(self):
+    def setUp(self):
         import json
         import os
         import shutil
         import tempfile
         import threading
-        import urllib.error
-        import urllib.request
         from fis.data import Database
-        from fis.server import App, make_server, _ARCHIVE_ROUTES, _GET_ROUTES
+        from fis.server import App, make_server
         from tests import fixtures as fx
         from tests.test_api import fed_tracker, make_cfg
-        self.assertIn("/api/rolecheck", _GET_ROUTES)
-        self.assertIn("/api/rolecheck", _ARCHIVE_ROUTES)
-        tmp = tempfile.mkdtemp(prefix="fis-rcapi-")
-        self.addCleanup(shutil.rmtree, tmp, True)
-        with open(os.path.join(tmp, FILE), "w", encoding="utf-8") as fh:
+        self.tmp = tempfile.mkdtemp(prefix="fis-rcapi-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        with open(os.path.join(self.tmp, FILE), "w", encoding="utf-8") as fh:
             fh.writelines(json.dumps(e) + chr(10) for e in JOURNAL)
-        db = Database(fx.make_db(os.path.join(tmp, "db.sqlite")))
-        srv = make_server(App(make_cfg(db.path, tmp), live=fed_tracker(tmp), db=db), host="127.0.0.1", port=0)
+        db = Database(fx.make_db(os.path.join(self.tmp, "db.sqlite")))
+        self.app = App(make_cfg(db.path, self.tmp), live=fed_tracker(self.tmp), db=db)
+        srv = make_server(self.app, host="127.0.0.1", port=0)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
-        base = "http://127.0.0.1:%d/api/rolecheck" % srv.server_address[1]
+        self.base = "http://127.0.0.1:%d/api/rolecheck" % srv.server_address[1]
+
+    def get(self, q="?ship=52"):
+        import json
+        import time
+        import urllib.error
+        import urllib.request
         for _ in range(100):
-            with urllib.request.urlopen(base + "?ship=52", timeout=5) as r:
-                js = json.loads(r.read())
+            try:
+                with urllib.request.urlopen(self.base + q, timeout=5) as r:
+                    js = json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                with e:
+                    return e.code, json.loads(e.read() or b"{}")
             if not js.get("pending"):
-                break
-            import time
+                return 200, js
             time.sleep(0.1)
+        raise AssertionError("still pending")
+
+    def put(self, name, data):
+        import json
+        import os
+        with open(os.path.join(self.tmp, name), "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    def test_route_over_http(self):
+        from fis.server import _ARCHIVE_ROUTES, _GET_ROUTES
+        self.assertIn("/api/rolecheck", _GET_ROUTES)
+        self.assertIn("/api/rolecheck", _ARCHIVE_ROUTES)
+        code, js = self.get()
+        self.assertEqual(code, 200)
         self.assertTrue(js["known"])
         self.assertEqual(js["ship"]["id"], 52)
+        for bad in ("?ship=x", "", "?ship=1.5", "?ship=" + "9" * 5000):
+            self.assertEqual(self.get(bad)[0], 400, bad[:20])
+
+    def test_unknown_ship_answers_without_a_cache_entry(self):
+        self.get()                                            # the archive is loaded
+        before = set(self.app._cache)
+        for sid in ("-5", "999", "10" * 40):
+            code, js = self.get("?ship=" + sid)
+            self.assertEqual((code, js["error"]), (200, "unknown ship"))
+        self.assertEqual(set(self.app._cache), before, "arbitrary ids do not fill the cache")
+
+    def test_one_cache_key_for_all_ships(self):
+        self.get("?ship=52")
+        self.get("?ship=7")
+        self.assertEqual([k for k in self.app._cache if k.startswith("rolecheck")], ["rolecheck"])
+
+    def builds(self, change=None):
+        """Builds made by two requests, `change` done between a first answer and them."""
         from unittest import mock
-        with mock.patch("fis.rolecheck.build", wraps=rc.build) as built:
-            for _ in range(2):
-                with urllib.request.urlopen(base + "?ship=52", timeout=5) as r:
-                    r.read()
-        self.assertLessEqual(built.call_count, 1, "two answers of one state build at most once (minute edge)")
-        for bad in ("?ship=x", "", "?ship=1.5"):
-            with self.assertRaises(urllib.error.HTTPError) as ctx:
-                urllib.request.urlopen(base + bad, timeout=5)
-            self.assertEqual(ctx.exception.code, 400)
-            ctx.exception.close()
+        self.get()
+        with mock.patch("time.time", return_value=__import__("time").time()), \
+                mock.patch("fis.rolecheck.build", wraps=rc.build) as built:
+            self.get()
+            self.assertEqual(built.call_count, 0, "an unchanged state is answered from the memo")
+            if change:
+                change()
+            self.get()
+            self.get()
+            return built.call_count
+
+    def test_memo_invalidates_on_outfitting_change(self):
+        self.assertEqual(self.builds(lambda: self.put("Outfitting.json", OUTFITTING)), 1)
+
+    def test_memo_invalidates_on_cargo_change(self):
+        self.assertEqual(self.builds(lambda: self.put("Cargo.json", {"Vessel": "Ship", "Inventory": []})), 1)
+
+    def test_memo_invalidates_on_commander_switch(self):
+        """Another commander has no such ship: the answer of the first one is not served again."""
+        import json
+        import os
+        self.assertTrue(self.get()[1]["known"])
+        with open(os.path.join(self.tmp, FILE), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(_ev("10:00:00", "LoadGame", FID="F2", Commander="Other", Ship="cobramkiii", ShipID=3)) + chr(10))
+        self.app.archive.refresh(force=True)                  # the poller's job, not the throttled one of a request
+        self.assertEqual(self.get()[1]["error"], "unknown ship")
+
+    def test_memo_invalidates_on_edd_toggle(self):
+        from unittest import mock
+        edd = {"v": None}
+        with mock.patch.object(self.app.archive, "edd_source", lambda: edd["v"]), \
+                mock.patch.object(rc, "edd_outfitting", return_value=[]):
+            self.assertEqual(self.builds(lambda: edd.update(v="x")), 1)
+
+    def test_memo_changes_with_the_ship(self):
+        self.get("?ship=52")
+        self.assertEqual(self.get("?ship=7")[1]["ship"]["id"], 7)
+        self.assertEqual(self.get("?ship=52")[1]["ship"]["id"], 52)
 
 
 def _panel():
