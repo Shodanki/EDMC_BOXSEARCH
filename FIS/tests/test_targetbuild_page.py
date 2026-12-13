@@ -137,6 +137,16 @@ class TestTargetBuildPage(unittest.TestCase):
             with open(path, encoding="utf-8") as fh:
                 self.assertIsNone(re.search(r"targetbuild\.js", fh.read()), path)
 
+    def test_equipment_layout_has_no_hole(self):
+        """User 13.12.: the target build sits in the left column under the storage list, and the ship list scrolls,
+        so a long fleet no longer leaves a hole under the list on the left."""
+        eq = _read("js", "views", "equipment.js")
+        self.assertRegex(eq, r'el\("div", \{ class: "ns-col" \}, list\(\), targetBuildSection\(\)\)')
+        self.assertNotRegex(eq, r"places\(\)\)\),\s*targetBuildSection\(\)", "no longer below both columns")
+        self.assertIn('class: "scroll eq-shiplist"', eq)
+        css = _read("css", "fis.css")
+        self.assertRegex(css, r"\.eq-shiplist \{ max-height: \d+vh; \}")
+
     def test_second_review_fixes(self):
         js = _read(SECTION)
         self.assertIn("The target build could not be loaded.", _texts(js), "a failed first fetch does not stay on loading")

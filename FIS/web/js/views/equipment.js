@@ -84,9 +84,9 @@ function draw() {
       targetBuildSection());
     return;
   }
+  // user 13.12.: the target build sits under the list, so a long fleet on the right leaves no hole on the left
   box.replaceChildren(el("div", { class: "ns-grid eq-grid" },
-    el("div", { class: "ns-col" }, list()), el("div", { class: "ns-col" }, ships(), places())),
-    targetBuildSection());
+    el("div", { class: "ns-col" }, list(), targetBuildSection()), el("div", { class: "ns-col" }, ships(), places())));
 }
 
 function list() {
@@ -139,7 +139,7 @@ function ships() {
       el("span", { class: "eq-links" },
         el("a", { href: s.edsy, target: "_blank", rel: "noopener noreferrer", text: "EDSY" }), " · ",
         el("a", { href: s.coriolis, target: "_blank", rel: "noopener noreferrer", text: "Coriolis" })))));
-  return frame(t("YOUR SHIPS"), String(data.ships.length), [...rows,
+  return frame(t("YOUR SHIPS"), String(data.ships.length), [el("div", { class: "scroll eq-shiplist" }, ...rows),
     el("div", { class: "c-dim small", text: t("EDSY and Coriolis open with the ship's last fitting, in your browser, only on a click - the FIS sends nothing.") })],
   { cls: "eq-ships", appear: false });
 }

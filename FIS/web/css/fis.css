@@ -1790,6 +1790,7 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 /* -- EQ1 (5.1.0) EQUIPMENT: the modules in storage, the ships they fit */
 .eq-grid { grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr); }
 .eq-list { max-height: 62vh; }
+.eq-shiplist { max-height: 62vh; }
 .eq-tab td { vertical-align: top; }
 .eq-tab tr.away td:first-child div:first-child { color: var(--dim); }
 .eq-tabs button { font-size: .85em; }
