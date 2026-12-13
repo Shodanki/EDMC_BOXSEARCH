@@ -58,7 +58,12 @@ AUTHORITY_FROM: Tuple[str, ...] = ("$ShipName_Police_", "$ShipName_Military_", "
 RANKS: Tuple[str, ...] = ("Harmless", "Mostly Harmless", "Novice", "Competent", "Expert", "Master",
                           "Dangerous", "Deadly", "Elite")
 
-_BOUNTY = "$BountyHunter_"
+# the same prefixes in lower case: Frontier writes the case inconsistently, so everything is compared lower
+_PRE_L = tuple((p.lower(), k) for p, k in PRE)
+_DOWN_L = tuple(p.lower() for p in STAND_DOWN)
+_POLICE_L = tuple(p.lower() for p in POLICE_COMING)
+_AUTH_L = tuple(p.lower() for p in AUTHORITY_FROM)
+_BOUNTY = "$bountyhunter_"
 _BOUNTY_HOSTILE = ("hostile", "attack", "interdict")
 
 
@@ -71,30 +76,30 @@ def symbol(message: Any) -> str:
 
 
 def _from_authority(sender: Any) -> bool:
-    return isinstance(sender, str) and sender.startswith(AUTHORITY_FROM)
+    return isinstance(sender, str) and sender.lower().startswith(_AUTH_L)
 
 
 def _prefixed(sym: str, prefixes: Tuple[str, ...]) -> bool:
-    return sym.startswith(prefixes)
+    return sym.lower().startswith(prefixes)
 
 
 def sign_of(e: Dict[str, Any]) -> Optional[Tuple[str, str]]:
     """The sign a ReceiveText gives: ("pre", msg_key), ("down", ""), ("police", "") or None."""
-    if not isinstance(e, dict) or e.get("event") != "ReceiveText" or e.get("Channel") != "npc":
+    if not isinstance(e, dict) or e.get("event") != "ReceiveText" or str(e.get("Channel")).lower() != "npc":
         return None
-    sym = symbol(e.get("Message"))
+    sym = symbol(e.get("Message")).lower()
     if not sym:
         return None
-    if _prefixed(sym, POLICE_COMING):
+    if _prefixed(sym, _POLICE_L):
         return ("police", "")
     if _from_authority(e.get("From")):
         return None
-    if _prefixed(sym, STAND_DOWN):
+    if _prefixed(sym, _DOWN_L):
         return ("down", "")
-    for prefix, key in PRE:
+    for prefix, key in _PRE_L:
         if sym.startswith(prefix):
             return ("pre", key)
-    if sym.startswith(_BOUNTY) and any(w in sym.lower() for w in _BOUNTY_HOSTILE):
+    if sym.startswith(_BOUNTY) and any(w in sym for w in _BOUNTY_HOSTILE):
         return ("pre", "pre_bounty")
     return None
 
@@ -138,8 +143,9 @@ def rank_index(rank: Any) -> Optional[int]:
         return None
     if isinstance(rank, int):
         return rank if 0 <= rank < len(RANKS) else None
-    if isinstance(rank, str) and rank in RANKS:
-        return RANKS.index(rank)
+    if isinstance(rank, str):
+        low = [r.lower() for r in RANKS]
+        return low.index(rank.strip().lower()) if rank.strip().lower() in low else None
     return None
 
 
@@ -166,7 +172,7 @@ def _attacker_points(a: Dict[str, Any]) -> Tuple[int, List[str], List[Dict[str, 
             pts += p
             why.append("why_rank")
             args.append({"rank": RANKS[idx]})
-    size = size_of(a.get("ship"))
+    size = size_of(a.get("ship_key") or a.get("ship"))
     if size is None:
         why.append("why_ship_unknown")
         args.append({})

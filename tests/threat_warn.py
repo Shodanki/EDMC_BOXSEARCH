@@ -70,6 +70,18 @@ def check_sign():
     check(tw.sign_of({"event": "ReceiveText", "Channel": "npc"}) is None, "no message: None")
 
 
+def check_case_insensitive():
+    print("case-insensitive")
+    check(tw.sign_of(rt("$PIRATE_onstartscancargo08;")) == ("pre", "pre_scan"), "upper/lower symbol")
+    check(tw.sign_of(rt("$Pirate_OnStartScanCargo08;", channel="NPC")) == ("pre", "pre_scan"), "NPC channel")
+    check(tw.sign_of(rt("$Pirate_OnStartScanCargo08;", frm="$SHIPNAME_POLICE_FEDERATION;")) is None,
+          "upper-case authority sender is no pirate")
+    check(tw.sign_of(rt("$POLICE_arriveinvestigate02;", frm="$ShipName_Police_Federation;")) == ("police", ""),
+          "police symbol, any case")
+    check(tw.sign_of(rt("$pirate_onnocargofound09;")) == ("down", ""), "stand-down, any case")
+    check(tw.rank_index("mostly harmless") == 1 and tw.rank_index("ELITE") == 8, "rank words, any case")
+
+
 def check_security():
     print("security_of")
     for raw, want in (("$SYSTEM_SECURITY_high;", "high"), ("$SYSTEM_SECURITY_medium;", "medium"),
@@ -98,6 +110,8 @@ def check_danger():
     print("danger")
     d = tw.danger([{"kind": "npc", "rank": "Competent", "ship": "vulture"}], True, 1.0)
     check(d["level"] == "low" and d["score"] == 1, "NPC Competent vulture: low, 1")
+    d = tw.danger([{"kind": "player", "rank": 6}], None, None)
+    check(d["level"] == "high" and d["score"] == 4, "player, CombatRank 6, no ship: high (BW3)")
     d = tw.danger([{"kind": "player"}], True, 1.0)
     check(d["level"] == "medium" and d["score"] == 2, "player alone: medium")
     check({"why_player", "why_rank_unknown", "why_ship_unknown"} <= set(d["why"]), "player reasons: %s" % d["why"])
@@ -311,6 +325,20 @@ def check_target_enriches_only_its_pilot():
           "an unrelated pilot changes nothing")
 
 
+def check_ship_key_gives_size():
+    print("Watch: size from the journal symbol (ruling BW5)")
+    w = new_watch()
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yates", T0)
+    e = {"event": "ShipTargeted", "TargetLocked": True, "ScanStage": 3, "Ship": "asp_scout",
+         "PilotName": "$npc_name_decorate:#name=Lise Yates;", "PilotName_Localised": "lise yates",
+         "PilotRank": "Competent"}
+    w.feed("ShipTargeted", e, T0 + 1)
+    a = w.snapshot()["open"]["attackers"]["lise yates"]
+    check(a["ship_key"] == "asp_scout" and a["ship"] != a["ship_key"], "display name differs: %s" % a["ship"])
+    d = tw.danger([a], True, 1.0)
+    check("why_size_m" in d["why"] and "why_ship_unknown" not in d["why"], "asp scout is size M: %s" % d["why"])
+
+
 def check_two_attackers():
     print("Watch: two attackers (Review 4)")
     w = new_watch()
@@ -420,10 +448,10 @@ def check_end_events():
     check(w.feed("Music", {"event": "Music"}, T0) is False, "unknown event: False")
 
 
-for fn in (check_symbol, check_sign, check_security, check_kind_size_rank, check_danger,
+for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
-           check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock,
+           check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
            check_end_events):
