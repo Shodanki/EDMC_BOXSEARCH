@@ -384,10 +384,11 @@ def check_old_events_are_history_only():
 def check_own_state():
     print("Watch: own shields and hull")
     w = new_watch()
+    under_attack(w, T0)
     w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0)
     s = w.snapshot()
     check(s["shields_up"] is False and s["open"]["level"] == 3 and s["open"]["damaged"] is True,
-          "shields down: level 3, damaged")
+          "shields down in an attack: level 3, damaged")
     w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0 + 3)
     check(w.snapshot()["shields_up"] is True, "shields up again")
     w.feed("HullDamage", {"event": "HullDamage", "Health": 0.54, "PlayerPilot": True, "Fighter": False}, T0 + 4)
@@ -410,6 +411,57 @@ def check_own_state():
     w2 = new_watch()
     w2.feed("HullDamage", {"event": "HullDamage", "Health": 0.5, "PlayerPilot": True}, T0)
     check(w2.snapshot()["open"] is None, "own hull damage alone opens nothing")
+
+
+def check_lone_shield_drop():
+    print("Watch: a lone shield drop (FR3)")
+    w = new_watch()
+    changed = w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0)
+    s = w.snapshot()
+    check(changed is False and s["open"] is None and s["shields_up"] is False,
+          "lone ShieldState false in space: nothing opens, shields_up kept")
+    check(tw.view(s, T0 + 1) is None and tw.history(s, T0 + 999) == [], "no view, no history line")
+    w = new_watch()
+    w.feed("AfmuRepairs", {"event": "AfmuRepairs", "Module": "$modularcargobaydoor_name;"}, T0)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 1)
+    s = w.snapshot()
+    check(s["open"] is None and tw.view(s, T0 + 2) is None and tw.history(s, T0 + 999) == [],
+          "AFMU-style sequence: nothing")
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 10)
+    v = tw.view(w.snapshot(), T0 + 11)
+    check(v is not None and v["level"] == 3 and w.snapshot()["open"]["damaged"] is True,
+          "ShieldState false 10 s after a pirate scan text: level 3")
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    pirate(w, "$Pirate_OnNoCargoFound01;", "Peter Fernow", T0 + 5)
+    check(w.snapshot()["open"] is None, "the pirate stood down: closed")
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 20)
+    v = tw.view(w.snapshot(), T0 + 21)
+    check(v is not None and v["level"] == 3, "a hostile sign 20 s before, nothing open: level 3")
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    pirate(w, "$Pirate_OnNoCargoFound01;", "Peter Fernow", T0 + 5)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 61)
+    check(w.snapshot()["open"] is None, "the sign more than 60 s before: nothing")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.tick(T0 + 60)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 90)
+    check(w.snapshot()["open"] is None and len(w.snapshot()["closed"]) == 1,
+          "a lone shield drop after a quiet close does not rejoin")
+    w = new_watch()
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0)
+    under_attack(w, T0 + 5)
+    s = w.snapshot()
+    check(s["open"] is not None and s["open"]["level"] == 3 and s["open"]["start"] == T0 + 5,
+          "UnderAttack after a lone drop opens normally")
+    w = new_watch()
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0)
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0 + 5)
+    s = w.snapshot()
+    check(s["open"] is not None and s["open"]["level"] == 2, "a pirate text after a lone drop opens normally")
 
 
 def check_snapshot_is_plain():
@@ -813,7 +865,7 @@ for fn in (check_symbol, check_sign, check_case_insensitive, check_security, che
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
-           check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
+           check_old_events_are_history_only, check_own_state, check_lone_shield_drop, check_snapshot_is_plain, check_keep_closed,
            check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits,
            check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
            check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2,

@@ -240,6 +240,24 @@ threatlive._clock = real
 cfg[state.CFG["flow_panel"]] = False
 taskstrip.settings_changed()
 
+print("check_gather_survives_threat_error")
+
+
+def _boom(now=None):
+    raise RuntimeError("attackers changed size during iteration")
+
+
+real_facts = threatlive.facts
+threatlive.facts = _boom
+try:
+    g = taskstrip.gather()
+    ok = "threat" not in (g.get("alerts") or {})
+except Exception as exc:
+    ok = False
+    print(exc)
+threatlive.facts = real_facts
+check(ok, "a failing threat snapshot on the worker: gather goes on without the threat")
+
 print("check_journal_never_raises")
 reset()
 try:

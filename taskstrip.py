@@ -338,7 +338,11 @@ def gather() -> Dict[str, Any]:
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact(),
                                    calm=fuel_calm())
-    t = threatlive.facts()
+    try:
+        t = threatlive.facts()               # on the worker while the main thread may feed the Watch
+    except Exception:
+        logger.debug("tasks | threat facts failed", exc_info=True)
+        t = None
     if t:
         facts["alerts"]["threat"] = t
     facts["risk"] = risk_facts(time.time())

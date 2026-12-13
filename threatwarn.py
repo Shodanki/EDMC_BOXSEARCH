@@ -246,7 +246,7 @@ def _ship_name(e: Dict[str, Any]) -> Optional[str]:
 
 def _copy_enc(enc: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(enc)
-    out["attackers"] = {k: dict(v) for k, v in enc["attackers"].items()}
+    out["attackers"] = {k: dict(v) for k, v in list(enc["attackers"].items())}   # a copy: a worker may read it
     return out
 
 
@@ -302,6 +302,7 @@ class Watch:
         self.docked = False
         self._rejoin: Optional[Dict[str, Any]] = None     # the encounter a quiet close just ended
         self._rejoin_end = 0.0
+        self._sign_t: Optional[float] = None              # time of the last hostile sign (FR3)
         self._rev = 0
 
     # ---- the encounter
@@ -390,6 +391,7 @@ class Watch:
         elif kind == "down":
             self._stand_down(e, t)
         else:
+            self._sign_t = t
             enc = self._hit(t, 2, key)
             name = _name_of(e.get("From"), e.get("From_Localised"))
             if name:
@@ -407,6 +409,7 @@ class Watch:
             self._close(t)
 
     def _interdictor(self, e: Dict[str, Any], t: float, escaped: bool) -> None:
+        self._sign_t = t
         enc = self._hit(t, 3)
         enc["escaped"] = enc["escaped"] or escaped
         name = _name_of(e.get("Interdictor"), e.get("Interdictor_Localised"))
@@ -427,6 +430,7 @@ class Watch:
         target = e.get("Target")
         if target is not None and not (isinstance(target, str) and target.strip().casefold() == "you"):
             return
+        self._sign_t = t
         enc = self._hit(t, 3)
         if not enc["attackers"]:
             enc["anon"] = True
@@ -436,7 +440,12 @@ class Watch:
         if not isinstance(up, bool):
             return
         self._set_shields(up)
-        if not up and not self.docked:
+        if up or self.docked:
+            return
+        # FR3: a lone shield drop (AFMU repair, liftoff, a bump) is no attack; it only raises an open
+        # encounter, or opens one when a hostile sign came within QUIET_S before it
+        signed = self._sign_t is not None and t - self._sign_t <= QUIET_S
+        if self._open is not None or signed:
             self._hit(t, 3)["damaged"] = True
 
     def _set_shields(self, up: bool) -> None:
@@ -573,7 +582,7 @@ class Watch:
     def snapshot(self) -> Dict[str, Any]:
         """A JSON-safe deep copy of the state."""
         return {"open": _copy_enc(self._open) if self._open else None,
-                "closed": [_copy_enc(c) for c in self._closed], "system": self.system,
+                "closed": [_copy_enc(c) for c in list(self._closed)], "system": self.system,
                 "security": self.security, "shields_up": self.shields_up, "hull": self.hull}
 
 
