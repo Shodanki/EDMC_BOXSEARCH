@@ -26,6 +26,32 @@ class TargetStoreTest(unittest.TestCase):
         self.path = os.path.join(self._tmp.name, targetbuild.FILE)
         self.store = targetbuild.TargetStore(self.path)
 
+    def test_unwritable_entry_leaves_the_store_untouched(self):
+        self.store.set("F1", 7, _entry())
+        before = open(self.path, "rb").read()
+        for bad in (float("nan"), float("inf"), "\ud800"):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaises(ValueError):
+                    self.store.set("F1", 8, dict(_entry("Bad"), export={"x": bad}))
+                with self.assertRaises(ValueError):
+                    self.store.set("F1", 7, dict(_entry("Bad"), export={"x": bad}))
+                self.assertEqual(list(self.store.get("F1")), ["7"])
+                self.assertEqual(self.store.get("F1")["7"]["name"], "Test Hawk (PvE)")
+                self.assertEqual(open(self.path, "rb").read(), before)
+                self.assertEqual(glob.glob(self.path + "*"), [self.path], "no .tmp left")
+        self.store.set("F1", 8, _entry("Fine"))
+        self.assertEqual(sorted(self.store.get("F1")), ["7", "8"])
+
+    def test_failed_write_rolls_back_and_leaves_no_tmp(self):
+        self.store.set("F1", 7, _entry())
+        with mock.patch("fis.favourites._replace", side_effect=PermissionError("locked")):
+            with self.assertRaises(OSError):
+                self.store.set("F1", 7, _entry("New"))
+            with self.assertRaises(OSError):
+                self.store.remove("F1", 7)
+        self.assertEqual(self.store.get("F1")["7"]["name"], "Test Hawk (PvE)")
+        self.assertEqual(glob.glob(self.path + "*"), [self.path])
+
     def test_max_bytes(self):
         self.assertEqual(targetbuild.MAX_BYTES, 524288)
 

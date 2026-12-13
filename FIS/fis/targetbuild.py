@@ -245,16 +245,48 @@ def _read_all(comps: Dict[str, Any], top: Dict[str, Any], mods: List[Dict[str, A
                 unread.append("%s[%d]: %s" % (part, i, e))
 
 
-def parse(text: str) -> Dict[str, Any]:
-    """Read a pasted Coriolis export into a target (see the module doc). Raises ParseError."""
+def _no_constant(name: str) -> Any:
+    raise ValueError("not a JSON number: " + name)
+
+
+def _finite(text: str) -> float:
+    v = float(text)
+    if not math.isfinite(v):
+        raise ValueError("number out of range: " + text[:40])
+    return v
+
+
+def read_export(text: str) -> Dict[str, Any]:
+    """The decoded JSON object of a pasted export (a leading BOM and blanks are fine). Raises ParseError:
+    too_large (over MAX_BYTES), not_json (not JSON, not an object, NaN, Infinity or a number beyond float
+    range, text that is no UTF-8 such as a lone surrogate - such a value could not be stored), not_coriolis
+    (valid JSON, but no object)."""
     if not isinstance(text, str):
         raise ParseError("not_json")
-    if len(text.encode("utf-8", "replace")) > MAX_BYTES:
+    try:
+        size = len(text.encode("utf-8"))
+    except UnicodeEncodeError:
+        raise ParseError("not_json") from None
+    if size > MAX_BYTES:
         raise ParseError("too_large")
     try:
-        data = json.loads(text.lstrip("\ufeff"))
-    except (ValueError, RecursionError):
+        data = json.loads(text.lstrip("\ufeff"), parse_constant=_no_constant, parse_float=_finite)
+        json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")      # as the file will have it
+    except (ValueError, RecursionError):                    # UnicodeEncodeError is a ValueError
         raise ParseError("not_json") from None
+    if not isinstance(data, dict):
+        raise ParseError("not_coriolis")
+    return data
+
+
+def parse(text: str) -> Dict[str, Any]:
+    """Read a pasted Coriolis export into a target (see the module doc). Raises ParseError."""
+    return target_of(read_export(text))
+
+
+def target_of(data: Dict[str, Any]) -> Dict[str, Any]:
+    """The target of a decoded export (``read_export``, or the one kept in the user file). Raises
+    ParseError: not_coriolis."""
     if not isinstance(data, dict) or not str(data.get("$schema", "")).startswith(SCHEMA_PREFIX):
         raise ParseError("not_coriolis")
     comps = data.get("components") if isinstance(data.get("components"), dict) else {}
@@ -310,13 +342,20 @@ class TargetStore:
         return data
 
     def _save(self) -> None:
+        """Write ``_data``: serialised whole first (a value that cannot be stored raises before any file is
+        touched), then a temporary file and the replace; no temporary file is left after a failure."""
         tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(self._data, fh, ensure_ascii=False, indent=1, allow_nan=False)
         try:
+            payload = json.dumps(self._data, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
+            with open(tmp, "wb") as fh:
+                fh.write(payload)
             favourites._replace(tmp, self.path)
-        except OSError:
-            self._data = None           # not written: the next read takes the file as it is
+        except BaseException:
+            self._data = None           # not written: the next read takes the file as it is (the change is gone)
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
             raise
         try:
             self._mtime = os.path.getmtime(self.path)
@@ -340,9 +379,10 @@ class TargetStore:
 
     def set(self, fid: Optional[str], ship_id: int, entry: Dict[str, Any]) -> None:
         """Store the target of one ship (a new paste replaces the old one)."""
+        copy = json.loads(json.dumps(entry, allow_nan=False))        # ValueError: nothing touched yet
         with self._lock:
-            self._ships(fid, True)[str(int(ship_id))] = json.loads(json.dumps(entry))
-            self._save()
+            self._ships(fid, True)[str(int(ship_id))] = copy
+            self._save()                # on any failure it forgets the changed data: the file is the truth
 
     def remove(self, fid: Optional[str], ship_id: int) -> bool:
         """Forget the target of one ship. True when there was one."""
@@ -856,7 +896,8 @@ def prepare(text: str, evs: List[Dict[str, Any]], fl: Dict[str, Any], now: float
     """A pasted export as the entry to store for the current ship: ``(ship_id, {"name", "pasted_at",
     "ship", "export"})``. Raises ParseError: not_json, not_coriolis, too_large (``parse``), no_ship (no
     Loadout seen), unknown_ship (the ship name does not resolve), wrong_ship (it is not the current ship)."""
-    target = parse(text)
+    export = read_export(text)
+    target = target_of(export)
     lo = _last_loadout(evs)
     if lo is None or isinstance(lo.get("ShipID"), bool) or not isinstance(lo.get("ShipID"), int):
         raise ParseError("no_ship")
@@ -865,7 +906,6 @@ def prepare(text: str, evs: List[Dict[str, Any]], fl: Dict[str, Any], now: float
         raise ParseError("unknown_ship")
     if sym != str(lo.get("Ship") or "").lower():
         raise ParseError("wrong_ship")
-    export = json.loads(text.lstrip("\ufeff"))
     return lo["ShipID"], {"name": target["name"], "pasted_at": int(now), "ship": sym, "export": export}
 
 
@@ -905,20 +945,38 @@ def _stat_block(target: Optional[Dict[str, Any]], lo: Dict[str, Any]) -> Dict[st
             "loadout": {"MaxJumpRange": lo.get("MaxJumpRange"), "UnladenMass": lo.get("UnladenMass")}}
 
 
-def _target_of(entry: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """The stored export read again; None when there is none or the file was edited into nonsense."""
+_WARNED: Dict[Any, bool] = {}
+
+
+def _stored_target(entry: Optional[Dict[str, Any]], sid: Any) -> Tuple[Optional[Dict[str, Any]], bool]:
+    """(the stored export read again, unreadable): ``(None, False)`` when there is no entry,
+    ``(None, True)`` when the file was edited into something that is no export (logged once per entry)."""
     if not isinstance(entry, dict):
-        return None
+        return None, False
     try:
-        return parse(json.dumps(entry.get("export"), ensure_ascii=False, separators=(",", ":")))
+        return target_of(entry.get("export")), False
     except ParseError as e:
-        log.warning("the stored target build cannot be read again (%s)", e.code)
-        return None
+        key = (sid, entry.get("pasted_at"), entry.get("name"))
+        if key not in _WARNED:
+            if len(_WARNED) > 50:
+                _WARNED.clear()
+            _WARNED[key] = True
+            log.warning("the stored target build of ship %s cannot be read again (%s)", sid, e.code)
+        return None, True
 
 
-def _material_rows(steps: List[Dict[str, Any]], evs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    have, known = stock(evs)
-    rows = materials(steps, have, roll_estimates(evs), known)
+def _event_parts(archive: Any, evs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """What the journal alone gives, once per journal state (a paste or a removal rebuilds only the rest):
+    the engineers scan (shared with /api/engineers), the stock with the known names, the roll history."""
+    scan = archive.memo("engineers_scan", lambda: engineers.scan(evs), clone=lambda x: x)
+    have, known = archive.memo("targetbuild_stock", lambda: stock(evs), clone=lambda x: x)
+    history = archive.memo("targetbuild_rolls", lambda: roll_estimates(evs), clone=lambda x: x)
+    return {"scan": scan, "have": have, "known": known, "history": history}
+
+
+def _material_rows(steps: List[Dict[str, Any]], evs: List[Dict[str, Any]], parts: Dict[str, Any]
+                   ) -> List[Dict[str, Any]]:
+    rows = materials(steps, parts["have"], parts["history"], parts["known"])
     found = where_found([r["key"] for r in rows if r["key"]], evs)
     for r in rows:
         r["found"] = found.get(r["key"]) if r["key"] else None
@@ -928,8 +986,11 @@ def _material_rows(steps: List[Dict[str, Any]], evs: List[Dict[str, Any]]) -> Li
 def build(archive: Any, journal_dir: Optional[str], saved: Dict[str, Dict], now: float) -> Dict[str, Any]:
     """The answer of GET /api/targetbuild for the ship in the last Loadout: ``ship``, ``target`` (None
     without one), the compare ``rows`` and ``counts``, the ``materials`` and the ``engineers`` of the open
-    steps, ``stats``, the targets of ``others`` ships; ``{"empty": True}`` without a Loadout. An estimate,
-    no guarantee (EN) / Schätzung, ohne Gewähr (DE). ``saved``: the commander's entries by ShipID."""
+    steps, ``stats``, the targets of ``others`` ships; ``{"empty": True}`` without a Loadout;
+    ``target_unreadable`` True when an entry is stored that no longer reads as an export. An estimate,
+    no guarantee (EN) / Schätzung, ohne Gewähr (DE). ``saved``: the commander's entries by ShipID. ``now``
+    is part of the signature the plan fixed; the answer holds nothing that moves with the clock, so it is
+    not used."""
     evs = archive.events()
     lo = _last_loadout(evs)
     if lo is None:
@@ -940,15 +1001,18 @@ def build(archive: Any, journal_dir: Optional[str], saved: Dict[str, Dict], now:
     ship = {"id": sid, "type": str(lo.get("Ship") or "").lower(), "name": lo.get("ShipName") or sh.get("name"),
             "type_name": sh.get("type_name") or str(lo.get("Ship") or "?").replace("_", " ").title()}
     entry = saved.get(str(sid)) if isinstance(saved, dict) else None
-    target = _target_of(entry)
+    target, unreadable = _stored_target(entry, sid)
     out: Dict[str, Any] = {"ship": ship, "target": None, "rows": [], "counts": {k: 0 for k in STATES},
                            "materials": [], "engineers": [], "stats": _stat_block(target, lo),
                            "others": _others(saved or {}, fl, sid), "estimate": True}
+    if unreadable:
+        out["target_unreadable"] = True
     if target is not None:
         out["target"] = {"name": entry.get("name") or target["name"], "pasted_at": entry.get("pasted_at"),
                          "link": target["link"], "ship_name": target["ship_name"], "unread": target["unread"]}
         out.update(compare(target, lo, _stored(archive, journal_dir, evs)))
         steps = open_steps(out["rows"])
-        out["materials"] = _material_rows(steps, evs)
-        out["engineers"] = engineers_for(steps, engineers.scan(evs))
+        parts = _event_parts(archive, evs)
+        out["materials"] = _material_rows(steps, evs, parts)
+        out["engineers"] = engineers_for(steps, parts["scan"])
     return out

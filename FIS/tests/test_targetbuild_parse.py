@@ -118,9 +118,9 @@ class ParseTest(unittest.TestCase):
                          {"unladenMass": 350.0, "fullTankRange": 15.2, "shield": 400.0, "armour": 900.0})
         e = copy.deepcopy(fx.EXPORT)
         e["stats"]["shield"] = "400"
-        e["stats"]["armour"] = float("nan")
+        e["stats"]["armour"] = float("nan")             # cannot be pasted (not_json), but a stored file may hold it
         e["stats"]["ok"] = True
-        self.assertEqual(tb.parse(fx.text(e))["stats"], {"unladenMass": 350.0, "fullTankRange": 15.2})
+        self.assertEqual(tb.target_of(e)["stats"], {"unladenMass": 350.0, "fullTankRange": 15.2})
 
     def test_real_export_shapes(self):
         e = copy.deepcopy(fx.EXPORT)
@@ -194,3 +194,23 @@ class ParseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DecodeTest(unittest.TestCase):
+    def test_non_finite_numbers_and_lone_surrogates_are_not_json(self):
+        base = json.dumps({"$schema": "https://coriolis.io/schemas/ship-loadout/4.json#", "components": {}})[:-1]
+        for bad in (', "x": Infinity}', ', "x": -Infinity}', ', "x": NaN}', ', "x": 1e999}', ', "x": -1e999}',
+                    ', "x": "\\ud800"}', ', "x": {"\\udc00": 1}}'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(tb.ParseError) as got:
+                    tb.parse(base + bad)
+                self.assertEqual(got.exception.code, "not_json")
+        with self.assertRaises(tb.ParseError) as got:
+            tb.parse("\ud800")
+        self.assertEqual(got.exception.code, "not_json")
+
+    def test_read_and_target_are_two_steps(self):
+        from tests import targetbuild_fixture as tf
+        data = tb.read_export(tf.text())
+        self.assertEqual(data["name"], "Test Hawk (PvE)")
+        self.assertEqual(tb.target_of(data), tb.parse(tf.text()))

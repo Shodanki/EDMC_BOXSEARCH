@@ -65,6 +65,8 @@ BODY_ARCHIVE_PARTS = ("dss", "ring_spots")
 # commander logged in (archive.commander()). While the journals are read
 # and no commander is known yet they answer 409 COMMANDER_PENDING and write
 # nothing - a write under "no commander" would vanish once it is known.
+ARCHIVE_WRITE_PENDING = {"error": "reading your journals - try again in a moment",
+                         "pending": True, "reason": "archive"}
 COMMANDER_PENDING = {"error": "reading your journals - the commander is not known yet",
                      "pending": True, "reason": "archive"}
 _COMMANDER_POSTS = frozenset({
@@ -2896,11 +2898,11 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(self.app.target_build())
 
     def _target_pending(self) -> bool:
-        """True (and 409 sent, nothing written) while the journals are read: the current ship and
-        commander are not settled yet."""
+        """True (and 409 sent, nothing written) while the journals are read: the current ship is not
+        settled yet."""
         if self.app.archive_pending() is None:
             return False
-        self._json(dict(COMMANDER_PENDING), 409)
+        self._json(dict(ARCHIVE_WRITE_PENDING), 409)
         return True
 
     def _target_refused(self, err: Any) -> None:
@@ -2928,8 +2930,13 @@ class Handler(BaseHTTPRequestHandler):
             sid, entry = targetbuild.prepare(text, app.archive.events(), app.archive.fleet(), time.time())
         except targetbuild.ParseError as e:
             return self._target_refused(e)
-        app.target_builds.set(app.fid(), sid, entry)
-        app.forget_target_build()
+        try:
+            app.target_builds.set(app.fid(), sid, entry)
+        except OSError:
+            log.warning("could not write the target build file")
+            return self._error(500, "could not write the target build")
+        finally:
+            app.forget_target_build()
         log.info("target build saved for ship %s", sid)
         return self._get_targetbuild({})
 
@@ -2946,8 +2953,15 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         if self._target_pending():
             return None
-        removed = app.target_builds.remove(app.fid(), sid)
-        app.forget_target_build()
+        try:
+            removed = app.target_builds.remove(app.fid(), sid)
+        except OSError:
+            log.warning("could not write the target build file")
+            return self._error(500, "could not write the target build")
+        finally:
+            app.forget_target_build()
+        if removed:
+            log.info("target build removed for ship %s", sid)
         return self._json(dict(app.target_build(), removed=removed))
 
     def _get_colony(self, qs: Dict[str, Any]) -> None:

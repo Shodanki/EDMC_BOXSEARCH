@@ -6,6 +6,7 @@
 """TARGET BUILD (5.4): the API - GET, paste, remove, the engineers trip. Invented journal, no personal data."""
 
 import copy
+import glob
 import json
 import os
 import shutil
@@ -180,7 +181,7 @@ class TestPaste(_Case):
         self.assertEqual(self.s.call("/api/targetbuild", raw=over)[0], 400)
         self.assertEqual(self.s.call("/api/targetbuild", raw=b'{"text": "\xff"}')[1]["code"], "not_json")
         self.assertEqual(self.s.file(), before, "nothing written by the refused pastes")
-        self.assertEqual(self.s.paste("﻿" + tf.text())[0], 200)
+        self.assertEqual(self.s.paste("\ufeff" + tf.text())[0], 200)
         self.assertEqual(self.s.paste("  \n" + tf.text())[0], 200)
         edsy = copy.deepcopy(tf.EXPORT)
         edsy["$schema"] = "https://edsy.org/schemas/loadout.json"
@@ -202,6 +203,42 @@ class TestPaste(_Case):
         nothing.app.archive.refresh(force=True)
         self.assertEqual(nothing.paste(tf.text())[1]["code"], "no_ship")
         self.assertFalse(os.path.exists(nothing.path))
+
+    def test_poisoned_pastes_are_refused_and_nothing_is_left(self):
+        base = tf.text()[:-1]
+        for bad in (', "bad": Infinity}', ', "bad": -Infinity}', ', "bad": NaN}', ', "bad": 1e999}',
+                    ', "bad": "\\ud800"}', ', "bad": ["\\udfff"]}'):
+            with self.subTest(bad=bad):
+                code, out = self.s.paste(base + bad)
+                self.assertEqual((code, out["code"]), (400, "not_json"))
+                self.assertFalse(os.path.exists(self.s.path))
+                self.assertEqual(glob.glob(self.s.path + "*"), [], "no file, no .tmp")
+        self.assertEqual(self.s.paste(tf.text())[0], 200, "a later valid paste still works")
+        self.assertEqual(self.s.call("/api/targetbuild")[1]["target"]["name"], "Test Hawk (PvE)")
+
+    def test_write_errors_answer_500_and_keep_the_state(self):
+        with mock.patch("fis.favourites._replace", side_effect=PermissionError("locked")):
+            code, out = self.s.paste(tf.text())
+        self.assertEqual((code, out["error"]), (500, "could not write the target build"))
+        self.assertIsNone(self.s.call("/api/targetbuild")[1]["target"], "what is not on disk is not shown")
+        self.assertEqual(self.s.paste(tf.text())[0], 200)
+
+    def test_unreadable_stored_export(self):
+        self.s.app.target_builds.set(FID, 7, {"name": "Broken", "pasted_at": 1, "ship": "smallcombat01_nx",
+                                              "export": {"$schema": "https://coriolis.io/schemas/x"}})
+        out = self.s.call("/api/targetbuild")[1]
+        self.assertTrue(out["target_unreadable"])
+        self.assertIsNone(out["target"])
+        self.assertNotIn("target_unreadable", self.s.paste(tf.text())[1])
+
+    def test_archive_loading_message_is_not_about_the_commander(self):
+        held = _Held(self.s.app.archive)
+        try:
+            out = self.s.paste(tf.text())[1]
+            self.assertNotIn("commander", out["error"])
+            self.assertEqual(out["reason"], "archive")
+        finally:
+            held.done()
 
     def test_own_ship_names_resolve(self):
         own = copy.deepcopy(tf.EXPORT)
