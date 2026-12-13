@@ -260,7 +260,7 @@ export async function update(ctx, reason) {
   // F9 (5.4): while the journals are read the map comes from the database, your path and
   // carrier follow - empty layers until then, the FLIGHT LOG says "reading"
   if (archiveLoading(data)) data = Object.assign({}, data, { path: data.path || [], carrier: data.carrier || [] });
-  if (archiveLoading(bioT)) bioT = null;                  // BIO TARGET: its values follow too
+  if (archiveLoading(bioT)) loadBio();   // F9: asked again, the old box stays until the answer
   try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
   // final review (5.4): NEXT HOP's dead end and refuel stop follow the journals too
   if (archiveLoading(data) || archiveLoading(hop)) archiveRetry("galaxy", () => { if (root && root.isConnected && (!gctx || gctx.store.view === "galaxy")) update(gctx, "data"); });

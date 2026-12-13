@@ -121,7 +121,7 @@ d64d8964f7bbf24173ec2aa0e7a29ebf7088bfa3ed3e8ea419dc93420bdf3212  FIS/web/js/vie
 51ecfb5bdb753df7f5a18d89d2d92e80646cbd5b7047a6eb35e10995ee6e9fae  FIS/web/js/views/displaysystem.js
 bf880d622ebc9ecb09d4a3e78d1685d613fdd443f5de77122a1545334ee3df6f  FIS/web/js/views/engineers.js
 3e1fe541f7cc176a5b99a50a29cd201b29c6f3fb99dbbc655dd4bd375a498cb3  FIS/web/js/views/equipment.js
-2a333f103d21ce4eb6938ea861a20051ed1ec20feee2b887418fcbc2fe574628  FIS/web/js/views/galaxy.js
+43c05cf93c76be700dabb05b2aa57360e0e7303473477853f95b59c743b2e4a0  FIS/web/js/views/galaxy.js
 4bc763d1b6f298fb0c1d8d807eec1b5185d38afdf4ad4b10e5af9eabbeb92e75  FIS/web/js/views/galaxy3d.js
 e8939cd9b52800d9b654ac4c2d84135be7e9fb7eacde9fd7310aa5a84261aa4f  FIS/web/js/views/inventory.js
 a53591ed73aac95bde539d9ea008e823d1a5dd3c56407e63a045f2f08a9d066e  FIS/web/js/views/jumpplan.js
