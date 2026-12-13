@@ -284,7 +284,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 97 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 325 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
-| `systasks.py` | 1244 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
+| `systasks.py` | 1251 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
 | `landingpad/` | | Where a landing pad lies in starports and on carriers (third-party, GPL-2.0-or-later, see its `SOURCE.md`) | — |

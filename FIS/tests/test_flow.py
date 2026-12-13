@@ -1447,6 +1447,57 @@ class TestDisplayerParity(unittest.TestCase):
         self.assertEqual([x["page"] for x in run_py(FLOWS[10])], ["nn", "target"])
 
 
+THREAT_FLOWS = [
+    {"ring": ["tasks"], "role": "main", "side": True,
+     "ops": [["tick", {"nn": [["threat", 3]]}, 1]]},
+    {"ring": ["tasks"], "role": "side", "ops": [["tick", {"nn": [["threat", 2]]}, 1]]},
+    {"ring": ["tasks"], "role": "fixed", "ops": [["tick", {"nn": [["threat", 3]]}, 1]]},
+    {"ring": ["tasks"], "ops": [["tick", {"nn": [["threat", 2]]}, 1], ["go", "tasks", 2],
+                                ["tick", {"nn": [["threat", 2]]}, 3], ["tick", {"nn": [["threat", 3]]}, 4]]},
+]
+
+
+class TestThreatLevels(unittest.TestCase):
+    """Threat warning: the NN list `threat` calls the page up on the existing levels (3 main, 2 side)."""
+
+    def test_level3_calls_main_level2_calls_side(self):
+        out = run_py(THREAT_FLOWS[0])
+        self.assertEqual(out[0]["page"], "nn", "level 3 calls a main display")
+        out = run_py(THREAT_FLOWS[1])
+        self.assertEqual(out[0]["page"], "nn", "level 2 calls a side display")
+        out = run_py(THREAT_FLOWS[2])
+        self.assertEqual(out[0]["page"], "tasks", "a fixed display stays")
+        self.assertEqual([c["key"] for c in out[0]["chips"]], ["threat"], "with a chip")
+
+    def test_clr_then_rise(self):
+        out = run_py(THREAT_FLOWS[3])
+        self.assertEqual([x["page"] for x in out], ["nn", "tasks", "nn"],
+                         "level 2 calls, CLR keeps it quiet, level 3 calls again")
+
+    def test_page_causes_from_a_real_view(self):
+        """The causes come from systasks.page_causes over a list built from threatwarn's own view."""
+        import threatwarn
+        from fis.model import plugin
+        st = plugin().systasks
+        w = threatwarn.Watch()
+        w.feed("UnderAttack", {"event": "UnderAttack", "Target": "You"}, 1000.0)
+        f = {"alerts": {"threat": threatwarn.nn_facts(threatwarn.view(w.snapshot(), 1001.0))}}
+        c = st.page_causes(st.build(f, 1001.0), f)["nn"]
+        self.assertIn({"key": "threat", "level": 3}, c)
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_same_flows_in_js(self):
+        import pathlib
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "displayer.js"
+        flows = [dict(f, ops=[[o[0], _causes(o[1])] + o[2:] if o[0] == "tick" else o for o in f["ops"]])
+                 for f in THREAT_FLOWS]
+        r = subprocess.run(["node", "--input-type=module", "-e", JS_RUN % json.dumps(str(js))],
+                           input=json.dumps(flows), capture_output=True, text=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        for f, js_out in zip(THREAT_FLOWS, json.loads(r.stdout)):
+            self.assertEqual(json.loads(json.dumps(run_py(f))), js_out, f)
+
+
 # 5.4.0: the situation layer - the same flows through systasks.SituationLayer and situation.js
 def _sit(**kw):
     base = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None, "fsd_target": None,

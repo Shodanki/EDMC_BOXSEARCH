@@ -164,7 +164,7 @@ VALUE_LOW = 50_000                  # E4: below this a step "hardly pays" and is
 PLAN_MIN_N = 5                      # E3: fewer learnt systems and the time left is "–"
 HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
 HEAT_CLOSE_S = 60.0                 # the heat list closes this long after the last heat message
-NN_KEYS = ("fuel", "heat", "hull", "fsd", "loss")
+NN_KEYS = ("threat", "fuel", "heat", "hull", "fsd", "loss")
 # the levels of FIS hazards.LEVEL: HullDamage, JetConeDamage, Died danger; heat warn.
 # Fuel is danger when not even one full jump is left.
 CALM_MIN_JUMPS = 2        # a calm fuel list needs more jumps than fuelsafe.STOP_JUMPS (critical is never calm)
@@ -705,7 +705,12 @@ def _nn_loss(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     return NN_LEVEL["loss"], items
 
 
-NN_FN = {"fuel": _nn_fuel, "heat": _nn_heat, "hull": _nn_hull, "fsd": _nn_fsd, "loss": _nn_loss}
+def _nn_threat(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    """The threat list: its level and its lines come prepared in the facts (threatwarn.nn_facts)."""
+    return (a["level"] if a.get("level") in ("danger", "warn") else "warn"), list(a.get("items") or [])
+
+
+NN_FN = {"threat": _nn_threat, "fuel": _nn_fuel, "heat": _nn_heat, "hull": _nn_hull, "fsd": _nn_fsd, "loss": _nn_loss}
 
 
 def nn_lists(facts: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -724,9 +729,11 @@ def nn_lists(facts: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[D
             continue
         level, items = NN_FN[key](a)
         rk = risk(facts)
-        if key in ("hull", "heat") and rk is not None:
+        if key in ("hull", "heat", "threat") and rk is not None:
             items = items + [rk["text"]]                  # E5: what is at stake, in the list
-        lists.append({"key": key, "level": level, "title": msg("nn_" + key), "items": items,
+        title = (a.get("title") if isinstance(a.get("title"), dict) else raw("THREAT")) if key == "threat" \
+            else msg("nn_" + key)
+        lists.append({"key": key, "level": level, "title": title, "items": items,
                       "at": a.get("at"), "_order": (LEVEL_RANK.get(level, 9), _f(a.get("at")), i)})
     lists.sort(key=lambda x: x["_order"])
     for x in lists:
@@ -1205,7 +1212,7 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
     """The add-on block AUFGABEN: head, strip, next action (colour keys of
     overlay.COL). An open emergency list replaces it (E1): its title, its
     items, the folded strip last while there is room."""
-    nn = res.get("nn") or []
+    nn = [x for x in res.get("nn") or [] if x.get("key") != "threat"]     # the situation column carries it
     if nn:
         return _nn_overlay(nn, strip_text(res))
     p = res.get("plan")

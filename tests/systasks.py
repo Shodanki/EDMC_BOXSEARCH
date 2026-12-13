@@ -341,6 +341,62 @@ f = dict(sphere(risk={"unsold": 20_000_000}), alerts=a.facts())
 check(systasks.render(systasks.build(f, T0)["nn"][0]["items"][-1]) == "~20.0M unsold",
       "E1: in the hull list, even under the threshold")
 
+print("threat warning: the THREAT / UNDER ATTACK list on the warning levels")
+import threatwarn  # noqa: E402
+
+
+def threat_view(level):
+    w = threatwarn.Watch()
+    w.feed("FSDJump", {"event": "FSDJump", "StarSystem": "Test System", "SystemSecurity": "$SYSTEM_SECURITY_low;"},
+           T0 - 100)
+    if level == 3:
+        w.feed("UnderAttack", {"event": "UnderAttack", "Target": "You"}, T0)
+    else:
+        w.feed("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "Message": "$Pirate_OnStartScanCargo08;",
+                               "From": "$npc_name_decorate:#name=Test Pilot;"}, T0)
+    return threatwarn.view(w.snapshot(), T0 + 1)
+
+
+def check_threat_nn():
+    f = dict(sphere(), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    r = systasks.build(f, T0 + 1)
+    check([x["key"] for x in r["nn"]] == ["threat"] and r["nn"][0]["level"] == "danger", "threat list, danger")
+    check(r["nn"][0]["title"] == threatwarn.msg("title_attack"), "the list's title is the threat's own: UNDER ATTACK")
+    f["alerts"]["threat"] = threatwarn.nn_facts(threat_view(2))
+    r = systasks.build(f, T0 + 1)
+    check(r["nn"][0]["level"] == "warn" and r["nn"][0]["title"] == threatwarn.msg("title_warn"), "level 2: warn, THREAT")
+    f["alerts"]["hull"] = {"health": 0.4, "at": T0 + 2}
+    r = systasks.build(f, T0 + 3)
+    check([x["key"] for x in r["nn"]] == ["hull", "threat"], "a danger hull list goes before a warn threat")
+    f = dict(sphere(risk={"unsold": 20_000_000}), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    check(systasks.render(systasks.build(f, T0 + 1)["nn"][0]["items"][-1]) == "~20.0M unsold",
+          "E5: unsold data at stake is added to the threat list")
+    check(systasks._nn_threat({"level": "bogus", "items": None}) == ("warn", []), "odd facts: warn, no items")
+
+
+def check_threat_causes():
+    f = dict(sphere(), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    c = systasks.page_causes(systasks.build(f, T0 + 1), f)["nn"]
+    check({"key": "threat", "level": 3} in c, "level 3 cause on nn")
+    f["alerts"]["threat"] = threatwarn.nn_facts(threat_view(2))
+    c = systasks.page_causes(systasks.build(f, T0 + 1), f)["nn"]
+    check({"key": "threat", "level": 2} in c, "level 2 cause on nn")
+
+
+def check_tasks_block_skips_threat():
+    f = dict(sphere(), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    lines = systasks.overlay_lines(systasks.build(f, T0 + 1))
+    check(lines[0][0].startswith("TASKS") or lines[0][0].startswith("SPHERE"), "only threat open: the normal block")
+    check(not any("UNDER ATTACK" in t for t, _c in lines), "the column carries the threat line, not the block")
+    f["alerts"]["fuel"] = {"low": True, "jumps_left": 2}
+    lines = systasks.overlay_lines(systasks.build(f, T0 + 1))
+    check(lines[0][0] == "⚠ FUEL LOW", "threat and fuel: FUEL LOW, no +UNDER ATTACK suffix: %r" % lines[0][0])
+
+
+check_threat_nn()
+check_threat_causes()
+check_tasks_block_skips_threat()
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
