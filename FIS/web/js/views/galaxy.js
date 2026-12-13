@@ -14,7 +14,7 @@
 // CDN is not reachable the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
-import { getJSON, postJSON } from "../api.js";
+import { failText, getJSON, postJSON } from "../api.js";
 import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
@@ -546,7 +546,7 @@ async function setWayfinder(body, btn, msg) {
     renderSide();
     if (gctx) gctx.refresh("ship");               // the header shows WAYFINDER at once
   } catch (e) {
-    msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+    msg.textContent = " " + failText(e, "not sent: {e}");
     btn.disabled = false;
   }
 }

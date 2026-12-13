@@ -11,7 +11,7 @@
 // journal (CarrierStats, jumps, transfers); the weekly cost is an estimate
 // from the balance over time and says so.
 
-import { getJSON, postJSON, postJob } from "../api.js";
+import { failText, getJSON, postJSON, postJob } from "../api.js";
 import { archivePending, archiveRetry, copyText, el, fmt, frame, journalsWait, meter, withPopout } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { planView } from "./jumpplan.js";
@@ -114,7 +114,7 @@ async function star(c, on, note) {
     if (note !== undefined) body.note = note;
     await postJSON("/api/carriers/favourite", body);
     known = await getJSON("/api/carriers/known");
-  } catch (e) { knownMsg = t("Could not save: {e}", { e: e.message }); }
+  } catch (e) { knownMsg = failText(e, "Could not save: {e}"); }
   render();
 }
 
@@ -124,7 +124,7 @@ async function lookup(c, btn) {
     await postJob("/api/carriers/lookup", { callsign: c.callsign });
     knownMsg = "";
   } catch (e) {
-    knownMsg = t("Online lookup failed: {e}", { e: e.message || e });
+    knownMsg = failText(e, "Online lookup failed: {e}");
   }
   try { known = await getJSON("/api/carriers/known"); } catch (e) { /* keep the old list */ }
   render();
@@ -135,7 +135,7 @@ async function findNearby(btn) {
   btn.disabled = true; btn.textContent = "…";
   try { nearby = await postJob("/api/carriers/nearby", {}); nearbyMsg = "";
     known = await getJSON("/api/carriers/known").catch(() => known); }        // what was shown is known now
-  catch (e) { nearbyMsg = t("Online lookup failed: {e}", { e: e.message || e }); }
+  catch (e) { nearbyMsg = failText(e, "Online lookup failed: {e}"); }
   render();
 }
 

@@ -330,6 +330,96 @@ class LoadingTest(unittest.TestCase):
                 self.assertEqual(strip(out), want[path]["body"])
 
 
+# F9 review: every POST that writes (or reads) a user file under the commander, with a body
+CMDR_POSTS = {
+    "/api/carriers/favourite": {"callsign": "K4T-9PB", "on": True},
+    "/api/carriers/lookup": {"callsign": "K4T-9PB"},
+    "/api/carriers/nearby": {},
+    "/api/jumpplan/plan": {"name": NEXT},
+    "/api/jumpplan/clear": {},
+    "/api/jumpplan/import": {"text": "System Name,Distance\r\nA,1\r\n"},
+    "/api/jumpplan/full": {"report": True},
+    "/api/jumpplan/online": {},
+    "/api/ship/lost_hidden": {"reset": True},
+    "/api/unsold/sold": {"parts": ["explo", "bio"]},
+    "/api/wayfinder": {"action": "off"},
+    "/api/returnpoints": {"action": "add", "name": SYS, "id64": SYS_ID},
+}
+# after the release, these write under the commander now known (the rest asks online or needs a plan)
+WRITES = {"/api/carriers/favourite": "favourites.json", "/api/ship/lost_hidden": None,
+          "/api/unsold/sold": "learn_reset.json", "/api/wayfinder": "wayfinder_mode.json",
+          "/api/returnpoints": "return_points.json"}
+
+
+def _files(d):
+    """The temp FIS folder's files with their size and change time."""
+    return {n: (os.path.getsize(os.path.join(d, n)), os.path.getmtime(os.path.join(d, n))) for n in os.listdir(d)}
+
+
+class CommanderWriteTest(unittest.TestCase):
+    """F9 review: while the journals are read and the commander is not known,
+    no POST writes a user file under "no commander" (it would vanish once the
+    commander is known): 409 {"pending": true, "reason": "archive"}, nothing
+    written. After the release the write goes under the commander. All in a
+    temp folder - never a real user file."""
+
+    def setUp(self):
+        self.s = _Server()
+        self.addCleanup(self.s.close)
+
+    def post(self, path, body, page=True):
+        req = urllib.request.Request(self.s.base + path, data=json.dumps(body).encode("utf-8"), method="POST",
+                                     headers=dict({"Content-Type": "application/json"},
+                                                  **({"X-FIS-Settings": "1"} if page else {})))
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status, json.loads(r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            with e:
+                return e.code, json.loads(e.read() or b"{}")
+
+    def test_route_list_is_every_commander_post(self):
+        from fis import server
+        self.assertEqual(set(server._COMMANDER_POSTS), set(CMDR_POSTS))
+        self.assertLessEqual(set(CMDR_POSTS), set(server._POST_ROUTES))
+
+    def test_no_write_while_loading_then_under_the_commander(self):
+        app = self.s.app
+        held = _Held(app.archive)
+        try:
+            before = _files(self.s.tmp)
+            for path, body in CMDR_POSTS.items():
+                with self.subTest(path=path):
+                    code, out = self.post(path, body)
+                    self.assertEqual(code, 409)
+                    self.assertEqual((out.get("pending"), out.get("reason")), (True, "archive"))
+                    self.assertIn("error", out)
+            self.assertEqual(_files(self.s.tmp), before, "no user file written while loading")
+            self.assertEqual(self.post("/api/returnpoints", CMDR_POSTS["/api/returnpoints"], page=False)[0], 403,
+                             "without the page's locks still 403")
+            self.assertEqual(app.return_points.get(None), [])
+        finally:
+            held.done()
+        self.assertTrue(app.archive.loaded.wait(10))
+        self.assertEqual(app.fid(), "F9")
+        for path, name in WRITES.items():
+            with self.subTest(path=path):
+                code, out = self.post(path, CMDR_POSTS[path])
+                self.assertEqual(code, 200, out)
+                if name:
+                    with open(os.path.join(self.s.tmp, name), encoding="utf-8") as fh:
+                        self.assertIn('"F9"', fh.read())
+        self.assertEqual([p["name"] for p in app.return_points.get("F9")], [SYS])
+        self.assertEqual(app.return_points.get(None), [])
+        self.assertIn("K4T-9PB", app.favourites.get("F9")["favourites"])
+
+    def test_loaded_commander_known_writes_at_once(self):
+        """Loaded (no warm-up: the first ask reads the journals) - as before F9."""
+        code, _out = self.post("/api/returnpoints", CMDR_POSTS["/api/returnpoints"])
+        self.assertEqual(code, 200)
+        self.assertEqual([p["name"] for p in self.s.app.return_points.get("F9")], [SYS])
+
+
 class NoWaitTest(unittest.TestCase):
     """A reader never waits for the start-up scan (before F9 a scan longer
     than MIN_RESCAN_S held every live page up until it ended); once loaded,
@@ -480,6 +570,66 @@ console.log(JSON.stringify(out));
         self.assertEqual(got["p"], [True, False, False, False])
         self.assertIn("Reading your journals …", "".join(got["en"]))
         self.assertIn("⛽ " + de, "".join(got["de"]))
+
+
+class PostViewTest(unittest.TestCase):
+    """F9 review: the pages say "Reading your journals …" for a write refused
+    while the commander is not known, and keep what was typed."""
+
+    def read(self, name):
+        with open(os.path.join(WEB, "js", name), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_callers_use_the_text(self):
+        for name in ("views/carrier.js", "views/galaxy.js", "views/returnpoints.js", "views/ship.js"):
+            with self.subTest(view=name):
+                self.assertIn("failText(e, ", self.read(name))
+        self.assertEqual(self.read("views/jumpplan.js").count("journalsBusy(r.data)"), 5)
+
+    @unittest.skipUnless(shutil.which("node"), "Node not installed")
+    def test_post_json_409(self):
+        """api.postJSON under Node: a 409 archive answer throws e.archive with the
+        text (EN and DE); any other error stays "HTTP <code>"; failText words both."""
+        from tests.test_i18n import german
+        de = german()["Reading your journals …"]
+        script = r"""
+import fs from "fs";
+globalThis.location = { search: "" };
+globalThis.DE = process.argv[4];
+const code = fs.readFileSync(process.argv[2], "utf8").replace(/^import .*i18n\.js";$/m,
+  'const t = (s, v) => ((globalThis.LANG === "de" && s === "Reading your journals …") ? globalThis.DE : s).replace("{e}", v ? v.e : "");');
+fs.writeFileSync(process.argv[3], code);
+const api = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
+const answer = (status, body) => async () => ({ status, ok: status < 300, clone() { return this; },
+  json: async () => body });
+const out = {};
+const tryPost = async () => { try { await api.postJSON("/x", {}); return null; } catch (e) { return [e.message, !!e.archive, api.failText(e, "not sent: {e}")]; } };
+globalThis.fetch = answer(409, { error: "reading", pending: true, reason: "archive" });
+out.en = await tryPost();
+globalThis.LANG = "de";
+out.de = await tryPost();
+globalThis.fetch = answer(409, { error: "carrier position unknown" });
+out.other = await tryPost();
+globalThis.fetch = answer(500, {});
+out.e500 = await tryPost();
+console.log(JSON.stringify(out));
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            run, mod = os.path.join(tmp, "run.mjs"), os.path.join(WEB, "js", "_f9_test_api.mjs")
+            with open(run, "w", encoding="utf-8") as fh:
+                fh.write(script)
+            try:
+                res = subprocess.run([shutil.which("node"), run, os.path.join(WEB, "js", "api.js"), mod, de],
+                                     capture_output=True, text=True, encoding="utf-8", timeout=60)
+            finally:
+                if os.path.exists(mod):
+                    os.remove(mod)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        got = json.loads(res.stdout)
+        self.assertEqual(got["en"], ["Reading your journals …", True, "Reading your journals …"])
+        self.assertEqual(got["de"], [de, True, de])
+        self.assertEqual(got["other"], ["HTTP 409", False, "not sent: HTTP 409"])
+        self.assertEqual(got["e500"][:2], ["HTTP 500", False])
 
 
 def _dump(path):

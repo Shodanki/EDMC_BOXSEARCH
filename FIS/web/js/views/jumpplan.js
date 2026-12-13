@@ -9,7 +9,7 @@
 // Jumps tick off by themselves when the carrier gets there. Nothing is sent
 // to the game: every jump is entered in the carrier's galaxy map by you.
 
-import { getJSON, jobStatus } from "../api.js";
+import { getJSON, jobStatus, journalsBusy } from "../api.js";
 import { archivePending, archiveRetry, copyText, el, fmt, frame, journalsWait } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { dur, hm, timingNote } from "./carrier.js";
@@ -51,7 +51,8 @@ async function plan(target) {
   busy = true; msg = ""; needSpansh = false; lastTarget = target.name || ""; draw();
   try {
     const r = await post("/api/jumpplan/plan", target);
-    if (r.status === 404) msg = t("{n} is not in your data nor in EDDiscovery's star database - plan it at Spansh below.", { n: target.name || target.id64 });
+    if (journalsBusy(r.data)) msg = t("Reading your journals …");      // F9 review: the commander is not known yet
+    else if (r.status === 404) msg = t("{n} is not in your data nor in EDDiscovery's star database - plan it at Spansh below.", { n: target.name || target.id64 });
     else if (r.status === 409) msg = t("The carrier's position is not known yet - open the carrier management once.");
     else if (r.status !== 200) msg = t("Could not plan: {e}", { e: r.data.error || r.status });
     else if (r.data.here) msg = t("Your carrier is already in {n}.", { n: target.name || "" });
@@ -103,7 +104,8 @@ function head() {
         title: t("plan the jumps from your own data, checked with EDDiscovery's star database - nothing goes online"),
         onclick: () => { if (query.trim()) plan({ name: query.trim() }); } }),
       data && data.plan ? el("button", { text: t("clear plan"), disabled: busy || null,
-        onclick: async () => { await post("/api/jumpplan/clear", {}); await load(); draw(); } }) : null),
+        onclick: async () => { const r = await post("/api/jumpplan/clear", {}); if (journalsBusy(r.data)) msg = t("Reading your journals …");
+          await load(); draw(); } }) : null),
     el("div", { class: "c-dim small", text: t("Or choose a body or ring in SYSTEM: \"carrier target\". The start is always where your carrier is.") }),
   ];
   if (busy) rows.push(el("div", { class: "c-amber small", text: t("Planning - a long route through EDDiscovery's star database can take half a minute.") }));
@@ -177,7 +179,8 @@ async function importRoute(text) {
   busy = true; msg = ""; draw();
   try {
     const r = await post("/api/jumpplan/import", { text });
-    if (r.status !== 200) msg = t("Could not read the route: {e}", { e: r.data.error || r.status });
+    if (journalsBusy(r.data)) msg = t("Reading your journals …");      // the pasted route stays in the field
+    else if (r.status !== 200) msg = t("Could not read the route: {e}", { e: r.data.error || r.status });
     else { needSpansh = false; paste = "";
       if (r.data.other_start) msg = t("Imported - note: the route starts at {s}, not where your carrier is.", { s: r.data.plan.start.name }); }
   } catch (e) { msg = t("Could not read the route: {e}", { e: e.message }); }
@@ -222,7 +225,8 @@ async function full(report) {
   altMsg = ""; busy = true; draw();
   const r = await post("/api/jumpplan/full", { report, fewest, ship: shipPick });
   busy = false;
-  if (r.status !== 200) altMsg = t("No alternatives: {e}", { e: r.data.error || r.status });
+  if (journalsBusy(r.data)) altMsg = t("Reading your journals …");
+  else if (r.status !== 200) altMsg = t("No alternatives: {e}", { e: r.data.error || r.status });
   else alt = r.data;
   if (report) await load();
   draw();
@@ -233,7 +237,8 @@ async function askOnline() {
   let r = await post("/api/jumpplan/online", {});
   if (r.status === 202 && r.data.job) r = await jobStatus(r.data.job);     // Befund 6: answered by a worker
   busy = false;
-  if (r.status !== 200) altMsg = t("Online lookup failed: {e}", { e: r.data.error || r.status });
+  if (journalsBusy(r.data)) altMsg = t("Reading your journals …");
+  else if (r.status !== 200) altMsg = t("Online lookup failed: {e}", { e: r.data.error || r.status });
   else online = r.data;
   draw();
 }

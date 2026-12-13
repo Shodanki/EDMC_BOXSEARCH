@@ -7,6 +7,8 @@
 // cookie set when the page was opened with ?token=..., so nothing here
 // needs to know it; it is still forwarded as a header when present in the URL.
 
+import { t } from "./i18n.js";
+
 const token = new URLSearchParams(location.search).get("token");
 
 export async function getJSON(path) {
@@ -27,8 +29,31 @@ export async function postJSON(path, body) {
   const headers = { "Content-Type": "application/json", "X-FIS-Settings": "1" };
   if (token) headers["X-FIS-Token"] = token;
   const r = await fetch(path, { method: "POST", headers, body: JSON.stringify(body), cache: "no-store" });
+  if (r.status === 409) {
+    let d = null;
+    try { d = await r.clone().json(); } catch (e) { /* no body */ }
+    if (journalsBusy(d)) throw journalsError();
+  }
   if (!r.ok) throw new Error("HTTP " + r.status);
   return r.json();
+}
+
+// F9 review (5.4): while the FIS still reads the journals the commander is not
+// known - a write kept per commander answers 409 {"pending": true, "reason":
+// "archive"} and writes nothing; the page says so and keeps what was typed
+/** True for that answer's body. */
+export function journalsBusy(d) { return !!(d && d.pending === true && d.reason === "archive"); }
+
+/** The Error for it: its message is "Reading your journals …" (EN/DE), e.archive is true. */
+export function journalsError() {
+  const e = new Error(t("Reading your journals …"));
+  e.archive = true;
+  return e;
+}
+
+/** The text for a failed write: "Reading your journals …" alone, else the caller's message with {e}. */
+export function failText(e, msg) {
+  return e && e.archive ? e.message : t(msg, { e: (e && e.message) || e });
 }
 
 /**

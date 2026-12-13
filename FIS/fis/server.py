@@ -53,6 +53,17 @@ _ARCHIVE_ROUTES = frozenset({
 # archive is cached. The rest is live data and the plugin database.
 SYSTEM_ARCHIVE_PARTS = ("poi", "nav_beacon", "time_here", "carrier", "carrier_incoming", "bio_multi")
 BODY_ARCHIVE_PARTS = ("dss", "ring_spots")
+# F9 review (5.4): the POSTs that write or read a user file under the
+# commander logged in (archive.commander()). While the journals are read
+# and no commander is known yet they answer 409 COMMANDER_PENDING and write
+# nothing - a write under "no commander" would vanish once it is known.
+COMMANDER_PENDING = {"error": "reading your journals - the commander is not known yet",
+                     "pending": True, "reason": "archive"}
+_COMMANDER_POSTS = frozenset({
+    "/api/carriers/favourite", "/api/carriers/lookup", "/api/carriers/nearby",
+    "/api/jumpplan/plan", "/api/jumpplan/clear", "/api/jumpplan/import", "/api/jumpplan/full",
+    "/api/jumpplan/online", "/api/ship/lost_hidden", "/api/unsold/sold", "/api/wayfinder",
+    "/api/returnpoints"})
 
 
 def _pos_choice(qs: Dict[str, Any]) -> Optional[str]:
@@ -152,6 +163,13 @@ class App:
         nothing built without the archive."""
         from .fleet import loading
         return loading(self.archive)
+
+    def commander_pending(self) -> Optional[Dict[str, Any]]:
+        """F9 review: COMMANDER_PENDING while the archive is loading and no
+        commander is known yet, else None (then the write goes ahead as ever)."""
+        if self.archive_loading() and self.fid() is None:
+            return dict(COMMANDER_PENDING)
+        return None
 
     def _learn_marks(self) -> Dict[str, Any]:
         """The model resets (plugin learnreset), empty with an older plugin."""
@@ -1055,7 +1073,7 @@ class Handler(BaseHTTPRequestHandler):
         if fn is None:
             return self._error(404, "not found")
         try:
-            return fn(self, raw)
+            return self._dispatch(url.path, fn, raw)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return None
         except Exception:
@@ -1066,6 +1084,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(500, "internal error - see the FIS console")
             except OSError:
                 return None
+
+    def _dispatch(self, path: str, fn: Any, raw: bytes) -> None:
+        """Run one POST handler - F9 review: a commander-keyed one only once
+        the commander is known (else 409 COMMANDER_PENDING, nothing written).
+        A caller without the page's locks still gets the handler's own 403."""
+        if path in _COMMANDER_POSTS and self._page_write_ok():
+            wait = self.app.commander_pending()
+            if wait is not None:
+                return self._json(wait, 409)
+        return fn(self, raw)
 
     def _post_settings(self, raw: bytes) -> None:
         """POST /api/settings: only from the game PC, only from the FIS page.

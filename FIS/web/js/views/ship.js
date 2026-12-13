@@ -12,7 +12,7 @@
 // name slots, not positions), the engineer's column (power, modules, damage
 // and function report) and the loadmaster's column (cargo, fuel, locker).
 
-import { getJSON, postJSON, postJob } from "../api.js";
+import { failText, getJSON, postJSON, postJob } from "../api.js";
 import { archiveLoading, archiveRetry, blinkFor, el, frame, fmt, journalsLine, journalsWait, meter, withPopout, copyText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
@@ -275,7 +275,7 @@ async function askOnline() {
     const c = list[0];
     onlineHelp = c ? t("online: {n} carriers within {r} ly, nearest {d} ly", { n: list.length, r: r.radius || "?", d: fmt(c.distance, 0) })
       : t("online: no carrier within {r} ly", { r: r.radius || "?" });
-  } catch (e) { onlineHelp = t("Online lookup failed: {e}", { e: e.message || e }); }
+  } catch (e) { onlineHelp = failText(e, "Online lookup failed: {e}"); }
   render();
 }
 const asked = new Set();              // checks whose answer was asked this session
@@ -459,7 +459,7 @@ async function markSold(body) {
     await postJSON("/api/unsold/sold", body);
     soldMsg = "";
     data = await getJSON("/api/shipstatus");
-  } catch (e) { soldMsg = t("Could not save: {e}", { e: e.message }); }
+  } catch (e) { soldMsg = failText(e, "Could not save: {e}"); }
   render();
 }
 
@@ -520,7 +520,7 @@ async function sendLost(body) {
     await postJSON("/api/ship/lost_hidden", body);
     lostMsg = "";
     data = await getJSON("/api/shipstatus");
-  } catch (e) { lostMsg = t("Could not save: {e}", { e: e.message }); }
+  } catch (e) { lostMsg = failText(e, "Could not save: {e}"); }
   render();
 }
 
