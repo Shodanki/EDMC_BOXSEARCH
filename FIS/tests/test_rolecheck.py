@@ -149,6 +149,10 @@ class SaleSeen(unittest.TestCase):
     def lst(market, iso, items=("int_fuelscoop_size4_class5",)):
         return {"market": market, "station": "Port %s" % market, "system": "Testia", "iso": iso, "items": list(items)}
 
+    def reset_cache(self):
+        rc._EDD_OUTFIT.update(path=None, t=0.0, sig=None, lists=[])
+        self.addCleanup(rc._EDD_OUTFIT.update, path=None, t=0.0, sig=None, lists=[])
+
     def iso(self, days):
         import time
         return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.NOW - days * 86400))
@@ -163,6 +167,7 @@ class SaleSeen(unittest.TestCase):
         idx = rc.sale_index([self.lst(1, self.iso(5)), self.lst(1, self.iso(2)), self.lst(2, self.iso(9))], self.NOW)
         got = idx["int_fuelscoop_size4_class5"]
         self.assertEqual([g["market"] for g in got], [1, 2])
+        self.assertEqual(got[0]["ts"], self.NOW - 2 * 86400)
         self.assertEqual(len(got), 2)
         self.assertGreater(got[0]["ts"], got[1]["ts"])
 
@@ -173,7 +178,7 @@ class SaleSeen(unittest.TestCase):
             p = os.path.join(d, "EDDUser.sqlite")
             with open(p, "w") as fh:
                 fh.write("not a database")
-            rc._EDD_OUTFIT.update(path=None, t=0.0, sig=None, lists=[])
+            self.reset_cache()
             self.assertEqual(rc.edd_outfitting(p), [])
         self.assertEqual(rc.edd_outfitting(None), [])
 
@@ -186,7 +191,7 @@ class SaleSeen(unittest.TestCase):
             p = os.path.join(d, "EDDUser.sqlite")
             with open(p, "w") as fh:
                 fh.write("x")
-            rc._EDD_OUTFIT.update(path=None, t=0.0, sig=None, lists=[])
+            self.reset_cache()
             with mock.patch.object(eddarchive, "outfitting_lists", return_value=[{"market": 1}]) as m:
                 self.assertEqual(rc.edd_outfitting(p), [{"market": 1}])
                 self.assertEqual(rc.edd_outfitting(p), [{"market": 1}])
@@ -209,6 +214,43 @@ class SaleSeen(unittest.TestCase):
             got = rc.live_outfitting(d)
         self.assertEqual(got["items"], ["int_repairer_size3_class5"])
         self.assertEqual((got["market"], got["station"], got["system"]), (5, "Testport", "Testia"))
+
+    def test_edd_nested_error_is_empty_and_retried(self):
+        import os
+        import tempfile
+        from unittest import mock
+        from fis import eddarchive
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "EDDUser.sqlite")
+            with open(p, "w") as fh:
+                fh.write("x")
+            self.reset_cache()
+            with mock.patch.object(eddarchive, "outfitting_lists", side_effect=RecursionError) as m:
+                self.assertEqual(rc.edd_outfitting(p), [])
+                self.assertEqual(rc.edd_outfitting(p), [])      # a failure is not cached for 6 h
+                self.assertEqual(m.call_count, 2)
+
+    def test_odd_place_types_do_not_break_the_index(self):
+        odd = {"market": [1], "station": 5, "system": {"a": 1}, "iso": self.iso(1), "items": ["k"]}
+        idx = rc.sale_index([odd], self.NOW)
+        self.assertEqual(len(idx["k"]), 1)
+
+    def test_live_outfitting_cleans_place_fields(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Outfitting.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp": "2026-01-02T10:00:00Z", "MarketID": [5], "StationName": "S" * 500,
+                           "StarSystem": 7, "Items": [{"Name": "int_repairer_size3_class5"}]}, fh)
+            got = rc.live_outfitting(d)
+        self.assertEqual((got["market"], len(got["station"]), got["system"]), (None, 120, None))
+
+    def test_sightings_without_market_keep_their_station(self):
+        a = {"market": None, "station": "A", "system": "X", "iso": self.iso(1), "items": ["k"]}
+        b = {"market": None, "station": "B", "system": "X", "iso": self.iso(2), "items": ["k"]}
+        got = rc.sale_index([a, b], self.NOW)["k"]
+        self.assertEqual([g["station"] for g in got], ["A", "B"])
 
 
 if __name__ == "__main__":

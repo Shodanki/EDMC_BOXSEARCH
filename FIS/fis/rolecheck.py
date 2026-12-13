@@ -23,10 +23,10 @@ The ratings 0-5 of ``fleet.rate_loadout`` stay as they are; the check only
 lists. Read only; no file, no network.
 """
 import json
+import logging
 import math
 import os
 import re
-import sqlite3
 import threading
 import time
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
@@ -35,6 +35,7 @@ from . import eddarchive, fleet
 from .equipment import classify, fits_slot, item_key
 from .live import parse_ts
 
+log = logging.getLogger("fis.rolecheck")
 ROLES = ("combat", "mining", "transport", "exploration", "passengers", "sar")
 LEVELS = ("required", "recommended", "useful")
 STALE_S = 30 * 86400           # a sale place older than this is shown as stale
@@ -223,8 +224,9 @@ def live_outfitting(journal_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     keys = [item_key(str(it["Name"])) for it in d["Items"] if isinstance(it, dict) and it.get("Name")]
     if not keys:
         return None
-    return {"market": d.get("MarketID"), "station": d.get("StationName"), "system": d.get("StarSystem"),
-            "iso": d.get("timestamp") or "", "items": keys}
+    iso = d.get("timestamp")
+    return dict(eddarchive.clean_place(d.get("MarketID"), d.get("StationName"), d.get("StarSystem")),
+                iso=iso if isinstance(iso, str) else "", items=keys)
 
 
 _EDD_LOCK = threading.Lock()
@@ -234,7 +236,9 @@ _EDD_OUTFIT: Dict[str, Any] = {"path": None, "t": 0.0, "sig": None, "lists": []}
 def edd_outfitting(path: Optional[str]) -> List[Dict[str, Any]]:
     """The outfitting lists of EDDiscovery's archive (eddarchive.outfitting_lists),
     read once per file state and then at most every EDD_OUTFIT_S; empty when
-    `path` is None (switch off) or the file is locked, odd or unreadable."""
+    `path` is None (switch off) or the file is locked, odd or unreadable (a
+    failed read is not remembered: the next call tries again). The dicts are
+    shared with the cache; callers must not change them."""
     if not path:
         return []
     with _EDD_LOCK:
@@ -243,10 +247,19 @@ def edd_outfitting(path: Optional[str]) -> List[Dict[str, Any]]:
         if c["path"] != path or (sig != c["sig"] and time.time() - c["t"] > EDD_OUTFIT_S):
             try:
                 lists = eddarchive.outfitting_lists(path)
-            except (sqlite3.Error, OSError, ValueError):
-                lists = []
+            except Exception as exc:          # a locked, odd or huge file must never break the check
+                log.warning("EDDiscovery outfitting lists unreadable: %s", exc)
+                c.update(path=None, t=0.0, sig=None, lists=[])
+                return []
             c.update(path=path, t=time.time(), sig=sig, lists=lists)
         return list(c["lists"])
+
+
+def place_id(place: Dict[str, Any]) -> Any:
+    """What makes a sale place one place: its market, or without a usable
+    market its station and system."""
+    c = eddarchive.clean_place(place.get("market"), place.get("station"), place.get("system"))
+    return c["market"] if c["market"] is not None else (c["station"], c["system"])
 
 
 def sale_index(lists: Iterable[Dict[str, Any]], now: float) -> Dict[str, List[Dict[str, Any]]]:
@@ -257,10 +270,11 @@ def sale_index(lists: Iterable[Dict[str, Any]], now: float) -> Dict[str, List[Di
         ts = parse_ts(lst.get("iso")) or 0.0
         for k in lst.get("items") or []:
             per = best.setdefault(k, {})
-            cur = per.get(lst.get("market"))
+            ident = place_id(lst)
+            cur = per.get(ident)
             if cur is None or ts > cur["ts"]:
-                per[lst.get("market")] = {"market": lst.get("market"), "station": lst.get("station"),
-                                          "system": lst.get("system"), "ts": ts, "stale": now - ts > STALE_S}
+                per[ident] = dict(eddarchive.clean_place(lst.get("market"), lst.get("station"), lst.get("system")),
+                                  ts=ts, stale=now - ts > STALE_S)
     return {k: sorted(v.values(), key=lambda s: -s["ts"]) for k, v in best.items()}
 
 
@@ -320,7 +334,7 @@ def _seen_hits(prefixes: Tuple[str, ...], sales: Dict[str, List[Dict[str, Any]]]
         if not key.startswith(prefixes):
             continue
         for sg in sights:
-            p = per.setdefault(sg.get("market"), {
+            p = per.setdefault(place_id(sg), {
                 "station": sg.get("station"), "system": sg.get("system"), "ts": sg.get("ts"),
                 "stale": bool(sg.get("stale")), "ly": _distance(here, sg.get("system"), positions), "items": []})
             name = fleet.module_name(key)

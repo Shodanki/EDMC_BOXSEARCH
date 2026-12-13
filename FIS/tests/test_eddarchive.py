@@ -258,6 +258,40 @@ class TestOutfittingLists(unittest.TestCase):
         finally:
             con.close()
 
+    def add_rows(self, rows):
+        con = sqlite3.connect(self.db)
+        con.executemany("INSERT INTO JournalEntries (TravelLogId, CommanderId, EventTypeId, EventType, EventTime, "
+                        "EventData) VALUES (1, 1, 0, 'Outfitting', ?, ?)", rows)
+        con.commit()
+        con.close()
+
+    def test_deeply_nested_row_is_skipped(self):
+        self.add_rows([("2026-02-01T00:00:00Z", "[" * 200000)])
+        got = eddarchive.outfitting_lists(self.db)
+        self.assertEqual([x["market"] for x in got], [77])
+
+    def test_odd_place_fields_are_cleaned(self):
+        e = line("2026-02-01T00:00:00Z", "Outfitting", MarketID=[1], StationName="S" * 500, StarSystem={"a": 1},
+                 Items=[{"Name": "$int_repairer_size3_class5_name;"}])
+        e2 = line("2026-02-02T00:00:00Z", "Outfitting", MarketID=True, StationName=5, StarSystem="Y",
+                  Items=[{"Name": "$int_repairer_size3_class5_name;"}])
+        self.add_rows([(e["timestamp"], json.dumps(e)), (e2["timestamp"], json.dumps(e2))])
+        got = [x for x in eddarchive.outfitting_lists(self.db) if x["market"] is None]
+        self.assertEqual(len(got), 2)
+        by_iso = {x["iso"]: x for x in got}
+        a = by_iso["2026-02-01T00:00:00Z"]
+        self.assertEqual((len(a["station"]), a["system"]), (120, None))
+        b = by_iso["2026-02-02T00:00:00Z"]
+        self.assertEqual((b["station"], b["system"]), (None, "Y"))
+
+    def test_only_newest_list_per_market(self):
+        e = line("2026-03-01T00:00:00Z", "Outfitting", MarketID=77, StationName="Testport", StarSystem="Testia",
+                 Items=[{"Name": "$int_repairer_size3_class5_name;"}])
+        self.add_rows([(e["timestamp"], json.dumps(e))])
+        got = [x for x in eddarchive.outfitting_lists(self.db) if x["market"] == 77]
+        self.assertEqual(len(got), 1)
+        self.assertEqual((got[0]["iso"], got[0]["items"]), ("2026-03-01T00:00:00Z", ["int_repairer_size3_class5"]))
+
 
 if __name__ == "__main__":
     unittest.main()
