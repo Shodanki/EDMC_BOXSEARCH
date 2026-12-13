@@ -281,8 +281,8 @@ def planner_links(lo: Dict[str, Any]) -> Dict[str, str]:
 
 
 # ------------------------------------------------------------ the view
-def _ships(evs: List[Dict[str, Any]], fleet_ships: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Own ships with a known fitting: name, type, slots, engineered slots, links."""
+def own_fittings(evs: List[Dict[str, Any]], fleet_ships: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Own ships with a known fitting: name, type, slots, engineered slots, links and the Loadout itself."""
     loadouts = fl._fleet_history(evs)[0]
     by_id = {s["id"]: s for s in fleet_ships if s.get("id") is not None}
     fits = fl._fittings(evs, by_id, loadouts)
@@ -296,7 +296,7 @@ def _ships(evs: List[Dict[str, Any]], fleet_ships: List[Dict[str, Any]]) -> List
                     "type": (lo.get("Ship") or "").lower(), "type_name": s.get("type_name"),
                     "current": bool(s.get("current")), "slots": ship_slots(lo),
                     "eng": {m.get("Slot"): True for m in lo.get("Modules") or [] if m.get("Engineering")},
-                    **planner_links(lo)})
+                    "loadout": lo, **planner_links(lo)})
     out.sort(key=lambda x: (not x["current"], x["name"] or ""))
     return out
 
@@ -375,7 +375,7 @@ def build_equipment(archive: Any, journal_dir: Optional[str], now: float) -> Dic
     if carrier_id is not None:
         cs = (car or {}).get("stats") or {}
         stations[carrier_id] = " ".join(x for x in (cs.get("Name"), cs.get("Callsign")) if x)
-    ships = _ships(evs, archive.fleet()["ships"])
+    ships = own_fittings(evs, archive.fleet()["ships"])
     rows = _rows(stored_now(snap, evs), ships, carrier_id, stations, now)
     places: Dict[str, int] = {}
     for r in rows:
@@ -385,6 +385,7 @@ def build_equipment(archive: Any, journal_dir: Optional[str], now: float) -> Dic
         s["better_n"] = sum(1 for r in rows if s["name"] in r["better"])
         s.pop("slots")
         s.pop("eng")
+        s.pop("loadout")
     return {"generated": now, "list_ts": snap.get("timestamp"), "list_at": snap.get("StationName"),
             "carrier": stations.get(carrier_id) if carrier_id is not None else None,
             "count": sum(r["count"] for r in rows), "rows": rows, "ships": ships,

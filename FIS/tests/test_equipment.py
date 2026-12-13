@@ -7,6 +7,7 @@
 
 import base64
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -173,7 +174,8 @@ class EquipmentTest(unittest.TestCase):
         self.assertEqual(back["Ship"], "lakonminer")
         self.assertNotIn("_fid", back, "nothing of the FIS's own")
 
-    def test_view_with_carrier_and_station(self):
+    def _view_archive(self):
+        """The archive of the carrier-and-station fixture."""
         evs = self._snapshot("2026-11-02T10:00:00Z", [
             _item("int_powerplant_size6_class5", 10, price=2000), _item("int_powerplant_size6_class5", 11, price=2000),
             _item("lakonminer_armour_grade3", 12, loc="Military Grade Composite"),
@@ -187,6 +189,10 @@ class EquipmentTest(unittest.TestCase):
         self._journal("Journal.2026-11-02T090000.01.log", evs)
         a = Archive(self.dir)
         a.refresh(force=True)
+        return a
+
+    def test_view_with_carrier_and_station(self):
+        a = self._view_archive()
         d = eq.build_equipment(a, self.dir, 1.8e9)
         self.assertEqual(d["count"], 4)
         self.assertEqual(d["carrier"], "EAS AGAMEMNON V2L-07J")
@@ -205,6 +211,29 @@ class EquipmentTest(unittest.TestCase):
         self.assertEqual((s["name"], s["fits_n"], s["better_n"]), ("MINER", 3, 2))
         self.assertNotIn("slots", s)
         self.assertTrue(eq.build_equipment(Archive(tempfile.mkdtemp()), None, 0)["empty"])
+
+    def test_own_fittings_public(self):
+        a = self._view_archive()
+        ships = eq.own_fittings(a.events(), a.fleet()["ships"])
+        self.assertEqual([s["name"] for s in ships], ["MINER"])
+        s = ships[0]
+        self.assertIn({"slot": "Military01", "group": "optional"},
+                      [{"slot": x["slot"], "group": x["group"]} for x in s["slots"]])
+        self.assertEqual(s["loadout"]["ShipID"], 52)
+        self.assertTrue(s["edsy"].startswith("https://edsy.org/#/I="))
+        self.assertTrue(s["coriolis"].startswith("https://coriolis.io/import?data="))
+        self.assertTrue(s["current"])
+
+    def test_build_equipment_unchanged(self):
+        """The EQUIPMENT view is byte for byte what it was before own_fittings went public."""
+        a = self._view_archive()
+        d = eq.build_equipment(a, self.dir, 1.8e9)
+        self.assertEqual(set(d), {"generated", "list_ts", "list_at", "carrier", "count", "rows", "ships", "places"})
+        self.assertEqual(set(d["ships"][0]), {"id", "name", "type", "type_name", "current", "edsy", "coriolis",
+                                              "fits_n", "better_n"})
+        # sha256 of the view recorded from the code before the change (json, sorted keys)
+        self.assertEqual(hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest(),
+                         "14940477c45a5ca8e658d343a33f81716ba51fba96c8b16c2de32e890e2f252c")
 
     def test_tab_in_carrier_view(self):
         car = _read("carrier.js")
