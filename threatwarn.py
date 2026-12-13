@@ -200,3 +200,320 @@ def danger(attackers: Optional[List[Dict[str, Any]]], shields_up: Optional[bool]
         args.append({"n": len(attackers)})
     level = "low" if score <= 1 else "medium" if score <= 3 else "high"
     return {"level": level, "score": score, "why": why, "args": args}
+
+
+# ---------------------------------------------------------------- the encounter
+
+EVENTS: Tuple[str, ...] = (
+    "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "HullDamage",
+    "ShipTargeted", "FSDJump", "Location", "CarrierJump", "Docked", "Died", "LoadGame", "Shutdown",
+    "Repair", "RepairAll", "Loadout",
+)
+
+_STATUS_DOCKED, _STATUS_LANDED, _STATUS_SHIELDS, _STATUS_SRV = 1, 2, 8, 1 << 26
+
+
+def _name_of(raw: Any, localised: Any = None) -> str:
+    """A pilot's display name: the localised one, else the name inside a $..._decorate key."""
+    if isinstance(localised, str) and localised.strip():
+        return localised.strip()
+    if isinstance(raw, str):
+        if "#name=" in raw:
+            return raw.split("#name=", 1)[1].split(";", 1)[0].strip()
+        if not raw.startswith("$"):
+            return raw.strip()
+    return ""
+
+
+def _ship_name(e: Dict[str, Any]) -> Optional[str]:
+    loc = e.get("Ship_Localised")
+    if isinstance(loc, str) and loc.strip():
+        return loc.strip()
+    key = e.get("Ship")
+    return key.replace("_", " ").title() if isinstance(key, str) and key else None
+
+
+def _copy_enc(enc: Dict[str, Any]) -> Dict[str, Any]:
+    out = dict(enc)
+    out["attackers"] = {k: dict(v) for k, v in enc["attackers"].items()}
+    return out
+
+
+def _outcome(enc: Dict[str, Any]) -> str:
+    return "damaged" if enc.get("damaged") else "escaped"
+
+
+def _last_attacker(enc: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    best = None
+    for a in enc["attackers"].values():
+        if best is None or a["t"] >= best["t"]:
+            best = a
+    return best
+
+
+def _closed_line(enc: Dict[str, Any], quiet_end: Optional[float] = None) -> Dict[str, Any]:
+    """One history line: the encounter plus who, kind, ship and rank of its latest attacker."""
+    out = _copy_enc(enc)
+    if out["outcome"] is None:
+        out["outcome"] = _outcome(out)
+        out["end"] = quiet_end
+    a = _last_attacker(out)
+    out["who"] = a["name"] if a else None
+    out["kind"] = a["kind"] if a else None
+    out["ship"] = a["ship"] if a else None
+    out["rank"] = a["rank"] if a else None
+    return out
+
+
+def history(snap: Optional[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
+    """The closed level-3 encounters, newest first; an open level-3 one quiet for QUIET_S counts as closed."""
+    if not isinstance(snap, dict):
+        return []
+    lines = [_closed_line(c) for c in snap.get("closed") or []]
+    o = snap.get("open")
+    if isinstance(o, dict) and o.get("level") == 3 and now - o["last"] >= QUIET_S:
+        lines.append(_closed_line(o, o["last"] + QUIET_S))
+    lines.reverse()
+    return lines
+
+
+class Watch:
+    """The state machine: feeds on journal events, keeps one open encounter and the closed ones."""
+
+    def __init__(self) -> None:
+        self.system: Optional[str] = None
+        self.security = "unknown"
+        self.shields_up: Optional[bool] = None
+        self.hull: Optional[float] = None
+        self._open: Optional[Dict[str, Any]] = None
+        self._closed: List[Dict[str, Any]] = []
+        self._await: Optional[Dict[str, Any]] = None     # closed encounter that waits for its repair cost
+        self._rev = 0
+
+    # ---- the encounter
+    def _touch(self) -> None:
+        self._rev += 1
+
+    def _begin(self, t: float, level: int, pre: Optional[str]) -> Dict[str, Any]:
+        self._await = None
+        self._open = {"start": t, "last": t, "level": level, "system": self.system, "security": self.security,
+                      "police": False, "attackers": {}, "anon": False, "damaged": False, "escaped": False,
+                      "outcome": None, "end": None, "cost": None, "pre": pre}
+        self._touch()
+        return self._open
+
+    def _hit(self, t: float, level: int, pre: Optional[str] = None) -> Dict[str, Any]:
+        enc = self._open or self._begin(t, level, pre)
+        enc["last"] = max(enc["last"], t)
+        if level > enc["level"]:
+            enc["level"] = level
+        if pre:
+            enc["pre"] = pre
+        self._touch()
+        return enc
+
+    def _close(self, t: float, outcome: Optional[str] = None) -> None:
+        enc = self._open
+        if enc is None:
+            return
+        self._open = None
+        self._touch()
+        if enc["level"] < 3:
+            return
+        enc["end"] = t
+        enc["outcome"] = outcome or _outcome(enc)
+        self._closed.append(enc)
+        del self._closed[:-KEEP_CLOSED]
+        self._await = enc if enc["outcome"] != "destroyed" else None
+
+    def _attacker(self, enc: Dict[str, Any], name: str, kind: Optional[str], t: float) -> Dict[str, Any]:
+        att = enc["attackers"].get(name.casefold())
+        if att is None:
+            att = {"name": name, "kind": kind, "ship": None, "ship_key": None, "rank": None, "t": t, "down": False}
+            enc["attackers"][name.casefold()] = att
+        att["t"] = max(att["t"], t)
+        att["down"] = False
+        if kind:
+            att["kind"] = kind
+        return att
+
+    def _quiet(self, t: float) -> None:
+        enc = self._open
+        if enc is not None and t - enc["last"] >= QUIET_S:
+            self._close(enc["last"] + QUIET_S)
+
+    # ---- handlers, one per event
+    def _on_text(self, e: Dict[str, Any], t: float) -> None:
+        sign = sign_of(e)
+        if sign is None:
+            return
+        kind, key = sign
+        if kind == "police":
+            enc = self._open
+            if enc is not None and enc["system"] == self.system and not enc["police"]:
+                enc["police"] = True
+                self._touch()
+        elif kind == "down":
+            self._stand_down(e, t)
+        else:
+            enc = self._hit(t, 2, key)
+            name = _name_of(e.get("From"), e.get("From_Localised"))
+            if name:
+                self._attacker(enc, name, kind_of(e.get("From")) or "npc", t)
+
+    def _stand_down(self, e: Dict[str, Any], t: float) -> None:
+        enc = self._open
+        name = _name_of(e.get("From"), e.get("From_Localised"))
+        att = enc["attackers"].get(name.casefold()) if enc is not None and name else None
+        if att is None or att["down"]:
+            return
+        att["down"] = True
+        self._touch()
+        if enc["level"] == 2 and all(a["down"] for a in enc["attackers"].values()):
+            self._close(t)
+
+    def _interdictor(self, e: Dict[str, Any], t: float, escaped: bool) -> None:
+        enc = self._hit(t, 3)
+        enc["escaped"] = enc["escaped"] or escaped
+        name = _name_of(e.get("Interdictor"), e.get("Interdictor_Localised"))
+        if not name:
+            return
+        att = self._attacker(enc, name, kind_of(None, e.get("IsPlayer")), t)
+        rank = e.get("CombatRank")
+        if rank_index(rank) is not None:
+            att["rank"] = rank
+
+    def _on_interdicted(self, e: Dict[str, Any], t: float) -> None:
+        self._interdictor(e, t, False)
+
+    def _on_escape(self, e: Dict[str, Any], t: float) -> None:
+        self._interdictor(e, t, True)
+
+    def _on_under_attack(self, e: Dict[str, Any], t: float) -> None:
+        target = e.get("Target")
+        if target is not None and not (isinstance(target, str) and target.strip().casefold() == "you"):
+            return
+        enc = self._hit(t, 3)
+        if not enc["attackers"]:
+            enc["anon"] = True
+
+    def _on_shield_state(self, e: Dict[str, Any], t: float) -> None:
+        up = e.get("ShieldsUp")
+        if not isinstance(up, bool):
+            return
+        self._set_shields(up)
+        if not up:
+            self._hit(t, 3)["damaged"] = True
+
+    def _set_shields(self, up: bool) -> None:
+        if self.shields_up != up:
+            self.shields_up = up
+            if self._open is not None:
+                self._touch()
+
+    def _set_hull(self, health: Any) -> None:
+        if isinstance(health, (int, float)) and not isinstance(health, bool) and self.hull != health:
+            self.hull = float(health)
+            if self._open is not None:
+                self._touch()
+
+    def _on_hull(self, e: Dict[str, Any], t: float) -> None:
+        if not e.get("PlayerPilot") or e.get("Fighter"):
+            return
+        self._set_hull(e.get("Health"))
+        enc = self._open
+        if enc is not None:
+            enc["last"] = max(enc["last"], t)
+            enc["damaged"] = True
+
+    def _on_loadout(self, e: Dict[str, Any], t: float) -> None:
+        self._set_hull(e.get("HullHealth"))
+
+    def _on_target(self, e: Dict[str, Any], t: float) -> None:
+        enc = self._open
+        name = _name_of(e.get("PilotName"), e.get("PilotName_Localised"))
+        att = enc["attackers"].get(name.casefold()) if enc is not None and name else None
+        if att is None:
+            return
+        before = dict(att)
+        key = e.get("Ship")
+        if isinstance(key, str) and key:
+            att["ship_key"] = key.lower()
+            att["ship"] = _ship_name(e)
+        if rank_index(e.get("PilotRank")) is not None:
+            att["rank"] = e["PilotRank"]
+        att["kind"] = att["kind"] or kind_of(e.get("PilotName"))
+        if att != before:
+            self._touch()
+
+    def _set_system(self, e: Dict[str, Any], t: float) -> None:
+        name = e.get("StarSystem")
+        self.system = name if isinstance(name, str) else None
+        self.security = security_of(e.get("SystemSecurity"))
+        self._touch()
+
+    def _on_jump(self, e: Dict[str, Any], t: float) -> None:
+        self._close(t)
+        self._set_system(e, t)
+
+    def _on_died(self, e: Dict[str, Any], t: float) -> None:
+        self._close(t, "destroyed")
+        self._await = None
+
+    def _on_end(self, e: Dict[str, Any], t: float) -> None:
+        self._close(t)
+
+    def _on_restart(self, e: Dict[str, Any], t: float) -> None:
+        self._close(t)
+        self._await = None
+
+    def _on_repair(self, e: Dict[str, Any], t: float) -> None:
+        cost = e.get("Cost")
+        enc = self._await
+        if enc is None or isinstance(cost, bool) or not isinstance(cost, int) or cost <= 0:
+            return
+        enc["cost"] = cost
+        enc["outcome"] = "damaged"
+        self._await = None
+        self._touch()
+
+    _ON: Dict[str, Any] = {
+        "ReceiveText": _on_text, "Interdicted": _on_interdicted, "EscapeInterdiction": _on_escape,
+        "UnderAttack": _on_under_attack, "ShieldState": _on_shield_state, "HullDamage": _on_hull,
+        "ShipTargeted": _on_target, "FSDJump": _on_jump, "CarrierJump": _on_jump, "Location": _set_system,
+        "Docked": _on_end, "Died": _on_died, "LoadGame": _on_restart, "Shutdown": _on_restart,
+        "Repair": _on_repair, "RepairAll": _on_repair, "Loadout": _on_loadout,
+    }
+
+    # ---- public
+    def feed(self, ev: str, e: Dict[str, Any], t: float) -> bool:
+        """Take one journal event; True when the open encounter or the history changed."""
+        handler = self._ON.get(ev)
+        if handler is None or not isinstance(e, dict):
+            return False
+        rev = self._rev
+        self._quiet(t)
+        handler(self, e, t)
+        return self._rev != rev
+
+    def status(self, flags: Any) -> bool:
+        """Status.json Flags bit 3 (shields up), unless docked, landed or in the SRV."""
+        if isinstance(flags, bool) or not isinstance(flags, int):
+            return False
+        if flags & (_STATUS_DOCKED | _STATUS_LANDED | _STATUS_SRV):
+            return False
+        rev = self._rev
+        self._set_shields(bool(flags & _STATUS_SHIELDS))
+        return self._rev != rev
+
+    def tick(self, now: float) -> bool:
+        """Close a quiet encounter."""
+        rev = self._rev
+        self._quiet(now)
+        return self._rev != rev
+
+    def snapshot(self) -> Dict[str, Any]:
+        """A JSON-safe deep copy of the state."""
+        return {"open": _copy_enc(self._open) if self._open else None,
+                "closed": [_copy_enc(c) for c in self._closed], "system": self.system,
+                "security": self.security, "shields_up": self.shields_up, "hull": self.hull}

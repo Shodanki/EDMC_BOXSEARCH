@@ -12,6 +12,7 @@ estimate. Invented names only.
     python tests/threat_warn.py      (from the plugin folder)
 """
 import ast
+import json
 import os
 import sys
 
@@ -138,8 +139,294 @@ def check_no_imports():
     check(mods <= {"typing", "__future__", ".refuel", "refuel"}, "only typing, __future__, refuel: %s" % sorted(mods))
 
 
+# ---------------------------------------------------------------- Watch
+
+T0 = 100000.0
+
+
+def pirate(w, msg, name, t, channel="npc"):
+    frm = "$npc_name_decorate:#name=%s;" % name
+    e = {"event": "ReceiveText", "Channel": channel, "Message": msg, "From": frm, "From_Localised": name}
+    return w.feed("ReceiveText", e, t)
+
+
+def jump(w, sec, t, system="Test System"):
+    e = {"event": "FSDJump", "StarSystem": system, "SystemSecurity": sec}
+    return w.feed("FSDJump", e, t)
+
+
+def under_attack(w, t):
+    return w.feed("UnderAttack", {"event": "UnderAttack", "Target": "You"}, t)
+
+
+def interdicted(w, name, t, player=False, **kw):
+    e = {"event": "Interdicted", "Submitted": False, "Interdictor": name, "IsPlayer": player}
+    e.update(kw)
+    return w.feed("Interdicted", e, t)
+
+
+def new_watch(sec="$SYSTEM_SECURITY_low;"):
+    w = tw.Watch()
+    jump(w, sec, T0 - 500)
+    return w
+
+
+def check_pre_warning():
+    print("Watch: pre-warning")
+    w = new_watch()
+    check(pirate(w, "$Pirate_HunterHostileSC_Relevant01;", "Lise Yates", T0) is True, "feed reports the change")
+    o = w.snapshot()["open"]
+    att = (o or {}).get("attackers", {}).get("lise yates", {})
+    check(o is not None and o["level"] == 2 and o["pre"] == "pre_hunt" and o["security"] == "low",
+          "open level 2, pre_hunt, security low")
+    check(att.get("kind") == "npc" and att.get("name") == "Lise Yates", "attacker is an npc: %s" % att)
+    check(w.tick(T0 + 59) is False and w.snapshot()["open"] is not None, "still open after 59 s")
+    check(w.tick(T0 + 60) is True and w.snapshot()["open"] is None, "closed after 60 s")
+    check(tw.history(w.snapshot(), T0 + 60) == [], "level 2 leaves no history")
+
+
+def check_attack_and_escape():
+    print("Watch: attack, escape, repair")
+    w = new_watch()
+    for dt in (0, 0, 0, 0, 12, 12, 12, 12):
+        under_attack(w, T0 + dt)
+    o = w.snapshot()["open"]
+    check(o["level"] == 3 and o["anon"] is True and o["attackers"] == {}, "level 3, anonymous, no attacker")
+    w.feed("EscapeInterdiction", {"event": "EscapeInterdiction", "Interdictor": "Pinky Nicholson",
+                                  "IsPlayer": False}, T0 + 78)
+    o = w.snapshot()["open"]
+    check(o["escaped"] is True and "pinky nicholson" in o["attackers"], "escape adds the attacker")
+    check(w.tick(T0 + 78 + 60) is True and w.snapshot()["open"] is None, "closed 60 s after the last hit")
+    c = w.snapshot()["closed"][-1]
+    check(c["outcome"] == "escaped" and c["cost"] is None, "outcome escaped")
+    check(w.feed("RepairAll", {"event": "RepairAll", "Cost": 46350}, T0 + 298) is True, "repair changes history")
+    h = tw.history(w.snapshot(), T0 + 300)[0]
+    check(h["who"] == "Pinky Nicholson" and h["kind"] == "npc" and h["outcome"] == "damaged"
+          and h["cost"] == 46350, "history line: %s" % {k: h.get(k) for k in ("who", "kind", "outcome", "cost")})
+    w.feed("RepairAll", {"event": "RepairAll", "Cost": 5}, T0 + 400)
+    check(w.snapshot()["closed"][-1]["cost"] == 46350, "only the first repair is attached")
+
+
+def check_died_is_destroyed():
+    print("Watch: died")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.feed("Died", {"event": "Died"}, T0 + 5)
+    s = w.snapshot()
+    check(s["open"] is None and s["closed"][-1]["outcome"] == "destroyed", "closed at once, destroyed")
+    w.feed("RepairAll", {"event": "RepairAll", "Cost": 1000}, T0 + 90)
+    c = w.snapshot()["closed"][-1]
+    check(c["cost"] is None and c["outcome"] == "destroyed", "a later repair is not attached")
+
+
+def check_jump_ends_it():
+    print("Watch: jump")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    check(jump(w, "$SYSTEM_SECURITY_high;", T0 + 10, system="Other System") is True, "jump changes the state")
+    s = w.snapshot()
+    check(s["open"] is None and s["closed"][-1]["outcome"] == "escaped", "closed at the jump")
+    check(s["security"] == "high" and s["system"] == "Other System", "new system and its security")
+
+
+def check_police_coming():
+    print("Watch: police")
+    pol = {"event": "ReceiveText", "Channel": "npc", "Message": "$Police_ArriveInvestigate02;",
+           "From": "$ShipName_Police_Federation;"}
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Lise Yates", T0)
+    w.feed("ReceiveText", pol, T0 + 5)
+    check(w.snapshot()["open"]["police"] is True, "police after the open counts")
+    w = new_watch()
+    check(w.feed("ReceiveText", pol, T0 - 5) is False, "police before the open changes nothing")
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Lise Yates", T0)
+    check(w.snapshot()["open"]["police"] is False, "and does not count later")
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Lise Yates", T0)
+    w.feed("Location", {"event": "Location", "StarSystem": "Elsewhere", "SystemSecurity": "$SYSTEM_SECURITY_high;"},
+           T0 + 2)
+    w.feed("ReceiveText", pol, T0 + 5)
+    check(w.snapshot()["open"]["police"] is False, "police in another system does not count")
+
+
+def check_not_a_pirate():
+    print("Watch: not a pirate (Review 1)")
+    cases = (
+        ("ReceiveText", {"event": "ReceiveText", "Channel": "wing", "Message": "$Pirate_OnStartScanCargo08;",
+                         "From": "$cmdr_decorate:#name=Wing Mate;"}),
+        ("ReceiveText", {"event": "ReceiveText", "Channel": "player", "Message": "pirate incoming",
+                         "From": "Wing Mate"}),
+        ("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "Message": "$Police_StartPatrol03;",
+                         "From": "$ShipName_Police_Empire;"}),
+        ("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "Message": "$Military_Passthrough;",
+                         "From": "$ShipName_Military_Empire;"}),
+        ("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "Message": "$Pirate_OnEnemyShipDetection03;",
+                         "From": "$npc_name_decorate:#name=Lise Yates;"}),
+        ("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "Message": "$Pirate_OnStartScanCargo08;",
+                         "From": "$ShipName_Police_Federation;"}),
+        ("ShipTargeted", {"event": "ShipTargeted", "TargetLocked": True, "ScanStage": 3, "Ship": "viper",
+                          "PilotName": "$npc_name_decorate:#name=Tomaas Behr;", "PilotName_Localised": "Tomaas Behr",
+                          "PilotRank": "Deadly", "LegalStatus": "Hunter"}),
+    )
+    w = new_watch()
+    for ev, e in cases:
+        r = w.feed(ev, e, T0)
+        s = w.snapshot()
+        check(r is False and s["open"] is None and s["closed"] == [], "%s %s: nothing" % (ev, e.get("Message", "")))
+
+
+def check_player_interdiction_without_lock():
+    print("Watch: player interdiction without a lock (Review 2, ruling BW3)")
+    w = new_watch()
+    interdicted(w, "Cmdr Foo", T0, player=True, CombatRank=6)
+    o = w.snapshot()["open"]
+    a = o["attackers"]["cmdr foo"]
+    check(o["level"] == 3 and a["kind"] == "player" and a["rank"] == 6 and a["ship"] is None, "player, rank 6: %s" % a)
+    d = tw.danger(list(o["attackers"].values()), None, None)
+    check(d["level"] == "high" and d["score"] == 4, "danger high, 4 points: %s" % d)
+    check({"why_player", "why_rank", "why_ship_unknown"} <= set(d["why"]), "reasons: %s" % d["why"])
+    w = new_watch()
+    interdicted(w, "Cmdr Foo", T0, player=True)
+    a = w.snapshot()["open"]["attackers"]["cmdr foo"]
+    check(a["rank"] is None, "no CombatRank: rank None")
+    d = tw.danger([a], None, None)
+    check(d["level"] == "medium" and "why_rank_unknown" in d["why"], "danger medium, rank unknown: %s" % d)
+
+
+def check_target_enriches_only_its_pilot():
+    print("Watch: ShipTargeted")
+    w = new_watch()
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yates", T0)
+    pirate(w, "$Pirate_StartInterdiction07;", "Tomaas Behr", T0 + 1)
+    e = {"event": "ShipTargeted", "TargetLocked": True, "ScanStage": 3, "Ship": "anaconda",
+         "PilotName": "$npc_name_decorate:#name=Lise Yates;", "PilotName_Localised": "lise yates",
+         "PilotRank": "Deadly"}
+    check(w.feed("ShipTargeted", e, T0 + 2) is True, "the lock changes the state")
+    at = w.snapshot()["open"]["attackers"]
+    check(at["lise yates"]["ship_key"] == "anaconda" and at["lise yates"]["ship"] == "Anaconda"
+          and at["lise yates"]["rank"] == "Deadly", "her entry: %s" % at["lise yates"])
+    check(at["tomaas behr"]["ship_key"] is None and at["tomaas behr"]["rank"] is None, "his entry is untouched")
+    e2 = dict(e, PilotName_Localised="Somebody Else", PilotName="$npc_name_decorate:#name=Somebody Else;")
+    check(w.feed("ShipTargeted", e2, T0 + 3) is False and len(w.snapshot()["open"]["attackers"]) == 2,
+          "an unrelated pilot changes nothing")
+
+
+def check_two_attackers():
+    print("Watch: two attackers (Review 4)")
+    w = new_watch()
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yates", T0)
+    pirate(w, "$Pirate_StartInterdiction07;", "Tomaas Behr", T0 + 1)
+    under_attack(w, T0 + 5)
+    o = w.snapshot()["open"]
+    check(o["level"] == 3 and len(o["attackers"]) == 2, "level 3 with 2 attackers")
+    pirate(w, "$Pirate_OnNoCargoFound09;", "Lise Yates", T0 + 8)
+    o = w.snapshot()["open"]
+    check(o is not None and o["level"] == 3 and o["attackers"]["lise yates"]["down"] is True
+          and o["attackers"]["tomaas behr"]["down"] is False, "one stands down, the other stays")
+    under_attack(w, T0 + 9)
+    check(len(w.snapshot()["open"]["attackers"]) == 2, "an anonymous attack adds no attacker")
+
+
+def check_cargo_scan_swarm():
+    print("Watch: cargo-scan swarm (Review 4)")
+    w = new_watch()
+    names = ["Pilot %d" % i for i in range(6)]
+    for i, n in enumerate(names):
+        pirate(w, "$Pirate_OnStartScanCargo08;", n, T0 + i * 0.6)
+    check(w.snapshot()["open"] is not None and len(w.snapshot()["open"]["attackers"]) == 6, "open with 6 senders")
+    for i, n in enumerate(names):
+        pirate(w, "$Pirate_OnNoCargoFound09;", n, T0 + 3 + i * 3)
+        if i < 5:
+            check(w.snapshot()["open"] is not None, "still open after stand-down %d" % (i + 1))
+    check(w.snapshot()["open"] is None, "closed right after the sixth")
+    check(tw.history(w.snapshot(), T0 + 30) == [], "no history")
+
+
+def check_old_events_are_history_only():
+    print("Watch: old events (Review 3)")
+    w = new_watch()
+    now = T0 + 20000
+    interdicted(w, "Pinky Nicholson", now - 7200)
+    check(len(tw.history(w.snapshot(), now)) == 1, "history has it before the tick")
+    w.tick(now)
+    check(w.snapshot()["open"] is None, "nothing open after the tick")
+    check(len(tw.history(w.snapshot(), now)) == 1, "history has it after")
+    check(tw.history(None, now) == [], "no snapshot: empty")
+
+
+def check_own_state():
+    print("Watch: own shields and hull")
+    w = new_watch()
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0)
+    s = w.snapshot()
+    check(s["shields_up"] is False and s["open"]["level"] == 3 and s["open"]["damaged"] is True,
+          "shields down: level 3, damaged")
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0 + 3)
+    check(w.snapshot()["shields_up"] is True, "shields up again")
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.54, "PlayerPilot": True, "Fighter": False}, T0 + 4)
+    check(w.snapshot()["hull"] == 0.54, "hull 0.54")
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.1, "PlayerPilot": False, "Fighter": True}, T0 + 5)
+    check(w.snapshot()["hull"] == 0.54, "a fighter's hull is ignored")
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 1.0}, T0 + 6)
+    check(w.snapshot()["hull"] == 1.0, "Loadout sets the hull")
+    w.status(1 << 3)
+    check(w.snapshot()["shields_up"] is True, "status: shields up")
+    w.status(0)
+    check(w.snapshot()["shields_up"] is False, "status: shields down")
+    w.status((1 << 3) | 1)
+    check(w.snapshot()["shields_up"] is False, "docked: unchanged")
+    w.status((1 << 3) | (1 << 26))
+    check(w.snapshot()["shields_up"] is False, "in the SRV: unchanged")
+    w.status((1 << 3) | 2)
+    check(w.snapshot()["shields_up"] is False, "landed: unchanged")
+    w2 = new_watch()
+    w2.feed("HullDamage", {"event": "HullDamage", "Health": 0.5, "PlayerPilot": True}, T0)
+    check(w2.snapshot()["open"] is None, "own hull damage alone opens nothing")
+
+
+def check_snapshot_is_plain():
+    print("Watch: snapshot")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    s = w.snapshot()
+    check(isinstance(json.dumps(s), str), "JSON-safe")
+    s["open"]["attackers"].clear()
+    s["open"]["level"] = 9
+    s["closed"].append({"x": 1})
+    t = w.snapshot()
+    check(t["open"]["level"] == 3 and len(t["open"]["attackers"]) == 1 and t["closed"] == [], "a copy")
+
+
+def check_keep_closed():
+    print("Watch: keep closed")
+    w = new_watch()
+    for i in range(25):
+        interdicted(w, "Pilot %d" % i, T0 + i * 100)
+        w.feed("Docked", {"event": "Docked"}, T0 + i * 100 + 1)
+    c = w.snapshot()["closed"]
+    check(len(c) == 20 and "pilot 24" in c[-1]["attackers"] and "pilot 5" in c[0]["attackers"], "20 newest kept")
+    h = tw.history(w.snapshot(), T0 + 99999)
+    check(len(h) == 20 and h[0]["who"] == "Pilot 24", "history newest first")
+
+
+def check_end_events():
+    print("Watch: other ends")
+    for ev in ("Docked", "LoadGame", "Shutdown"):
+        w = new_watch()
+        interdicted(w, "Pinky Nicholson", T0)
+        w.feed(ev, {"event": ev}, T0 + 2)
+        check(w.snapshot()["open"] is None and len(w.snapshot()["closed"]) == 1, "%s closes" % ev)
+    w = new_watch()
+    check(w.feed("Music", {"event": "Music"}, T0) is False, "unknown event: False")
+
+
 for fn in (check_symbol, check_sign, check_security, check_kind_size_rank, check_danger,
-           check_texts_and_consts, check_no_imports):
+           check_texts_and_consts, check_no_imports,
+           check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
+           check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock,
+           check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
+           check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
+           check_end_events):
     fn()
 
 print("\nfails = %d" % fails)
