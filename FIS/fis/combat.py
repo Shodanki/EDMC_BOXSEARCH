@@ -67,8 +67,22 @@ def note_event(hits: Dict[str, float], e: Dict[str, Any], ts: Optional[float]) -
     return True
 
 
-def combat_state(live: Dict[str, Any], now: float) -> Dict[str, Any]:
-    """{'level': None|'ready'|'combat'|'alert', 'reasons': [...], 'until': ts|None}."""
+def threat_view(tw: Any, live: Dict[str, Any], now: float) -> Optional[Dict[str, Any]]:
+    """5.4: the open threat warning (threatwarn.view of the live Watch snapshot), None without the plugin's
+    module, while it is switched off (SHOW) or on any error."""
+    try:
+        if tw is None or not tw.SHOW:
+            return None
+        return tw.view(live.get("threat"), now)
+    except Exception:
+        return None
+
+
+def combat_state(live: Dict[str, Any], now: float, tw: Any = None) -> Dict[str, Any]:
+    """{'level': None|'ready'|'combat'|'alert', 'reasons': [...], 'until': ts|None, 'threat': view|None}.
+
+    tw is the plugin's threatwarn module: an attack (level 3) makes the state an alert, a pre-warning
+    (level 2) only shows in `threat`."""
     st = live.get("status") or {}
     flags = st.get("flags") or 0
     hits = live.get("combat_hits") or {}
@@ -80,6 +94,11 @@ def combat_state(live: Dict[str, Any], now: float) -> Dict[str, Any]:
         if ts is not None and 0 <= now - ts < ALERT_S and not docked:
             reasons.append(key)
             until = max(until or 0, ts + ALERT_S)
+    threat = threat_view(tw, live, now)
+    if threat and threat.get("level") == 3:
+        reasons.append("threat")
+    if threat:
+        until = max(until or 0, threat["until"])
     if _bit(flags, INTERDICTED):
         reasons.append("interdicted_now")
     if _bit(flags, DANGER) and not docked:
@@ -96,4 +115,4 @@ def combat_state(live: Dict[str, Any], now: float) -> Dict[str, Any]:
             if level is None:
                 until = max(until or 0, ts + TARGET_S)
         level = level or ("ready" if analysis else "combat")
-    return {"level": level, "reasons": reasons, "until": until}
+    return {"level": level, "reasons": reasons, "until": until, "threat": threat}

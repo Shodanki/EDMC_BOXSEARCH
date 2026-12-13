@@ -302,6 +302,11 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 .sb-combat.ready .v { color: var(--amber); }
 .sb-combat.combat .v { color: var(--red); border-color: var(--red); }
 .sb-combat.alert .v { color: var(--white); background: rgba(var(--red-rgb), .75); border-color: var(--red); }
+/* 5.4: the threat warning beside COMBAT - tokens only, steady (no blinking); one line, the text gives way */
+.threat-banner { max-width: 46ch; border: 1px solid currentColor; padding: 1px 6px; }
+.threat-banner.warn { color: var(--amber); }
+.threat-banner.alert { color: var(--white); background: rgba(var(--red-rgb), .75); border-color: var(--red); }
+.threat-banner .tb-title { font: 600 11px var(--font-display); letter-spacing: .14em; flex-shrink: 0; }
 /* an alarm blinks for 8 s from its onset, then stays lit (user 18.11.; blinkFor() in ui.js) */
 .sb-combat.alert.blinking .v { animation: annblink 1s steps(2) 8; }
 body.combat-alert .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .8); }
@@ -464,6 +469,7 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 @media (max-width: 760px) {
   #top { grid-template-columns: 1fr; gap: 6px; }
   .shipbar { justify-content: flex-start; flex-wrap: wrap; gap: 10px; }
+  .shipbar .threat-banner { flex: 1 1 100%; max-width: none; }   /* 5.4: a phone gives the warning its own row */
   body { overflow: auto; }
 }
 

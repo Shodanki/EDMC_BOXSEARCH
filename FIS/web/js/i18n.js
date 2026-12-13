@@ -3023,6 +3023,7 @@ const DE = /*DE*/{
   "flown now": "wird gerade geflogen",
   "This ship is not in your fleet (any more).": "Dieses Schiff ist nicht (mehr) in deiner Flotte.",
   "THREAT": "BEDROHUNG",
+  "threat": "Bedrohung",
   "UNDER ATTACK": "ANGRIFF",
   "Pirate \"{name}\" ({kind}) scanning cargo": "Pirat „{name}“ ({kind}) scannt die Fracht",
   "Pirate \"{name}\" ({kind}) is hunting you": "Pirat „{name}“ ({kind}) jagt dich",

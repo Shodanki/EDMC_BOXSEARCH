@@ -407,10 +407,25 @@ function renderServer(v) {
 // ends by itself at `until`, so a quiet game still calms the display down.
 const COMBAT_WHY = { attacked: N_("under attack"), shields_down: N_("shields down"), hull_hit: N_("hull hit"),
   interdicted: N_("interdicted"), interdicted_now: N_("interdiction"), danger: N_("danger"),
-  hardpoints: N_("hardpoints out"), target: N_("target locked"),
+  hardpoints: N_("hardpoints out"), threat: N_("threat"), target: N_("target locked"),
   combat_hud: N_("HUD in combat mode"), analysis_hud: N_("HUD in analysis mode") };
 const COMBAT_LABEL = { alert: N_("COMBAT"), combat: N_("COMBAT MODE"), ready: N_("READY · ANALYSIS") };
+// 5.4: THREAT WARNING - the title and the first two lines of the open warning, beside COMBAT; class warn (2)
+// or alert (3), hidden without one. The texts go through the cockpit display's template rule (display.tm).
+function renderThreat(th) {
+  const cell = document.getElementById("threat-banner");
+  if (!cell) return;
+  cell.hidden = !th;
+  if (!th) { cell.replaceChildren(); return; }
+  cell.className = "sb-cell threat-banner " + (th.level >= 3 ? "alert" : "warn");
+  const items = (th.items || []).slice(0, 2).map((it) => display.tm(it));
+  cell.replaceChildren(el("span", { class: "v tb-title", text: display.tm(th.title) }),
+    el("span", { class: "v tb-items", text: items.join(" · ") }));
+  cell.title = (th.items || []).map((it) => display.tm(it)).join("\n");
+}
+
 function renderCombat(c) {
+  renderThreat(c && c.threat);
   const level = c && c.level;
   document.body.classList.toggle("combat-alert", level === "alert");
   document.body.classList.toggle("combat-ready", level === "ready");
@@ -426,7 +441,7 @@ function renderCombat(c) {
     v.style.animationDelay = blink ? blink.split(": ")[1] : "";
     cell.title = (c.reasons || []).map(r => t(COMBAT_WHY[r] || r)).join(" · ");
   }
-  if (c && c.until) {
+  if (c && c.until) {                // also ends a threat banner: the warning goes quiet by itself
     const ms = c.until * 1000 - Date.now() + 500;
     if (ms > 0 && ms < 120000) later("combat", ms, () => refresh("ship"));
   }

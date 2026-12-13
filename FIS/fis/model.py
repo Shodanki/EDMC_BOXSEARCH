@@ -2413,7 +2413,7 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
         "status_ts": st.get("ts"),
     }
     from .combat import combat_state
-    out["combat"] = combat_state(live, time.time())          # M8
+    out["combat"] = combat_state(live, time.time(), getattr(plugin(), "threatwarn", None))   # M8 + 5.4 threat
     if ship.get("fuel_capacity"):
         fs = _fuel_state(live)
         ahead = _scoop_ahead(live, db, fs.jumps_left)
