@@ -17,7 +17,8 @@ refuel.py), nearest first, from - all read only, the FIS never asks online:
 
 * the plugin database: the stations and carriers the commander docked at
   (refuel_points) and the stored answers of the plugin's one online lookup
-  (refuel_online, each with its age); the own fleet carrier only where it
+  (refuel_online, each with its age) - unless the plugin's switch *fuel
+  stops online* is off, then none (C-02); the own fleet carrier only where it
   is parked now (meta carrier_pos), never at an old docking spot;
 * the FIS archive's own Docked events (journals and the EDD archive);
 * the known carriers of the favourites file (FavouriteStore).
@@ -41,15 +42,35 @@ import math
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import wayfind
 
 __all__ = ["fuel_safety", "event_points", "route_refuel"]
 
+_SETTINGS: Optional[Callable[[], Optional[Dict[str, Any]]]] = None
 NEAR_KEYS = ("name", "system", "dist", "pad", "kind", "source", "age_s")
 _EVC_LOCK = threading.Lock()
 _EVC: Dict[str, Any] = {"key": None, "points": []}
+
+
+def use_settings(fn: Optional[Callable[[], Optional[Dict[str, Any]]]]) -> None:
+    """C-02 (5.4): the function that reads the plugin's settings (the FIS
+    config's _plugin_settings); None forgets it."""
+    global _SETTINGS
+    _SETTINGS = fn
+
+
+def online_allowed() -> bool:
+    """False only when the plugin's switch "fuel stops online"
+    (shboxsearch_refuel_online) is read and off; unreadable or unknown
+    settings behave as before (stored answers shown)."""
+    try:
+        cfg = _SETTINGS() if _SETTINGS is not None else None
+        v = cfg.get("shboxsearch_refuel_online") if isinstance(cfg, dict) else None
+    except Exception:
+        return True
+    return not (v is False or (v is not None and str(v).strip().lower() in ("false", "0")))
 
 
 def _now() -> float:
@@ -138,7 +159,10 @@ def event_points(rf: Any, evs: Optional[List[Dict[str, Any]]]) -> List[Dict[str,
 def _online(rf: Any, db: Any, pos: List[float], now: float) -> Tuple[List[Dict[str, Any]], Optional[float]]:
     """The points of the plugin's stored online answers (fresh ones only)
     and the time of the newest fresh answer asked around a circle that holds
-    `pos` (None without one)."""
+    `pos` (None without one). Nothing while the plugin's switch "fuel stops
+    online" is off (C-02)."""
+    if not online_allowed():
+        return [], None
     if not db.has_table("refuel_online"):
         return [], None
     rows = db.query("SELECT ts, rows, ref_x, ref_y, ref_z, radius FROM refuel_online")

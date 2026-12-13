@@ -87,6 +87,8 @@ class App:
         from . import model  # after sys.path is set
         self.model = model
         self.cfg = cfg
+        from . import fuelsafety
+        fuelsafety.use_settings(cfg._plugin_settings)     # C-02: the switch "fuel stops online"
         self.lan_at_start = cfg.lan          # LAN on/off needs a restart
         self.watch_restarts = 0
         self._watch_stop = threading.Event()

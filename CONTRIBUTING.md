@@ -35,7 +35,7 @@ The rules were last checked on 13.12.2026, against EDMC 6.1.2 and the pre-releas
   * **low fuel:** at 5 jumps or fewer, when no own refuel point is in reach - at most once per low-fuel phase;
   * **a plotted route:** a route of 2 jumps or more that is one-way with every point known (no refuel stop beside it, no station behind) - whatever the fuel, at most once per plotted route (again after 24 h), asked at the route's last safe point;
   * service `spansh_fuel` in `netgate.py`, with its own cap of 50 per UTC day and Spansh's pause and Retry-After rests (`PACE_WITH`);
-  * the switch `refuel_online` in the settings (on by default; off, the plugin sends no request and shows no online answer - the FIS cannot see the switch and still shows a stored answer for up to 24 h, with its age); the offline switch always wins (nothing is sent, a stored answer is still shown);
+  * the switch `refuel_online` in the settings (on by default; off, the plugin sends no request and neither the plugin nor the FIS shows an online answer); the offline switch always wins (nothing is sent, a stored answer is still shown);
   * local first: only when the own refuel points give nothing;
   * a failed request counts too;
   * the answer is cached per 50 ly cell for 24 h (64 cells at most); a failed answer is never cached.

@@ -362,6 +362,64 @@ def _route_live(level=75.0, loadout=PANTHER):
     return live
 
 
+class TestRefuelOnlineSwitch(unittest.TestCase):
+    """C-02 (5.4): the FIS follows the plugin's switch "fuel stops online"."""
+
+    @classmethod
+    def setUpClass(cls):
+        cfg = Config()
+        cfg.plugin_dir = fx.PLUGIN_DIR
+        cfg.use_plugin_path()
+        cls.tmp = tempfile.mkdtemp(prefix="fis-refuel-sw-")      # the open databases stay (Windows locks them)
+        ts = NOW - 10800.0
+        cls.db = _db(cls.tmp, "sw.sqlite",
+                     [("0:0:0", ts, 0.0, 0.0, 0.0, 250.0, json.dumps([_spansh_port(NOW - 36000.0)]))], points=())
+
+    def setUp(self):
+        p = mock.patch.object(fuelsafety, "_now", lambda: float(NOW))
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(fuelsafety.use_settings, None)
+
+    def _stored(self):
+        rf = fuel_safety(self.db, _live())["refuel"]
+        return [p["name"] for p in rf["near"] if p["source"] in ("online", "Spansh")]
+
+    def test_switch_off_hides_stored_answers(self):
+        rf = model.plugin().refuel
+        for v in (False, "false", "0", 0):
+            with self.subTest(value=v):
+                fuelsafety.use_settings(lambda v=v: {"shboxsearch_refuel_online": v})
+                self.assertEqual(fuelsafety._online(rf, self.db, HERE, float(NOW)), ([], None))
+                self.assertEqual(self._stored(), [])
+
+    def test_switch_on_or_unknown_as_before(self):
+        rf = model.plugin().refuel
+        for fn in (lambda: {"shboxsearch_refuel_online": True}, lambda: {}, lambda: None, None):
+            with self.subTest(fn=fn):
+                fuelsafety.use_settings(fn)
+                points, checked = fuelsafety._online(rf, self.db, HERE, float(NOW))
+                self.assertEqual(len(points), 1)
+                self.assertAlmostEqual(checked, NOW - 10800.0, delta=1)
+                self.assertEqual(self._stored(), ["Spansh Port"])
+
+    def test_app_wires_the_settings(self):
+        from fis.server import App
+        cfg = Config()
+        cfg.plugin_dir = fx.PLUGIN_DIR
+        cfg.journal_dir = self.tmp
+        App(cfg, db=self.db)
+        self.assertEqual(fuelsafety._SETTINGS, cfg._plugin_settings)
+
+    def test_docs_no_longer_say_the_fis_cannot_see_it(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        for name in ("README.md", "CONTRIBUTING.md"):
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                text = f.read()
+            for phrase in ("cannot see the switch", "cannot see that switch"):
+                self.assertNotIn(phrase, text, name)
+
+
 class TestRefuelRoute(unittest.TestCase):
     """NS6: the plotted route of a ship without a fuel scoop in the FIS -
     BRIEFING (fuel_route["refuel"]), the QRH step fuel.6n, the cockpit

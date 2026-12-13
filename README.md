@@ -877,9 +877,8 @@ ends when you refuel or change ship; a failed request counts too. The
 answer is kept for 24 h per 50 ly cell and still counts after a jump into
 the next cell; a refuel stop it gives is always shown with its age in the
 panel, the log and the FIS. *fuel stops online* in the plugin's settings
-(on by default) switches it off, and then the plugin shows no online
-answer at all. The FIS cannot see that switch: it still shows a stored
-answer for up to 24 h after it was asked, marked with its age. *offline*
+(on by default) switches it off; then neither the plugin nor
+the FIS shows an online answer. *offline*
 sends nothing; a stored answer is still shown.
 
 *Limits.* At most 50 requests per service and UTC day (a 50 ly survey needs
