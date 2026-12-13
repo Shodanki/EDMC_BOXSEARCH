@@ -15,6 +15,11 @@ shields down). This part holds the signs: message symbols, who sends, the
 system security, the ship size class and the rough danger estimate. The
 estimate always carries its reasons and "without guarantee".
 
+view() turns a Watch snapshot into the warning's lines; msg() texts are English
+templates that the FIS translates part by part. view() compares "now" with
+journal timestamps, so callers pass journal time (the last event's time plus the
+time since it was read), never the raw wall clock.
+
 SHOW is the one switch that keeps the feature hidden until it is complete.
 """
 from typing import Any, Dict, List, Optional, Tuple
@@ -574,3 +579,208 @@ class Watch:
         return {"open": _copy_enc(self._open) if self._open else None,
                 "closed": [_copy_enc(c) for c in self._closed], "system": self.system,
                 "security": self.security, "shields_up": self.shields_up, "hull": self.hull}
+
+
+# ---------------------------------------------------------------- the lines
+
+MSG: Dict[str, str] = {
+    "title_warn": "THREAT",
+    "title_attack": "UNDER ATTACK",
+    "pre_scan": 'Pirate "{name}" ({kind}) scanning cargo',
+    "pre_hunt": 'Pirate "{name}" ({kind}) is hunting you',
+    "pre_interdict": 'Pirate "{name}" ({kind}) starts an interdiction',
+    "pre_declare": 'Pirate "{name}" ({kind}) declares an attack',
+    "pre_demand": 'Pirate "{name}" ({kind}) demands cargo',
+    "pre_bounty": 'Bounty hunter "{name}" ({kind}) is hostile',
+    "more": "+{more} more",
+    "kind_npc": "NPC",
+    "kind_player": "PLAYER",
+    "who": "{kind}: {name}",
+    "who_unknown": "Attacker unknown",
+    "ship_rank": "{ship} \u00b7 {rank}",
+    "ship_only": "{ship} \u00b7 rank unknown",
+    "lock_hint": "Lock target for details",
+    "own_up": "Shields up \u00b7 Hull {hull} %",
+    "own_down": "Shields DOWN \u00b7 Hull {hull} %",
+    "help_police": "Police on the way",
+    "help_high": "Security high \u2013 police likely",
+    "help_medium": "Security medium \u2013 police may come",
+    "help_low": "Security low \u2013 police unlikely",
+    "help_alone": "Criminal / anarchy \u2013 you are alone",
+    "help_unknown": "Security unknown",
+    "danger_low": "Danger low \u2013 without guarantee",
+    "danger_medium": "Danger medium \u2013 without guarantee",
+    "danger_high": "Danger high \u2013 without guarantee",
+    "why_player": "player",
+    "why_rank": "rank {rank}",
+    "why_size_s": "small ship",
+    "why_size_m": "medium ship",
+    "why_size_l": "large ship",
+    "why_shields": "shields down",
+    "why_hull": "hull {hullpct} %",
+    "why_many": "{n} attackers",
+    "why_rank_unknown": "rank unknown",
+    "why_ship_unknown": "ship unknown",
+    "out_escaped": "Attack by {who} ({kind}): escaped",
+    "out_damaged": "Attack by {who} ({kind}): damage",
+    "out_repaired": "Attack by {who} ({kind}): damage \u00b7 repair {cr} cr",
+    "out_destroyed": "Attack by {who} ({kind}): ship destroyed",
+}
+_SEP = " \u00b7 "
+_WARN_SIGN = "\u26a0 "
+
+
+def msg(key: str, **a: Any) -> Dict[str, Any]:
+    """A text as template + arguments (the shape of systasks.msg)."""
+    return {"t": MSG[key], "a": a}
+
+
+def render(m: Optional[Dict[str, Any]]) -> str:
+    """A msg() in English."""
+    if not m:
+        return ""
+    out = m["t"]
+    for k, v in (m.get("a") or {}).items():
+        out = out.replace("{%s}" % k, str(v))
+    return out
+
+
+def _join(msgs: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Several msg()s as one item, joined by " · " (their argument names are unique)."""
+    args: Dict[str, Any] = {}
+    for m in msgs:
+        args.update(m["a"])
+    return {"t": _SEP.join(m["t"] for m in msgs), "a": args}
+
+
+def _kind_word(kind: Any) -> str:
+    return MSG["kind_player"] if kind == "player" else MSG["kind_npc"]
+
+
+def _rank_word(rank: Any) -> Optional[str]:
+    idx = rank_index(rank)
+    return RANKS[idx] if idx is not None else None
+
+
+def _level2_items(enc: Dict[str, Any], atts: List[Dict[str, Any]], help_key: str) -> List[Dict[str, Any]]:
+    up = [a for a in atts if not a["down"]] or atts
+    first = up[0] if up else {"name": "?", "kind": "npc"}
+    head = msg(enc.get("pre") or "pre_scan", name=first["name"], kind=_kind_word(first.get("kind")))
+    if len(up) > 1:
+        head = _join([head, msg("more", more=len(up) - 1)])
+    return [head, msg("help_" + help_key)]
+
+
+def _ship_item(att: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    ship = att.get("ship") if att else None
+    if not ship:
+        return msg("lock_hint")
+    rank = _rank_word(att.get("rank"))
+    return msg("ship_rank", ship=ship, rank=rank) if rank else msg("ship_only", ship=ship)
+
+
+def _own_item(shields_up: Any, hull: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(shields_up, bool):
+        return None
+    pct = "?"
+    if isinstance(hull, (int, float)) and not isinstance(hull, bool):
+        pct = int(round(hull * 100))
+    return msg("own_up" if shields_up else "own_down", hull=pct)
+
+
+def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: str,
+                  d: Dict[str, Any]) -> List[Dict[str, Any]]:
+    first = atts[0] if atts else None
+    who = msg("who", kind=_kind_word(first.get("kind")), name=first["name"]) if first else msg("who_unknown")
+    who["big"] = True
+    items = [who, _ship_item(first)]
+    own = _own_item(snap.get("shields_up"), snap.get("hull"))
+    if own:
+        items.append(own)
+    items.append(msg("help_" + help_key))
+    items.append(msg("danger_" + d["level"]))
+    items.append(_join([msg(k, **a) for k, a in zip(d["why"], d["args"])]))
+    return items
+
+
+def view(snap: Optional[Dict[str, Any]], now: float) -> Optional[Dict[str, Any]]:
+    """The open warning of a Watch snapshot, or None when nothing is open or it is quiet for QUIET_S.
+
+    now is journal time (the last event's time plus the time since it was read), not the raw wall clock:
+    the snapshot's times are journal timestamps.
+    """
+    enc = snap.get("open") if isinstance(snap, dict) else None
+    if not isinstance(enc, dict) or now - enc["last"] >= QUIET_S:
+        return None
+    atts = sorted(enc["attackers"].values(), key=lambda a: a["t"], reverse=True)
+    help_key = "police" if enc["police"] else enc["security"]
+    level = 3 if enc["level"] >= 3 else 2
+    d = danger(atts, snap.get("shields_up"), snap.get("hull")) if level == 3 else None
+    items = _level3_items(atts, snap, help_key, d) if d else _level2_items(enc, atts, help_key)
+    return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + QUIET_S,
+            "start": enc["start"], "attackers": atts, "help": help_key, "danger": d,
+            "title": msg("title_attack" if level == 3 else "title_warn"), "items": items}
+
+
+def nn_facts(v: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """facts["alerts"]["threat"] for systasks."""
+    if not v:
+        return None
+    return {"level": v["nn"], "title": v["title"], "items": v["items"], "at": v["start"]}
+
+
+def _fit(build: Any, name: str) -> str:
+    """build(name) as a line of at most LINE_MAX characters; only the name is cut (with an ellipsis)."""
+    line = build(name)
+    over = len(line) - LINE_MAX
+    if over > 0 and name:
+        line = build(name[:max(1, len(name) - over - 1)] + "\u2026")
+    return line
+
+
+def _wrap(parts: List[str], width: int) -> List[str]:
+    """Pack parts into lines of at most width characters, broken between parts."""
+    lines: List[str] = []
+    for p in parts:
+        if lines and len(lines[-1]) + len(_SEP) + len(p) <= width:
+            lines[-1] += _SEP + p
+        else:
+            lines.append(p)
+    return lines
+
+
+def _overlay_level2(v: Dict[str, Any]) -> List[Tuple[str, str]]:
+    head = v["items"][0]
+    name = str(head["a"].get("name", ""))
+
+    def build(n: str) -> str:
+        return _WARN_SIGN + render(dict(head, a=dict(head["a"], name=n)))
+    return [(_fit(build, name), "warn"), (render(v["items"][1]), "data")]
+
+
+def _overlay_level3(v: Dict[str, Any]) -> List[Tuple[str, str]]:
+    who = v["items"][0]
+    name = str(who["a"].get("name", ""))
+    title = _WARN_SIGN + render(v["title"]) + _SEP
+
+    def build(n: str) -> str:
+        if not name:
+            return title + render(who)
+        return title + str(who["a"]["kind"]) + " " + n
+    out = [(_fit(build, name), "alert"), (render(v["items"][1]), "data")]
+    rest = v["items"][2:]
+    if rest and rest[0]["t"] in (MSG["own_up"], MSG["own_down"]):
+        out.append((render(rest.pop(0)), "data"))
+    help_col = "warn" if v["help"] in ("alone", "low") else "data"
+    out.append((render(rest[0]), help_col))
+    out.append((render(rest[1]), "warn"))
+    why = [render(msg(k, **a)) for k, a in zip(v["danger"]["why"], v["danger"]["args"])]
+    out.extend((t, "dim") for t in _wrap(why, LINE_MAX))
+    return out
+
+
+def overlay_lines(v: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """English overlay lines (text, colour key alert|warn|data|dim), each at most LINE_MAX long."""
+    if not v:
+        return []
+    return _overlay_level3(v) if v["level"] == 3 else _overlay_level2(v)

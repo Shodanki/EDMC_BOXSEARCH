@@ -578,13 +578,178 @@ def check_rejoin_cleared():
         check(len(tw.history(w.snapshot(), T0 + 300)) == 2, "%s: two history lines" % label)
 
 
+# ---------------------------------------------------------------- the lines (Task 3)
+
+def target(w, name, ship, rank, t):
+    e = {"event": "ShipTargeted", "TargetLocked": True, "ScanStage": 3, "Ship": ship,
+         "PilotName": "$npc_name_decorate:#name=%s;" % name, "PilotName_Localised": name, "PilotRank": rank}
+    return w.feed("ShipTargeted", e, t)
+
+
+def check_level2_text():
+    print("view: level 2 text (the user's example)")
+    w = new_watch("$SYSTEM_SECURITY_low;")
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    v = tw.view(w.snapshot(), T0 + 1)
+    want = 'Pirate "Peter Fernow" (NPC) scanning cargo \u00b7 Security low \u2013 police unlikely'
+    check(v is not None and v["level"] == 2 and v["nn"] == "warn" and v["help"] == "low" and v["danger"] is None,
+          "level 2, warn, help low, no danger")
+    check(tw.render(v["title"]) == "THREAT", "title THREAT")
+    check(tw.render(v["items"][0]) + " \u00b7 " + tw.render(v["items"][1]) == want, "the user's example line")
+    check(tw.overlay_lines(v)[0] == ('\u26a0 Pirate "Peter Fernow" (NPC) scanning cargo', "warn"), "overlay line 1")
+    check(tw.overlay_lines(v)[1] == ("Security low \u2013 police unlikely", "data"), "overlay help line")
+    check(tw.view(None, T0) is None and tw.overlay_lines(None) == [] and tw.nn_facts(None) is None, "None in, None out")
+
+
+def check_player_lines():
+    print("view: player interdiction (Review 2, rulings BW3/BW4)")
+    w = new_watch("$GAlAXY_MAP_INFO_state_anarchy;")
+    interdicted(w, "Cmdr Foo", T0, player=True, CombatRank=6)
+    v = tw.view(w.snapshot(), T0 + 1)
+    it = v["items"]
+    check(v["level"] == 3 and v["nn"] == "danger" and tw.render(v["title"]) == "UNDER ATTACK", "level 3, danger")
+    check(tw.render(it[0]) == "PLAYER: Cmdr Foo" and it[0].get("big") is True, "who line, big: %s" % tw.render(it[0]))
+    check(tw.render(it[1]) == "Lock target for details", "lock hint")
+    texts = [tw.render(i) for i in it]
+    check("Criminal / anarchy \u2013 you are alone" in texts, "help line: %s" % texts)
+    check("Danger high \u2013 without guarantee" in texts, "danger high (BW3): %s" % texts)
+    check("player \u00b7 rank Dangerous \u00b7 ship unknown" in texts, "reasons: %s" % texts)
+    check(v["danger"]["level"] == "high" and v["help"] == "alone", "danger dict, help alone")
+    check(tw.overlay_lines(v)[0][1] == "alert", "first overlay line is red")
+    check(tw.overlay_lines(v)[0][0] == "\u26a0 UNDER ATTACK \u00b7 PLAYER Cmdr Foo", "overlay: %s" % (tw.overlay_lines(v)[0],))
+    f = tw.nn_facts(v)
+    check(f == {"level": "danger", "title": v["title"], "items": v["items"], "at": v["start"]}, "nn facts")
+    w = new_watch()
+    interdicted(w, "Cmdr Foo", T0, player=True)
+    texts = [tw.render(i) for i in tw.view(w.snapshot(), T0 + 1)["items"]]
+    check("player \u00b7 rank unknown \u00b7 ship unknown" in texts, "no CombatRank: rank unknown: %s" % texts)
+
+
+def check_known_ship_lines():
+    print("view: known ship, own state")
+    w = new_watch("$SYSTEM_SECURITY_high;")
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0)
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.25}, T0)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 1)
+    target(w, "Lise Yarrow", "anaconda", "Deadly", T0 + 2)
+    v = tw.view(w.snapshot(), T0 + 3)
+    texts = [tw.render(i) for i in v["items"]]
+    check(texts[0] == "NPC: Lise Yarrow", "who: %s" % texts)
+    check(texts[1] == "Anaconda \u00b7 Deadly", "ship line: %s" % texts)
+    check(texts[2] == "Shields DOWN \u00b7 Hull 25 %", "own line: %s" % texts)
+    check(texts[3] == "Security high \u2013 police likely", "help: %s" % texts)
+    check(texts[4] == "Danger high \u2013 without guarantee", "danger: %s" % texts)
+    check("shields down" in texts[5] and "hull 25 %" in texts[5] and "large ship" in texts[5], "reasons: %s" % texts[5])
+    lines = tw.overlay_lines(v)
+    check([c for _, c in lines][:5] == ["alert", "data", "data", "data", "warn"], "colours: %s" % lines)
+    check(all(len(t) <= tw.LINE_MAX for t, _ in lines), "all lines fit: %s" % lines)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0 + 4)
+    v = tw.view(w.snapshot(), T0 + 5)
+    check(tw.render(v["items"][2]) == "Shields up \u00b7 Hull 25 %", "shields up line")
+    w = new_watch("$SYSTEM_SECURITY_high;")
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0)
+    under_attack(w, T0 + 1)
+    target(w, "Lise Yarrow", "vulture", None, T0 + 2)
+    texts = [tw.render(i) for i in tw.view(w.snapshot(), T0 + 3)["items"]]
+    check(texts[1] == "Vulture \u00b7 rank unknown", "ship only: %s" % texts)
+    w.feed("Died", {"event": "Died"}, T0 + 4)
+    w = new_watch("$SYSTEM_SECURITY_high;")
+    w.feed("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "From": "$ShipName_Police_Empire;",
+                           "Message": "$Police_StartPatrol01;"}, T0 - 1)
+    under_attack(w, T0)
+    w.feed("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "From": "$ShipName_Police_Empire;",
+                           "Message": "$Police_ArriveInvestigate01;"}, T0 + 1)
+    v = tw.view(w.snapshot(), T0 + 2)
+    texts = [tw.render(i) for i in v["items"]]
+    check(texts[0] == "Attacker unknown" and v["help"] == "police" and "Police on the way" in texts, "anonymous: %s" % texts)
+
+
+def check_two_attackers_line():
+    print("view: two attackers")
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0 + 1)
+    v = tw.view(w.snapshot(), T0 + 2)
+    first = tw.render(v["items"][0])
+    check(first == 'Pirate "Lise Yarrow" (NPC) starts an interdiction \u00b7 +1 more', "newest + more: %s" % first)
+    check([a["name"] for a in v["attackers"]] == ["Lise Yarrow", "Peter Fernow"], "newest first")
+    under_attack(w, T0 + 3)
+    v = tw.view(w.snapshot(), T0 + 4)
+    check("2 attackers" in tw.render(v["items"][-1]), "level 3: 2 attackers in the reasons: %s" % v["items"][-1])
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Lise Yarrow", T0 + 1)
+    pirate(w, "$Pirate_OnNoCargoFound09;", "Lise Yarrow", T0 + 2)
+    first = tw.render(tw.view(w.snapshot(), T0 + 3)["items"][0])
+    check("Peter Fernow" in first and "more" not in first, "a stood-down sender is not counted: %s" % first)
+
+
+def check_view_ends():
+    print("view: ends")
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    snap = w.snapshot()
+    v = tw.view(snap, T0 + 59.9)
+    check(isinstance(v, dict) and v["until"] == T0 + 60 and v["start"] == T0, "open at 59.9 s, until last + 60")
+    check(tw.view(snap, T0 + 60) is None, "None at 60 s")
+    check(tw.view({"open": None, "closed": []}, T0) is None, "nothing open: None")
+
+
+def check_overlay_fits():
+    print("overlay: fits")
+    name = "Abcdefghij Klmnopqrst Uvwxyzabcd Efghijk"
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", name, T0)
+    lines = tw.overlay_lines(tw.view(w.snapshot(), T0 + 1))
+    check(len(name) == 40 and all(len(t) <= tw.LINE_MAX for t, _ in lines), "level 2 fits: %s" % lines)
+    check(lines[0][0].endswith("scanning cargo") and "\u2026" in lines[0][0], "name cut, text kept: %s" % lines[0][0])
+    w = new_watch("$SYSTEM_SECURITY_low;")
+    interdicted(w, name, T0, player=True, CombatRank=8)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0)
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.2}, T0)
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0 + 1)
+    target(w, name, "anaconda", "Elite", T0 + 2)
+    lines = tw.overlay_lines(tw.view(w.snapshot(), T0 + 3))
+    check(all(len(t) <= tw.LINE_MAX for t, _ in lines), "level 3 fits: %s" % [t for t, _ in lines if len(t) > 44])
+    check(lines[0][0].startswith("\u26a0 UNDER ATTACK \u00b7 PLAYER ") or lines[0][0].startswith("\u26a0 UNDER ATTACK \u00b7 NPC "),
+          "title kept: %s" % lines[0][0])
+
+
+def check_msg_args_unique():
+    print("texts: unique arguments, every part is a MSG value")
+    import re
+    w = new_watch()
+    pirate(w, "$Pirate_OnStartScanCargo08;", "Peter Fernow", T0)
+    pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0 + 1)
+    views = [tw.view(w.snapshot(), T0 + 2)]
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.25}, T0 + 2)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 2)
+    target(w, "Lise Yarrow", "anaconda", "Deadly", T0 + 3)
+    views.append(tw.view(w.snapshot(), T0 + 4))
+    allowed = set(tw.MSG.values())
+    ok = True
+    for v in views:
+        for it in v["items"] + [v["title"]]:
+            holders = re.findall(r"\{(\w+)\}", it["t"])
+            parts = it["t"].split(" \u00b7 ")
+            fine = it["t"] in allowed or all(p in allowed for p in parts)
+            if not fine or len(holders) != len(set(holders)) or sorted(holders) != sorted(it["a"]):
+                ok = False
+                print("    bad item: %r" % (it,))
+    check(ok, "all items well formed")
+    check(tw.msg("more", more=1) == {"t": "+{more} more", "a": {"more": 1}}, "msg shape")
+    check(tw.render(None) == "" and tw.render(tw.msg("kind_npc")) == "NPC", "render")
+
+
 for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
-           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits):
+           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits,
+           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
+           check_overlay_fits, check_msg_args_unique):
     fn()
 
 print("\nfails = %d" % fails)
