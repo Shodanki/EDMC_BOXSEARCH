@@ -845,24 +845,24 @@ class App:
                 return hit[1]
             locks = self.__dict__.setdefault("_build_locks", {})
             lock = locks.setdefault(key, threading.Lock())
-        with lock:
-            with self._cache_lock:
-                hit = self._cache.get(key)
-                if hit and hit[0] == sig:
-                    return hit[1]
-            try:
-                val = build()
-            except BaseException:
+        try:
+            with lock:
                 with self._cache_lock:
-                    if key not in self._cache:
-                        locks.pop(key, None)        # audit 5.4 S-B2: no lock left behind
-                raise
+                    hit = self._cache.get(key)
+                    if hit and hit[0] == sig:
+                        return hit[1]
+                val = build()
+                with self._cache_lock:
+                    self._cache[key] = (sig, val)
+                    if len(self._cache) > 64:
+                        old = next(iter(self._cache))
+                        self._cache.pop(old)
+                        _drop_idle(locks, old)          # the lock leaves with its entry
+        except BaseException:
             with self._cache_lock:
-                self._cache[key] = (sig, val)
-                if len(self._cache) > 64:
-                    old = next(iter(self._cache))
-                    self._cache.pop(old)
-                    locks.pop(old, None)            # the lock leaves with its entry
+                if key not in self._cache:
+                    _drop_idle(locks, key)              # audit 5.4 S-B2: no lock left behind
+            raise
         return val
 
     def _calls_today(self) -> Dict[str, int]:
@@ -3231,6 +3231,14 @@ _POST_ROUTES = {
     "/api/returnpoints": Handler._post_return_points,
     "/api/settings": Handler._post_settings,
 }
+
+
+def _drop_idle(locks: Dict[str, threading.Lock], key: str) -> None:
+    """Audit 5.4 S-B2: forget a build lock nobody holds or waits for - one
+    that is held stays, so a key still gets one build at a time."""
+    lock = locks.get(key)
+    if lock is not None and not lock.locked():
+        locks.pop(key, None)
 
 
 def _hint_class(cls: Any) -> Optional[str]:

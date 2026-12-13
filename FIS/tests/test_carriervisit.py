@@ -339,6 +339,20 @@ class TestEndpoint(_Base):
         with self.assertRaises(RuntimeError):
             app.cached("broken", 1, boom)
         self.assertNotIn("broken", app._build_locks, "a failed build leaves no lock")
+        # review: a lock someone holds (a build running) stays - one build per key at a time
+        app.cached("busy", 1, lambda: 0)
+        busy = app._build_locks["busy"]
+        busy.acquire()
+        try:
+            for i in range(100):
+                app.cached("m%d" % i, 1, lambda: i)
+            self.assertNotIn("busy", app._cache)
+            self.assertIs(app._build_locks.get("busy"), busy, "a held lock is not dropped")
+            with self.assertRaises(RuntimeError):
+                app.cached("broken", 1, boom)
+            self.assertNotIn("broken", app._build_locks)
+        finally:
+            busy.release()
 
     def test_journal_part_cached_store_and_cargo_fresh(self):
         calls = []
