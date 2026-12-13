@@ -415,5 +415,132 @@ class PlayCardsTest(_StatsApp):
         self.check()
 
 
+class MinuteTest(_StatsApp):
+    """(c): the clock moves, the build stays."""
+
+    def setUp(self):
+        super().setUp()
+        from fis import capi, carriermoney
+        self.capi_path = os.path.join(self.tmp, capi.FILE)
+        with open(self.capi_path, "w", encoding="utf-8") as fh:
+            json.dump({"saved": T0 - 3600, "data": {"finance": {"bankBalance": 900000000, "maintenance": 27000000}}},
+                      fh)
+        p = mock.patch("fis.capi.path_for", return_value=self.capi_path)
+        p.start()
+        self.addCleanup(p.stop)
+        self.extra = {}
+        real = self.app.live_state
+
+        def live():
+            out = real()
+            out["status"] = dict(out.get("status") or {}, **self.extra)
+            return out
+        p = mock.patch.object(self.app, "live_state", live)
+        p.start()
+        self.addCleanup(p.stop)
+        self.assertIsNotNone(carriermoney.frontier(self.capi_path))
+
+    def builds(self):
+        """Count the builds of the cached part (the reference builds its own)."""
+        real = Handler._statistics
+        counter = mock.Mock()
+
+        def counting(this, *a, **k):
+            counter()
+            return real(this, *a, **k)
+        p = mock.patch.object(Handler, "_statistics", counting)
+
+        class _Ctx:
+            def __enter__(self_):
+                p.start()
+                return counter
+
+            def __exit__(self_, *exc):
+                p.stop()
+        return _Ctx()
+
+    def test_two_minutes_one_build(self):
+        """All time and 90 days (no archive time near its start): ten
+        minutes, a new legal state and an older Frontier file - the old
+        answer at every clock, from one build."""
+        for days in (None, 90):
+            with self.subTest(days=days):
+                qs = {"days": days} if days else {}
+                self.now = T0
+                self.call("/api/statistics", **qs)
+                with self.builds() as bs:
+                    for step, (dt, legal) in enumerate(((0, "Clean"), (61, "Wanted"), (601, "Clean"))):
+                        self.now, self.extra = T0 + dt, {"legal": legal}
+                        new = self.call("/api/statistics", **qs)
+                        self.assertEqual(dump(new), dump(self.old(days)), "step %d" % step)
+                        self.assertEqual(new["crime"]["live"]["legal"], legal)
+                        self.assertEqual(new["carrier_money"]["frontier"]["age_s"], 3600 + dt, "the file's age now")
+                self.assertEqual(bs.call_count, 0, "built once, before the clock moved")
+        self.check("10 minutes on")
+
+    def test_across_the_period_start(self):
+        """A Statistics event 30 s after the 30-day cut of T0: before, at
+        and after the cut passes it the answer is the old one; the cached
+        part is rebuilt when it passes, not every minute."""
+        self.assertIn(_ts("2026-10-21T12:00:30"), self.app.archive.timestamps())
+        self.assertEqual(T0 - 30 * 86400, _ts("2026-10-21T12:00:00"))
+        seen = []
+        for dt in (0, 10, 30, 31, 60, 90):
+            self.now = T0 + dt
+            new = self.call("/api/statistics", days=30)
+            self.assertEqual(dump(new), dump(self.old(30)), "T0 + %d s" % dt)
+            seen.append(new["since_ts"])
+            with self.app._cache_lock:
+                seen.append(self.app._cache["statistics:30"][0][2])
+        cuts = seen[1::2]
+        self.assertEqual(len(set(cuts)), 3, "before, at and after the event: three cached parts")
+        self.assertNotEqual(seen[0], seen[-2], "the baseline moved past the event")
+
+    def test_kepler_and_orbit_without_rebuild(self):
+        def row(out, key):
+            return next(r for r in out["learning"]["reality"] if r["key"] == key)
+        first = self.call("/api/statistics")
+        self.assertIsNone(row(first, "kepler")["value"])
+        with self.builds() as bs:
+            self.kepler = {"ok_pct": 96.5, "systems": 12, "checked": 40, "moons_checked": 0}
+            got = self.call("/api/statistics")
+            self.assertIn("96.5", row(got, "kepler")["value"])
+            self.assertEqual(dump(got), dump(self.old(None)))
+            self.orbit = {"ok_pct": 91.0, "systems": 8, "days": 3.5, "n": 20}
+            got = self.call("/api/statistics")
+            self.assertEqual(row(got, "orbit")["pct"], 91.0)
+            self.assertEqual(dump(got), dump(self.old(None)))
+        self.assertEqual(bs.call_count, 0)
+
+    def test_new_journal_state_rebuilds(self):
+        self.call("/api/statistics")
+        append(self.tmp, JOURNAL, JUMP)
+        self.app.archive.refresh(force=True)
+        with self.builds() as bs:
+            self.assertEqual(dump(self.call("/api/statistics")), dump(self.old(None)))
+        self.assertEqual(bs.call_count, 1)
+
+    def test_failed_learning_step_as_before(self):
+        """A LEARNING STATUS part that fails: learning None and the parts
+        after it missing, as the old build had it."""
+        for target in ("fis.learn.find_odds", "fis.learn.model_status", "fis.learn.exist_status"):
+            with self.subTest(target=target), mock.patch(target, side_effect=ValueError("broken")):
+                with self.app._cache_lock:
+                    self.app._cache.clear()
+                new = self.call("/api/statistics")
+                self.assertIsNone(new["learning"])
+                self.assertEqual(dump(new), dump(self.old(None)))
+
+    def test_cached_part_untouched(self):
+        self.call("/api/statistics", days=90)
+        with self.app._cache_lock:
+            before = dump(self.app._cache["statistics:90"][1])
+        self.extra = {"legal": "Wanted"}
+        self.now = T0 + 120
+        self.call("/api/statistics", days=90)
+        with self.app._cache_lock:
+            self.assertEqual(dump(self.app._cache["statistics:90"][1]), before)
+
+
 if __name__ == "__main__":
     unittest.main()

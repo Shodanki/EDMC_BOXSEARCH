@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 import traceback
-from bisect import bisect_left
+from bisect import bisect_left, bisect_right
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import parse_qs, urlencode, urlparse
@@ -474,17 +474,38 @@ class App:
     def forecasts(self) -> Dict[str, Any]:
         """B-24 for STATISTICS > LEARNING STATUS: the sphere's rest and the
         tank in jumps."""
-        out: Dict[str, Any] = {"sphere": None, "jumps": None}
+        return {"sphere": self.forecast_sphere(), "jumps": self.forecast_jumps()}
+
+    def forecast_sphere(self) -> Optional[Dict[str, Any]]:
+        """B-24: the active sphere's rest (None on error). F6c (5.4): it
+        reads the database and the journals only."""
         try:
-            out["sphere"] = self.sphere_forecast(self.model.build_survey(self.db))
+            return self.sphere_forecast(self.model.build_survey(self.db))
         except Exception:
-            out["sphere"] = None
+            return None
+
+    def forecast_jumps(self) -> Optional[Dict[str, Any]]:
+        """B-24: the tank in jumps (None on error) - from the live state."""
         try:
             from . import forecast
-            out["jumps"] = forecast.jumps(self.model._fuel_state(self.live_state()))
+            return forecast.jumps(self.model._fuel_state(self.live_state()))
         except Exception:
-            out["jumps"] = None
-        return out
+            return None
+
+    def statistics_sig(self, days: Optional[int], now: float) -> Tuple[Any, ...]:
+        """F6c (5.4): the key of STATISTICS' cached part - the database, the
+        journal state and, for a period, where its start lies among the
+        archive's times: how many lie before it and how many at or before
+        it. Every period test in the cached part (``<``, ``<=``, ``>=``
+        against ``now - days * 86400``) is on one of those times, so the
+        same counts give the same part however far the clock has moved; the
+        minute of the old key is gone. Read before the events."""
+        state = self.archive.state_key()
+        cut = None
+        if days:
+            ts, since = self.archive.timestamps(), now - days * 86400
+            cut = (bisect_left(ts, since), bisect_right(ts, since))
+        return (self.db.mtime(), state, cut)
 
     def kepler_check(self, wait: bool = False) -> Optional[Dict[str, Any]]:
         """V0: the Kepler watch over every system with two scanned bodies or
@@ -1053,6 +1074,11 @@ def _activity(archive: Any) -> Optional[Dict[str, Any]]:
     without one - then each builder walks the events itself."""
     get = getattr(archive, "activity", None)
     return get() if get is not None else None
+
+
+# F6c (5.4): the LEARNING STATUS parts STATISTICS keeps per state (Handler._stats_<name>)
+_STATS_STEPS = ("learning", "finds", "edsm_names", "sphere", "scoop", "bio_rates", "play")
+_STEP_FAILED = object()          # a kept part that raised: LEARNING STATUS fails where it is used
 
 
 def _days(qs: Dict[str, Any]) -> Optional[int]:
@@ -2587,14 +2613,22 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(colony.build(self.app.db))
 
     def _get_statistics(self, qs: Dict[str, Any]) -> None:
-        """STATISTICS, with what the FIS has learnt so far."""
+        """STATISTICS, with what the FIS has learnt so far.
+
+        M3: the part read from the database and the journals is built once
+        per state (App.statistics_sig). F6c (5.4): no longer once a minute
+        as well - what moves with the clock or the live state (the models,
+        the tank in jumps, the fuel, Kepler and orbit checks, the
+        existence model, Frontier's carrier file, the hourly journal parts,
+        the legal state) is added to it on every answer
+        (_statistics_live), as the old minute's build would have had it."""
         app = self.app
         days = _days(qs)              # M2: only the spans the pages offer
         app.archive.refresh()
-        # M3: rebuilt only when the database or the journals moved, at most a minute old
-        sig = (app.db.mtime(), app.archive.rev, int(time.time() // 60))
-        out = app.cached("statistics:%s" % days, sig, lambda: self._statistics(days))
-        return self._json(self._with_crime_live(out))
+        now = time.time()
+        sig = app.statistics_sig(days, now)
+        base = app.cached("statistics:%s" % days, sig, lambda: self._statistics(days, now))
+        return self._json(self._with_crime_live(self._statistics_live(base)))
 
     def _with_crime_live(self, out: Dict[str, Any]) -> Dict[str, Any]:
         """CMDR STATUS (5.3.0): the legal state and the system's security
@@ -2608,46 +2642,105 @@ class Handler(BaseHTTPRequestHandler):
             live = None
         return dict(out, crime=dict(out["crime"], live=live))
 
-    def _statistics(self, days: Optional[int]) -> Dict[str, Any]:
-        """The STATISTICS answer (cached by _get_statistics)."""
+    def _statistics(self, days: Optional[int], now: float) -> Dict[str, Any]:
+        """STATISTICS' cached part at ``now`` (F6c): the game's numbers and
+        the crime record, the carrier money in the journal, and the
+        LEARNING STATUS parts that read only the database and the journals
+        (_STATS_STEPS; a failed one is kept as failed). Nothing of it reads
+        the clock beyond the period's start or the live state."""
         app = self.app
-        from . import stats
-        out = stats.build_statistics(app.archive, days)
+        from . import carriermoney, stats
+        out = stats.build_statistics(app.archive, days, now=now)
         try:                              # CMDR STATUS (5.3.0): the own crime record
-            out["crime"] = stats.crime_status(app.archive.events(), days)
+            out["crime"] = stats.crime_status(app.archive.events(), days, now=now)
         except Exception:
             out["crime"] = None
-        try:
-            # CT2: the carrier's money over the period
-            from . import capi, carriermoney
-            out["carrier_money"] = carriermoney.build(capi.path_for(app.cfg.plugin_dir), app.archive.carrier(),
-                                                      app.archive.events(),
-                                                      time.time() - days * 86400 if days else None)
+        try:                              # CT2: the carrier's money over the period (the journal's half)
+            car = carriermoney.journal_part(app.archive.carrier(), app.archive.events(),
+                                            now - days * 86400 if days else None)
         except Exception:
-            out["carrier_money"] = None
+            car = None
+        pre: Dict[str, Any] = {}
+        for name in _STATS_STEPS:
+            try:
+                pre[name] = getattr(self, "_stats_" + name)()
+            except Exception:
+                pre[name] = _STEP_FAILED
+        return {"out": out, "carrier": car, "pre": pre}
+
+    # F6c: the LEARNING STATUS parts kept with STATISTICS' cached part
+    def _stats_learning(self) -> Any:
+        from . import learn                      # L4: what the FIS has learnt from your own data so far
+        return learn.learning_status(self.app.archive, self.app.db)
+
+    def _stats_finds(self) -> Any:
+        from . import learn                      # FX3: predicted finds vs scans
+        return learn.find_odds(self.app.db)
+
+    def _stats_edsm_names(self) -> Any:
+        from . import learn                      # EN1: EDSM by name, name-only hits
+        return learn.edsm_names(self.app.db)
+
+    def _stats_sphere(self) -> Any:
+        return self.app.forecast_sphere()        # B-24
+
+    def _stats_scoop(self) -> Any:
+        return self.app.scoop()                  # B-15
+
+    def _stats_bio_rates(self) -> Any:
+        from . import learn                      # BQ1, EA2
+        app = self.app
+        return app.cached("bio_rates", (app.db.mtime(), app.archive.rev),
+                          lambda: learn.bio_rates(app.db, extra=app.archive_planets()))
+
+    def _stats_play(self) -> Any:
+        return self.app.statistics_play()        # RT1 sessions, own-4 time per system (F6b)
+
+    def _statistics_live(self, base: Dict[str, Any]) -> Dict[str, Any]:
+        """F6c (5.4): the STATISTICS answer now - the cached part plus what
+        moves with the clock or the live state, in the old order and with
+        the old failure rules (a failed LEARNING STATUS step: learning None,
+        the parts after it left out). The cached part stays untouched."""
+        app = self.app
+        out = dict(base["out"])
+        out["carrier_money"] = None
+        if base["carrier"] is not None:
+            try:                              # CT2: Frontier's file as it is now
+                from . import capi, carriermoney
+                out["carrier_money"] = carriermoney.with_frontier(base["carrier"], capi.path_for(app.cfg.plugin_dir))
+            except Exception:
+                out["carrier_money"] = None
         try:
-            from . import learn
-            # L4: what the FIS has learnt from your own data so far
-            out["learning"] = learn.learning_status(app.archive, app.db)
-            # SK3: the route, work and fuel models with what they rest on
-            out["learning"]["models"] = learn.model_status(app.calib.info, app.live_state(),
-                                                           app.calib.model)
-            un = app._unsold_now()
-            out["learning"]["models"]["value"] = un["exploration"].get("calibration") if un else None
-            out["learning"]["finds"] = learn.find_odds(app.db)       # FX3: predicted finds vs scans
-            out["learning"]["edsm_names"] = learn.edsm_names(app.db)  # EN1: EDSM by name, name-only hits
-            out["learning"]["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))  # LN1
-            out["learning"]["forecast"] = app.forecasts()               # B-24
-            out["learning"]["scoop"] = app.scoop()                      # B-15
-            out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),    # BQ1, EA2
-                                          lambda: learn.bio_rates(app.db, extra=app.archive_planets()))
-            # RT1 sessions, own-4 time per system against the route's estimate (F6b: built once)
-            out["sessions"], out["systime"] = app.statistics_play()
-            out["learning"]["reality"] = app.reality(out)                # V0: every model against reality
+            self._learning_live(out, base["pre"])
         except Exception:
             out["learning"] = None
         out.update(self._statistics_journal_parts())
         return out
+
+    def _learning_live(self, out: Dict[str, Any], pre: Dict[str, Any]) -> None:
+        """F6c: LEARNING STATUS in the old order - the kept parts from
+        ``pre``, the models, the value calibration, the existence model,
+        the tank in jumps and the reality checks built now."""
+        from . import learn
+        app = self.app
+
+        def kept(name: str) -> Any:
+            if pre[name] is _STEP_FAILED:
+                raise RuntimeError("STATISTICS step %s failed" % name)
+            return pre[name]
+        L = out["learning"] = dict(kept("learning"))
+        # SK3: the route, work and fuel models with what they rest on
+        L["models"] = learn.model_status(app.calib.info, app.live_state(), app.calib.model)
+        un = app._unsold_now()
+        L["models"]["value"] = un["exploration"].get("calibration") if un else None
+        L["finds"] = kept("finds")
+        L["edsm_names"] = kept("edsm_names")
+        L["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))  # LN1 (counted once a minute)
+        L["forecast"] = {"sphere": kept("sphere"), "jumps": app.forecast_jumps()}  # B-24
+        L["scoop"] = kept("scoop")
+        out["bio_rates"] = kept("bio_rates")
+        out["sessions"], out["systime"] = kept("play")
+        L["reality"] = app.reality(out)                # V0: every model against reality
 
     def _statistics_journal_parts(self) -> Dict[str, Any]:
         """OP3 (5.1.0): the parts of STATISTICS that read only the journals -

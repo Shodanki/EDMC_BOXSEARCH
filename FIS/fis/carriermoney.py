@@ -124,7 +124,21 @@ def build(capi_path: Optional[str], carrier: Optional[Dict[str, Any]], events: I
           since: Optional[float] = None, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """CT2: the carrier's money - Frontier's figures and the journal's -
     or None for a commander without a carrier."""
+    part = journal_part(carrier, events, since)
+    return None if part is None else with_frontier(part, capi_path, now)
+
+
+def journal_part(carrier: Optional[Dict[str, Any]], events: Iterable[Dict[str, Any]],
+                 since: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """F6c (5.4): the journal's half of build() - None without a carrier.
+    It reads the journal alone (STATISTICS keeps it per journal state)."""
     if not carrier:
         return None
     own_id = ((carrier.get("stats") or {}).get("CarrierID"))
-    return {"frontier": frontier(capi_path, now), "journal": journal(carrier, events, own_id, since)}
+    return journal(carrier, events, own_id, since)
+
+
+def with_frontier(part: Dict[str, Any], capi_path: Optional[str], now: Optional[float] = None) -> Dict[str, Any]:
+    """F6c (5.4): build()'s answer from its journal half and Frontier's
+    file as it is now (its age moves with the clock)."""
+    return {"frontier": frontier(capi_path, now), "journal": part}
