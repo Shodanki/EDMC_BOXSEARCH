@@ -10,15 +10,24 @@
   once and never redraws under an open list or a field being typed in
   (Node), so the "Growth over" list and the TRIP REPORT dates stay usable.
 * ``FIS/stats_last.json`` is named where the rule book and the README list
-  the files the FIS writes and an update never overwrites."""
+  the files the FIS writes and an update never overwrites.
+* The EDDiscovery archive switched to another file while the old one is
+  still read: the new read starts when the old one ends, and ``loaded`` is
+  set without any page asking (the 16 archive pages stopped at "Reading
+  your journals")."""
 
 import json
 import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import unittest
+from unittest import mock
 
+from fis.fleet import Archive
+
+from tests.test_loadtime_f2 import _EddStub, write_journal
 from tests.test_loadtime_f6 import JOURNAL, JUMP, _line, append
 from tests.test_loadtime_f7 import _F7App, ask
 
@@ -161,6 +170,66 @@ class StatisticsViewTest(unittest.TestCase):
             ["no focus, same part", 11, True, True],
             ["show, same part", 12, True, True],           # opening the page always draws
         ])
+
+
+class EddMovedTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fis-final-edd-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        write_journal(self.tmp)
+        self.ar = Archive(self.tmp)
+        self.calls = []
+        self.ar.on_loaded = lambda: self.calls.append(1)
+        stub = _EddStub()
+        got = stub.patches[0].kwargs["return_value"]
+        self.gate, self.read = threading.Event(), []
+
+        def read(path, *a, **k):
+            self.read.append(path)
+            if path == "old.sqlite":
+                assert self.gate.wait(30), "the gate was never opened"
+            return got
+        for p in (mock.patch("fis.eddarchive.read", side_effect=read),
+                  mock.patch("fis.eddarchive.signature", return_value=("sig",))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def wait_reading(self, n):
+        for _ in range(3000):
+            if len(self.read) >= n:
+                return
+            threading.Event().wait(0.01)
+        self.fail("the read did not start")
+
+    def test_moved_during_the_read(self):
+        self.ar.use_edd("old.sqlite")                 # its read starts, held
+        self.wait_reading(1)
+        self.ar.refresh(force=True)                   # the journals are read
+        self.ar.use_edd("new.sqlite")                 # turned away: the old read is still busy
+        self.assertEqual(self.ar.edd_state["state"], "waiting")
+        self.assertFalse(self.ar.loaded.is_set())
+        self.gate.set()                               # the old read ends - nothing else is asked
+        self.assertTrue(self.ar.loaded.wait(30), "loaded never set")
+        self.assertEqual(self.read, ["old.sqlite", "new.sqlite"])
+        self.assertEqual(self.ar.edd_state["state"], "ready")
+        self.assertEqual(self.ar.edd_state["path"], "new.sqlite")
+        self.assertEqual(self.calls, [1])
+
+    def test_switched_off_during_the_read(self):
+        self.ar.use_edd("old.sqlite")
+        self.wait_reading(1)
+        self.ar.refresh(force=True)
+        self.ar.use_edd(None)                         # settled at once (as before)
+        self.assertTrue(self.ar.loaded.is_set())
+        self.gate.set()
+        for _ in range(3000):
+            if not self.ar._edd_busy:
+                break
+            threading.Event().wait(0.01)
+        self.assertFalse(self.ar._edd_busy)
+        self.assertEqual(self.read, ["old.sqlite"], "no read after switching off")
+        self.assertEqual(self.ar.edd_state, {"state": "off"})
+        self.assertEqual(self.calls, [1])
 
 
 class UserFileDocsTest(unittest.TestCase):

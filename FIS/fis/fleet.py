@@ -1048,15 +1048,19 @@ class Archive:
         state.update(path=path, seconds=round(time.time() - t0, 1))
         with self._lock:
             self._edd_busy = False
-            if path != self._edd_path:
-                return                         # switched off or moved meanwhile
-            self._edd_loaded = time.time()
-            self._edd_sig = sig if got else ("error",)
-            self.edd_state = state
-            if got:
-                self._edd_raw = got["events"]
-                self._merge_edd()
-                self.rev += 1
+            moved = path != self._edd_path     # switched off or moved meanwhile
+            if not moved:
+                self._edd_loaded = time.time()
+                self._edd_sig = sig if got else ("error",)
+                self.edd_state = state
+                if got:
+                    self._edd_raw = got["events"]
+                    self._merge_edd()
+                    self.rev += 1
+        if moved:
+            # final review (5.4): the new path's read was turned away while this one
+            # ran (busy) - start it now, or ``loaded`` would wait until a page asks
+            self._kick_edd()
         self._settle()                         # F2: the archive is read (or failed)
 
     def _merge_edd(self) -> None:
