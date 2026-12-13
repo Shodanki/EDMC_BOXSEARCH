@@ -9,7 +9,7 @@
 // period (the Statistics event from back then against the latest one).
 
 import { getJSON, postJSON } from "../api.js";
-import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, staleWaits, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { colonyFrame, forget as forgetColony } from "./colony.js";
@@ -125,6 +125,12 @@ function driveText(m) {
 
 export function mount(r) { root = r; root.classList.add("stat-view"); }
 
+/** F7 review: the page is on screen (its view section not hidden). */
+function shown() { return !!(root && root.isConnected && !(root.closest(".view") || {}).hidden); }
+
+/** F7 review: the page shows stale numbers that wait for their rebuild (app.js's scan event). */
+export function waitsForRebuild() { return shown() && staleWaits(data); }
+
 export async function update(ctx, reason) {
   if (!root || busy) return;
   if (reason !== "show" && reason !== "data" && data) return;
@@ -168,8 +174,9 @@ function render() {
   } }, ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   sel.value = String(days);
   // F7: the last numbers while the new ones are built - the scan event (app.js) loads
-  // them; asked again meanwhile in case the event came before this answer
-  if (data.stale) archiveRetry("statistics-stale", () => { if (root && root.isConnected) update(null, "data"); });
+  // them; asked again meanwhile (F7 review: only while shown) in case the event came
+  // before this answer or the server's pause between two rebuilds turned it away
+  if (staleWaits(data)) archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); });
   const since = data.since_ts ? new Date(data.since_ts * 1000).toLocaleDateString() : "";
   if (!PANES.some(([k]) => k === sub)) sub = "overview";
   const tabs = el("div", { class: "kc-tabs st-tabs" }, ...PANES.map(([k, label]) => el("button", { class: sub === k ? "on" : "",

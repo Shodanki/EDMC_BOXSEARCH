@@ -5,8 +5,10 @@
 # Copyright (c) 2025-2026 Shodanki
 """Data layer, model and HTTP API (MVP item 1)."""
 
+import atexit
 import json
 import os
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -23,9 +25,23 @@ from fis.server import App, make_server
 from tests import fixtures as fx
 
 
+_INI_DIRS = []
+
+
+def _drop_ini_dirs():
+    for d in _INI_DIRS:
+        shutil.rmtree(d, True)
+
+
+atexit.register(_drop_ini_dirs)
+
+
 def make_cfg(db_path, journal_dir):
     cfg = Config()
-    cfg.ini_path = os.path.join(tempfile.gettempdir(), "fis-test-none.ini")
+    # F7 review (5.4): a folder of its own per call - the FIS files next to
+    # fis.ini (stats_last.json, favourites ...) never leak between tests
+    _INI_DIRS.append(tempfile.mkdtemp(prefix="fis-test-ini-"))
+    cfg.ini_path = os.path.join(_INI_DIRS[-1], "fis-test-none.ini")
     cfg.db_path = db_path
     cfg.journal_dir = journal_dir
     cfg.plugin_dir = fx.PLUGIN_DIR

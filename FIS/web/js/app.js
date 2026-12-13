@@ -474,6 +474,15 @@ subscribe({
     });
   },
   scan(data) {
+    // F7 (5.4): STATISTICS' new numbers are built - only a page that shows stale ones loads
+    // them (F7 review: not a hidden one - that would start the next rebuild - and nothing
+    // else refreshes on this event)
+    if (data && data.source === "statistics") {
+      if (mounted.has("statistics") && store.view === "statistics" && statistics.waitsForRebuild()) {
+        statistics.update(ctx, "data");
+      }
+      return;
+    }
     // F2 (5.4): the journals are read - the pages that waited for them load again
     if (data && data.source === "archive") {
       for (const v of ["statistics", "ledger", "carrier", "trade", "cg", "engineers", "mining", "ship"]) {
@@ -486,8 +495,6 @@ subscribe({
       }
       later("archive-briefing", 300, () => refresh("briefing"));
     }
-    // F7 (5.4): STATISTICS' new numbers are built - the page showing the last ones loads them
-    if (data && data.source === "statistics" && mounted.has("statistics")) VIEWS.statistics.update(ctx, "data");
     later("scan", 1200, () => { refresh("system"); refresh("planet"); });
     later("notes", 3000, loadNotes);          // H1: the plugin's note comes with its database
     if (mounted.has("display")) later("display", 1500, () => display.update(ctx, "data"));

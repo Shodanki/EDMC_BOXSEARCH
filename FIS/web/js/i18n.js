@@ -2896,5 +2896,6 @@ const DE = /*DE*/{
   "Reading your journals …": "Deine Journale werden gelesen …",
   "This page fills in by itself once they are read.": "Diese Seite füllt sich von selbst, sobald sie gelesen sind.",
   "updating …": "wird aktualisiert …",
-  "saved numbers – updating …": "gespeicherter Stand – wird aktualisiert …"
+  "saved numbers – updating …": "gespeicherter Stand – wird aktualisiert …",
+  "could not update – older numbers": "Aktualisierung fehlgeschlagen – ältere Zahlen"
 }/*END*/;

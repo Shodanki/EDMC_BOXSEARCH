@@ -124,12 +124,18 @@ export function archiveRetry(key, fn, ms = 4000) {
 // F7 (5.4): STATISTICS answers its last numbers at once while the FIS builds
 // the new ones ({"stale": true}; at start-up the saved ones, {"saved": true}
 // too) and publishes a scan event with source "statistics" when done.
+// F7 review: a rebuild that failed at this state is not tried again
+// ({"rebuild_failed": true}) - the page says so and stops asking.
 /** The small "updating" mark of a stale answer, or null for a current one. */
 export function staleMark(d) {
   if (!d || d.stale !== true) return null;
-  return el("span", { class: "c-amber small stale-mark",
-    text: d.saved === true ? t("saved numbers – updating …") : t("updating …") });
+  const text = d.rebuild_failed === true ? t("could not update – older numbers")
+    : d.saved === true ? t("saved numbers – updating …") : t("updating …");
+  return el("span", { class: "c-amber small stale-mark", text });
 }
+
+/** True while a stale answer waits for its rebuild (the page asks again). */
+export function staleWaits(d) { return !!(d && d.stale === true && d.rebuild_failed !== true); }
 
 // F9 (5.4): the live pages answer at once while the journals are read - their
 // journal parts are null and the answer says {"archive": "loading"}; those

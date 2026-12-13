@@ -525,15 +525,30 @@ class App:
             return "stale", hit[1]
         return "miss", None
 
+    # F7 review (5.4): the shortest time between two background rebuilds of
+    # one key (from the end of the last one). A full STATISTICS build takes
+    # 4-7 s with the EDDiscovery archive on; while playing the database and
+    # the journals move every few seconds, so without a pause the page would
+    # rebuild back to back. 30 s keeps that below a fifth of one core and the
+    # page at most ~30 s plus one build behind (it asks again while stale).
+    REBUILD_COOLDOWN_S = 30.0
+
     def rebuild_later(self, key: str, sig: Any, build, source: str = "statistics") -> bool:
         """F7 (5.4): build ``key`` at ``sig`` through cached() in one daemon
         thread - never on the request's - and publish ``scan`` with
-        ``source`` when it is done, so the page asks again. One rebuild per
-        key at a time: False (nothing started) while one runs. A failed
-        build is logged and publishes nothing (no loop of asks)."""
+        ``source`` when it is done, so the page asks again. False (nothing
+        started) while one runs for the key, within REBUILD_COOLDOWN_S of
+        the last one's end, or when the last one failed at this very
+        ``sig`` (F7 review: a failure is logged once per state and
+        publishes nothing - no loop of asks)."""
         busy = self.__dict__.setdefault("_rebuilding", set())
+        ended = self.__dict__.setdefault("_rebuild_end", {})
+        failed = self.__dict__.setdefault("_rebuild_failed", {})
         with self._cache_lock:
-            if key in busy:
+            if key in busy or failed.get(key) == sig:
+                return False
+            last = ended.get(key)
+            if last is not None and time.monotonic() - last < self.REBUILD_COOLDOWN_S:
                 return False
             busy.add(key)
 
@@ -547,10 +562,27 @@ class App:
             finally:
                 with self._cache_lock:
                     busy.discard(key)
+                    ended[key] = time.monotonic()
+                    if ok:
+                        failed.pop(key, None)
+                    else:
+                        failed[key] = sig
             if ok:
                 self.hub.publish("scan", {"source": source, "ts": time.time()})
-        threading.Thread(target=run, name="fis-rebuild", daemon=True).start()
+        try:
+            threading.Thread(target=run, name="fis-rebuild", daemon=True).start()
+        except Exception:                 # F7 review: no thread - the key is free again
+            with self._cache_lock:
+                busy.discard(key)
+            log.exception("FIS: could not start the rebuild of %s", key)
+            return False
         return True
+
+    def rebuild_failed(self, key: str, sig: Any) -> bool:
+        """F7 review (5.4): True when the last background rebuild of ``key``
+        failed at this very ``sig`` (none is tried again at it)."""
+        with self._cache_lock:
+            return self.__dict__.get("_rebuild_failed", {}).get(key) == sig
 
     def saved_statistics(self, days: Optional[int]) -> Optional[Dict[str, Any]]:
         """F7 (5.4): the saved last STATISTICS answer of the commander known
@@ -2752,12 +2784,14 @@ class Handler(BaseHTTPRequestHandler):
         kind, base = app.statistics_hit(key, sig)
         if kind != "fresh" and not self.SYNC_BUILD:
             if kind == "stale":
+                out = dict(self._with_crime_live(self._statistics_live(base)), stale=True)
+            else:
+                out = self._saved_statistics(qs, live=True)
+            if out is not None:
                 app.rebuild_later(key, sig, build)
-                return self._json(dict(self._with_crime_live(self._statistics_live(base)), stale=True))
-            saved = self._saved_statistics(qs)
-            if saved is not None:
-                app.rebuild_later(key, sig, build)
-                return self._json(saved)
+                if app.rebuild_failed(key, sig):        # F7 review: the page stops asking
+                    out["rebuild_failed"] = True
+                return self._json(out)
         if kind != "fresh":
             base = app.cached(key, sig, build)
         out = self._with_crime_live(self._statistics_live(base))
@@ -2765,16 +2799,50 @@ class Handler(BaseHTTPRequestHandler):
         app.save_statistics(days, sig, out)
         return None
 
-    def _saved_statistics(self, qs: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """F7 (5.4): while the archive is read (the F2 gate), the saved last
-        STATISTICS answer of the commander known so far, marked stale and
-        saved - with the legal state now beside it (live data, no journal).
-        Its other parts stay as saved: built now they would come from the
-        half-read archive and the pending checks. None without one."""
+    def _saved_statistics(self, qs: Dict[str, Any], live: bool = False) -> Optional[Dict[str, Any]]:
+        """F7 (5.4): the saved last STATISTICS answer of the commander known
+        so far, marked stale and saved, with the legal state now beside it
+        (live data, no journal); None without one. While the archive is
+        read (the F2 gate, ``live`` False) its other parts stay as saved:
+        built then they would come from the half-read archive and the
+        pending checks. F7 review: with the archive loaded (``live``) the
+        parts that move with the clock or the live state are those of now,
+        as on a stale answer (_saved_live)."""
         saved = self.app.saved_statistics(_days(qs))
         if saved is None:
             return None
+        if live:
+            saved = self._saved_live(saved)
         return dict(self._with_crime_live(saved), stale=True, saved=True)
+
+    def _saved_live(self, saved: Dict[str, Any]) -> Dict[str, Any]:
+        """F7 review (5.4): a saved answer with the parts _statistics_live
+        adds built now - Frontier's carrier file beside the saved journal
+        half, the models, the value calibration, the existence model, the
+        tank in jumps, the reality checks and the journal parts - under the
+        old failure rules (a failed LEARNING STATUS part: learning None)."""
+        from . import capi, carriermoney, learn
+        app = self.app
+        out = dict(saved)
+        cm = out.get("carrier_money")
+        if isinstance(cm, dict) and "journal" in cm:
+            try:
+                out["carrier_money"] = carriermoney.with_frontier(cm["journal"], capi.path_for(app.cfg.plugin_dir))
+            except Exception:
+                out["carrier_money"] = None
+        if isinstance(out.get("learning"), dict):
+            try:
+                L = out["learning"] = dict(out["learning"])
+                L["models"] = learn.model_status(app.calib.info, app.live_state(), app.calib.model)
+                un = app._unsold_now()
+                L["models"]["value"] = un["exploration"].get("calibration") if un else None
+                L["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))
+                L["forecast"] = dict(L.get("forecast") or {}, jumps=app.forecast_jumps())
+                L["reality"] = app.reality(out)
+            except Exception:
+                out["learning"] = None
+        out.update(self._statistics_journal_parts())
+        return out
 
     def _with_crime_live(self, out: Dict[str, Any]) -> Dict[str, Any]:
         """CMDR STATUS (5.3.0): the legal state and the system's security

@@ -243,6 +243,100 @@ class StaleTest(_F7App):
                 time.sleep(0.01)
         self.assertFalse(self.published.is_set())
 
+    # ---------------------------------------------------------- F7 review
+    def idle(self):
+        deadline = time.time() + 30
+        while self.app._rebuilding and time.time() < deadline:
+            time.sleep(0.01)
+        self.assertFalse(self.app._rebuilding)
+
+    def cool_down(self, key="statistics:30"):
+        """The pause after the last rebuild has passed."""
+        with self.app._cache_lock:
+            self.app._rebuild_end[key] -= self.app.REBUILD_COOLDOWN_S + 1
+
+    def counted(self):
+        real = Handler._statistics
+        self.built = []
+
+        def count(this, *a, **k):
+            self.built.append(threading.current_thread().name)
+            return real(this, *a, **k)
+        p = mock.patch.object(Handler, "_statistics", count)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_no_chain_of_rebuilds(self):
+        """I1: the rebuild's own scan, then the state moves again (as while
+        playing): the page asks and gets the stale part, but no rebuild
+        starts until the pause is over - then exactly one."""
+        self.assertGreaterEqual(self.app.REBUILD_COOLDOWN_S, 30)
+        self.counted()
+        self.now = T0 + 31
+        self.assertIs(ask(self.app, days=30)["stale"], True)
+        self.assertTrue(self.published.wait(30))
+        self.idle()
+        self.assertEqual(len(self.built), 1)
+        for step in range(5):                     # the state moves on every ask
+            append(self.tmp, JOURNAL, JUMP.replace("10:01:00", "10:1%d:00" % step))
+            self.app.archive.refresh(force=True)
+            self.assertIs(ask(self.app, days=30)["stale"], True, step)
+        self.idle()
+        self.assertEqual(len(self.built), 1, "no rebuild within the pause")
+        self.cool_down()
+        self.published.clear()
+        self.assertIs(ask(self.app, days=30)["stale"], True)
+        self.assertTrue(self.published.wait(30))
+        self.idle()
+        self.assertEqual(len(self.built), 2, "one more after the pause")
+        self.assertEqual(dump(ask(self.app, days=30)), dump(self.old(30)))
+
+    def test_failure_tried_once_per_state(self):
+        """I2: a failing rebuild is logged once and not tried again at the
+        same state - the answer says so and the page stops asking; a new
+        state (after the pause) tries once more."""
+        self.now = T0 + 31
+        with mock.patch.object(Handler, "_statistics", side_effect=ValueError("broken")) as b:
+            with self.assertLogs("fis.server", "ERROR") as logs:
+                first = ask(self.app, days=30)
+                self.idle()
+            self.assertIs(first["stale"], True)
+            self.assertEqual(len([r for r in logs.records if "rebuild" in r.getMessage()]), 1)
+            self.cool_down()
+            with mock.patch.object(self.app.hub, "publish") as pub:
+                for _ in range(3):
+                    again = ask(self.app, days=30)
+                    self.assertEqual((again["stale"], again.get("rebuild_failed")), (True, True))
+                self.idle()
+            self.assertEqual(b.call_count, 1, "not tried again at the same state")
+            pub.assert_not_called()
+            append(self.tmp, JOURNAL, JUMP)
+            self.app.archive.refresh(force=True)
+            with self.assertLogs("fis.server", "ERROR"):
+                self.assertNotIn("rebuild_failed", ask(self.app, days=30))
+                self.idle()
+            self.assertEqual(b.call_count, 2, "a new state is tried once")
+        self.cool_down()
+        self.assertEqual(ask(self.app, days=30).get("rebuild_failed"), True, "the failed state stays failed")
+        append(self.tmp, JOURNAL, JUMP.replace("10:01:00", "10:31:00"))     # the build works again, the state moves
+        self.app.archive.refresh(force=True)
+        ask(self.app, days=30)
+        self.assertTrue(self.published.wait(30))
+        self.idle()
+        self.assertFalse(self.app.rebuild_failed("statistics:30", self.app.statistics_sig(30, self.now)))
+        self.assertEqual(dump(ask(self.app, days=30)), dump(self.old(30)))
+
+    def test_thread_start_failure_frees_the_key(self):
+        """M3: no thread - the key is not left marked as rebuilding."""
+        self.now = T0 + 31
+        with mock.patch("threading.Thread.start", side_effect=RuntimeError("no thread")), \
+                self.assertLogs("fis.server", "ERROR"):
+            self.assertIs(ask(self.app, days=30)["stale"], True)
+        self.assertEqual(self.app._rebuilding, set())
+        ask(self.app, days=30)
+        self.assertTrue(self.published.wait(30), "the next ask rebuilds")
+        self.idle()
+
 
 class SavedTest(_F7App):
     def path(self):
@@ -313,6 +407,46 @@ class SavedTest(_F7App):
         self.assertTrue(done.wait(30))
         self.assertEqual(len(self.built), 1)
         self.assertEqual(dump(ask(app, days=30)), dump(out))
+
+    def doctored(self):
+        """The saved 30-day answer with old live parts written into the file."""
+        ask(self.app, days=30)
+        got = self.saved_file()
+        ans = got["commanders"][FID]["30"]["answer"]
+        ans["learning"]["models"] = {"old": True}
+        ans["learning"]["forecast"]["jumps"] = "OLD"
+        ans["carrier_money"] = {"frontier": "OLD", "journal": (ans.get("carrier_money") or {}).get("journal")}
+        ans["atlas"] = "OLD"
+        with open(self.path(), "w", encoding="utf-8") as fh:
+            json.dump(got, fh)
+        return ans
+
+    def test_saved_after_load_gets_the_live_parts(self):
+        """Controller ruling: after load a saved answer carries the live
+        parts of now, as a stale one does; before load only the legal state."""
+        ans = self.doctored()
+        loading = ask(self.loading_app(), days=30)
+        self.assertEqual(loading["learning"]["models"], {"old": True}, "before load: as saved")
+        self.assertEqual(loading["atlas"], "OLD")
+        app = App(self.app.cfg, live=fed_tracker(self.tmp), db=Database(self.app.cfg.db_path))
+        app.archive.refresh(force=True)
+        app.archive.ready()
+        for name, fn in (("kepler_check", lambda *a, **k: self.kepler), ("orbit_check", lambda *a, **k: self.orbit)):
+            setattr(app, name, fn)
+        self.gated_builds()
+        got = ask(app, days=30)
+        self.assertEqual((got["stale"], got["saved"]), (True, True))
+        fresh = ask(self.app, _Sync, days=30)
+        self.assertEqual(dump(got["learning"]["models"]), dump(fresh["learning"]["models"]))
+        self.assertEqual(dump(got["learning"]["forecast"]["jumps"]), dump(fresh["learning"]["forecast"]["jumps"]))
+        self.assertEqual(dump(got["learning"]["reality"]), dump(fresh["learning"]["reality"]))
+        self.assertEqual(dump(got["carrier_money"]), dump(fresh["carrier_money"]))
+        self.assertEqual(dump(hourly(got)["atlas"]), dump(hourly(fresh)["atlas"]))
+        self.assertEqual(dump(got["ranks"]), dump(ans["ranks"]))
+        self.gate.set()
+        deadline = time.time() + 30
+        while (app._rebuilding or not self.built) and time.time() < deadline:
+            time.sleep(0.01)
 
     def check_ignored(self, text):
         with open(self.path(), "w", encoding="utf-8") as fh:
@@ -409,15 +543,19 @@ class PageTest(unittest.TestCase):
     def test_statistics_shows_the_mark_and_reloads(self):
         s = self.read("views", "statistics.js")
         self.assertIn("staleMark(data)", s)
-        self.assertRegex(s, r"if \(data\.stale\) archiveRetry\(")
-        self.assertRegex(self.read("app.js"), r'data\.source === "statistics" && mounted\.has\("statistics"\)\) '
-                                              r'VIEWS\.statistics\.update\(ctx, "data"\)')
+        self.assertRegex(s, r"if \(staleWaits\(data\)\) archiveRetry\([^;]*if \(shown\(\)\)")
+        self.assertIn('!(root.closest(".view") || {}).hidden', s)
+        app = self.read("app.js")
+        i = app.index('if (data && data.source === "statistics") {')
+        block = app[i:app.index("return;", i)]
+        self.assertIn('store.view === "statistics" && statistics.waitsForRebuild()', block)
+        self.assertLess(i, app.index('later("scan", 1200'), "returns before the generic refresh")
 
     @unittest.skipUnless(shutil.which("node"), "Node not installed")
     def test_mark_en_and_de(self):
         """ui.staleMark under Node, in English and German."""
         from tests.test_i18n import german
-        keys = ("updating …", "saved numbers – updating …")
+        keys = ("updating …", "saved numbers – updating …", "could not update – older numbers")
         de = {k: german()[k] for k in keys}             # a KeyError: no German entry
         script = r"""
 import fs from "fs";
@@ -432,9 +570,13 @@ fs.writeFileSync(process.argv[3], code);
 const ui = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
 const text = (n) => n ? n.textContent : null;
 const out = { none: [text(ui.staleMark(null)), text(ui.staleMark({ ts: 1 })), text(ui.staleMark({ stale: false }))] };
-out.en = [text(ui.staleMark({ stale: true })), text(ui.staleMark({ stale: true, saved: true }))];
+const all = () => [text(ui.staleMark({ stale: true })), text(ui.staleMark({ stale: true, saved: true })),
+  text(ui.staleMark({ stale: true, saved: true, rebuild_failed: true }))];
+out.waits = [ui.staleWaits({ stale: true }), ui.staleWaits({ stale: true, saved: true }),
+  ui.staleWaits({ stale: true, rebuild_failed: true }), ui.staleWaits({ ts: 1 }), ui.staleWaits(null)];
+out.en = all();
 globalThis.LANG = "de";
-out.de = [text(ui.staleMark({ stale: true })), text(ui.staleMark({ stale: true, saved: true }))];
+out.de = all();
 console.log(JSON.stringify(out));
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -451,6 +593,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(res.returncode, 0, res.stderr)
         got = json.loads(res.stdout)
         self.assertEqual(got["none"], [None, None, None])
+        self.assertEqual(got["waits"], [True, True, False, False, False])
         self.assertEqual(got["en"], list(keys))
         self.assertEqual(got["de"], [de[k] for k in keys])
         self.assertFalse(any(re.search(r"updating", s) for s in got["de"]))
