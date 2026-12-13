@@ -30,6 +30,7 @@ import json
 import math
 import os
 import re
+import sys
 import threading
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -510,6 +511,9 @@ def _slim_position(e: Dict[str, Any]) -> Dict[str, Any]:
             "SystemAddress": e.get("SystemAddress"), "JumpDist": e.get("JumpDist")}
     if e.get("Docked"):
         slim.update({k: e.get(k) for k in ("Docked", "StationName", "StationType", "MarketID")})
+    sec = e.get("SystemSecurity")             # 5.4: the BRIEFING's criminal-target warning
+    if isinstance(sec, str):
+        slim["SystemSecurity"] = sys.intern(sec)
     return slim
 
 

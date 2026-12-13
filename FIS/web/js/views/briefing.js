@@ -6,7 +6,7 @@
 // BRIEFING – the next jump, Wing-Commander style.
 
 import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine } from "../ui.js";
-import { t, N_ } from "../i18n.js";
+import { t, N_, locale } from "../i18n.js";
 import { postJSON, failText } from "../api.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
 
@@ -31,6 +31,16 @@ const STATUS = {
   visited: [N_("ALREADY VISITED"), N_("known in {s}")],
   known: [N_("KNOWN"), N_("known in {s}")],
 };
+
+// 5.4: the last known security of a target visited before (syssecurity.py)
+const SEC_LEVEL = { low: N_("Low Criminal"), medium: N_("Medium Criminal"), high: N_("High Criminal"), anarchy: N_("Anarchy") };
+function securityRow(s) {
+  if (!s) return null;
+  const d = new Date(s.ts).toLocaleDateString(locale());
+  const text = s.level === "anarchy" ? t("Anarchy (last visit {d}) - no police", { d })
+    : t("Criminal security (last visit {d}) - no police help", { d });
+  return row(t("SECURITY"), el("span", { class: "c-amber", title: t(SEC_LEVEL[s.level] || "Low Criminal"), text: "⚠ " + text }));
+}
 
 // FX5: the cell of the find odds that decided (findodds "why": root/height/kind/star/level)
 const WHY = { high: N_("off-plane"), low: N_("near plane"), named: N_("named system"), rest: N_("other star"),
@@ -132,6 +142,8 @@ export function update(ctx, reason) {
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
+  const sec = securityRow(b.security);                    // 5.4: criminal / anarchy target
+  if (sec) rows.push(sec);
   if (tg.visited) rows.push(row(t("VISITED"), el("span", { class: "c-dim", text: t("You have been there") + (tg.body_count ? " · " + t("{n} bodies", { n: tg.body_count }) : "") })));
   // C1: another commander on this PC was there - your own exploration is still open
   // visited, yes - but what was done there went down with the ship

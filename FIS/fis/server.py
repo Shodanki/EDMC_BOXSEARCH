@@ -2357,6 +2357,7 @@ class Handler(BaseHTTPRequestHandler):
         out["carriers_where"] = "target" if out.get("target") else "here"
         out["dead_end"] = None if loading else self._dead_end(live)                 # SG1 (5.2.0)
         out["bio_target"] = None if loading else self._bio_briefing(out)            # BZ2 (5.2.0)
+        out["security"] = None if loading else self._target_security(out)          # 5.4: criminal target
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
         out["wayfinder_offer"] = self._wayfinder_offer(out, live)             # 5.4: the switch by hand
@@ -2366,6 +2367,20 @@ class Handler(BaseHTTPRequestHandler):
             self._refuel_loading(out, live)
             out["archive"] = LOADING
         return self._json(out)
+
+    def _target_security(self, out: Dict[str, Any]) -> Optional[Dict[str, str]]:
+        """5.4: the target's last known SystemSecurity when it was criminal
+        (or anarchy) - from the archive only, so only after it is loaded."""
+        tg = out.get("target")
+        if not tg:
+            return None
+        from . import syssecurity
+        try:
+            arch = self.app.archive
+            idx = arch.memo("syssecurity", lambda: syssecurity.index(arch.events()), clone=lambda x: x)
+            return syssecurity.criminal(idx, tg.get("id64"), tg.get("name"))
+        except Exception:
+            return None
 
     def _refuel_loading(self, out: Dict[str, Any], live: Dict[str, Any]) -> None:
         """F9: a ship without a fuel scoop - its refuel plan on the route

@@ -431,6 +431,16 @@ class FleetTest(unittest.TestCase):
         self.assertEqual([p["key"] for p in bare["panel"] if p["on"]], ["gear"], "no Loadout: the flags still light")
 
 
+class SlimSecurityTest(unittest.TestCase):
+    def test_slim_position_keeps_security(self):
+        sym = "$GALAXY_MAP_SECURITY_low_criminal;"
+        a = fl._slim_position({"event": "FSDJump", "SystemSecurity": "".join([sym[:5], sym[5:]])})
+        b = fl._slim_position({"event": "FSDJump", "SystemSecurity": "".join([sym[:7], sym[7:]])})
+        self.assertEqual(a["SystemSecurity"], sym)
+        self.assertIs(a["SystemSecurity"], b["SystemSecurity"], "interned")
+        self.assertNotIn("SystemSecurity", fl._slim_position({"event": "FSDJump"}))
+
+
 class FsdHintTest(unittest.TestCase):
     """EN1: FSD grade per ship against the engineers that worked on your drive."""
 
