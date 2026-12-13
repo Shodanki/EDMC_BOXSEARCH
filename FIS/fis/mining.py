@@ -567,7 +567,14 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
 
 
 def _refresh_now(archive: Any) -> None:
-    """Read the journals now - mining events are seconds apart."""
+    """Read the journals now - mining events are seconds apart. F11 (5.4):
+    only the journal the game writes to (Archive.refresh_newest), not a
+    forced rescan of every journal on every poll; a stand-in archive
+    without it is refreshed as before."""
+    newest = getattr(archive, "refresh_newest", None)
+    if newest is not None:
+        newest()
+        return
     try:
         archive.refresh(force=True)
     except TypeError:

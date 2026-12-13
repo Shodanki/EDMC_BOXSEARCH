@@ -1087,6 +1087,56 @@ class Archive:
         self._kick_edd()
         self._settle()
 
+    NEWEST_SLACK_S = 2       # F11: files written this close to the last one count as newest
+
+    def refresh_newest(self) -> None:
+        """F11 (5.4): read only the journal the game writes to now - the new
+        lines of a file that grew (the A5 tail read of ``refresh``, the same
+        parsing and filter), for MINING LIVE every 1.2 s. No stat of every
+        journal, no wait for MIN_RESCAN_S.
+
+        Until the journals were read once it is the plain ``refresh()``: it
+        never waits for a running start-up scan (F9), and without one it
+        reads every journal once, as before. When the set of journal files
+        changed (a new session began a new journal, or one was removed) it
+        is the full ``refresh(force=True)``: the new file is read whole and
+        the one before it gets its last lines too.
+
+        The revision rises under the archive's lock exactly when ``refresh``
+        would raise it for the same files: when a file's signature changed."""
+        if not self._refreshed:
+            self.refresh()
+            return
+        paths = set(glob.glob(os.path.join(self.journal_dir, "Journal.*.log")))
+        with self._lock:
+            same = paths == set(self._files)
+        if not same:
+            self.refresh(force=True)
+            return
+        with self._refresh_lock:
+            with self._lock:
+                known = {p: (self._files.get(p), self._tails.get(p)) for p in self._newest_known()}
+            fresh = {p: got for p, got in ((p, self._fresh(p, *k)) for p, k in known.items()) if got is not None}
+            if not fresh:
+                return
+            with self._lock:                   # the file list only changes under _refresh_lock
+                for p, (sig, events, tail, head) in fresh.items():
+                    self._files[p] = (sig, events)
+                    self._tails[p] = tail
+                    if head is not None:
+                        self._heads[p] = head
+                if self._edd_raw:
+                    self._merge_edd()
+                self.rev += 1
+
+    def _newest_known(self) -> List[str]:
+        """Under the lock (F11): the journals written last, by the change
+        time of their last read - usually one; two at a session change."""
+        if not self._files:
+            return []
+        top = max(sig[0] for sig, _lst in self._files.values())
+        return [p for p, (sig, _lst) in self._files.items() if sig[0] >= top - self.NEWEST_SLACK_S]
+
     TAIL_CHECK = 64          # bytes before the read end that must still match
 
     def _fresh(self, p: str, old: Any, tail: Any) -> Optional[Tuple[Any, List[Dict[str, Any]], Any, Any]]:
