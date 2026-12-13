@@ -14,6 +14,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+from unittest import mock
 import urllib.request
 
 from fis import returnpoints, userfile
@@ -72,6 +73,17 @@ class TestStore(unittest.TestCase):
         self.assertEqual(ReturnPointStore(self.path).get("F1"), [])
         self.assertEqual(len(glob.glob(self.path + ".bad-*")), 1)
         self.assertFalse(os.path.exists(self.path))
+
+    def test_broken_file_that_cannot_be_set_aside_is_never_overwritten(self):
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write("{not json")
+        before = snapshot(self.path)
+        st = ReturnPointStore(self.path)
+        with mock.patch("os.replace", side_effect=PermissionError):
+            with self.assertRaises(userfile.FileBusy):
+                st.add("F1", "New")
+        self.assertEqual(snapshot(self.path), before)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["return_points.json"])
 
     def test_busy_file_untouched_and_nothing_written(self):
         st = ReturnPointStore(self.path)

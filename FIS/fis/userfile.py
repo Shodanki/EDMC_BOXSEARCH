@@ -48,10 +48,20 @@ def set_aside(path: str, now: Optional[float] = None) -> Optional[str]:
     return None
 
 
+def _aside_or_busy(path: str, now: Optional[float]) -> None:
+    """Set a broken file aside. When that fails the file is still there and
+    must not be taken for empty (the next save would overwrite it): busy."""
+    if set_aside(path, now) is None:
+        log.warning("user file broken and cannot be set aside: %s", os.path.basename(path))
+        raise FileBusy(os.path.basename(path))
+    return None
+
+
 def read_json(path: str, valid: Callable[[Any], bool], now: Optional[float] = None) -> Optional[Any]:
     """The JSON in `path`: None when the file does not exist; `FileBusy` on
     any other OSError (nothing changed); broken JSON, bad encoding or
-    ``valid(data)`` false -> the file is set aside and None is returned."""
+    ``valid(data)`` false -> the file is set aside and None is returned (when
+    it cannot be set aside: `FileBusy`)."""
     try:
         os.stat(path)
     except FileNotFoundError:
@@ -68,9 +78,7 @@ def read_json(path: str, valid: Callable[[Any], bool], now: Optional[float] = No
         log.warning("user file busy: %s", os.path.basename(path))
         raise FileBusy(os.path.basename(path)) from None
     except ValueError:                    # JSON and Unicode decode errors
-        set_aside(path, now)
-        return None
+        return _aside_or_busy(path, now)
     if not valid(data):
-        set_aside(path, now)
-        return None
+        return _aside_or_busy(path, now)
     return data

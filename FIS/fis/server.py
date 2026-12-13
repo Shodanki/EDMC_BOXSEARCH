@@ -1145,8 +1145,9 @@ class App:
         vis = shipview.visiting_carrier(self.archive, live if live is not None else self.live_state(), jd, own)
         if not vis:
             return False                  # not (yet) docked there: try again on the next change
-        self._market_sig = sig
-        return self.favourites.note_market(self.archive.commander()[0], vis)
+        saved = self.favourites.note_market(self.archive.commander()[0], vis)
+        self._market_sig = sig                # S-B5: only once it was kept - a busy file is retried
+        return saved
 
     def watch(self) -> None:
         """Keeps the live link alive: a dead polling thread is started again;

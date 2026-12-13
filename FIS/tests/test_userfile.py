@@ -98,6 +98,13 @@ class TestUserFile(unittest.TestCase):
             self.assertIsNone(userfile.set_aside(self.path, 0))
         self.assertTrue(os.path.exists(self.path))
 
+    def test_broken_and_cannot_be_set_aside_is_busy(self):
+        self._write("{x")
+        with mock.patch("os.replace", side_effect=PermissionError):
+            with self.assertRaises(userfile.FileBusy):
+                userfile.read_json(self.path, is_dict, now=0)
+        self.assertEqual(snapshot(self.path)[0], b"{x")
+
 
 if __name__ == "__main__":
     unittest.main()

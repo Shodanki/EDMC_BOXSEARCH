@@ -12,6 +12,7 @@ import tempfile
 import threading
 import unittest
 import urllib.error
+from unittest import mock
 import urllib.request
 
 from fis import userfile
@@ -238,7 +239,10 @@ class TestMarketSnapshot(TestApi):
                                  "StationType": "FleetCarrier", "MarketID": 4711, "StarSystem": "Test Alpha",
                                  "SystemAddress": 1}) + "\n")
         self.app.archive.refresh(force=True)
-        self.assertTrue(self.app.snapshot_market(docked))
+        with mock.patch.object(self.app.favourites, "note_market", side_effect=userfile.FileBusy("x")):
+            with self.assertRaises(userfile.FileBusy):
+                self.app.snapshot_market(docked)
+        self.assertTrue(self.app.snapshot_market(docked), "a busy file: this docking is tried again")
         self.assertFalse(self.app.snapshot_market(docked))                  # nothing new
         snap = self.app.favourites.get("F7")["markets"]["Q2W-3ER"]
         self.assertEqual(([b["key"] for b in snap["buys"]], [s["key"] for s in snap["sells"]]),
