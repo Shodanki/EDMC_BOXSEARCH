@@ -191,6 +191,7 @@ class State:
         self.plan_info: str = ""
 
         self.cur_system: Optional[str] = None
+        self.cur_star_class: Optional[str] = None   # KOMFORT: the main star's class of the current system (FSDJump)
         self.cmdr: Optional[str] = None          # commander of the last journal event
         self.awaiting_position = False           # commander switched: no system until Location
         self.cur_id64: Optional[int] = None

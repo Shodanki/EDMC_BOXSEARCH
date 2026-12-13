@@ -272,6 +272,8 @@ class FuelState:
         # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
         # Without one, no scoop star is ever advised (a Panther Mk II was sent to KGBFOAM stars)
         self.scoop: Optional[bool] = None
+        # KOMFORT: a scoop star lies within the next jumps (fuelsafe.scoop_ahead, set by fuelguard), None unknown
+        self.scoop_ahead: Optional[bool] = None
         self.ship_type: Optional[str] = None   # NS2: the journal's Ship name, lower case
         # S4: the type last seen behind (commander, ShipID): the game reuses an ID for another ship
         self._types: Dict[Tuple[Any, Any], str] = {}
@@ -762,6 +764,8 @@ class FuelState:
         if j <= 5:
             if self.scoop is False:
                 return "fuel low - %d full-range jumps left, no fuel scoop: refuel at a station or carrier" % j
+            if self.scoop is True and self.scoop_ahead is True:      # fuelsafe.calm: the warning stays quiet
+                return "fuel low - %d full-range jumps left, scoop star ahead" % j
             return "fuel low - %d full-range jumps left, find a KGBFOAM star" % j
         return None
 

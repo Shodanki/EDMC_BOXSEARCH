@@ -167,6 +167,7 @@ HEAT_CLOSE_S = 60.0                 # the heat list closes this long after the l
 NN_KEYS = ("fuel", "heat", "hull", "fsd", "loss")
 # the levels of FIS hazards.LEVEL: HullDamage, JetConeDamage, Died danger; heat warn.
 # Fuel is danger when not even one full jump is left.
+CALM_MIN_JUMPS = 2        # a calm fuel list needs more jumps than fuelsafe.STOP_JUMPS (critical is never calm)
 NN_LEVEL = {"heat": "warn", "hull": "danger", "fsd": "danger", "loss": "danger"}
 LEVEL_RANK = {"danger": 0, "warn": 1}
 
@@ -604,16 +605,20 @@ class Alerts:
             return True
         return False
 
-    def facts(self, jumps_left: Any = None, scoop: Any = None, refuel: Any = None) -> Dict[str, Any]:
+    def facts(self, jumps_left: Any = None, scoop: Any = None, refuel: Any = None,
+              calm: bool = False) -> Dict[str, Any]:
         """The facts["alerts"] of build(); scoop False: no fuel scoop fitted (NS1).
         refuel (NS3, no scoop only): the nearest refuel point (a dict with
-        name, system, dist), False when the check found none, None when unknown."""
+        name, system, dist), False when the check found none, None when unknown.
+        calm (KOMFORT): the low warning is quiet - a scoop star lies ahead (fuelsafe.calm)."""
         out: Dict[str, Any] = {}
         n = _n(jumps_left)
         if self.low_fuel or (n is not None and n < 1):
             out["fuel"] = {"low": True, "jumps_left": n, "at": self.fuel_t if self.low_fuel else None}
             if scoop is False:
                 out["fuel"].update(_no_scoop_fact(refuel))
+            if calm:
+                out["fuel"]["calm"] = True
         if self.heat_t is not None:
             out["heat"] = {"at": self.heat_t, "damage": self.heat_damage, "scooping": self.scooping}
         if self.hull is not None:
@@ -654,6 +659,7 @@ def _nn_no_scoop(a: Dict[str, Any], n: Optional[int]) -> List[Dict[str, Any]]:
 
 def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     n = _n(a.get("jumps_left"))
+    calm = bool(a.get("calm")) and n is not None and n > CALM_MIN_JUMPS     # critical is never calm
     if a.get("no_scoop"):          # NS1: a scoop star is no help without a scoop
         return ("danger" if n is not None and n < 1 else "warn"), _nn_no_scoop(a, n)
     items = [msg("fuel_below_one") if n is not None and n < 1 else
@@ -663,7 +669,7 @@ def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         items.append(msg("fuel_scoop_at", name=sc["name"], ly=_ly(sc.get("ly"))))
     elif n is not None:
         items.append(msg("fuel_scoop_any"))
-    return ("danger" if n is not None and n < 1 else "warn"), items
+    return ("calm" if calm else "danger" if n is not None and n < 1 else "warn"), items
 
 
 def _nn_heat(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
@@ -801,7 +807,8 @@ def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
 # first, then tasks, then information"): danger and caution are its warnings
 # (hazard, risk), advisory is a task changing, normal the rest.
 
-PRIO = {"danger": 3, "warn": 2, "fuel": 2, "risk": 2, "arrive": 1, "target": 1, "sphere_done": 1, "session_end": 1}
+PRIO = {"calm": 0, "danger": 3, "warn": 2, "fuel": 2, "risk": 2, "arrive": 1, "target": 1, "sphere_done": 1,
+        "session_end": 1}
 LEVEL_NAME = {3: "warning", 2: "caution", 1: "advisory", 0: "normal"}
 # 5.4.0: + lamps, target, surface (PLANET CLOSE), mining, system and pad (LANDING PAD), pages the commander
 # or the situation layer switches to (MFD pages): no cause ever raises them, so page_causes keeps their lists empty
@@ -1219,7 +1226,7 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
 
 def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     first = nn[0]
-    col = "alert" if first.get("level") == "danger" else "warn"
+    col = "alert" if first.get("level") == "danger" else "dim" if first.get("level") == "calm" else "warn"
     title = "⚠ " + render(first.get("title"))
     if len(nn) > 1:
         title += "  +" + " ".join(render(x.get("title")) for x in nn[1:])

@@ -203,11 +203,25 @@ def _guarded() -> None:
         logger.debug("fuel safety lookup failed", exc_info=True)
 
 
+def scoop_hops() -> List[Optional[str]]:
+    """KOMFORT: the star classes of the current system, then the next hops of
+    the plotted route (ST.navroute; its first entry is the current system and
+    counts once). A route without the current system adds nothing."""
+    route = ST.navroute or []
+    idx = None
+    for i, h in enumerate(route):
+        if h[0] == ST.cur_system:
+            idx = i
+    here = ST.cur_star_class or (route[idx][1] if idx is not None else None)
+    return [here] + [h[1] for h in route[idx + 1:]] if idx is not None else [here]
+
+
 def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
     """The overlay's fuel line for a Status.json entry; [] when fine."""
     if ST.fuel is None:
         return []
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
+    WATCH.ahead = ST.fuel.scoop_ahead = fuelsafe.scoop_ahead(scoop_hops(), ST.fuel.jumps_left)
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
 
 

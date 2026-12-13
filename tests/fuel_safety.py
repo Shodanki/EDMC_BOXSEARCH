@@ -155,8 +155,74 @@ def wiring():
     assert "_ui(" in g and "after(" not in g and "requests" not in g and "netgate" not in g
 
 
+def test_scoop_classes():
+    """Only the single letters K G B F O A M count in a route's star classes (journal spelling)."""
+    for sc in ("K", "G", "B", "F", "O", "A", "M"):
+        assert fsm.scoop_ahead([sc], 3) is True, sc
+    for sc in ("DA", "MS", "S", "TTS", "N", "H", "L", "AeBe"):
+        assert fsm.scoop_ahead([sc, sc, sc, sc, sc], 3) is False, sc
+
+
+def test_scoop_ahead_route_shapes():
+    """The current star first, then the next max(1, jumps_left - 1) hops."""
+    assert fsm.scoop_ahead(["N", "H", "K"], 3) is True, "within 2 hops after the current star"
+    assert fsm.scoop_ahead(["N", "H", "H", "K"], 3) is False, "the scoop star is the third hop, only 2 count"
+    assert fsm.scoop_ahead(["N", "H", "H", "K"], 4) is True, "4 jumps left: 3 hops"
+    assert fsm.scoop_ahead(["K"], 5) is True, "no route, but the star here is scoopable"
+    assert fsm.scoop_ahead(["N"], 5) is None, "no route, not scoopable here"
+    assert fsm.scoop_ahead([], 5) is None and fsm.scoop_ahead(None, 5) is None
+    assert fsm.scoop_ahead(["N", "H"], 4) is None, "the route ends before the window: cannot tell"
+    assert fsm.scoop_ahead(["N", None, "H"], 3) is None, "an unknown class in the window: cannot tell"
+    assert fsm.scoop_ahead(["N", None, "K"], 3) is True
+    assert fsm.scoop_ahead(["N", "H", "H"], 1) is False, "one jump left: still one hop is looked at"
+    assert fsm.scoop_ahead(["N", "K", "H"], 1) is True
+
+
+def test_calm_rules():
+    assert fsm.calm("low", True, True) is True
+    assert fsm.calm("critical", True, True) is False, "critical is never calm"
+    assert fsm.calm("low", False, True) is False and fsm.calm("low", None, True) is False
+    assert fsm.calm("low", True, False) is False and fsm.calm("low", True, None) is False
+    assert fsm.calm(None, True, True) is False
+
+
+def test_critical_never_calm():
+    w = fsm.FuelWatch()
+    w.scoop, w.ahead = True, True
+    ln = w.lines(2, IN_SHIP, 100.0)
+    assert ln[0][1] == fsm.RED and "SCOOP STAR AHEAD" not in ln[0][0].upper(), ln
+
+
+def test_overlay_line_dim_when_calm():
+    w = fsm.FuelWatch()
+    w.scoop, w.ahead = True, True
+    w.near = {"name": "Kay", "dist": 30.0, "star_class": "K"}
+    ln = w.lines(4, IN_SHIP, 100.0)
+    assert ln == [("FUEL LOW ~4 JUMPS - scoop star ahead", fsm.DIM)], ln
+    assert w.lines(4, IN_SHIP, 101.2)[0][1] == fsm.DIM and w.lines(4, IN_SHIP, 102.0)[0][1] == fsm.DIM, "no flicker"
+    w.ahead = False
+    assert w.lines(4, IN_SHIP, 120.0) == [("FUEL LOW ~4 JUMPS - SCOOP Kay 30 LY", fsm.AMBER)]
+    w.ahead, w.scoop = True, None
+    assert w.lines(4, IN_SHIP, 121.0)[0][1] == fsm.AMBER, "scoop unknown: the plain warning"
+
+
+def test_deepspace_warning_text_when_calm():
+    fs = _fuel(25.0)
+    assert "find a KGBFOAM star" in fs.warning()
+    fs.scoop, fs.scoop_ahead = True, True
+    assert fs.warning().endswith("scoop star ahead"), fs.warning()
+    fs.scoop_ahead = None
+    assert "find a KGBFOAM star" in fs.warning()
+
+
 def main():
     classes()
+    test_scoop_classes()
+    test_scoop_ahead_route_shapes()
+    test_calm_rules()
+    test_critical_never_calm()
+    test_overlay_line_dim_when_calm()
+    test_deepspace_warning_text_when_calm()
     levels()
     nearest()
     stop_and_overlay()

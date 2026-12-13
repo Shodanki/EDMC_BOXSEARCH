@@ -305,6 +305,7 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         ST.last_body_sys = None
         ST.last_body_name = ""
     ST.cur_system = entry.get("StarSystem")
+    ST.cur_star_class = entry.get("StarClass") or None
     ST.cur_id64 = entry.get("SystemAddress")
     pos = star_pos(entry.get("StarPos"))
     if pos:

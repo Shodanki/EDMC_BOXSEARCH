@@ -32,6 +32,7 @@ except ImportError:  # pragma: no cover - EDMC always has Tk
     tk = None  # type: ignore[assignment]
 
 from . import bodyvalue
+from . import fuelsafe
 from . import overlay
 from . import overlayscene
 from . import refuelguard
@@ -334,7 +335,9 @@ def gather() -> Dict[str, Any]:
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
-    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact())
+    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact(),
+                                   calm=fuelsafe.calm(fuelsafe.level_of(_jumps_left()), getattr(ST.fuel, "scoop", None),
+                                                      getattr(ST.fuel, "scoop_ahead", None)))
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:

@@ -172,6 +172,12 @@ check(nn_of(a, jumps_left=3)["nn"] == [], "flag gone and fuel enough: the list c
 f = {"alerts": {"fuel": {"low": True, "jumps_left": 2, "scoop": {"name": "Scoop Sys", "ly": 7.25}}}}
 check(systasks.render(systasks.build(f)["nn"][0]["items"][1]) == "Scoop star: Scoop Sys · 7.2 ly",
       "the nearest scoop star when known")
+# KOMFORT: a calm low-fuel list (a scoop star lies ahead) is not "warn" and calls no display up
+a = A()
+a.status(1 << 19, T0)
+fc = a.facts(4, True, calm=True)
+check(systasks._nn_fuel(fc["fuel"])[0] == "calm" and systasks.PRIO["calm"] == 0, "calm fuel list: level calm, PRIO 0")
+check(systasks._nn_fuel(a.facts(4, True)["fuel"])[0] == "warn", "not calm: warn as before")
 # heat: HeatWarning / HeatDamage (HeatDamage never occurred in the commander's
 # journals - synthetic, after Frontier's journal manual)
 a = A()
