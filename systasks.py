@@ -125,6 +125,7 @@ MSG = {
     "fuel_below_one": "Less fuel than one full jump",
     "fuel_scoop_at": "Scoop star: {name} · {ly} ly",
     "fuel_scoop_any": "Scoop at a KGBFOAM star",
+    "fuel_scoop_ahead": "A scoop star lies ahead",
     "fuel_no_scoop": "No fuel scoop: refuel at a station or carrier",
     "fuel_refuel_at": "Refuel: {name} · {system} · {ly} ly",
     "fuel_refuel_none": "No refuel stop known in reach",
@@ -662,6 +663,8 @@ def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     calm = bool(a.get("calm")) and n is not None and n > CALM_MIN_JUMPS     # critical is never calm
     if a.get("no_scoop"):          # NS1: a scoop star is no help without a scoop
         return ("danger" if n is not None and n < 1 else "warn"), _nn_no_scoop(a, n)
+    if calm:                       # KOMFORT: nothing to hurry for
+        return "calm", [msg("fuel_jumps", n=n), msg("fuel_scoop_ahead")]
     items = [msg("fuel_below_one") if n is not None and n < 1 else
              msg("fuel_jumps", n=n) if n is not None else msg("fuel_scoop_any")]
     sc = a.get("scoop") if isinstance(a.get("scoop"), dict) else None
@@ -669,7 +672,7 @@ def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
         items.append(msg("fuel_scoop_at", name=sc["name"], ly=_ly(sc.get("ly"))))
     elif n is not None:
         items.append(msg("fuel_scoop_any"))
-    return ("calm" if calm else "danger" if n is not None and n < 1 else "warn"), items
+    return ("danger" if n is not None and n < 1 else "warn"), items
 
 
 def _nn_heat(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
@@ -844,8 +847,8 @@ def page_causes(res: Dict[str, Any], facts: Dict[str, Any], session_closed: Any 
             out["fuel"].append(c)
     jmp = next((s for s in res.get("steps") or [] if s.get("key") == "jump"), None) or {}
     if any(ch.get("key") == "fuel" and ch.get("state") == "open" and ch.get("warn") for ch in jmp.get("checks") or []) \
-            and not out["fuel"]:
-        out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # E2: not enough fuel for the route
+            and not any(c["level"] for c in out["fuel"]):
+        out["fuel"] = [_cause("fuel", PRIO["fuel"])]    # E2: not enough fuel for the route (a calm cause yields)
     if fuel_low and not out["fuel"]:
         out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # few full jumps left in the tank
     rk = res.get("risk") or {}
@@ -1202,7 +1205,7 @@ def next_text(res: Dict[str, Any]) -> str:
     """The next action in English - while an emergency is open, its list."""
     nn = res.get("nn") or []
     if nn:
-        return "⚠ " + nn_text(nn[0])
+        return ("" if nn[0].get("level") == "calm" else "⚠ ") + nn_text(nn[0])
     nx = res.get("next") or {}
     text = render(nx.get("text"))
     return text + (" · " + render(nx["note"]) if nx.get("note") and text else "")
@@ -1234,7 +1237,7 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
 def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     first = nn[0]
     col = "alert" if first.get("level") == "danger" else "dim" if first.get("level") == "calm" else "warn"
-    title = "⚠ " + render(first.get("title"))
+    title = ("" if first.get("level") == "calm" else "⚠ ") + render(first.get("title"))
     if len(nn) > 1:
         title += "  +" + " ".join(render(x.get("title")) for x in nn[1:])
     out = [(title[:LINE_MAX], col)]

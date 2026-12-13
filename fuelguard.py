@@ -55,7 +55,8 @@ _LOCK = threading.Lock()
 CALIB_NOTICE_S = 20         # CAL1: s the "calibrated" notice stays
 BOOT = threading.Event()    # CAL1: set once the fuel bootstrap has replayed the journals
 
-__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop",
+__all__ = ["K_FUEL", "WATCH", "scoop_hops", "scoop_ahead_now",
+           "request", "refresh", "lines", "stop_target", "copy_scoop",
            "calib_lines", "calib_after_jump", "calib_preload", "calib_booted", "BOOT", "CALIB_NOTICE_S"]
 
 
@@ -216,12 +217,23 @@ def scoop_hops() -> List[Optional[str]]:
     return [here] + [h[1] for h in route[idx + 1:]] if idx is not None else [here]
 
 
+def scoop_ahead_now() -> Optional[bool]:
+    """KOMFORT: is a scoop star at hand - worked out now from the current
+    star, the plotted route and the tank, never kept (a jump or a cleared
+    route changes the answer). None when unknown, and for a ship nothing
+    has confirmed yet (S2)."""
+    fs = ST.fuel
+    if fs is None or getattr(fs, "unconfirmed", False):
+        return None
+    return fuelsafe.scoop_ahead(scoop_hops(), fs.jumps_left)
+
+
 def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
     """The overlay's fuel line for a Status.json entry; [] when fine."""
     if ST.fuel is None:
         return []
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
-    WATCH.ahead = ST.fuel.scoop_ahead = fuelsafe.scoop_ahead(scoop_hops(), ST.fuel.jumps_left)
+    WATCH.ahead = scoop_ahead_now()
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
 
 

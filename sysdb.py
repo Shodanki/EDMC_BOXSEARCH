@@ -3539,6 +3539,19 @@ class SystemDB:
         self.cx.commit()
         return n
 
+    def star_class_of(self, sys_id64: Any) -> Optional[str]:
+        """KOMFORT: the class of a system's main star, read only: the system row's (journal, NavRoute, EDSM)
+        first, else the arrival star's scan; None when unknown."""
+        if not sys_id64:
+            return None
+        row = self.cx.execute("SELECT star_class FROM systems WHERE id64=? AND star_class IS NOT NULL "
+                              "AND star_class != '' LIMIT 1", (sys_id64,)).fetchone()
+        if row is None:
+            row = self.cx.execute("SELECT star_type FROM bodies WHERE sys_id64=? AND kind='Star' "
+                                  "AND star_type IS NOT NULL AND IFNULL(arrival_ls, 0) < 0.01 LIMIT 1",
+                                  (sys_id64,)).fetchone()
+        return row[0] if row else None
+
     def bodies_of(self, sys_id64: int) -> List[sqlite3.Row]:
         """The shared body rows of a system (no commander view)."""
         return self.cx.execute("SELECT * FROM bodies WHERE sys_id64=?",

@@ -334,7 +334,7 @@ def _fuel_text() -> str:
     without a fuel scoop (NS3), the refuel point: station, system, distance,
     pad and the age of an online answer; NS4: or that the online answer
     held no station the ship fits."""
-    warn = ST.fuel.warning() or ""
+    warn = ST.fuel.warning(fuelguard.scoop_ahead_now()) or ""
     here = fuelguard.WATCH.pos == ST.cur_pos
     if not warn or not here:
         return warn

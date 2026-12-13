@@ -208,7 +208,8 @@ def _briefing_fuel(info: Dict[str, Any], kind: str) -> None:
             info["scoop"] = sl          # F1: where to scoop at the latest (NS5: to refuel)
     except Exception:
         logger.debug("scoop plan failed", exc_info=True)
-    w = ST.fuel.warning() if ST.fuel else None
+    from . import fuelguard         # late: fuelguard -> panel -> cockpit
+    w = ST.fuel.warning(fuelguard.scoop_ahead_now()) if ST.fuel else None
     if w and kind == "target" and info.get("scoopable") and "CRITICAL" not in w \
             and getattr(ST.fuel, "scoop", None) is not False:
         w = None                  # a scoopable target: refuel where you arrive

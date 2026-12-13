@@ -305,7 +305,6 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         ST.last_body_sys = None
         ST.last_body_name = ""
     ST.cur_system = entry.get("StarSystem")
-    ST.cur_star_class = entry.get("StarClass") or None
     ST.cur_id64 = entry.get("SystemAddress")
     pos = star_pos(entry.get("StarPos"))
     if pos:
@@ -317,9 +316,9 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
     eddcheck.backfill()                  # FX4: once per session, local
     fuelguard.request()                  # SG2: the nearest scoop star, in its own thread
     findlog.warm()                       # FX5: the briefing's find odds
+    _note_star_class(ev, entry)           # KOMFORT: before the briefing and the fuel warning use it
     if ev == "FSDJump":
-        cockpit._overlay_briefing("arrival", ST.cur_system, ST.cur_id64,
-                                  entry.get("StarClass") or None)
+        cockpit._overlay_briefing("arrival", ST.cur_system, ST.cur_id64, ST.cur_star_class)
         findlog.on_jump(entry)           # FX3: V0 prediction of a find
         if ST.active:
             threading.Thread(target=planning._update_route_targets, daemon=True,
@@ -378,6 +377,7 @@ def _on_startup(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         if pos:
             ST.cur_pos = pos
         ST.awaiting_position = False
+        ST.cur_star_class = _lookup_star_class()
     _restart_route_clock()
     if not ST.awaiting_position:
         uithread._run_async(survey._recheck_route, "game restart", label="route recheck")
@@ -418,6 +418,39 @@ def _on_body_scan(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, An
     uithread._ui(panel._refresh)
 
 
+def _lookup_star_class() -> Optional[str]:
+    """The current system's main star class from the plugin database (read only); None when unknown."""
+    try:
+        with ST.lock:
+            return ST.db.star_class_of(ST.cur_id64) if ST.db is not None else None
+    except Exception:
+        logger.debug("star class lookup failed", exc_info=True)
+        return None
+
+
+def _note_star_class(ev: str, entry: Dict[str, Any]) -> None:
+    """KOMFORT: the new current system's main star class. The journal's FSDJump, Location and CarrierJump
+    carry none, the Hyperspace StartJump before the jump does: used for the FSDJump with the same
+    SystemAddress, never for another system. Else the database (NavRoute, EDSM, scans) knows it, or nothing."""
+    cls = entry.get("StarClass") or None
+    js, ST.jump_star = ST.jump_star, None
+    if not cls and ev == "FSDJump" and js and js[0] == entry.get("SystemAddress"):
+        cls = js[1]
+    ST.cur_star_class = cls or _lookup_star_class()
+
+
+def _on_start_jump(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
+    """StartJump: a hyperspace jump names the destination star's class and address (KOMFORT)."""
+    if entry.get("JumpType") == "Hyperspace":
+        ST.jump_star = (entry.get("SystemAddress"), entry.get("StarClass") or None)
+
+
+def _on_load_game(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
+    """LoadGame: a class of before is dropped; the database may know the system's (KOMFORT)."""
+    ST.jump_star = None
+    ST.cur_star_class = _lookup_star_class()
+
+
 def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDTarget: the briefing for the selected system; a probe target
     selected in the galaxy map is confirmed."""
@@ -451,6 +484,8 @@ _HANDLERS = {
     "CarrierJump": _on_arrival,      # also refreshes the carrier (see there)
     "CarrierLocation": _on_carrier,
     "CarrierStats": _on_carrier,
+    "StartJump": _on_start_jump,
+    "LoadGame": _on_load_game,
     "Docked": _on_docked,
     "ApproachBody": _on_approach,
     "Touchdown": _on_approach,

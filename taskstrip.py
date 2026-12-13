@@ -336,8 +336,7 @@ def gather() -> Dict[str, Any]:
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact(),
-                                   calm=fuelsafe.calm(fuelsafe.level_of(_jumps_left()), getattr(ST.fuel, "scoop", None),
-                                                      getattr(ST.fuel, "scoop_ahead", None)))
+                                   calm=fuel_calm())
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:
@@ -373,6 +372,13 @@ def _jumps_left() -> Optional[int]:
         return ST.fuel.jumps_left
     except Exception:
         return None
+
+
+def fuel_calm() -> bool:
+    """KOMFORT: the low-fuel list is quiet - fuelsafe.calm, with the answer of this moment."""
+    from . import fuelguard         # late: fuelguard imports taskstrip
+    return fuelsafe.calm(fuelsafe.level_of(_jumps_left()), getattr(ST.fuel, "scoop", None),
+                         fuelguard.scoop_ahead_now())
 
 
 _SPHERE: Dict[str, Any] = {"key": None, "done": None, "total": None}

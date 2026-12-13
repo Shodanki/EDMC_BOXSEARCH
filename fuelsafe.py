@@ -303,6 +303,7 @@ class FuelWatch:
         self.scoop: Optional[bool] = None       # NS1: fuel scoop fitted (FuelState.scoop)
         self.refuel: Optional[Dict[str, Any]] = None    # NS3: nearest refuel point (refuelguard)
         self.ahead: Optional[bool] = None       # KOMFORT: a scoop star within the next jumps (scoop_ahead)
+        self._calm = False                      # the last line was a calm one
 
     def update(self, jumps_left: Optional[int], now: float) -> bool:
         """Note the level; True when it just got worse (the onset)."""
@@ -317,6 +318,10 @@ class FuelWatch:
     def lines(self, jumps_left: Optional[int], flags: Any, now: float) -> List[Line]:
         """The overlay line for this moment."""
         self.update(jumps_left, now)
+        quiet = calm(self.level, self.scoop, self.ahead)
+        if self._calm and not quiet and self.level is not None:
+            self.since = now                    # the calm is over: an onset, like a worsening
+        self._calm = quiet
         return overlay_lines(self.level, jumps_left, self.near, self.est, flags, now - self.since, self.scoop,
                              self.refuel, self.ahead)
 

@@ -752,6 +752,7 @@ def _commander_switched() -> None:
     ST.cur_system = None
     ST.cur_id64 = None
     ST.cur_pos = None
+    ST.cur_star_class = ST.jump_star = None
     ST.route = None
     ST.route_lines = []
     ST.route_done = set()

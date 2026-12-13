@@ -2437,6 +2437,7 @@ const DE = /*DE*/{
   "Less fuel than one full jump": "Weniger Treibstoff als für einen vollen Sprung",
   "Scoop star: {name} · {ly} ly": "Schöpfstern: {name} · {ly} Lj",
   "Scoop at a KGBFOAM star": "An einem KGBFOAM-Stern schöpfen",
+  "A scoop star lies ahead": "Ein Schaufelstern liegt voraus",
   "Heat damage taken": "Hitzeschaden genommen",
   "The ship is overheating": "Das Schiff überhitzt",
   "More distance to the star cools the ship": "Mehr Abstand zum Stern kühlt das Schiff",

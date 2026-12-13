@@ -191,7 +191,10 @@ class State:
         self.plan_info: str = ""
 
         self.cur_system: Optional[str] = None
-        self.cur_star_class: Optional[str] = None   # KOMFORT: the main star's class of the current system (FSDJump)
+        # KOMFORT: the main star's class of the current system - the journal's FSDJump/Location carry none; it
+        # comes from the Hyperspace StartJump before (jump_star: its address and class) or the database
+        self.cur_star_class: Optional[str] = None
+        self.jump_star: Optional[Tuple[Any, Optional[str]]] = None
         self.cmdr: Optional[str] = None          # commander of the last journal event
         self.awaiting_position = False           # commander switched: no system until Location
         self.cur_id64: Optional[int] = None

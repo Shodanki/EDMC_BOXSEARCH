@@ -203,16 +203,17 @@ def test_overlay_line_dim_when_calm():
     w.ahead = False
     assert w.lines(4, IN_SHIP, 120.0) == [("FUEL LOW ~4 JUMPS - SCOOP Kay 30 LY", fsm.AMBER)]
     w.ahead, w.scoop = True, None
-    assert w.lines(4, IN_SHIP, 121.0)[0][1] == fsm.AMBER, "scoop unknown: the plain warning"
+    assert w.lines(4, IN_SHIP, 140.0)[0][1] == fsm.AMBER, "scoop unknown: the plain warning"
 
 
 def test_deepspace_warning_text_when_calm():
     fs = _fuel(25.0)
     assert "find a KGBFOAM star" in fs.warning()
-    fs.scoop, fs.scoop_ahead = True, True
-    assert fs.warning().endswith("scoop star ahead"), fs.warning()
-    fs.scoop_ahead = None
-    assert "find a KGBFOAM star" in fs.warning()
+    fs.scoop = True
+    assert fs.warning(True).endswith("scoop star ahead"), fs.warning(True)
+    assert "find a KGBFOAM star" in fs.warning(None) and "find a KGBFOAM star" in fs.warning(False)
+    fs.unconfirmed = True
+    assert "scoop star ahead" not in fs.warning(True), "an unconfirmed ship is never calm"
 
 
 def main():
