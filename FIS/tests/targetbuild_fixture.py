@@ -92,8 +92,8 @@ LOADOUT = {
     "ShipName": "TEST", "ShipIdent": "TS-01",
     "Modules": [
         _mod("SmallHardpoint1", "hpt_multicannon_turret_small"),
-        _mod("MediumHardpoint1", "hpt_plasmaaccelerator_fixed_medium"),
-        _mod("MediumHardpoint2", "hpt_plasmaaccelerator_fixed_medium"),
+        _mod("LargeHardpoint1", "hpt_plasmaaccelerator_fixed_large"),
+        _mod("LargeHardpoint2", "hpt_plasmaaccelerator_fixed_large"),
         _mod("TinyHardpoint1", "hpt_shieldbooster_size0_class5", Engineering={
             "EngineerID": 300100, "Engineer": "Test Engineer A", "BlueprintName": "ShieldBooster_Resistive",
             "Level": 3, "Quality": 0.5}),
