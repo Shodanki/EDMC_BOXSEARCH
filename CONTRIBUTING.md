@@ -120,7 +120,7 @@ The rules were last checked on 13.12.2026, against EDMC 6.1.2 and the pre-releas
   * `fis.ini`;
   * `favourites.json`, `lost_hidden.json` and `vehicle_tanks.json`;
   * `learn_reset.json`, `market_means.json`, `jump_plan.json`, `fis_calls.json`, `panel_sweep.json`,
-    `wayfinder_mode.json`, `permit_marks.json`, `return_points.json` and `stats_last.json` (all in `FIS/`,
+    `wayfinder_mode.json`, `permit_marks.json`, `return_points.json`, `stats_last.json` and `target_builds.json` (all in `FIS/`,
     written only by the FIS);
   * the saved carrier data.
 

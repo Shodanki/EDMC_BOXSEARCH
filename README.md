@@ -216,15 +216,15 @@ window (or end `python -m fis`) so it starts with the new files. Keep
 `FIS/fis.ini`, `FIS/favourites.json`, `FIS/lost_hidden.json`,
 `FIS/vehicle_tanks.json`, `FIS/learn_reset.json`, `FIS/market_means.json`,
 `FIS/jump_plan.json`, `FIS/fis_calls.json`, `FIS/panel_sweep.json`,
-`FIS/wayfinder_mode.json`, `FIS/permit_marks.json`, `FIS/return_points.json`
-and `FIS/stats_last.json` - your settings, favourites, hidden losses, the tank
+`FIS/wayfinder_mode.json`, `FIS/permit_marks.json`, `FIS/return_points.json`,
+`FIS/stats_last.json` and `FIS/target_builds.json` - your settings, favourites, hidden losses, the tank
 sizes the FIS learnt, when you reset a learnt model (STATISTICS > LEARNING
 STATUS), the galactic mean prices of the markets you opened (TRADE), your
 carrier's jump plan with your "target full" reports (CARRIER > JUMP PLAN),
 today's count of the FIS's own online requests (one cap of 50 with the
 plugin), your last NAV panel sweep, the WAYFINDER switch, your own permit
-marks, your return points (GALAXY) and your last STATISTICS numbers (shown at
-once while the FIS starts).
+marks, your return points (GALAXY), your last STATISTICS numbers (shown at
+once while the FIS starts) and your target builds (EQUIPMENT).
 
 ## Files
 
