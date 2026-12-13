@@ -92,6 +92,45 @@ class RoleCheck(unittest.TestCase):
         self.assertEqual(status(res, "transport", "transport.cargo")["status"], "missing")
         self.assertEqual(status(res, "mining", "mining.cargo")["status"], "ok")
 
+    def test_limpets_malformed_cargo(self):
+        self.assertIsNone(rc.limpets_aboard({"Vessel": "Ship", "Count": 5}, True))
+        self.assertIsNone(rc.limpets_aboard({"Vessel": "Ship", "Inventory": "x"}, True))
+        cargo = {"Vessel": "Ship", "Inventory": ["junk", None, {"Name": "drones", "Count": "many"},
+                                                 {"Name": "drones", "Count": 3}, {"Name": "gold", "Count": 2}]}
+        self.assertEqual(rc.limpets_aboard(cargo, True), 3)
+
+    def test_shield_variants_and_cabin(self):
+        for sh in ("int_shieldgenerator_size5_class5_fast", "int_shieldgenerator_size5_class5_strong"):
+            res = rc.check_ship(lo(sh, "int_passengercabin_size4_class1"), None)
+            self.assertEqual(status(res, "combat", "combat.shield")["status"], "ok", sh)
+            self.assertEqual(status(res, "passengers", "passengers.cabin")["status"], "ok")
+        self.assertEqual(status(rc.check_ship(lo("int_fuelscoop_size1_class1"), None), "passengers",
+                                "passengers.cabin")["status"], "missing")
+
+    def test_cargo_boundary(self):
+        for cargo, want in ((7, "missing"), (8, "ok")):
+            res = rc.check_ship(lo("int_fuelscoop_size1_class1", cargo=cargo), None)
+            self.assertEqual(status(res, "transport", "transport.cargo")["status"], want, cargo)
+
+    def test_sar_rescue_multi_limpet(self):
+        res = rc.check_ship(lo("int_multidronecontrol_rescue_size3_class3"), 5)
+        self.assertEqual(status(res, "sar", "sar.function")["status"], "ok")
+        self.assertEqual(status(res, "sar", "sar.decon")["status"], "ok")
+
+    def test_nomad_hangar_and_fsd_eng_missing(self):
+        res = rc.check_ship(lo("int_mkiilargebuggybay_size6_class1", "int_hyperdrive_size5_class5"), None)
+        self.assertEqual(status(res, "mining", "mining.hangar")["status"], "ok")
+        self.assertEqual(status(res, "exploration", "exploration.hangar")["status"], "ok")
+        self.assertEqual(status(res, "exploration", "exploration.fsd_eng")["status"], "missing")
+
+    def test_not_rated_ignores_armour_cosmetic_and_large_rack(self):
+        res = rc.check_ship({"Modules": [
+            {"Slot": "Armour", "Item": "asp_armour_grade1"},
+            {"Slot": "PaintJob", "Item": "paintjob_asp_default"},
+            {"Slot": "Slot01_Size7", "Item": "int_largecargorack_size7_class1"}]}, None)
+        self.assertEqual(res["not_rated"], 0)
+        self.assertEqual(fleet.module_name("int_largecargorack_size7_class1"), "Large Cargo Rack 7E")
+
     def test_every_level_valid(self):
         ids = []
         for role, rules in rc.RULES.items():

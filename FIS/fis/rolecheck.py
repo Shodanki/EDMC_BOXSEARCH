@@ -102,10 +102,16 @@ def limpets_aboard(cargo: Optional[Dict[str, Any]], current: bool) -> Optional[i
     flown now, no file, or the SRV's hold)."""
     if not current or not isinstance(cargo, dict) or str(cargo.get("Vessel") or "").lower() == "srv":
         return None
+    inv = cargo.get("Inventory")
+    if not isinstance(inv, list):
+        return None
     total = 0
-    for it in cargo.get("Inventory") or []:
-        if str(it.get("Name") or "").lower() == "drones":
-            total += int(it.get("Count") or 0)
+    for it in inv:
+        if isinstance(it, dict) and str(it.get("Name") or "").lower() == "drones":
+            try:
+                total += int(it.get("Count") or 0)
+            except (TypeError, ValueError):
+                continue
     return total
 
 
