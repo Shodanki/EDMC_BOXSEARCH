@@ -883,9 +883,42 @@ class Panel(unittest.TestCase):
 
     def test_stale_places_marked_and_levels_known(self):
         js = _panel()
-        self.assertIn("older than 30 days", js)
         for lv in rc.LEVELS:
             self.assertRegex(js, r"\b%s: N_\(" % lv)
+        seen = js[js.index("function seenLine"):js.index("function day")]
+        self.assertRegex(seen, r"if \(h\.stale\) bits\.push\(t\(\"older than 30 days\"\)\)", "stale text only on the stale branch")
+        self.assertRegex(seen, r"h\.stale \? \"c-dim rc-stale\"", "stale places are grey")
+
+    def test_links_only_with_a_planner_prefix(self):
+        js = _panel()
+        link = js[js.index("function linkRow"):]
+        self.assertEqual(len(re.findall(r"href:", link)), 1, "one href source in the link row")
+        self.assertRegex(link, r"typeof url === \"string\" && url\.startsWith\(prefix\)")
+        self.assertIn('"https://edsy.org/"', js)
+        self.assertIn('"https://coriolis.io/"', js)
+        self.assertEqual(len(re.findall(r"href:", js)), 2, "the planner link and the ENGINEERS anchor only")
+
+    def test_not_found_only_for_findable_checks(self):
+        js = _panel()
+        fb = js[js.index("function findBlock"):js.index("const line")]
+        self.assertIn("c.findable", fb)
+        self.assertLess(fb.index("c.findable"), fb.index("not found in your storage"))
+
+    def test_retry_is_per_cell_and_loading_is_visible(self):
+        js = _panel()
+        self.assertNotRegex(js, r'archiveRetry\("rolecheck:" \+ ship\.id,', "a second row of one ship keeps its retry")
+        self.assertIn("serial", js)
+        self.assertIn("export function roleCheckBusy", js)
+
+    def test_flown_now_unknown_ship_and_chip(self):
+        js = _panel()
+        self.assertIn("h.current", js)
+        self.assertIn("flown now", js)
+        self.assertIn("unknown ship", js)
+        self.assertNotIn('"off"', js, "level chips are not the .4 opacity chip")
+        self.assertNotIn("export async function", js)
+        de = test_i18n.german()
+        self.assertEqual(de.get("flown now"), "wird gerade geflogen")
 
 
 if __name__ == "__main__":

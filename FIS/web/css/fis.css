@@ -669,6 +669,7 @@ body.solo #views { padding-top: var(--solo-top); }
 .cag tr.away td { opacity: .6; }
 .rc-cell { padding: 8px 10px; border-left: 2px solid rgba(var(--cyan-rgb), .35); background: rgba(0,0,0,.2); }
 .rc-role { margin-bottom: 8px; }
+.rc-lvl { color: var(--dim); } .rc-lvl-required { color: var(--caut); border-color: var(--caut); }
 .rc-role h3 { margin: 4px 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--cyan); }
 .rc-item { margin: 2px 0 2px 4px; }
 .rc-mark { display: inline-block; width: 1.2em; font-weight: bold; }

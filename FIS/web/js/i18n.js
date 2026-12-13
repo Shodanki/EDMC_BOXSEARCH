@@ -3014,5 +3014,7 @@ const DE = /*DE*/{
   "in your ship {n}": "in deinem Schiff {n}",
   "last seen for sale": "zuletzt im Verkauf gesehen",
   "older than 30 days": "älter als 30 Tage",
-  "Open the fitting in": "Ausrüstung öffnen in"
+  "Open the fitting in": "Ausrüstung öffnen in",
+  "flown now": "wird gerade geflogen",
+  "This ship is not in your fleet (any more).": "Dieses Schiff ist nicht (mehr) in deiner Flotte."
 }/*END*/;

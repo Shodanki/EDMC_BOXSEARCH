@@ -38,26 +38,41 @@ const RULE_TEXT = {
 const MARK = { ok: ["✓", "c-green"], unknown: ["?", "c-dim"] };
 const PLANNERS = [["edsy", "EDSY", "https://edsy.org/"], ["coriolis", "Coriolis", "https://coriolis.io/"]];
 
+let serial = 0;                       // one retry key per row: two rows of one ship never share a retry
+
 /** The detail row of one ship: a <tr class="rc-row"> spanning `colspan` columns; it fills in by itself. */
-export async function roleCheckRow(ship, firstRole, colspan) {
-  const cell = el("td", { colspan: String(colspan || 1), class: "rc-cell" }, el("div", { class: "c-dim", text: t("loading …") }));
+export function roleCheckRow(ship, firstRole, colspan) {
+  const cell = el("td", { colspan: String(colspan || 1), class: "rc-cell", "data-state": "loading" },
+    el("div", { class: "c-dim", text: t("loading …") }));
   const row = el("tr", { class: "rc-row" }, cell);
-  load(cell, ship, firstRole);
+  load(cell, ship, firstRole, "rolecheck:" + ship.id + ":" + (++serial));
   return row;
 }
 
-function load(cell, ship, firstRole) {
+/** True while the row has no answer yet (still loading, or waiting for the journals): ignore a second click then. */
+export function roleCheckBusy(row) {
+  const cell = row && row.firstChild;
+  return !!cell && cell.getAttribute("data-state") === "loading";
+}
+
+function load(cell, ship, firstRole, key) {
   getJSON("/api/rolecheck?ship=" + encodeURIComponent(ship.id)).then((d) => {
     if (archivePending(d)) {
       cell.replaceChildren(el("div", { class: "c-dim", text: t("Reading your journals …") }));
-      archiveRetry("rolecheck:" + ship.id, () => { if (cell.isConnected) load(cell, ship, firstRole); });
+      archiveRetry(key, () => { if (cell.isConnected) load(cell, ship, firstRole, key); });
       return;
     }
+    if (d && d.error === "unknown ship") { settle(cell, el("div", { class: "c-amber small", role: "alert", text: t("This ship is not in your fleet (any more).") })); return; }
     if (!d || d.error) throw new Error((d && d.error) || "no answer");
-    cell.replaceChildren(...parts(d, firstRole));
+    settle(cell, ...parts(d, firstRole));
   }).catch((e) => {
-    cell.replaceChildren(el("div", { class: "c-amber small", role: "alert", text: failText(e, N_("The role check could not be loaded: {e}")) }));
+    settle(cell, el("div", { class: "c-amber small", role: "alert", text: failText(e, N_("The role check could not be loaded: {e}")) }));
   });
+}
+
+function settle(cell, ...kids) {
+  cell.setAttribute("data-state", "done");
+  cell.replaceChildren(...kids);
 }
 
 function parts(d, firstRole) {
@@ -86,7 +101,7 @@ function checkRow(c, d) {
   const head = el("div", { class: "rc-check" },
     el("span", { class: "rc-mark " + cls, text: sym }), " ",
     el("span", { text: t(RULE_TEXT[c.id] || c.id) }), " ",
-    chip(t(LEVEL[c.level] || c.level), c.level === "required" ? "warn" : "off"),
+    chip(t(LEVEL[c.level] || c.level), "rc-lvl rc-lvl-" + c.level),
     c.have && c.have.length ? el("span", { class: "c-dim small", text: " · " + c.have.join(", ") }) : null);
   if (!missing) return el("div", { class: "rc-item rc-" + c.status }, head);
   return el("div", { class: "rc-item rc-missing" }, head, findBlock(c, d));
@@ -100,7 +115,7 @@ function findBlock(c, d) {
   for (const h of f.stored || []) out.push(storedLine(h));
   for (const h of f.ships || []) out.push(shipLine(h));
   for (const h of f.seen || []) out.push(seenLine(h));
-  if (!out.length) out.push(el("div", { class: "c-dim small", text: t("not found in your storage, your other ships or the lists seen") }));
+  if (!out.length && c.findable) out.push(el("div", { class: "c-dim small", text: t("not found in your storage, your other ships or the lists seen") }));
   return el("div", { class: "rc-find" }, ...out);
 }
 
@@ -115,7 +130,8 @@ function storedLine(h) {
 
 function shipLine(h) {
   const bits = ["⇄ " + t("in your ship {n}", { n: h.name || "?" }) + ": " + (h.module || "?")];
-  if (h.where) bits.push(h.where);
+  if (h.current) bits.push(t("flown now"));
+  else if (h.where) bits.push(h.where);
   bits.push(h.fits ? t("fits by slot and size") : t("no known slot of this ship takes it"));
   return line(bits.join(" · "), h.fits ? "c-cyan" : "c-dim");
 }
