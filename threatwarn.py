@@ -602,6 +602,10 @@ MSG: Dict[str, str] = {
     "lock_hint": "Lock target for details",
     "own_up": "Shields up \u00b7 Hull {hull} %",
     "own_down": "Shields DOWN \u00b7 Hull {hull} %",
+    "own_shields_up": "Shields up",
+    "own_shields_down": "Shields DOWN",
+    "own_hull": "Hull {hull} %",
+    "pre_anon": "Threat: sender unknown",
     "help_police": "Police on the way",
     "help_high": "Security high \u2013 police likely",
     "help_medium": "Security medium \u2013 police may come",
@@ -664,8 +668,10 @@ def _rank_word(rank: Any) -> Optional[str]:
 
 def _level2_items(enc: Dict[str, Any], atts: List[Dict[str, Any]], help_key: str) -> List[Dict[str, Any]]:
     up = [a for a in atts if not a["down"]] or atts
-    first = up[0] if up else {"name": "?", "kind": "npc"}
-    head = msg(enc.get("pre") or "pre_scan", name=first["name"], kind=_kind_word(first.get("kind")))
+    if up:
+        head = msg(enc.get("pre") or "pre_scan", name=up[0]["name"], kind=_kind_word(up[0].get("kind")))
+    else:
+        head = msg("pre_anon")
     if len(up) > 1:
         head = _join([head, msg("more", more=len(up) - 1)])
     return [head, msg("help_" + help_key)]
@@ -679,13 +685,19 @@ def _ship_item(att: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return msg("ship_rank", ship=ship, rank=rank) if rank else msg("ship_only", ship=ship)
 
 
+_OWN_KEYS = ("own_up", "own_down", "own_shields_up", "own_shields_down", "own_hull")
+
+
 def _own_item(shields_up: Any, hull: Any) -> Optional[Dict[str, Any]]:
-    if not isinstance(shields_up, bool):
-        return None
-    pct = "?"
+    """The commander's own state: shields and hull, whatever of the two is known; None when neither is."""
+    pct = None
     if isinstance(hull, (int, float)) and not isinstance(hull, bool):
         pct = int(round(hull * 100))
-    return msg("own_up" if shields_up else "own_down", hull=pct)
+    if isinstance(shields_up, bool):
+        if pct is None:
+            return msg("own_shields_up" if shields_up else "own_shields_down")
+        return msg("own_up" if shields_up else "own_down", hull=pct)
+    return msg("own_hull", hull=pct) if pct is not None else None
 
 
 def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: str,
@@ -769,7 +781,7 @@ def _overlay_level3(v: Dict[str, Any]) -> List[Tuple[str, str]]:
         return title + str(who["a"]["kind"]) + " " + n
     out = [(_fit(build, name), "alert"), (render(v["items"][1]), "data")]
     rest = v["items"][2:]
-    if rest and rest[0]["t"] in (MSG["own_up"], MSG["own_down"]):
+    if rest and rest[0]["t"] in [MSG[k] for k in _OWN_KEYS]:
         out.append((render(rest.pop(0)), "data"))
     help_col = "warn" if v["help"] in ("alone", "low") else "data"
     out.append((render(rest[0]), help_col))

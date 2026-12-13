@@ -741,6 +741,45 @@ def check_msg_args_unique():
     check(tw.render(None) == "" and tw.render(tw.msg("kind_npc")) == "NPC", "render")
 
 
+def check_own_partial():
+    print("view: own line with partial knowledge (BW11/BW12)")
+
+    def own(shields, hull):
+        w = new_watch()
+        pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0)
+        under_attack(w, T0 + 1)
+        if hull is not None:
+            w.feed("Loadout", {"event": "Loadout", "HullHealth": hull}, T0 + 1)
+        if shields is not None:
+            w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": shields}, T0 + 1)
+        v = tw.view(w.snapshot(), T0 + 2)
+        return v, [tw.render(i) for i in v["items"]], [t for t, _ in tw.overlay_lines(v)]
+    v, texts, lines = own(None, 0.5)
+    check("Hull 50 %" in texts and "Hull 50 %" in lines and not any("?" in t for t in texts), "hull only: %s" % texts)
+    v, texts, lines = own(False, None)
+    check("Shields DOWN" in texts and "Shields DOWN" in lines and not any("?" in t for t in texts),
+          "shields only: %s" % texts)
+    v, texts, lines = own(True, None)
+    check("Shields up" in texts and "Shields up" in lines, "shields up only: %s" % texts)
+    v, texts, lines = own(None, None)
+    check(not any(t.startswith(("Shields", "Hull")) for t in texts + lines), "none known: no own line: %s" % texts)
+    check(len(v["items"]) == 5 and len(tw.overlay_lines(v)) >= 5, "none known: other lines stay")
+    v, texts, lines = own(True, 0.5)
+    check("Shields up \u00b7 Hull 50 %" in texts and "Shields up \u00b7 Hull 50 %" in lines, "both known")
+    f = tw.nn_facts(own(None, 0.5)[0])
+    check([tw.render(i) for i in f["items"]][2] == "Hull 50 %", "nn_facts carries the hull line")
+
+
+def check_anonymous_level2():
+    print("view: level 2 without a sender name")
+    w = new_watch()
+    e = {"event": "ReceiveText", "Channel": "npc", "Message": "$Pirate_OnStartScanCargo08;"}
+    w.feed("ReceiveText", e, T0)
+    v = tw.view(w.snapshot(), T0 + 1)
+    check(tw.render(v["items"][0]) == "Threat: sender unknown", "text: %s" % tw.render(v["items"][0]))
+    check(tw.overlay_lines(v)[0] == ("\u26a0 Threat: sender unknown", "warn"), "overlay: %s" % (tw.overlay_lines(v)[0],))
+
+
 for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
@@ -749,7 +788,7 @@ for fn in (check_symbol, check_sign, check_case_insensitive, check_security, che
            check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
            check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits,
            check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
-           check_overlay_fits, check_msg_args_unique):
+           check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2):
     fn()
 
 print("\nfails = %d" % fails)
