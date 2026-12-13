@@ -38,7 +38,7 @@ import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
 import { SituationLayer, tickDisplay } from "../situation.js";
 import { systemAvailable, hasWebGL, mount as mountSystem } from "./displaysystem.js";
-import { lampWord, LEGAL_BAD } from "./ship.js";
+import { lampWord, LEGAL_BAD, LEGAL_TIP } from "./ship.js";
 import { padRows, padWhere } from "./padmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
@@ -809,7 +809,8 @@ function tgtShip(sh) {
       sh.pilot ? el("span", { text: sh.pilot }) : null,
       sh.kind ? el("span", { class: "disp-tgt-tag", text: t(PILOT[sh.kind]) }) : null,
       sh.rank ? el("span", { class: "c-dim", text: sh.rank }) : null,
-      sh.legal ? el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-amber" : "", text: sh.legal }) : null),
+      sh.legal ? el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-amber" : "", text: sh.legal,
+        title: LEGAL_TIP[sh.legal] ? t(LEGAL_TIP[sh.legal]) : null }) : null),
     el("div", { class: "disp-kv c-dim" }, [sh.faction, sh.power, sh.squadron ? t("squadron {s}", { s: sh.squadron }) : null]
       .filter(Boolean).map((x) => el("span", { text: x }))),
     money.length ? el("div", { class: "disp-kv" }, money.map(([k, v]) => el("span", { text: k + " " + fmt(v, 0) + " Cr" }))) : null,

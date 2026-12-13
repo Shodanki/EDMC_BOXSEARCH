@@ -5,6 +5,7 @@
 # Copyright (c) 2025-2026 Shodanki
 """E5: the selected target - Status.json destination, FSD target, locked ship."""
 
+import os
 import unittest
 
 from fis import shipview
@@ -249,6 +250,24 @@ class TestBuildTarget(unittest.TestCase):
     def test_nothing_selected(self):
         T = shipview.build_target({"system": {"name": "Sol", "id64": 5}, "status": {}})
         self.assertEqual((T["destination"], T["fsd"], T["ship"]), (None, None, None))
+
+
+class TestHunterExplained(unittest.TestCase):
+    def test_hunter_is_explained(self):
+        """5.4: the game's word 'Hunter' gets a tooltip in the SHIP target info and the DISPLAY page."""
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+        def read(*rel):
+            with open(os.path.join(base, "web", "js", *rel), encoding="utf-8") as fh:
+                return fh.read()
+        ship, disp, i18n = read("views", "ship.js"), read("views", "display.js"), read("i18n.js")
+        self.assertRegex(ship, r"export const LEGAL_TIP = \{ Hunter: N_\(\"Hunter: wanted across systems \(global bounty\)\"\) \}")
+        tip = "title: LEGAL_TIP[sh.legal] ? t(LEGAL_TIP[sh.legal]) : null"
+        self.assertIn(tip, ship)
+        self.assertIn(tip, disp)
+        self.assertRegex(disp, r"import \{[^}]*\bLEGAL_TIP\b[^}]*\} from \"\./ship\.js\"")
+        self.assertIn('"Hunter: wanted across systems (global bounty)": '
+                      '"Hunter: systemübergreifend gesucht (globales Kopfgeld)"', i18n)
 
 
 if __name__ == "__main__":

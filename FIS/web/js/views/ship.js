@@ -568,6 +568,8 @@ function lostData() {
 // What is selected in the game right now: destination (Status.json), FSD
 // target (galaxy map) and the locked ship as far as it is scanned.
 export const LEGAL_BAD = new Set(["Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid"]);
+// the game's word stays; the tooltip says what it means (L&D 4.5)
+export const LEGAL_TIP = { Hunter: N_("Hunter: wanted across systems (global bounty)") };
 // B3: the landing pad granted, large, and where it lies (padmap.js, the one renderer -
 // the cockpit display's LANDING PAD page draws the same picture)
 function padFrame(P = data && data.pad) {
@@ -593,7 +595,8 @@ function target() {
   if (sh) {
     rows.push(line(t("Locked"), sh.ship + (sh.pilot ? " · " + sh.pilot : "") + (sh.rank ? " (" + sh.rank + ")" : ""), "c-amber"));
     const bits = [];
-    if (sh.legal) bits.push(el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-red" : sh.legal === "Unknown" ? "c-dim" : "c-green", text: sh.legal }));
+    if (sh.legal) bits.push(el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-red" : sh.legal === "Unknown" ? "c-dim" : "c-green", text: sh.legal,
+      title: LEGAL_TIP[sh.legal] ? t(LEGAL_TIP[sh.legal]) : null }));
     if (sh.bounty) bits.push(el("span", { class: "c-amber", text: " · " + t("bounty {n} Cr", { n: fmt(sh.bounty, 0) }) }));
     // game 4.5: GlobalFine and the local unconfirmed values (fis/live.py _target_bounties)
     if (sh.fine) bits.push(el("span", { class: "c-amber", text: " · " + t("fine {n} Cr", { n: fmt(sh.fine, 0) }) }));
