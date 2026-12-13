@@ -621,7 +621,7 @@ def _hangar(stored: Optional[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
 
 
 def _stored_since(evs: List[Dict[str, Any]], ships: Dict[int, Dict[str, Any]],
-                  stored: Optional[Dict[str, Any]], now: Optional[float] = None) -> None:
+                  stored: Optional[Dict[str, Any]], now: Optional[float] = None, until: bool = False) -> None:
     """
     SL1 (5.0.1): ships put away AFTER the last hangar list. The game writes
     StoredShips only when the shipyard opens; a ShipyardSwap / ShipyardBuy
@@ -630,6 +630,10 @@ def _stored_since(evs: List[Dict[str, Any]], ships: Dict[int, Dict[str, Any]],
     Type-11 swapped onto the carrier 10 s after the list). The place is the
     station of the event's MarketID: the hangar list's own ("here") or the
     last one docked at.
+
+    ``until`` (F6 review, 5.4): each such ship also keeps "_transit_until",
+    the end of its transfer (None: no transfer) - Archive.fleet() keeps the
+    ships per journal state and sets in_transit from it at the time asked.
     """
     stored_ts = (stored or {}).get("timestamp") or ""
     dock: Dict[str, Any] = {}
@@ -642,6 +646,7 @@ def _stored_since(evs: List[Dict[str, Any]], ships: Dict[int, Dict[str, Any]],
             continue
         if e.get("SellShipID") is not None:              # sold since (also in a swap)
             ships.pop(int(e["SellShipID"]), None)
+        done: Optional[float] = None
         if ev in ("ShipyardSwap", "ShipyardBuy") and e.get("StoreShipID") is not None:
             sid, typ, transit = int(e["StoreShipID"]), e.get("StoreOldShip"), False
         elif ev == "ShipyardTransfer" and e.get("ShipID") is not None:
@@ -660,6 +665,8 @@ def _stored_since(evs: List[Dict[str, Any]], ships: Dict[int, Dict[str, Any]],
             at = dock if mid is None or dock.get("MarketID") == mid else {}
             it.update(location=at.get("StationName"), system=at.get("StarSystem"), stored_at="remote")
         it["in_transit"] = transit
+        if until:
+            it["_transit_until"] = done
 
 
 def _fittings(evs: List[Dict[str, Any]], ships: Dict[int, Dict[str, Any]],
@@ -1154,13 +1161,16 @@ class Archive:
     @staticmethod
     def _moved(old: Any, events: List[Dict[str, Any]]) -> bool:
         """F6a (5.4): a file read again brings other kept events than the
-        stored ones. The revision rises only then: a change of a journal that
-        only brought lines the filter drops (``Music``, ``ReceiveText`` ...)
-        or half a line leaves every answer as it is - they read nothing of
-        the archive but its event lists (the read offsets and file
-        signatures only steer the next read). A grown file's list is the old
-        one plus the new events, so this is a length check, or a compare of
-        the same objects."""
+        stored ones. The revision rises only then: a journal change that only
+        brought lines the filter drops (``Music``, ``ReceiveText`` ...) or
+        half a line changes nothing of the archive an answer reads - its
+        event lists (the read offsets and file signatures only steer the
+        next read). The revision is no clock: such lines used to raise it
+        every few seconds in play, and an answer that also depends on the
+        time keeps that part in its own key or sets it when asked (fleet()'s
+        transfers, GALAXY, DAILY P&L, PLANET's Rhino, STATISTICS - the F6
+        review). A grown file's list is the old one plus the new events, so
+        this is a length check, or a compare of the same objects."""
         return events != (old[1] if old else [])
 
     def _newest_known(self) -> List[str]:
@@ -1478,17 +1488,27 @@ class Archive:
                 pos[e["StarSystem"]] = p
         return pos
 
-    def fleet(self) -> Dict[str, Any]:
+    def fleet(self, now: Optional[float] = None) -> Dict[str, Any]:
         """Every ship you own: where it is, its last known fitting and roles
-        (cached per journal state)."""
-        return self.memo("fleet", self._fleet)
+        (cached per journal state). F6 review (5.4): whether a ship sent
+        with a ShipyardTransfer is still in transit is the one part that
+        moves with the clock - set here, at ``now`` (default: the time now),
+        not in the memo."""
+        out = self.memo("fleet", self._fleet)
+        now = time.time() if now is None else now
+        for it in out["ships"]:
+            if "_transit_until" in it:
+                done = it.pop("_transit_until")
+                if done is not None:
+                    it["in_transit"] = done > now
+        return out
 
     def _fleet(self) -> Dict[str, Any]:
         evs = self.events()
         names = self.ship_names(evs)
         loadouts, sold, stored, current = _fleet_history(evs)
         ships = _hangar(stored)
-        _stored_since(evs, ships, stored)
+        _stored_since(evs, ships, stored, until=True)        # in_transit at the time asked: fleet()
         stored_ts = stored.get("timestamp") if stored else ""
         # StoredShips never lists the ship you sit in: the one active when the
         # list was written belongs to the fleet even when its Loadout is older

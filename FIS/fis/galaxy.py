@@ -277,6 +277,18 @@ def build_galaxy(db: Database, archive: fl.Archive, live: Dict[str, Any],
     return out
 
 
+def at_time(out: Dict[str, Any], db: Database, archive: fl.Archive, now: float) -> Dict[str, Any]:
+    """F6 review (5.4): a kept build_galaxy answer (not the loading one)
+    at ``now`` - the parts that move with the clock built again: the time
+    of the answer, where the carrier is (a jump's departure passes) and the
+    plot corridor (its age, the find odds). The rest of the answer is keyed
+    on what it reads (fis/server.py, _get_galaxy); ``out`` stays as it is."""
+    out = dict(out, generated=now)
+    out["carrier_now"] = carrier_now(archive, db, now)
+    out["corridor"] = corridor(db, now)
+    return out
+
+
 def _journal_layers(out: Dict[str, Any], db: Database, archive: fl.Archive, live: Dict[str, Any],
                     days: Optional[float], now: float) -> None:
     """The layers from the journal archive: your path, the carrier's path and

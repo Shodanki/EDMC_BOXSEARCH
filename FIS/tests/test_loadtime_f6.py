@@ -542,5 +542,122 @@ class MinuteTest(_StatsApp):
             self.assertEqual(dump(self.app._cache["statistics:90"][1]), before)
 
 
+def _hms(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+class ReviewClockTest(unittest.TestCase):
+    """F6 review: Music line + clock moved = the answer of a fresh FIS."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fis-f6r-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.now = T0
+        p = mock.patch("time.time", side_effect=lambda: self.now)
+        p.start()
+        self.addCleanup(p.stop)
+        extra = [
+            # a ship sent for, 10 minutes on the way
+            {"timestamp": _hms(T0 - 60), "event": "StoredShips", "StationName": "Port Q", "StarSystem": "F4 Hop 2",
+             "MarketID": 129, "ShipsHere": [],
+             "ShipsRemote": [{"ShipID": 12, "ShipType": "eagle", "StarSystem": "Far", "Value": 1}]},
+            {"timestamp": _hms(T0 - 30), "event": "ShipyardTransfer", "ShipType": "Eagle", "ShipID": 12,
+             "System": "Far", "ShipMarketID": 9, "MarketID": 129, "TransferTime": 600},
+            # the own carrier jumps: departure a minute from now
+            {"timestamp": _hms(T0 - 600), "event": "CarrierJumpRequest", "CarrierType": "FleetCarrier",
+             "CarrierID": 3700000004, "SystemName": "F4 Hop 3", "SystemAddress": 9003, "BodyID": 0,
+             "DepartureTime": _hms(T0 + 60)},
+        ]
+        write_journal(self.tmp, extra=extra)
+        self.db = fx.make_db(os.path.join(self.tmp, "db.sqlite"))
+
+    def app(self):
+        cfg = make_cfg(self.db, self.tmp)
+        cfg.ini_path = os.path.join(self.tmp, "fis.ini")
+        cfg.edmc_config = os.path.join(self.tmp, "no-config.toml")
+        app = App(cfg, live=fed_tracker(self.tmp), db=Database(self.db))
+        app.archive.refresh(force=True)
+        app.archive.ready()
+        p = mock.patch.object(app, "live_state", lambda: {"status": {"balance": 6400000}})
+        p.start()
+        self.addCleanup(p.stop)
+        return app
+
+    def call(self, app, path, **qs):
+        h = _Stub(app)
+        h._api(path, {k: [str(v)] for k, v in qs.items()})
+        return h.out
+
+    def music(self, app):
+        rev = app.archive.rev
+        append(self.tmp, JOURNAL, _line(_hms(self.now), "Music", MusicTrack="Exploration"))
+        app.archive.refresh(force=True)
+        self.assertEqual(app.archive.rev, rev, "a Music line: the same revision")
+
+    def test_ship_transfer_arrives(self):
+        app = self.app()
+        ships = {s["id"]: s for s in app.archive.fleet()["ships"]}
+        self.assertTrue(ships[12]["in_transit"])
+        self.assertNotIn("_transit_until", ships[12])
+        self.music(app)
+        self.now = T0 + 600
+        got = app.archive.fleet()
+        self.assertFalse({s["id"]: s for s in got["ships"]}[12]["in_transit"], "arrived")
+        self.assertEqual(dump(got), dump(self.app().archive.fleet()))
+        self.now = T0 + 300
+        self.assertEqual(dump(app.archive.fleet()), dump(self.app().archive.fleet()))
+        self.assertEqual(dump(self.call(app, "/api/ledger/statement")),
+                         dump(self.call(self.app(), "/api/ledger/statement")))
+
+    def test_galaxy_carrier_and_period(self):
+        app = self.app()
+        for days in (None, 7):
+            qs = {"days": days} if days else {}
+            self.now = T0
+            self.call(app, "/api/galaxy", **qs)          # the first build may touch the database (its WAL)
+            first = self.call(app, "/api/galaxy", **qs)
+            self.assertNotEqual((first["carrier_now"] or {}).get("system"), "F4 Hop 3")
+            self.music(app)
+            for dt in (61 + 300, 7 * 86400 - 3600, 7 * 86400 + 3600):   # past departure; around a jump on day 13
+                self.now = T0 + dt
+                got = self.call(app, "/api/galaxy", **qs)
+                self.assertEqual(got["carrier_now"]["system"], "F4 Hop 3", "the carrier has jumped")
+                self.assertEqual(dump(got), dump(self.call(self.app(), "/api/galaxy", **qs)),
+                                 "days=%s +%d s" % (days, dt))
+
+    def test_dailypnl_closes_at_the_minute(self):
+        app = self.app()
+        qs = {"view": "day", "at": "2026-11-20"}
+        self.call(app, "/api/dailypnl", **qs)
+        first = self.call(app, "/api/dailypnl", **qs)
+        self.music(app)
+        self.now = T0 + 120
+        got = self.call(app, "/api/dailypnl", **qs)
+        self.assertEqual(dump(got), dump(self.call(self.app(), "/api/dailypnl", **qs)))
+        self.assertNotEqual(dump(got), dump(first), "the books close at the time asked")
+
+    def test_rhino_rig_at_the_time_asked(self):
+        from fis import displaysurface, mining
+        app = self.app()
+        last = T0 - 10
+
+        def hold(live, cargo=None, evs=None, now=None):
+            if "rhino" not in ((live or {}).get("vehicle") or ""):
+                return None
+            t = time.time() if now is None else now
+            return {"used": 4, "rig": {"collecting": t - last <= 120}}
+        live = {"vehicle": "rhino", "status": {"cargo": 4}, "system": {"id64": fx.SYS_ID}}
+        with mock.patch.object(mining, "rhino_hold", hold):
+            displaysurface.surface_answer(app, live, fx.SYS_ID, None)
+            a = displaysurface.surface_answer(app, live, fx.SYS_ID, None)
+            self.assertTrue(a["rhino"]["rig"]["collecting"])
+            self.music(app)
+            self.now = T0 + 600
+            b = displaysurface.surface_answer(app, live, fx.SYS_ID, None)
+            self.assertFalse(b["rhino"]["rig"]["collecting"], "off the rig by now")
+            fresh = displaysurface.surface_answer(self.app(), live, fx.SYS_ID, None)
+        self.assertEqual(dump(b), dump(fresh))
+
+
 if __name__ == "__main__":
     unittest.main()

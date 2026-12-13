@@ -288,11 +288,11 @@ class App:
     # F3 (5.4): the start-up work, one step after the other in one thread.
     # Calibration and the Kepler check (database only) run while the
     # EDDiscovery archive loads in its own thread; the orbit check needs the
-    # loaded archive; the pages are built after them, so the answers the
-    # warm-up builds hold their results - unless a request built a page first
-    # (at loaded, Kepler may still run): its answer stays cached for the
-    # minute, as before (F6c). The wait builds publish "scan" when done, as
-    # the background builds do. Then TRADE's EDD means.
+    # loaded archive; the pages are built after them. STATISTICS adds the
+    # Kepler and orbit results to every answer (F6c), so a page a request
+    # built first (at loaded, Kepler may still run) shows them as soon as
+    # they are there. The wait builds publish "scan" when done, as the
+    # background builds do. Then TRADE's EDD means.
     WARM_STEPS = ("journals", "calibration", "kepler", "loaded", "orbit", "pages", "trade_means")
     # the pages' first requests (the views' default variants), built through
     # their own handlers and caches - the same keys a request uses
@@ -501,11 +501,17 @@ class App:
         same counts give the same part however far the clock has moved; the
         minute of the old key is gone. Read before the events."""
         state = self.archive.state_key()
-        cut = None
-        if days:
-            ts, since = self.archive.timestamps(), now - days * 86400
-            cut = (bisect_left(ts, since), bisect_right(ts, since))
-        return (self.db.mtime(), state, cut)
+        return (self.db.mtime(), state, self.period_cut(days, now))
+
+    def period_cut(self, days: Optional[int], now: float) -> Optional[Tuple[int, int]]:
+        """F6c (5.4): where the start of a period of ``days`` (None: all
+        time) lies among the archive's times - how many lie before it, how
+        many at or before it. Two clocks with the same counts compare every
+        archive time with the start alike (``<``, ``<=``, ``>=``)."""
+        if not days:
+            return None
+        ts, since = self.archive.timestamps(), now - days * 86400
+        return (bisect_left(ts, since), bisect_right(ts, since))
 
     def kepler_check(self, wait: bool = False) -> Optional[Dict[str, Any]]:
         """V0: the Kepler watch over every system with two scanned bodies or
@@ -2576,7 +2582,10 @@ class Handler(BaseHTTPRequestHandler):
         evs = app.archive.events()
         bal = ((app.live_state() or {}).get("status") or {}).get("balance")
         fr = carriermoney.frontier(capi.path_for(app.cfg.plugin_dir))
-        sig = (app.archive.rev, bal, dailypnl.day_key(now), (fr or {}).get("saved"))
+        # F6 review (5.4): the minute too - the parts close the books at the time
+        # built (the balance now, the carrier's last day); no Music line moves
+        # the revision any more
+        sig = (app.archive.rev, bal, dailypnl.day_key(now), (fr or {}).get("saved"), int(now // 60))
         parts = app.cached("dailypnl", sig, lambda: dailypnl.build_parts(evs, bal, app.archive.carrier(), fr, now,
                                                                          activity=_activity(app.archive)))
         return self._json(dailypnl.respond(want[0], want[1], parts))
@@ -2795,9 +2804,14 @@ class Handler(BaseHTTPRequestHandler):
         pos = tuple((live.get("system") or {}).get("pos") or ())
         nav = len(live.get("navroute") or [])
         app.archive.refresh()
-        sig = (app.db.mtime(), app.archive.rev, pos, nav, mc, days)
+        # F6 review (5.4): the path's period start counted in archive times (no
+        # Music line moves the revision any more); the parts that move with
+        # the clock are set at the time asked (galaxy.at_time)
+        now = time.time()
+        sig = (app.db.mtime(), app.archive.rev, pos, nav, mc, days, app.period_cut(days, now))
         out = app.cached("galaxy:%s:%s" % (mc, days), sig,
-                         lambda: galaxy.build_galaxy(app.db, app.archive, live, mc, days))
+                         lambda: galaxy.build_galaxy(app.db, app.archive, live, mc, days, now=now))
+        out = galaxy.at_time(out, app.db, app.archive, now)
         return self._json(dict(out, fav_carriers=app.favourite_carriers_at()))
 
     def _get_survey_export(self, qs: Dict[str, Any]) -> None:
