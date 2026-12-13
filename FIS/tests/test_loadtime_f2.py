@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -230,6 +231,11 @@ class PendingTest(unittest.TestCase):
             held.done()
 
     def test_release_gives_the_settled_answer(self):
+        # one wall clock for both answers: an "x min ago" or a day window must not cross a boundary
+        # between them (the comparison stays strict); monotonic time and the waits run on
+        clock = mock.patch("time.time", return_value=time.time())
+        clock.start()
+        self.addCleanup(clock.stop)
         app = self.s.app
         held = _Held(app.archive)
         self.assertEqual(self.s.get("/api/statistics"), (200, PENDING))

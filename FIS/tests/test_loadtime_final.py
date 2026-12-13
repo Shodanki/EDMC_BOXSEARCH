@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -272,6 +273,11 @@ class NextHopLoadingTest(unittest.TestCase):
         self.addCleanup(self.s.close)
 
     def test_loading_then_the_old_answer(self):
+        # one wall clock for both answers: an "x min ago" or a day window must not cross a boundary
+        # between them (the comparison stays strict); monotonic time and the waits run on
+        clock = mock.patch("time.time", return_value=time.time())
+        clock.start()
+        self.addCleanup(clock.stop)
         app = self.s.app
         held = _Held(app.archive)
         try:
