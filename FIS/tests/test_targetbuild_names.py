@@ -79,7 +79,6 @@ class TargetNamesTest(unittest.TestCase):
         ("shutdownfieldneutraliser", "hpt_antiunknownshutdown_tiny_v2"),
         ("guardianfsdbooster", "int_guardianfsdbooster_size5"),
         ("guardianfsdbooster", "int_guardianfsdbooster_size4"),
-        ("railgun", "hpt_railgun_fixed_medium_burst"),
         ("railgun", "hpt_railgun_fixed_medium"),
         ("fighterhangar", "int_fighterbaymk2_size5_class1_free"),
         ("fighterhangar", "int_fighterbay_size5_class1"),
@@ -106,6 +105,12 @@ class TargetNamesTest(unittest.TestCase):
     def test_real_journal_items_land_on_their_group(self):
         for key, item in self.REAL:
             self.assertIn(tn.family_of(item), tn.families(tn.GROUPS[key]), (key, item))
+
+    def test_weapon_variants_land_on_no_row(self):
+        for item in ("hpt_railgun_fixed_medium_burst", "hpt_multicannon_turret_small_strong",
+                     "hpt_plasmaaccelerator_fixed_large_advanced"):
+            fam = tn.family_of(item)
+            self.assertFalse(any(fam in tn.families(r) for r in tn.GROUPS.values()), item)
 
     def test_added_groups_ships_and_variants(self):
         self.assertEqual(tn.SHIPS["cobramkv"], "cobramkv")

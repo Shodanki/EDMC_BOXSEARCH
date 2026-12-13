@@ -103,7 +103,7 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     "pulselaser": _hp("hpt_pulselaser"), "burstlaser": _hp("hpt_pulselaserburst"),
     "beamlaser": _hp("hpt_beamlaser"), "multicannon": _hp("hpt_multicannon"), "cannon": _hp("hpt_cannon"),
     "fragmentcannon": _hp("hpt_slugshot"),
-    "railgun": _g("hpt_railgun", "hardpoint", False, "hpt_railgun_fixed_medium_burst"),
+    "railgun": _hp("hpt_railgun"),
     "plasmaaccelerator": _hp("hpt_plasmaaccelerator"), "missilerack": _hp("hpt_dumbfiremissilerack"),
     "seekermissilerack": _hp("hpt_basicmissilerack"), "packhoundmissilerack": _hp("hpt_drunkmissilerack"),
     "torpedopylon": _hp("hpt_advancedtorppylon"), "minelauncher": _hp("hpt_minelauncher"),

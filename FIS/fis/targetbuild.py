@@ -357,7 +357,6 @@ class TargetStore:
 
 # ------------------------------------------------------------ compare with the ship
 _CANON: Dict[str, str] = {f: row["family"] for row in GROUPS.values() for f in families(row)}
-_VARIANT_TAIL = re.compile(r"_(fixed|gimbal|turret)_(tiny|small|medium|large|huge)_\w+$")   # _burst, _strong ...
 _SIZE_WORD = {1: "small", 2: "medium", 3: "large", 4: "huge"}
 STATES = ("fit", "eng", "wrong", "missing", "stored", "unchecked", "remove")
 
@@ -391,10 +390,7 @@ def _have(m: Dict[str, Any]) -> Dict[str, Any]:
     item = equipment.item_key(m.get("Item"))
     c = equipment.classify(item)
     mount = re.search(r"_(fixed|gimbal|turret)_", item)
-    if c["group"] == "armour":
-        fam = "armour_" + item.split("_armour_", 1)[1]
-    else:
-        fam = family_of(_VARIANT_TAIL.sub("", item) if item.startswith("hpt_") else item)
+    fam = "armour_" + item.split("_armour_", 1)[1] if c["group"] == "armour" else family_of(item)
     eng = m.get("Engineering") if isinstance(m.get("Engineering"), dict) else None
     return {"slot": m.get("Slot") or "", "item": item, "family": fam, "size": c["size"], "cls": c["cls"],
             "mount": mount.group(1) if mount else None, "eng": eng}
@@ -413,7 +409,9 @@ def _exact(w: Dict[str, Any], h: Dict[str, Any]) -> bool:
 
 
 def _kin(w: Dict[str, Any], h: Dict[str, Any]) -> bool:
-    return _CANON.get(w["family"], w["family"]) == _CANON.get(h["family"], h["family"])
+    """The same kind of module, or a named variant of it (a plain target against a fitted variant: wrong)."""
+    return (_CANON.get(w["family"], w["family"]) == _CANON.get(h["family"], h["family"])
+            or h["item"].startswith(w["family"] + "_"))
 
 
 def _step(w: Dict[str, Any], have_eng: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -425,7 +423,7 @@ def _step(w: Dict[str, Any], have_eng: Optional[Dict[str, Any]]) -> Optional[Dic
     level = cur.get("Level") if cur else None
     return {"blueprint": e["blueprint"], "from_grade": level if isinstance(level, int) else 0,
             "quality": cur.get("Quality") if cur and isinstance(level, int) else None,
-            "to_grade": e["grade"], "exp": e["exp"], "grades": e["grades"],
+            "to_grade": e["grade"], "exp": e["exp"], "missing": eng_state(e, have_eng)[1], "grades": e["grades"],
             "exp_components": e["exp_components"], "label": w["label"]}
 
 
@@ -512,14 +510,15 @@ def _match_core(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]], ctx: A
 
 
 def _assign(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]]) -> Dict[int, Tuple[int, bool]]:
-    """Wanted index -> (fitted index, exact). Exact pairs first, the best engineering match first (so that
-    two equal modules with different engineering find each other in any order), then the same family as wrong."""
-    pairs = sorted((len(eng_state(w.get("eng"), h["eng"])[1]), i, j)
+    """Wanted index -> (fitted index, exact). Exact pairs first, the best engineering match first (a plain target
+    prefers a plain module), so that equal modules with different engineering find each other in any
+    order; then the same family as wrong."""
+    pairs = sorted((len(eng_state(w.get("eng"), h["eng"])[1]), bool(h["eng"]) and not w.get("eng"), i, j)
                    for i, w in enumerate(wants) if w["family"] is not None
                    for j, h in enumerate(haves) if _exact(w, h))
     got: Dict[int, Tuple[int, bool]] = {}
     used = set()
-    for _, i, j in pairs:
+    for _, _, i, j in pairs:
         if i not in got and j not in used:
             got[i] = (j, True)
             used.add(j)

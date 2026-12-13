@@ -217,10 +217,46 @@ class CompareTest(unittest.TestCase):
         res = tb.compare(tb.parse(fx.text(t)), lo, [plain, dict(plain)])
         self.assertEqual([r["stored"]["count"] for r in res["rows"] if r["group"] == "optional"], [1, 1])
 
-    def test_weapon_variant_suffixes_match_family(self):
-        for item in ("hpt_multicannon_turret_small_strong", "hpt_multicannon_turret_small_advanced"):
-            res = tb.compare(TARGET, _lo(SmallHardpoint1=item), [])
-            self.assertEqual(_rows(res, "hardpoint", "Multi-cannon 1F Turret")[0]["state"], "fit", item)
+    def test_named_weapon_variants_are_never_the_plain_module(self):
+        for label, slot, item in (("Multi-cannon 1F Turret", "SmallHardpoint1", "hpt_multicannon_turret_small_strong"),
+                                  ("Multi-cannon 1F Turret", "SmallHardpoint1",
+                                   "hpt_multicannon_turret_small_advanced"),
+                                  ("Plasma Accelerator 3B Fixed", "LargeHardpoint1",
+                                   "hpt_plasmaaccelerator_fixed_large_advanced")):
+            res = tb.compare(TARGET, _lo(**{slot: item, "LargeHardpoint2": item}), [])
+            self.assertNotEqual(_rows(res, "hardpoint", label)[0]["state"], "fit", item)
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["hardpoints"] = [fx._hp("Railgun", 2, "B", "Fixed")]
+        lo = _lo(SmallHardpoint1=None, LargeHardpoint1=None, LargeHardpoint2=None,
+                 MediumHardpoint1="hpt_railgun_fixed_medium_burst")
+        res = tb.compare(tb.parse(fx.text(t)), lo, [])
+        self.assertEqual([r["state"] for r in res["rows"] if r["group"] == "hardpoint"], ["wrong"])
+
+    def test_mixed_plain_and_engineered_in_both_orders(self):
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["utility"] = [
+            fx._item("Shield Booster", 0, "A"),
+            fx._item("Shield Booster", 0, "A", blueprint={"fdname": "ShieldBooster_Resistive", "grade": 5,
+                                                          "grades": {}, "special": {}})]
+        tgt = tb.parse(fx.text(t))
+        eng = dict(fx._mod("X", "hpt_shieldbooster_size0_class5"), Engineering={
+            "EngineerID": 300100, "BlueprintName": "ShieldBooster_Resistive", "Level": 5, "Quality": 1.0})
+        plain = fx._mod("X", "hpt_shieldbooster_size0_class5")
+        for order in ((eng, plain), (plain, eng)):
+            lo = _lo(TinyHardpoint1=None, TinyHardpoint2=None, TinyHardpoint3=None, TinyHardpoint4=None)
+            lo["Modules"] += [dict(m, Slot="TinyHardpoint%d" % (i + 1)) for i, m in enumerate(order)]
+            res = tb.compare(tgt, lo, [])
+            self.assertEqual([r["state"] for r in res["rows"] if r["group"] == "utility"], ["fit", "fit"])
+
+    def test_step_carries_the_open_items(self):
+        res = tb.compare(TARGET, fx.LOADOUT, [])
+        self.assertEqual(_rows(res, "core", "powerPlant 5A")[0]["step"]["missing"], ["grade", "experimental"])
+        eng = dict(fx._mod("PowerPlant", "int_powerplant_size5_class5"), Engineering=_eng(Level=3))
+        res = tb.compare(TARGET, _lo(PowerPlant=eng), [])
+        self.assertEqual(_rows(res, "core", "powerPlant 5A")[0]["step"]["missing"], ["grade"])
+        bare = tb.compare(TARGET, _lo(PowerPlant=None), [])
+        self.assertEqual(_rows(bare, "core", "powerPlant 5A")[0]["step"]["missing"],
+                         ["blueprint", "grade", "experimental"])
 
 
 if __name__ == "__main__":
