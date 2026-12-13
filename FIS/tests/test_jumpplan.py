@@ -468,5 +468,18 @@ class ApiTest(_Base):
         self.assertIsNone(self._get()["plan"])
 
 
+class JumpPlanPageTest(unittest.TestCase):
+    def test_clear_sets_the_message_in_every_case(self):
+        """5.4: 'clear plan' replaces an old message (success clears it, failure says why)."""
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(base, "web", "js", "views", "jumpplan.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        with open(os.path.join(base, "web", "js", "i18n.js"), encoding="utf-8") as fh:
+            i18n = fh.read()
+        self.assertIn('msg = journalsBusy(r.data) ? t("Reading your journals …") : r.status === 200 ? "" : '
+                      't("Could not clear the plan: {e}"', js)
+        self.assertIn('"Could not clear the plan: {e}": "Plan konnte nicht gelöscht werden: {e}"', i18n)
+
+
 if __name__ == "__main__":
     unittest.main()

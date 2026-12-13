@@ -104,7 +104,8 @@ function head() {
         title: t("plan the jumps from your own data, checked with EDDiscovery's star database - nothing goes online"),
         onclick: () => { if (query.trim()) plan({ name: query.trim() }); } }),
       data && data.plan ? el("button", { text: t("clear plan"), disabled: busy || null,
-        onclick: async () => { const r = await post("/api/jumpplan/clear", {}); if (journalsBusy(r.data)) msg = t("Reading your journals …");
+        onclick: async () => { const r = await post("/api/jumpplan/clear", {});
+          msg = journalsBusy(r.data) ? t("Reading your journals …") : r.status === 200 ? "" : t("Could not clear the plan: {e}", { e: (r.data && r.data.error) || r.status });
           await load(); draw(); } }) : null),
     el("div", { class: "c-dim small", text: t("Or choose a body or ring in SYSTEM: \"carrier target\". The start is always where your carrier is.") }),
   ];

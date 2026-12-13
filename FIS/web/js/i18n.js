@@ -1963,6 +1963,7 @@ const DE = /*DE*/{
   "{n} is not in your data nor in EDDiscovery's star database - plan it at Spansh below.": "{n} ist weder in deinen Daten noch in EDDiscoverys Sternendatenbank – plane es unten bei Spansh.",
   "The carrier's position is not known yet - open the carrier management once.": "Die Position des Trägers ist noch unbekannt – öffne einmal die Trägerverwaltung.",
   "Could not plan: {e}": "Planung nicht möglich: {e}",
+  "Could not clear the plan: {e}": "Plan konnte nicht gelöscht werden: {e}",
   "No route from known systems: a gap of more than 500 ly. Plan it at Spansh below.": "Keine Route aus bekannten Systemen: eine Lücke von mehr als 500 ly. Plane sie unten bei Spansh.",
   "target system": "Zielsystem",
   "Start": "Start",
