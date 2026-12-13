@@ -652,6 +652,8 @@ def roll_estimates(evs: Iterable[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
     last: Dict[Tuple[Any, str, int], float] = {}
     gains: Dict[int, List[float]] = {}
     for e in evs:
+        if not isinstance(e, dict):
+            continue
         q, level = e.get("Quality"), e.get("Level")
         if e.get("event") != "EngineerCraft" or isinstance(q, bool) or not isinstance(q, (int, float)) \
                 or isinstance(level, bool) or not isinstance(level, int):
@@ -659,7 +661,7 @@ def roll_estimates(evs: Iterable[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
         key = (e.get("Slot") or e.get("Module"), str(e.get("BlueprintName") or "").lower(), level)
         gain = q - last.get(key, 0.0)
         last[key] = q
-        if gain > 0:
+        if gain > 0 and math.isfinite(1 / gain):
             gains.setdefault(level, []).append(gain)
     return {lv: {"rolls": max(1, math.ceil(1 / (sum(g) / len(g)) - 1e-9)), "samples": len(g)}
             for lv, g in gains.items()}
@@ -721,7 +723,7 @@ def stock(evs: Iterable[Dict[str, Any]]) -> Tuple[Dict[str, int], Dict[str, str]
     """What is on board, from the journal's ``Materials`` event and what happened since: ({symbol:
     count}, {normalised name: symbol}) - the second one is every name the journal ever named
     (``known_names``, also materials now at zero), for ``material_key``."""
-    evs = list(evs)
+    evs = [e for e in evs if isinstance(e, dict) and isinstance(e.get("event"), str)]
     rows = inventory.ship_materials(evs)["rows"]
     known = known_names(evs)
     for r in rows:
@@ -755,6 +757,12 @@ def _recipes(grades: Any) -> Dict[int, Dict[str, int]]:
     return out
 
 
+def _hist(history: Any, grade: int) -> Optional[Dict[str, Any]]:
+    """The roll estimate of a grade, or None (no history, or an entry that is not one)."""
+    h = history.get(grade) if isinstance(history, dict) else None
+    return h if isinstance(h, dict) and _int(h.get("rolls")) and h["rolls"] > 0 else None
+
+
 def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
     """The recipe lines of one open step (``Row.step``), each ``{"grade", "kind", "rolls", "samples",
     "components"}``; ``rolls`` None where the history has no estimate for that grade, ``samples`` the
@@ -765,6 +773,8 @@ def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List
     - "grade": each grade from the current one + 1 up to, but not including, the target, the
       estimated rolls to fill it; "target": the target grade, one roll;
     - "exp": the experimental's components, once (grade 0)."""
+    if not isinstance(step, dict):
+        return []
     frm, to, q = _grade(step.get("from_grade")), _grade(step.get("to_grade")), step.get("quality")
     miss = step.get("missing")
     miss = miss if isinstance(miss, (list, tuple, set)) else None      # anything else: no filter
@@ -772,13 +782,13 @@ def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List
     lines: List[Dict[str, Any]] = []
     if miss is None or "grade" in miss:
         if to > frm > 0 and isinstance(q, (int, float)) and not isinstance(q, bool) and 0 < q < 1:
-            h = history.get(frm)
+            h = _hist(history, frm)
             # the history keeps only the rolled-up count, so this rounds up and errs high
             rolls = max(1, math.ceil((1 - q) * h["rolls"] - 1e-9)) if h else None
             lines.append({"grade": frm, "kind": "finish", "rolls": rolls, "samples": h.get("samples") if h else None,
                           "components": grades.get(frm) or {}})
         for g in range(frm + 1, to + 1):
-            last, h = g == to, history.get(g)
+            last, h = g == to, _hist(history, g)
             lines.append({"grade": g, "kind": "target" if last else "grade", "components": grades.get(g) or {},
                           "rolls": 1 if last else (h["rolls"] if h else None),
                           "samples": None if last or not h else h.get("samples")})

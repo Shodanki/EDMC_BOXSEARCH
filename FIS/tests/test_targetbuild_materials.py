@@ -272,6 +272,19 @@ class RollsTest(unittest.TestCase):
             self.assertIsNone(ln[0]["samples"], "no samples key in the history: None, no KeyError")
         for k in (10 ** 400, float("inf"), float("nan")):
             self.assertEqual(tb.step_lines(dict(_step(0, 1), grades={k: {A: 1}}), {})[0]["components"], {})
+        junk = [None, "x", 5, {"Name": "x"}, {"event": ["x"]}, {"event": None},
+                {"event": "Materials", "Raw": [{"Name": "a", "Count": 2}]}]
+        self.assertEqual(tb.stock(junk)[0], {"a": 2}, "never raises, the good line counts")
+        self.assertEqual(tb.stock([None, "x"]), ({}, {}))
+        tiny = [_e("10:00:00", "EngineerCraft", Quality=1e-310, Level=2, BlueprintName="b", Slot="s"),
+                _e("10:01:00", "EngineerCraft", Quality=0.5, Level=3, BlueprintName="b", Slot="s")]
+        self.assertEqual(tb.roll_estimates(junk + tiny), {3: {"rolls": 2, "samples": 1}},
+                         "non-dict events and a gain with no finite 1/gain are skipped")
+        for bad in (None, "x", 5, [1]):
+            self.assertEqual(tb.step_lines(bad, {}), [], repr(bad))
+        for bad in (5, "x", None, [1]):
+            ln = tb.step_lines(_step(1, 3, 0.5), {1: bad, 2: bad})
+            self.assertEqual([(x["grade"], x["rolls"]) for x in ln], [(1, None), (2, None), (3, 1)], repr(bad))
 
 
 class WhereFoundTest(unittest.TestCase):
