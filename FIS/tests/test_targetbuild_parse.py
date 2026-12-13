@@ -135,6 +135,62 @@ class ParseTest(unittest.TestCase):
         top.update(top.pop("components"))
         self.assertEqual(len(tb.parse(fx.text(top))["modules"]), len(tb.parse(fx.text())["modules"]))
 
+    def test_never_raises_anything_but_parse_error(self):
+        big = "9" * 5000
+        cases = []
+        for path, val in (
+                (("stats", "shield"), "HUGE"), (("components", "standard", "powerPlant", "class"), "HUGE"),
+                (("components", "standard", "powerPlant", "blueprint", "grade"), "HUGE"),
+                (("components", "standard", "powerPlant", "blueprint"), [1, None]),
+                (("components", "standard", "powerPlant", "blueprint", "special"), "x"),
+                (("components", "standard", "powerPlant", "blueprint", "grades"), {"1": [], "x": None, big: {}}),
+                (("components", "standard", "powerPlant", "blueprint", "special", "components"), [1]),
+                (("components", "hardpoints"), {"a": 1}), (("components", "hardpoints"), [[None], [[]], 5, "x"]),
+                (("components", "utility"), [{"group": None}, {"group": "Shield Booster", "class": 10 ** 400}]),
+                (("components", "internal"), [{"group": "Cargo Rack", "class": 1, "rating": ["A"], "mount": 7}]),
+                (("components", "standard"), []), (("components", "standard", "bulkheads"), [None]),
+                (("components", "standard", "sensors"), [None]), (("references",), [None, 3, {"url": None}]),
+                (("references",), {"a": 1}), (("name",), 5), (("ship",), None), (("stats",), [1]),
+                (("stats", "shield"), float("inf")), (("stats", "armour"), float("nan"))):
+            cases.append((path, val))
+        for path, val in cases:
+            e = copy.deepcopy(fx.EXPORT)
+            d = e
+            for k in path[:-1]:
+                d = d[k]
+            d[path[-1]] = 10 ** 400 if val == "HUGE" else val
+            try:
+                tb.parse(fx.text(e))
+            except tb.ParseError:
+                pass
+        raw = fx.text().replace("350.0", big)             # a 5000-digit number is refused by json itself
+        with self.assertRaises(tb.ParseError):
+            tb.parse(raw)
+        for bad in (None, 5, b"{}", ["x"]):
+            with self.assertRaises(tb.ParseError):
+                tb.parse(bad)
+        with self.assertRaises(tb.ParseError):
+            tb.parse('{"$schema": "https://coriolis.io/schemas/ship-loadout/4.json#", "components": {"standard": '
+                     + "[" * 100000)
+
+    def test_caps_and_link_shape(self):
+        e = copy.deepcopy(fx.EXPORT)
+        e["components"]["internal"] = [{"group": 5}] * 120
+        t = tb.parse(fx.text(e))
+        self.assertEqual(len(t["unread"]), 51)
+        self.assertIn("more", t["unread"][-1])
+        e["components"]["hardpoints"] = [{"group": "Cannon", "class": 1, "rating": "D", "mount": "Fixed"}] * 500
+        self.assertEqual(len(_mods(tb.parse(fx.text(e)), "hardpoint")), 200)
+        for bad in ("https://coriolis.io/outfit/x y", "https://coriolis.io/o\nx", "https://coriolis.io/" + "a" * 2000):
+            e2 = copy.deepcopy(fx.EXPORT)
+            e2["references"][0]["url"] = bad
+            t2 = tb.parse(fx.text(e2))
+            self.assertIsNone(t2["link"], bad[:30])
+            self.assertTrue(t2["unread"], bad[:30])
+        e3 = copy.deepcopy(fx.EXPORT)
+        e3["components"]["internal"] = [{"group": "Test Gizmo", "class": 2, "rating": ["A"]}]
+        self.assertEqual(tb.parse(fx.text(e3))["modules"][-1]["label"], "Test Gizmo 2")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,6 +39,9 @@ MAX_BYTES = 512 * 1024              # the pasted export text, UTF-8 bytes
 FILE = "target_builds.json"
 SCHEMA_PREFIX = "https://coriolis.io/schemas/ship-loadout/"
 LINK_PREFIX = "https://coriolis.io/"
+MAX_LINK = 2000                     # a kept link: at most this long, no blanks or control characters
+MAX_PER_SECTION = 200               # modules read per section
+MAX_UNREAD = 50                     # "not read" lines kept
 _MOUNTS = (("fixed", "fixed"), ("gimb", "gimbal"), ("turret", "turret"))
 
 
@@ -112,7 +115,8 @@ def _label(group: str, d: Dict[str, Any]) -> str:
     name = d.get("name")
     if isinstance(name, str) and name:
         return name
-    parts = [group, "%s%s" % (d.get("class", ""), d.get("rating", "") if isinstance(d.get("rating"), str) else "")]
+    cls, rating = _int(d.get("class")), d.get("rating")
+    parts = [group, "%s%s" % ("" if cls is None else cls, rating if isinstance(rating, str) else "")]
     if isinstance(d.get("mount"), str):
         parts.append(d["mount"])
     return " ".join(parts)
@@ -165,6 +169,10 @@ def _armour(b: Any) -> Dict[str, Any]:
             "size": None, "cls": None, "mount": None, "eng": None}
 
 
+def _clean_url(url: str) -> bool:
+    return len(url) <= MAX_LINK and not any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url)
+
+
 def _link(refs: Any, unread: List[str]) -> Tuple[Optional[str], List[str]]:
     """(first coriolis.io https link or None, the raw shipId list); other URLs go to ``unread``."""
     link: Optional[str] = None
@@ -177,7 +185,7 @@ def _link(refs: Any, unread: List[str]) -> Tuple[Optional[str], List[str]]:
         url = r.get("url")
         if not isinstance(url, str):
             continue
-        if url.startswith(LINK_PREFIX):
+        if url.startswith(LINK_PREFIX) and _clean_url(url):
             link = link or url
         else:
             unread.append("link not kept (only https://coriolis.io/ is used): " + url[:200])
@@ -188,8 +196,17 @@ def _stats(st: Any) -> Dict[str, float]:
     """Only the finite numbers of the export's stats."""
     if not isinstance(st, dict):
         return {}
-    return {k: float(v) for k, v in st.items()
-            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
+    out: Dict[str, float] = {}
+    for k, v in st.items():
+        if not isinstance(k, str) or isinstance(v, bool) or not isinstance(v, (int, float)):
+            continue
+        try:
+            f = float(v)
+        except (OverflowError, ValueError):         # an integer too big for a float
+            continue
+        if math.isfinite(f):
+            out[k] = f
+    return out
 
 
 def _read_all(comps: Dict[str, Any], top: Dict[str, Any], mods: List[Dict[str, Any]], unread: List[str]) -> None:
@@ -212,7 +229,10 @@ def _read_all(comps: Dict[str, Any], top: Dict[str, Any], mods: List[Dict[str, A
             unread.append("standard bulkheads: %s" % e)
     for part, kind in (("hardpoints", "hardpoint"), ("utility", "utility"), ("internal", "optional")):
         items = sect(part)
-        for i, d in enumerate(items if isinstance(items, list) else []):
+        items = items if isinstance(items, list) else []
+        if len(items) > MAX_PER_SECTION:
+            unread.append("%s: only the first %d entries are read" % (part, MAX_PER_SECTION))
+        for i, d in enumerate(items[:MAX_PER_SECTION]):
             if d is None:
                 continue
             try:
@@ -223,6 +243,8 @@ def _read_all(comps: Dict[str, Any], top: Dict[str, Any], mods: List[Dict[str, A
 
 def parse(text: str) -> Dict[str, Any]:
     """Read a pasted Coriolis export into a target (see the module doc). Raises ParseError."""
+    if not isinstance(text, str):
+        raise ParseError("not_json")
     if len(text.encode("utf-8", "replace")) > MAX_BYTES:
         raise ParseError("too_large")
     try:
@@ -239,6 +261,8 @@ def parse(text: str) -> Dict[str, Any]:
     unread: List[str] = []
     _read_all(comps, data, mods, unread)
     link, ids = _link(data.get("references"), unread)
+    if len(unread) > MAX_UNREAD:
+        unread[MAX_UNREAD:] = ["... %d more" % (len(unread) - MAX_UNREAD)]
     name, ship = data.get("name"), data.get("ship")
     return {"name": name if isinstance(name, str) else "", "ship_name": ship if isinstance(ship, str) else "",
             "ship_ids": ids, "link": link, "modules": mods, "unread": unread, "stats": _stats(data.get("stats"))}
