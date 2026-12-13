@@ -58,6 +58,7 @@ RETRY_S = 30.0           # one look per ship this often at most
 NOFIND_S = 5.0           # after a look that found nothing, the next this soon
 WAIT_S = 2.0             # the worker waits this long: a Loadout EDMC passes on arrives meanwhile
 META_KEY = "edmc_loadout_lost"
+SHIP_KEY = "plugin_ship"   # H3: the ship the plugin applied last, for the FIS's cross-check
 BOARD_S = 120.0          # s the overlay warning stays
 
 Apply = Callable[[Dict[str, Any]], None]
@@ -289,16 +290,28 @@ def _show() -> None:
         cockpitinfo._put("ship", [], 1.0)
     panel._refresh()
     doc = json.dumps({"ts": time.time(), "n": SYNC.lost, "ship": SYNC.ship}) if SYNC.lost else ""
-    uithread._run_async(_store_note, doc, label="ship note")
+    uithread._run_async(_store_meta, META_KEY, doc, label="ship note")
 
 
-def _store_note(doc: str) -> None:
-    """Worker: the FIS's note (meta META_KEY; "" = none)."""
+def publish_ship(lo: Dict[str, Any]) -> None:
+    """H3 (main thread): the ship of a Loadout the plugin applied, for the
+    FIS (meta SHIP_KEY) - it compares it with the Loadout it read itself.
+    The database is written by a worker. Never raises."""
+    try:
+        doc = {"id": lo.get("ShipID"), "type": str(lo.get("Ship") or "").lower(),
+               "name": str(lo.get("ShipName") or "").strip(), "ts": time.time()}
+        uithread._run_async(_store_meta, SHIP_KEY, json.dumps(doc), label="ship note")
+    except Exception:
+        logger.exception("ship | publishing the ship failed")
+
+
+def _store_meta(key: str, doc: str) -> None:
+    """Worker: a note for the FIS in the database's meta table ("" = none)."""
     if ST.db is None:
         return
     with ST.lock:
-        ST.db.set_meta(META_KEY, doc)
+        ST.db.set_meta(key, doc)
 
 
 __all__: List[str] = ["Sync", "SYNC", "newest_loadout", "unconfirmed_since", "mark_unconfirmed", "note_text",
-                      "journal", "foreign_jump", "ANY", "META_KEY", "SWAP_EVENTS"]
+                      "journal", "foreign_jump", "publish_ship", "ANY", "META_KEY", "SHIP_KEY", "SWAP_EVENTS"]

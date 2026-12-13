@@ -360,6 +360,7 @@ def _on_loadout(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         ST.fuel.feed(entry, cmdr)
     except (TypeError, ValueError, AttributeError):
         pass
+    shipsync.publish_ship(entry)         # H3: the FIS compares it with its own Loadout
     mj = entry.get("MaxJumpRange")
     if mj:
         ST.max_jump = float(mj)

@@ -44,6 +44,7 @@ except ImportError:
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
 from SHBOXSEARCH import cockpitinfo, maintenance, panel, planning, cockpit, routewin, shipsync, situation, state  # noqa: E402
+from SHBOXSEARCH import journal as journal_mod  # noqa: E402
 from SHBOXSEARCH import deepspace, eddcheck, findlog, survey, taskstrip, uithread  # noqa: E402
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
 
@@ -293,6 +294,24 @@ try:
         check(ST.fuel.unconfirmed is True, "marked again")
         shipsync._take(eagle("2026-12-07T09:00:00Z"), lambda lo: None, False)
         check(ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "", "a Loadout read by _take confirms")
+
+        # H3 publish: every Loadout the plugin applies names its ship for the FIS (meta plugin_ship)
+        def ship_meta():
+            with ST.lock:
+                return json.loads(ST.db.get_meta(shipsync.SHIP_KEY, "null"))
+        PENDING.clear()
+        je(panther("2026-12-07T10:00:00Z"), 30)
+        check(any(p[0] == "ship note" for p in PENDING), "H3: the ship is stored by a worker, not on the main thread")
+        check(ship_meta() is None, "H3: nothing written before the worker runs")
+        settle()
+        got = ship_meta()
+        check(got and got["id"] == 30 and got["type"] == "panthermkii" and got["name"] == "Hauler"
+              and isinstance(got["ts"], float), "H3: a Loadout from EDMC: id, type, name, time (%s)" % got)
+        shipsync._take(eagle("2026-12-07T10:05:00Z"), journal_mod._resynced_loadout, False)
+        settle()
+        got = ship_meta()
+        check(got and got["id"] == 29 and got["type"] == "eagle" and got["name"] == "",
+              "H3: a Loadout read from the journal by _take: the Eagle (%s)" % got)
         with ST.lock:
             ST.db.cx.close()
             ST.db = None

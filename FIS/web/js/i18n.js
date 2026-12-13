@@ -1650,6 +1650,7 @@ const DE = /*DE*/{
   "File check: SHBOXSEARCH.manifest or integrity.py is missing.": "Dateiprüfung: SHBOXSEARCH.manifest oder integrity.py fehlt.",
   "Files of {v}: {what}.": "Dateien von {v}: {what}.",
   "Copy the plugin folder from the release ZIP again - your database and settings are separate files and stay.": "Den Plugin-Ordner noch einmal aus dem Release-ZIP kopieren – Datenbank und Einstellungen sind eigene Dateien und bleiben.",
+  "Overlay sees {o} - FIS sees {f}. The plugin's ship is out of date - see the EDMC note above or relog.": "Overlay zeigt {o} - FIS zeigt {f}. Das Schiff des Plugins ist veraltet - siehe den EDMC-Hinweis oben oder neu einloggen.",
   "EDMC did not pass on the ship's loadout ({n}x, last: {ship}).": "EDMC hat das Loadout des Schiffs nicht weitergegeben ({n}x, zuletzt: {ship}).",
   "SHBOXSEARCH read it from the journal. Fix in EDMC: Settings > Output - switch off 'Ship Loadout' or set an output folder, then restart EDMC.": "SHBOXSEARCH hat es aus dem Journal gelesen. Abhilfe in EDMC: Einstellungen > Output – „Ship Loadout“ ausschalten oder einen Ausgabeordner wählen, dann EDMC neu starten.",
   "Spansh knows no carrier within 100 ly.": "Spansh kennt keinen Träger im Umkreis von 100 ly.",

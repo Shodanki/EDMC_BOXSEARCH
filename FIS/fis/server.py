@@ -2289,9 +2289,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def _get_notes(self, qs: Dict[str, Any]) -> None:
         """5.3 (H1): notes the plugin leaves for a banner - EDMC loses the
-        ship's Loadouts (edmcnote). Read only."""
+        ship's Loadouts (edmcnote); 5.4 (H3): the overlay names another ship
+        than the FIS's Loadout. Read only."""
         from . import edmcnote
-        return self._json({"loadout": edmcnote.loadout_note(self.app.db)})
+        app = self.app
+        loading = app.archive_loading()          # F9: not while the archive loads
+        lo = None if loading else app.live_state().get("loadout")
+        return self._json({"loadout": edmcnote.loadout_note(app.db),
+                           "ship": None if loading else edmcnote.ship_mismatch(app.db, lo)})
 
     def _get_events(self, qs: Dict[str, Any]) -> None:
         """The live event stream (server-sent events)."""
