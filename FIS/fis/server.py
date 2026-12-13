@@ -18,6 +18,7 @@ import copy
 import gzip
 import hmac
 import json
+import logging
 import os
 import queue
 import re
@@ -37,6 +38,8 @@ from .config import WEB_DIR, Config
 from .data import Database
 from .fleet import LOADING
 from .live import Hub, LiveTracker
+
+log = logging.getLogger("fis.server")
 
 _RE_SYS = re.compile(r"^/api/system/(\d+)$")
 _RE_BODY = re.compile(r"^/api/body/(\d+)/(\d+)$")
@@ -117,6 +120,7 @@ class App:
         from .jumpplan import PlanStore
         self.jumpplans = PlanStore(os.path.join(os.path.dirname(cfg.ini_path), "jump_plan.json"))
         self._edd_stars: Any = None
+        self._edd_stars_retry = 0.0          # F13: unreadable settings - not before this time again
         # K5: the one online lookup of the FIS (on a click, through the plugin's gateway)
         from .online import CarrierLookup
         # A4: the FIS's own requests per UTC day, kept in fis_calls.json
@@ -278,6 +282,102 @@ class App:
         """Ask the background watchers to stop."""
         self._stop.set()
 
+    # ------------------------------------------------------- F3: warm-up
+    EDD_STARS_RETRY_S = 60.0       # F13: unreadable plugin settings - edd_stars() asks again after this
+    WARM_LOAD_MAX_S = 600.0        # F3: the longest the warm-up waits for the archive
+    # F3 (5.4): the start-up work, one step after the other in one thread.
+    # Calibration and the Kepler check (database only) run while the
+    # EDDiscovery archive loads in its own thread; the orbit check needs the
+    # loaded archive; the pages are built last, so their cached answers hold
+    # the calibration, Kepler and orbit results; then TRADE's EDD means.
+    WARM_STEPS = ("journals", "calibration", "kepler", "loaded", "orbit", "pages", "trade_means")
+    # the pages' first requests (the views' default variants), built through
+    # their own handlers and caches - the same keys a request uses
+    WARM_PAGES = (("/api/statistics", {"days": ["30"]}), ("/api/ledger", {}),
+                  ("/api/ledger/statement", {}), ("/api/dailypnl", {"view": ["day"], "at": [""]}))
+
+    def start_warm_up(self) -> threading.Thread:
+        """F3 (5.4): announce the start-up scan - a request before the
+        worker takes the refresh lock then neither reads the journals itself
+        nor waits for them - and run warm_up() in one daemon thread."""
+        begin = getattr(self.archive, "begin_scan", None)
+        if begin is not None:
+            begin()
+        th = threading.Thread(target=self.warm_up, name="fis-warmup", daemon=True)
+        th.start()
+        return th
+
+    def warm_up(self) -> None:
+        """F3 (5.4): the start-up work in WARM_STEPS order - journals,
+        calibration, Kepler check, wait for the archive (EDDiscovery's
+        included), orbit check, the pages' first answers, TRADE's EDD market
+        means. A failed step is logged and the others still run; stops
+        between steps once the FIS stops. Only fills caches earlier: every
+        answer is the one a request would build."""
+        for step in self.WARM_STEPS:
+            if self._stop.is_set():
+                return
+            try:
+                getattr(self, "_warm_" + step)()
+            except Exception:
+                log.exception("FIS warm-up: step %s failed", step)
+
+    def _warm_journals(self) -> None:
+        """F3: every journal read once (the start-up scan)."""
+        try:
+            self.archive.refresh(force=True)
+        except Exception:
+            end = getattr(self.archive, "end_scan", None)
+            if end is not None:
+                end()                  # the requests read the journals themselves again
+            raise
+
+    def _warm_calibration(self) -> None:
+        """F3: the route times measured from the journals (as the plugin)."""
+        self.calib.run_once()
+
+    def _warm_kepler(self) -> None:
+        """F3/R1: the Kepler reality check ahead of the first STATISTICS visit."""
+        self.kepler_check(wait=True)
+
+    def _warm_loaded(self) -> None:
+        """F3: wait until the archive is loaded (journals and EDDiscovery's
+        archive), at most WARM_LOAD_MAX_S, never past the FIS's stop."""
+        ev = getattr(self.archive, "loaded", None)
+        if ev is None:
+            return
+        until = time.time() + self.WARM_LOAD_MAX_S
+        while not ev.wait(0.25):
+            if self._stop.is_set():
+                return
+            if time.time() >= until:
+                log.warning("FIS warm-up: the journal archive is not loaded after %.0f s", self.WARM_LOAD_MAX_S)
+                return
+
+    def _warm_orbit(self) -> None:
+        """F3/F13: the orbit check on the loaded archive (while it still
+        loads, orbit_check answers pending and computes nothing)."""
+        self.orbit_check(wait=True)
+
+    def _warm_pages(self) -> None:
+        """F3: STATISTICS, GAIN / LOSS, its statement and DAILY P&L built
+        once through their handlers (WARM_PAGES), the answer dropped."""
+        h = _WarmHandler(self)
+        for path, qs in self.WARM_PAGES:
+            if self._stop.is_set():
+                return
+            try:
+                h._api(path, {k: list(v) for k, v in qs.items()})
+            except Exception:
+                log.exception("FIS warm-up: %s failed", path)
+
+    def _warm_trade_means(self) -> None:
+        """F12: EDDiscovery's market means read now, not in the first TRADE
+        request (trade.edd_means keeps them for hours)."""
+        from . import trade
+        src = getattr(self.archive, "edd_source", None)
+        trade.edd_means(src() if src is not None else None)
+
     def live_state(self) -> Dict[str, Any]:
         """A copy of the live state, with WAYFINDER's switch (WF3)."""
         s = self.live.snapshot()
@@ -379,7 +479,14 @@ class App:
         if hit and hit[0] == sig:
             return hit[1]
         if wait:
-            return self._kepler_compute(sig)
+            with self._cache_lock:          # F13: a request meanwhile starts no second build
+                busy, self._kepler_busy = self._kepler_busy, True
+            try:
+                return self._kepler_compute(sig)
+            finally:
+                if not busy:                # a background build still running keeps its flag
+                    with self._cache_lock:
+                        self._kepler_busy = False
         with self._cache_lock:
             busy, self._kepler_busy = self._kepler_busy, True
         if not busy:
@@ -428,8 +535,15 @@ class App:
         Scan of a body in your journals (orbitnow). Like the Kepler watch it
         never computes in a request without `wait`: the last result (or
         {"pending": True}) comes back and the check runs in the background,
-        kept until 25 more Scan events."""
+        kept until 25 more Scan events.
+
+        F13 (5.4): never while the archive is loading - its sightings are
+        those of a half-read archive, and with fewer than 25 of them a
+        result from 0 would be kept after the load ({"pending": True}
+        instead: SYSTEM shows positions at scan time, as for no result)."""
         from . import fleet, orbitnow
+        if self.archive_loading():
+            return {"pending": True}
         seen = self.cached("orbit_seen", (self.archive.rev, (self.archive.edd_state or {}).get("state")),
                            lambda: orbitnow.sightings(self.archive.events(fleet.ALL_COMMANDERS)))
         sig = sum(len(v) for v in seen.values()) // 25
@@ -444,7 +558,14 @@ class App:
             self._orbit_last = val
             return val
         if wait:
-            return self.cached("orbit_check", sig, build)
+            with self._cache_lock:          # F13: a request meanwhile starts no second build
+                busy, self._orbit_busy = self._orbit_busy, True
+            try:
+                return self.cached("orbit_check", sig, build)
+            finally:
+                if not busy:
+                    with self._cache_lock:
+                        self._orbit_busy = False
         with self._cache_lock:
             busy, self._orbit_busy = self._orbit_busy, True
         if not busy:
@@ -760,12 +881,18 @@ class App:
 
     def edd_stars(self) -> Any:
         """JUMP PLAN: EDDiscovery's star database through the plugin's reader
-        (read only), once calibrated; False when there is none."""
-        if self._edd_stars is None:
+        (read only), once calibrated; False when there is none.
+        F13 (5.4): unreadable plugin settings are not remembered as "none" -
+        asked again after EDD_STARS_RETRY_S."""
+        if self._edd_stars is None and time.time() >= self._edd_stars_retry:
             from . import jumpplan
             from .config import PLUGIN_PREFIX
-            path = (self.cfg._plugin_settings() or {}).get(PLUGIN_PREFIX + "edd_path") or None
-            self._edd_stars = jumpplan.edd_stars(path) or False
+            settings = self.cfg._plugin_settings()
+            found = jumpplan.edd_stars((settings or {}).get(PLUGIN_PREFIX + "edd_path") or None)
+            if found or settings is not None:
+                self._edd_stars = found or False
+            else:
+                self._edd_stars_retry = time.time() + self.EDD_STARS_RETRY_S
         return self._edd_stars or None
 
     def carrier_now(self) -> Optional[Dict[str, Any]]:
@@ -2787,6 +2914,22 @@ _GET_ROUTES = {
 }
 
 
+class _WarmHandler(Handler):
+    """F3 (5.4): the handler without a socket, for the warm-up - the
+    answer is built through the page's own code and caches, then dropped."""
+
+    def __init__(self, app: App) -> None:      # no request: nothing to read or send
+        self.app = app
+        self.client_address = ("127.0.0.1", 0)
+        self.headers = {}
+
+    def _json(self, obj: Any, code: int = 200) -> None:
+        return None
+
+    def _error(self, code: int, msg: str) -> None:
+        return None
+
+
 def make_server(app: App, host: Optional[str] = None, port: Optional[int] = None) -> ThreadingHTTPServer:
     """The HTTP server for an app, on the configured host and port."""
     handler = type("FISHandler", (Handler,), {"app": app})
@@ -2845,14 +2988,9 @@ def main(argv: Optional[list] = None) -> int:
     app.live.start()
     app.watch()
     app.watch_db()
-    # measure route times from the journals in the background (like the plugin)
-    threading.Thread(target=app.calib.run_once, name="fis-calib", daemon=True).start()
-    # R1: the Kepler reality check (seconds) ahead of the first STATISTICS visit
-    threading.Thread(target=lambda: app.kepler_check(wait=True), name="fis-kepler0", daemon=True).start()
-    threading.Thread(target=lambda: app.orbit_check(wait=True), name="fis-orbit0", daemon=True).start()
-    # ship / fleet / carrier history: one scan of all journals in the background
-    threading.Thread(target=lambda: app.archive.refresh(force=True), name="fis-archive",
-                     daemon=True).start()
+    # F3 (5.4): one ordered warm-up in the background - the journal archive,
+    # route times (like the plugin), the Kepler and orbit checks, the first pages
+    app.start_warm_up()
     local = "http://127.0.0.1:%d/" % cfg.port
     # M15: the FIS writes its own files (fis.ini, favourites, hidden losses, tanks,
     # jump plan ...) - never the game's, the journals or the plugin's database

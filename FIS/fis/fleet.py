@@ -941,14 +941,32 @@ class Archive:
         self.loaded = threading.Event()
         self.on_loaded: Optional[Callable[[], None]] = None
         self._refreshed = False
+        # F3 (5.4): a worker is about to run the start-up scan (begin_scan)
+        self._scan_due = False
 
     # ------------------------------------------------------- F2: loaded
+    def begin_scan(self) -> None:
+        """F3 (5.4): the start-up scan is handed to a worker that has not
+        taken the refresh lock yet - from now on readers treat it as running
+        (they neither read the journals themselves nor wait for it) until
+        the journals were read once, or end_scan() calls it off."""
+        self._scan_due = True
+
+    def end_scan(self) -> None:
+        """F3 (5.4): the announced start-up scan will not come (it failed) -
+        readers read the journals themselves again, as before begin_scan()."""
+        self._scan_due = False
+
+    def _scanning(self) -> bool:
+        """F2/F3: the start-up scan runs, or is announced and not done."""
+        return self._refresh_lock.locked() or (self._scan_due and not self._refreshed)
+
     def ready(self) -> bool:
         """F2: True once ``loaded`` is set. While a scan runs it does not
         wait. When none has begun - no server warm-up: tests, a single
         request - the journals are read here and now, as every request did
         before F2."""
-        if not self.loaded.is_set() and not self._refresh_lock.locked():
+        if not self.loaded.is_set() and not self._scanning():
             if self._refreshed:
                 self._settle()
             else:
@@ -1053,7 +1071,7 @@ class Archive:
         what is there; once loaded nothing changes."""
         if not force and time.time() - self._scanned < self.MIN_RESCAN_S:
             return
-        if not force and not self.loaded.is_set() and self._refresh_lock.locked():
+        if not force and not self.loaded.is_set() and self._scanning():
             return
         with self._refresh_lock:
             self._scanned = time.time()
