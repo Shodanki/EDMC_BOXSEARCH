@@ -1086,11 +1086,11 @@ class Archive:
             with self._lock:
                 changed = False
                 for p, (sig, events, tail, head) in fresh.items():
+                    changed = changed or self._moved(self._files.get(p), events)
                     self._files[p] = (sig, events)
                     self._tails[p] = tail
                     if head is not None:
                         self._heads[p] = head
-                    changed = True
                 for p in list(self._files):
                     if p not in paths:
                         del self._files[p]
@@ -1121,7 +1121,8 @@ class Archive:
         the one before it gets its last lines too.
 
         The revision rises under the archive's lock exactly when ``refresh``
-        would raise it for the same files: when a file's signature changed."""
+        would raise it for the same files: F6a (5.4) when a file's kept
+        events changed (before: when its signature changed)."""
         if not self._refreshed:
             self.refresh()
             return
@@ -1138,14 +1139,29 @@ class Archive:
             if not fresh:
                 return
             with self._lock:                   # the file list only changes under _refresh_lock
+                changed = False
                 for p, (sig, events, tail, head) in fresh.items():
+                    changed = changed or self._moved(self._files.get(p), events)
                     self._files[p] = (sig, events)
                     self._tails[p] = tail
                     if head is not None:
                         self._heads[p] = head
-                if self._edd_raw:
+                if changed and self._edd_raw:
                     self._merge_edd()
-                self.rev += 1
+                if changed:
+                    self.rev += 1
+
+    @staticmethod
+    def _moved(old: Any, events: List[Dict[str, Any]]) -> bool:
+        """F6a (5.4): a file read again brings other kept events than the
+        stored ones. The revision rises only then: a change of a journal that
+        only brought lines the filter drops (``Music``, ``ReceiveText`` ...)
+        or half a line leaves every answer as it is - they read nothing of
+        the archive but its event lists (the read offsets and file
+        signatures only steer the next read). A grown file's list is the old
+        one plus the new events, so this is a length check, or a compare of
+        the same objects."""
+        return events != (old[1] if old else [])
 
     def _newest_known(self) -> List[str]:
         """Under the lock (F11): the journals written last, by the change

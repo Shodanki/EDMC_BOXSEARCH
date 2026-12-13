@@ -100,11 +100,13 @@ class CommanderMemoTest(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def append(self, name, lines):
+    def append(self, name, lines, kept=True):
+        """Append lines; a kept event raises the revision by one, a line
+        the filter drops (F6a) leaves it."""
         write(self.tmp, name, lines, mode="a")
         rev = self.ar.rev
         self.ar.refresh(force=True)
-        self.assertEqual(self.ar.rev, rev + 1, "the journals moved: a new revision")
+        self.assertEqual(self.ar.rev, rev + (1 if kept else 0), "the revision after the journals moved")
 
     def test_one_scan_per_revision(self):
         count = _Counting(self.ar)
@@ -126,7 +128,7 @@ class CommanderMemoTest(unittest.TestCase):
     def test_equal_to_old_scan(self):
         """Every journal state on the way: the memo answers as the old full scan."""
         states = [lambda: None,
-                  lambda: self.append(FILE_B, [line("2026-12-02T11:00:00Z", "Music", MusicTrack="x")]),
+                  lambda: self.append(FILE_B, [line("2026-12-02T11:00:00Z", "Music", MusicTrack="x")], kept=False),
                   lambda: self.append(FILE_C, [line("2026-12-03T10:00:00Z", "Commander", FID="F1",
                                                     Name="Alpha")]),
                   lambda: self.append(FILE_C, [line("2026-12-03T10:00:01Z", "Commander", Name="NoFid")]),
