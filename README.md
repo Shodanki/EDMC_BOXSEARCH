@@ -99,19 +99,26 @@ failure that actually hurts.
   - next targets, the star ahead, unsold data at risk, fuel and the carrier countdown;
   - a surface compass to your samples, SRV and ship;
   - warnings for gear or hardpoints still out, life support off, suit temperature, and a ship that has flown off.
-- **Biology and mining:** bio predictions and the signals still open; tonnes per rock and limpet use.
+- **Task flow (off until you switch it on):** what is left to do in this system, in the order it pays - FSS, DSS, bodies, jump - with what each step is worth and an emergency list in front when fuel, heat or hull call for it. As extra lines in the EDMC panel, an overlay block and cockpit pages.
+- **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › HAZARD LOG keeps one line per attack.
+- **Fuel you can trust:** every jump priced from the ship's own drive, laden or empty; *calibrating* until the first jumps confirm it. A plotted route says where to scoop at the latest; a calm, dimmed warning while a scoop star is ahead. A ship without a fuel scoop is sent to a station or carrier with a pad it fits, never to a star.
+- **Biology and mining:** bio predictions and the signals still open; tonnes per rock and limpet use; mining fields rated from your own runs.
+- **Pause a sphere** for a trip to the bubble and resume it exactly there; **return points** to come back to.
 - **Learns from your own journals:** fuel use, exploration values and times, each with a range and "learned from n". Optionally it also reads your older EDDiscovery history, read only.
 - **Fair and safe:** it only reads and displays, and never sends input to the game. Online it uses public APIs only, capped per day and with an offline switch.
 
 **SHBOX FIS – flight information system in your browser** (local, also on a tablet or second screen)
 
-- **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds.
-- **SYSTEM and GALAXY:** the system in 3D with real orbits; the survey sphere in 3D.
-- **PLANET, PLANET INFO and ATLAS:** surface, datasheets, biology, rings and signals.
-- **SHIP and VEHICLE:** annunciator, damage and modules; SRV, Nomad and Scarab.
-- **CARRIER:** tritium and range, a jump plan with the time per jump, carrier trade, carriers near you.
-- **STATISTICS:** trends, rates, forecasts, and a reality check of every learnt model.
-- **LEDGER and TRADE:** gain and loss like a company's books; your prices against the galactic mean.
+- **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds; the plotted route with its fuel and refuel stops, the target system's security.
+- **SYSTEM and GALAXY:** the system in 3D with real orbits, bodies where they are now; the survey sphere in 3D, codex regions, WAYFINDER and return points.
+- **PLANET, PLANET INFO and ATLAS:** surface with bio finds and each species' colony range, datasheets, biology, rings and signals.
+- **SHIP and VEHICLE:** annunciator, damage and modules, materials, synthesis, the target you lock, the landing pad you were given, the hazard log; SRV, Nomad and Scarab.
+- **CARRIER:** tritium and range, a jump plan with the time per jump, carrier trade, carriers near you and every carrier you met; EQUIPMENT with a TARGET BUILD from a Coriolis export; AIR WING with a role check per ship.
+- **MINING:** live rocks and hold, history with every field rated, places with the chance of a good field.
+- **STATISTICS:** trends, rates, forecasts, records and the codex atlas, play patterns, engineering, a trip report, CMDR STATUS (your crime record), colonisation candidates, and a reality check of every learnt model.
+- **LEDGER and TRADE:** gain and loss like a company's books, a DAILY P&L with a month calendar; your prices against the galactic mean.
+- **CG and ENGINEERS:** the community goals you joined; per module of your ship which engineer can roll it further (Remote Workshop or only at the workshop), the pinned blueprints and the shortest trip to the workshops.
+- **Cockpit displays:** MFD pages for a tablet or a phone that come up by themselves when the situation calls for them - landing pad, lamps, planet, mining, target, next jump, fuel, emergency.
 - Six themes, English and German, an OBS source, and it installs as an app.
 
 ## Works well with

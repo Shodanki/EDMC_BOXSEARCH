@@ -299,105 +299,161 @@ names too (`/#system`, `/#planetinfo`, `/#stats`).
 
 ### Screenshots
 
-Demo data: a copy of a real plugin database with the commander's current
-area, carrier, earnings and surface tracks removed; commander and ship are
-called DEMO, with a short demo expedition (Byoomae sector) for the trip
-report and a demo stock of modules, materials and engineering. 1600 × 900,
-English, theme standard.
+Demo data, retaken for 5.4: a copy of real journals and a real plugin
+database, with commander, ships and carrier renamed DEMO, the current area,
+the carrier's position and the surface tracks removed and the balances
+shifted; the commander sits in the Col 132 sector. The 5.4 pages that need a
+situation (threat, landing pad, target build, fuel plan) come from small
+invented fixtures ("Testsys", "Fixture Hub"). 1600 × 900, English, theme
+standard.
+
+#### New in 5.3 and 5.4
+
+**Threat warning (cockpit display)** - an attack under way: NPC or player, your shields and hull, the help to expect, a rough danger estimate.
+
+![Threat warning (cockpit display)](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_threat_display.png)
+
+**SHIP › HAZARD LOG** - the warning in the status bar and one line per attack: escaped, damage with the repair cost, or ship destroyed.
+
+![SHIP › HAZARD LOG](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_threat_ship.png)
+
+**Cockpit display, PLANET CLOSE** - an MFD page for a tablet or a phone that comes up by itself when you land - here with the colony range of each species.
+
+![Cockpit display, PLANET CLOSE](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_display.png)
+
+**Cockpit display, LANDING PAD** - from docking granted until you are down: the pad number, its clock position and row.
+
+![Cockpit display, LANDING PAD](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_landing_pad.png)
+
+**BRIEFING with a fuel plan** - where the plotted route runs out of fuel, and which jumps go to stars you cannot scoop.
+
+![BRIEFING with a fuel plan](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_fuel_plan.png)
+
+**CARRIER › EQUIPMENT › TARGET BUILD** - a Coriolis export as the target of your ship: what fits, what is missing, the engineering and materials still open.
+
+![CARRIER › EQUIPMENT › TARGET BUILD](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_target_build.png)
+
+**CARRIER › AIR WING role check** - per ship and role what is fitted and what is missing - required, recommended, useful - and where the missing module is.
+
+![CARRIER › AIR WING role check](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_role_check.png)
+
+**CARRIER › JUMP PLAN** - your carrier's route jump by jump, with tritium and the time per jump.
+
+![CARRIER › JUMP PLAN](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_jump_plan.png)
+
+**LEDGER › DAILY P&L** - every income and expense per UTC day; the month calendar coloured by the day's balance.
+
+![LEDGER › DAILY P&L](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_daily_pnl.png)
+
+**ENGINEERS** - per module which engineer can roll it further, the pinned blueprints and the shortest trip to the workshops.
+
+![ENGINEERS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_engineers.png)
+
+**STATISTICS › CMDR STATUS** - your legal state, crime record, smuggling and what the game's 4.5 update changed.
+
+![STATISTICS › CMDR STATUS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_cmdr_status.png)
+
+**STATISTICS › COLONISATION** - systems you scanned that would make good colonies, with the reasons.
+
+![STATISTICS › COLONISATION](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_colonisation.png)
+
+**STATISTICS › LEARNING STATUS** - every learnt model with its reality check: fuel, times, values, orbits.
+
+![STATISTICS › LEARNING STATUS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_learning.png)
+
+**MINING › PLACES** - the chance of a good field before you mine there.
+
+![MINING › PLACES](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_mining_places.png)
 
 #### New in 5.1
 
-**MINING > HISTORY** - every mining field rated (purity, prospectors per good rock, by-catch); PLACES shows the chance of a good field before you mine there.
+**MINING › HISTORY** - every mining field rated (purity, prospectors per good rock, by-catch).
 
-![MINING HISTORY with the fields rated](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_mining_history.png)
+![MINING › HISTORY](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_mining_history.png)
 
-**CARRIER > EQUIPMENT** - every module in storage, where it is, what it fits; module, class, engineering and place as choices.
+**CARRIER › EQUIPMENT** - every module in storage, where it is, what it fits.
 
-![CARRIER EQUIPMENT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_equipment.png)
+![CARRIER › EQUIPMENT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_equipment.png)
 
-**SHIP > MATERIALS** - everything collected, with the count.
+**SHIP › MATERIALS** - everything collected, with the count.
 
-![SHIP MATERIALS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_materials.png)
+![SHIP › MATERIALS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_materials.png)
 
-**STATISTICS > RECORDS & ATLAS** - records, the codex regions, stars and worlds, the way through the galaxy, ships compared, the bio catalogue.
+**STATISTICS › RECORDS & ATLAS** - records, the codex regions, stars and worlds, ships compared, the bio catalogue.
 
-![STATISTICS RECORDS & ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_records_atlas.png)
+![STATISTICS › RECORDS & ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_records_atlas.png)
 
-**STATISTICS > HISTORY** - travel per day, week and month, and PLAY PATTERNS: when you play, weekday by hour.
+**STATISTICS › HISTORY** - travel per day, week and month, and PLAY PATTERNS: when you play, weekday by hour.
 
-![STATISTICS HISTORY with play patterns](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_play_patterns.png)
+![STATISTICS › HISTORY](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_play_patterns.png)
 
-**STATISTICS > ENGINEERING** - the engineers' crafts and grades, and the materials flow.
+**STATISTICS › ENGINEERING** - the engineers' crafts and grades, and the materials flow.
 
-![STATISTICS ENGINEERING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_engineering.png)
+![STATISTICS › ENGINEERING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_engineering.png)
 
-**STATISTICS > TRIP REPORT** - pick a span: the way, the finds, the money, the route as a map; printable.
+**STATISTICS › TRIP REPORT** - pick a span: the way, the finds, the money, the route as a map; printable.
 
-![STATISTICS TRIP REPORT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_trip_report.png)
-
-LEDGER (in reading order, balanced columns), PLANET INFO (a report in reading
-order), GALAXY (codex region outlines, legend entries that switch their layer)
-and MINING > PLACES are shown below with the other pages.
+![STATISTICS › TRIP REPORT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_trip_report.png)
 
 #### Every page, in the order of the tabs
 
 **BRIEFING** - the next target and the sphere ahead: what is left, the chance of a find, the time and value still to come.
 
-![BRIEFING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_briefing.png)
+![BRIEFING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_briefing.png)
 
 **PLANET** - the surface around you: bio finds, samples and their spacing.
 
-![PLANET view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planet.png)
+![PLANET](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planet.png)
 
 **SYSTEM** - the system in 3D with Kepler orbits, flight plan legs, bio and first-footfall marks, and a rule-based system report.
 
-![SYSTEM view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
+![SYSTEM](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 
-**GALAXY** - the survey sphere and its boxels in 3D, flight path, known systems, the next hop; the focus panel and flight log on the right.
+**GALAXY** - the survey sphere and its boxels in 3D, flight path, known systems, the next hop, WAYFINDER; the focus panel and flight log on the right.
 
-![GALAXY view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_galaxy.png)
+![GALAXY](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_galaxy.png)
 
 **PLANET INFO** - datasheet, science report, atmosphere and surface, biology of the selected body.
 
-![PLANET INFO view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planetinfo.png)
+![PLANET INFO](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planetinfo.png)
 
 **ATLAS** - signals, rings, materials and finds of every known body, nearest first, with a top view around you.
 
-![ATLAS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_atlas.png)
+![ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_atlas.png)
 
 **SHIP** - the annunciator from `Status.json`, schematic cutaway, damage and function report, engineer view of power and module health.
 
-![SHIP view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ship.png)
+![SHIP](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ship.png)
 
 **VEHICLE** - SRV, Nomad and Scarab: tanks, cargo, synthesis.
 
-![VEHICLE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_vehicle.png)
+![VEHICLE](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_vehicle.png)
 
 **CARRIER** - your fleet carrier: position, tritium and range with the time per jump, jump plan, carrier trade, known carriers.
 
-![CARRIER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_carrier.png)
+![CARRIER](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_carrier.png)
 
 **MINING** - rocks, tonnes and limpets, learnt from your own runs.
 
-![MINING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_mining.png)
+![MINING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_mining.png)
 
 **STATISTICS** - overview, history, rates and times, and the learning status with the reality check of every model.
 
-![STATISTICS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_statistics.png)
+![STATISTICS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_statistics.png)
 
 **LEDGER** - gain and loss like a business statement: segments, balance, outlook.
 
-![LEDGER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ledger.png)
+![LEDGER](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ledger.png)
 
 **TRADE** - commodity trades against the galactic mean.
 
-![TRADE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
+![TRADE](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
 
 **CG** - the community goals you joined: tier, contribution, time left (5.3).
 
 **SETTINGS** - three pages: GENERAL (language, unsold-data limits), DEVICES (home network with QR, display links, the app), COCKPIT.
 
-![SETTINGS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
+![SETTINGS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
 
 ## Third-party parts
 
