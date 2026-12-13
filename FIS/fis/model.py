@@ -2415,12 +2415,32 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
     out["combat"] = combat_state(live, time.time())          # M8
     if ship.get("fuel_capacity"):
         fs = _fuel_state(live)
+        ahead = _scoop_ahead(live, db, fs.jumps_left)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
-                           range_ly=_r(fs.range_left, 0), warning=fs.warning(),
+                           range_ly=_r(fs.range_left, 0),
+                           warning=fs.warning(ahead) if ahead is not None else fs.warning(),
+                           calm=_fuel_calm(fs, ahead),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
                            model=fs.learned() if hasattr(fs, "learned") else None,
                            calib=fuel_calibration(live, db))
     return out
+
+
+def _scoop_ahead(live: Dict[str, Any], db: Any, jumps_left: Optional[int]) -> Optional[bool]:
+    """KOMFORT: fuelsafety.scoop_ahead; None on any error (the old warning stays)."""
+    try:
+        from .fuelsafety import scoop_ahead
+        return scoop_ahead(live, db, jumps_left)
+    except Exception:
+        return None
+
+
+def _fuel_calm(fs: Any, ahead: Optional[bool]) -> bool:
+    """KOMFORT: the low-fuel warning is dim - the plugin's fuelsafe.calm (never critical)."""
+    fsm = getattr(plugin(), "fuelsafe", None)
+    if fsm is None or not hasattr(fsm, "calm"):
+        return False
+    return bool(fsm.calm(fsm.level_of(fs.jumps_left), getattr(fs, "scoop", None), ahead))
 
 
 CALIB_NOTICE_S = 20      # CAL1: s "calibrated" stays, as the overlay's notice

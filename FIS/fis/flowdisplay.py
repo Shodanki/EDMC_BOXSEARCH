@@ -92,6 +92,7 @@ def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
     keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning", "scoop")
     out = {k: f.get(k) for k in keep}
     out["state"] = fuel_state(out.get("jumps_left"))
+    out["calm"] = bool(f.get("calm")) and out["state"] == "low"      # KOMFORT: dim, a scoop star lies ahead
     return {"id": "fuel", "level": 0, "fuel": out}
 
 
@@ -202,6 +203,13 @@ def page_system(sig: str) -> Dict[str, Any]:
     """SYSTEM (5.4.0): the 3D view of the system - the browser draws it from
     the system record; `sig` says when that changed. Level 0 always."""
     return {"id": "system", "level": 0, "sig": sig}
+
+
+def fuel_low(page: Dict[str, Any]) -> bool:
+    """The FUEL page's tank is low and not calm: the cause that raises the displays
+    (a calm warning - a scoop star lies ahead - calls up nothing)."""
+    f = page.get("fuel") or {}
+    return bool(f.get("state")) and not f.get("calm")
 
 
 def fuel_state(jumps_left: Any) -> Optional[str]:
@@ -363,7 +371,7 @@ def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> 
     al = flowfacts.alerts_from(st, evs, (live.get("status") or {}).get("flags"), now, parse_ts)
     fuel = (ship or {}).get("fuel") or {}
     jl, scoop = fuel.get("jumps_left"), fuel.get("scoop")
-    out = al.facts(jl, scoop)
+    out = al.facts(jl, scoop, calm=True) if fuel.get("calm") else al.facts(jl, scoop)   # KOMFORT
     if "fuel" in out and not out["fuel"].get("no_scoop"):
         out["fuel"]["scoop"] = _scoop(app, live)
     elif "fuel" in out:
@@ -552,7 +560,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
         return out
     live = app.live_state()
     try:
-        ship = app.model.build_ship(live)
+        ship = app.model.build_ship(live, app.db)       # KOMFORT: the database knows the arrival star
     except Exception:
         ship = {}
     facts = gather(app, settings, ship)
@@ -568,7 +576,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
                     page_lamps(_ship_lamps(app, live, ship, now)), _target(app, live, jp["jump"]),
                     _surface(app, live), page_mining((facts.get("mining") or {}).get("hold")),
                     page_system(sys_sig), displaypad.page_pad(live)]
-    _levels(st, out["pages"], res, facts, deb, bool(out["pages"][2]["fuel"].get("state")))
+    _levels(st, out["pages"], res, facts, deb, fuel_low(out["pages"][2]))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
         p["lines"] = lines(st, p)
@@ -664,8 +672,10 @@ def _lines_fuel(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     jl = f.get("jumps_left")
     m = linemsg.join([linemsg.msg("{main} t of {cap} t", main=round(float(f["main"]), 1), cap=f.get("capacity") or "?"),
                       linemsg.msg("{jumps} full jumps", jumps="?" if jl is None else jl)])
-    out = [_lt("warn" if f.get("state") else "done", m)]
-    if f.get("state"):
+    out = [_lt("warn" if f.get("state") and not f.get("calm") else "done", m)]
+    if f.get("calm"):
+        out.append(_lt("part", linemsg.msg("Fuel low, a scoop star lies ahead")))
+    elif f.get("state"):
         out.append(_lt("warn", linemsg.msg(FUEL_STATE_LINE.get(f["state"], "Fuel {state}"), state=f["state"])))
     return out
 

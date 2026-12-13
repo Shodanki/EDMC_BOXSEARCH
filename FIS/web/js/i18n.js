@@ -2456,6 +2456,8 @@ const DE = /*DE*/{
   "1 full jump": "1 voller Sprung",
   "FUEL CRITICAL - scoop now": "TREIBSTOFF KRITISCH - jetzt schöpfen",
   "Fuel low - find a KGBFOAM star": "Treibstoff knapp - einen KGBFOAM-Stern suchen",
+  "Fuel low - a scoop star lies ahead": "Treibstoff knapp - ein Schaufelstern liegt voraus",
+  "Fuel low, a scoop star lies ahead": "Treibstoff knapp, ein Schaufelstern liegt voraus",
   "profile bio": "Profil Bio",
   "profile mapping": "Profil Kartierung",
   "profile quick": "Profil schnell",

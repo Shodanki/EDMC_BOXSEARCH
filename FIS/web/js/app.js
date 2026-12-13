@@ -321,13 +321,14 @@ function renderShipBar() {
   const bar = document.getElementById("sb-fuel-bar");
   const pct = f.pct ?? (f.capacity ? 100 * (f.main || 0) / f.capacity : null);
   bar.style.width = pct !== null && pct !== undefined ? Math.min(100, pct).toFixed(1) + "%" : "0";
-  bar.parentElement.className = "bar" + (f.warning ? (f.jumps_left <= 2 ? " alert" : " warn") : "");
+  // KOMFORT: a low tank with a scoop star ahead (f.calm) is no warning: the bar stays plain, the value dim
+  bar.parentElement.className = "bar" + (f.warning && !f.calm ? (f.jumps_left <= 2 ? " alert" : " warn") : "");
   let txt = f.main !== null && f.main !== undefined ? fmt(f.main, 1) + " t" : "–";
   if (f.jumps_left !== null && f.jumps_left !== undefined) txt += " · " + t("{n} jmp", { n: f.jumps_left });
   const fv = document.getElementById("sb-fuel");
   fv.textContent = txt;
-  fv.title = fuelModelText(f.model) || f.summary || "";
-  fv.className = "v " + (f.warning ? (f.jumps_left <= 2 ? "c-red" : "c-amber") : "c-green");
+  fv.title = (f.calm ? t("Fuel low - a scoop star lies ahead") + " · " : "") + (fuelModelText(f.model) || f.summary || "");
+  fv.className = "v " + (f.calm ? "c-dim" : f.warning ? (f.jumps_left <= 2 ? "c-red" : "c-amber") : "c-green");
   renderFuelCalib(f.calib);
   const tgt = s.target;
   const tEl = document.getElementById("sb-target");

@@ -46,7 +46,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import wayfind
 
-__all__ = ["fuel_safety", "event_points", "route_refuel"]
+__all__ = ["fuel_safety", "event_points", "route_refuel", "scoop_ahead", "star_class_here"]
 
 _SETTINGS: Optional[Callable[[], Optional[Dict[str, Any]]]] = None
 NEAR_KEYS = ("name", "system", "dist", "pad", "kind", "source", "age_s")
@@ -71,6 +71,45 @@ def online_allowed() -> bool:
     except Exception:
         return True
     return not (v is False or (v is not None and str(v).strip().lower() in ("false", "0")))
+
+
+def star_class_here(live: Dict[str, Any], db: Any = None) -> Optional[str]:
+    """KOMFORT: the main star class of the current system - the live state's
+    (StartJump + FSDJump with the same address, live.py), else the plugin
+    database's (read only: the system row, journal / EDSM / NavRoute); None
+    when unknown. FSDJump, Location and CarrierJump carry none themselves."""
+    cur = (live or {}).get("system") or {}
+    if cur.get("star_class"):
+        return cur["star_class"]
+    try:
+        row = db.system_by_id64(cur["id64"]) if db is not None and cur.get("id64") else None
+        return (row["star_class"] or None) if row is not None else None
+    except Exception:
+        return None
+
+
+def scoop_ahead(live: Dict[str, Any], db: Any = None, jumps_left: Optional[int] = None) -> Optional[bool]:
+    """KOMFORT: is a scoop star at hand - the plugin's rule (fuelsafe.scoop_ahead)
+    over the current star and the plotted route (live["navroute"], the
+    NavRoute.json hops; its entry for the current system counts once, a
+    route without it adds nothing). Worked out now, never kept. None when
+    unknown or with a plugin older than 5.4. `jumps_left`: the tank's full
+    jumps (default: the live fuel state's)."""
+    from .model import _fuel_state, plugin
+    fsm = getattr(plugin(), "fuelsafe", None)
+    if fsm is None or not hasattr(fsm, "scoop_ahead"):
+        return None
+    if jumps_left is None:
+        jumps_left = _fuel_state(live or {}).jumps_left
+    route = (live or {}).get("navroute") or []
+    name = ((live or {}).get("system") or {}).get("name")
+    idx = None
+    for i, h in enumerate(route):
+        if h.get("name") == name:
+            idx = i
+    here = star_class_here(live, db) or (route[idx].get("star_class") if idx is not None else None)
+    hops = [here] + [h.get("star_class") for h in route[idx + 1:]] if idx is not None else [here]
+    return fsm.scoop_ahead(hops, jumps_left)
 
 
 def _now() -> float:

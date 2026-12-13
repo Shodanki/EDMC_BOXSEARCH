@@ -110,7 +110,7 @@ export const LINE_TEMPLATES = [
   N_("Next: Fly to the hotspot: {name}"), N_("Next: Fill the hold: {n} t free"),
   N_("Next: Free flight – no task here · today: {n} systems, {ly} ly"),
   N_("{ly} ly"), N_("{ls} LS"), N_("star {star}"), N_("scoopable"), N_("No target selected and no route plotted."),
-  N_("Fuel unknown."), N_("{main} t of {cap} t"), N_("{jumps} full jumps"), N_("Fuel critical"), N_("Fuel low"),
+  N_("Fuel unknown."), N_("{main} t of {cap} t"), N_("{jumps} full jumps"), N_("Fuel critical"), N_("Fuel low"), N_("Fuel low, a scoop star lies ahead"),
   N_("No active sphere."), N_("Sphere {done}/{total}"), N_("Session: {systems} systems"), N_("{min} min"), N_("{n} first"),
   N_("FSS {fss}"), N_("DSS {dss}/{dss_of}"), N_("No ship status yet."), N_("All clear."),
   N_("{n} jump left"), N_("{n} jumps left"), N_("Visited {day}"), N_("Not visited yet"), N_("{n} bodies known"),
@@ -557,8 +557,9 @@ function systemPage() {
 // E1: an open emergency list stands in front of the normal one, which folds
 // (smaller) and stays; danger red, warn amber - the only place a task is red
 function nnBlock(nn) {
-  return el("div", { class: "disp-nn disp-nn-" + (nn.level === "danger" ? "danger" : "warn") },
-    el("div", { class: "disp-nn-title", text: "⚠ " + tm(nn.title) }),
+  const calm = nn.level === "calm";       // KOMFORT: quiet, no ⚠
+  return el("div", { class: "disp-nn disp-nn-" + (nn.level === "danger" ? "danger" : calm ? "calm" : "warn") },
+    el("div", { class: "disp-nn-title", text: (calm ? "" : "⚠ ") + tm(nn.title) }),
     (nn.items || []).map((it) => el("div", { class: "disp-nn-item", text: "· " + tm(it) })));
 }
 
@@ -640,7 +641,8 @@ function jumpPage(j) {
 
 function fuelPage(f) {
   const pct = f.pct ?? null;
-  const cls = f.state === "critical" ? "alert" : f.state === "low" ? "warn" : "";
+  const calm = f.calm && f.state === "low";      // KOMFORT: a scoop star lies ahead - dim, no alarm
+  const cls = f.state === "critical" ? "alert" : calm ? "" : f.state === "low" ? "warn" : "";
   return el("div", { class: "disp-fuel" },
     el("div", { class: "bar disp-bar " + cls }, el("i", { style: { width: pct !== null ? Math.min(100, pct).toFixed(1) + "%" : "0" } })),
     el("div", { class: "disp-kv" },
@@ -648,8 +650,8 @@ function fuelPage(f) {
       el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" }),
       el("span", { text: f.jumps_left === null || f.jumps_left === undefined ? "" : f.jumps_left === 1 ? t("1 full jump") : t("{n} full jumps", { n: f.jumps_left }) }),
       el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
-    f.state ? el("div", { class: f.state === "critical" ? "c-red" : "c-amber",
-      text: f.scoop === false      // NS1: no fuel scoop fitted
+    f.state ? el("div", { class: f.state === "critical" ? "c-red" : calm ? "c-dim" : "c-amber",
+      text: calm ? t("Fuel low - a scoop star lies ahead") : f.scoop === false      // NS1: no fuel scoop fitted
         ? (f.state === "critical" ? t("FUEL CRITICAL - no fuel scoop: dock now") : t("Fuel low - no fuel scoop: refuel at a station or carrier"))
         : (f.state === "critical" ? t("FUEL CRITICAL - scoop now") : t("Fuel low - find a KGBFOAM star")) }) : null);
 }

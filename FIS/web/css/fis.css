@@ -1948,6 +1948,8 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-nn-danger { border-color: var(--red); }
 .disp-nn-title { font-size: 1.5em; letter-spacing: .08em; color: var(--amber); }
 .disp-nn-danger .disp-nn-title { color: var(--red); }
+.disp-nn-calm { border-color: var(--dim); }
+.disp-nn-calm .disp-nn-title { color: var(--dim); }
 .disp-nn-item { font-size: 1.2em; color: var(--text); margin-top: .2em; }
 .disp-folded .disp-row { font-size: 1em; }
 .disp-folded .disp-det { display: none; }
