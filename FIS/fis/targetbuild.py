@@ -625,72 +625,155 @@ def roll_estimates(evs: Iterable[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
             for lv, g in gains.items()}
 
 
+def _resolve(n: str, known: Dict[str, str], keys: Any) -> Optional[str]:
+    if not n:
+        return None
+    if n in keys:
+        return n
+    return known.get(n) or MATERIAL_EXCEPTIONS.get(n)
+
+
 def material_key(name: str, known: Dict[str, str], have: Iterable[str] = ()) -> Optional[str]:
     """The journal symbol of a material named in the export, or None (never a guess). In this order:
     the normalised name when it is a symbol the commander has (``have``) or knows (``known`` values);
     the commander's own localised name (``known``: normalised name -> symbol); our small table of
     encoded names (``MATERIAL_EXCEPTIONS``)."""
-    n = norm(name)
-    if not n:
-        return None
-    if n in have or n in known.values():
-        return n
-    return known.get(n) or MATERIAL_EXCEPTIONS.get(n)
+    return _resolve(norm(name), known, set(known.values()).union(have))
+
+
+_NAMED = {"Materials": ("Raw", "Manufactured", "Encoded"), "EngineerCraft": ("Ingredients",),
+          "Synthesis": ("Materials",), "TechnologyBroker": ("Materials",), "MissionCompleted": ("MaterialsReward",)}
+_TOP = ("MaterialCollected", "MaterialDiscarded", "ScientificResearch")
+
+
+def _named(e: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
+    """The dicts of one event that carry a material's ``Name`` (and maybe ``Name_Localised``)."""
+    ev = e.get("event")
+    parts: List[Any] = [e] if ev in _TOP else [e.get("Paid"), e.get("Received")] if ev == "MaterialTrade" else []
+    for k in _NAMED.get(ev, ()):
+        parts.extend(e.get(k) or [])
+    return (p for p in parts if isinstance(p, dict))
+
+
+def known_names(evs: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """{normalised name: symbol} of every material the journal ever named, held now or not: the
+    symbol itself and its localised name (``Name_Localised`` / ``Material_Localised``), from the
+    Materials lists, collected, discarded, traded, crafted, synthesised, brokered and rewarded
+    materials. A name never seen is not here - it stays unknown, never guessed."""
+    known: Dict[str, str] = {}
+    for e in evs:
+        for p in _named(e):
+            raw = p.get("Name") or p.get("Material")
+            if not isinstance(raw, str) or not raw.strip():
+                continue
+            key = raw.strip().lower()
+            known[norm(key)] = key
+            loc = p.get("Name_Localised") or p.get("Material_Localised")
+            if isinstance(loc, str) and loc and "$" not in loc and norm(loc):
+                known[norm(loc)] = key
+    return known
 
 
 def stock(evs: Iterable[Dict[str, Any]]) -> Tuple[Dict[str, int], Dict[str, str]]:
     """What is on board, from the journal's ``Materials`` event and what happened since: ({symbol:
-    count}, {normalised localised name: symbol}) - the second one is for ``material_key``."""
-    rows = inventory.ship_materials(list(evs))["rows"]
-    return ({r["key"]: r["count"] for r in rows}, {norm(r["name"]): r["key"] for r in rows})
+    count}, {normalised name: symbol}) - the second one is every name the journal ever named
+    (``known_names``, also materials now at zero), for ``material_key``."""
+    evs = list(evs)
+    rows = inventory.ship_materials(evs)["rows"]
+    known = known_names(evs)
+    for r in rows:
+        known.setdefault(norm(r["name"]), r["key"])
+    return {r["key"]: r["count"] for r in rows}, known
+
+
+_MAX_GRADE = 5
+_MAX_COUNT = 100000
+
+
+def _grade(v: Any) -> int:
+    return min(max(v, 0), _MAX_GRADE) if isinstance(v, int) and not isinstance(v, bool) else 0
+
+
+def _clean(comps: Any) -> Dict[str, int]:
+    """Only well-formed components: a name and a count of 1 .. _MAX_COUNT."""
+    if not isinstance(comps, dict):
+        return {}
+    return {k: v for k, v in comps.items() if isinstance(k, str) and isinstance(v, int)
+            and not isinstance(v, bool) and 0 < v <= _MAX_COUNT}
+
+
+def _recipes(grades: Any) -> Dict[int, Dict[str, int]]:
+    out: Dict[int, Dict[str, int]] = {}
+    for k, v in (grades.items() if isinstance(grades, dict) else ()):
+        try:
+            out[int(k)] = _clean(v)
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """The recipe lines of one open step (``Row.step``), each ``{"grade", "kind", "rolls",
-    "components"}``; ``rolls`` None where the history has no estimate for that grade:
+    """The recipe lines of one open step (``Row.step``), each ``{"grade", "kind", "rolls", "samples",
+    "components"}``; ``rolls`` None where the history has no estimate for that grade, ``samples`` the
+    rolls behind that estimate (None for a fixed one-roll line). Only what is really open: with
+    ``step["missing"]`` given, no grade lines unless "grade" is in it and no experimental unless
+    "experimental" is:
     - "finish": an unfinished current grade (0 < quality < 1), the rest of its rolls;
     - "grade": each grade from the current one + 1 up to, but not including, the target, the
       estimated rolls to fill it; "target": the target grade, one roll;
     - "exp": the experimental's components, once (grade 0)."""
-    frm, to, q = step.get("from_grade") or 0, step.get("to_grade") or 0, step.get("quality")
-    grades = {int(k): v for k, v in (step.get("grades") or {}).items()}
+    frm, to, q = _grade(step.get("from_grade")), _grade(step.get("to_grade")), step.get("quality")
+    miss = step.get("missing")
+    grades = _recipes(step.get("grades"))
     lines: List[Dict[str, Any]] = []
-    if to > frm > 0 and isinstance(q, (int, float)) and not isinstance(q, bool) and 0 < q < 1:
-        h = history.get(frm)
-        rolls = max(1, math.ceil((1 - q) * h["rolls"] - 1e-9)) if h else None
-        lines.append({"grade": frm, "kind": "finish", "rolls": rolls, "components": grades.get(frm) or {}})
-    for g in range(frm + 1, to + 1):
-        last = g == to
-        lines.append({"grade": g, "kind": "target" if last else "grade", "components": grades.get(g) or {},
-                      "rolls": 1 if last else (history[g]["rolls"] if g in history else None)})
-    if step.get("exp"):
-        lines.append({"grade": 0, "kind": "exp", "rolls": 1, "components": step.get("exp_components") or {}})
+    if miss is None or "grade" in miss:
+        if to > frm > 0 and isinstance(q, (int, float)) and not isinstance(q, bool) and 0 < q < 1:
+            h = history.get(frm)
+            # the history keeps only the rolled-up count, so this rounds up and errs high
+            rolls = max(1, math.ceil((1 - q) * h["rolls"] - 1e-9)) if h else None
+            lines.append({"grade": frm, "kind": "finish", "rolls": rolls, "samples": h["samples"] if h else None,
+                          "components": grades.get(frm) or {}})
+        for g in range(frm + 1, to + 1):
+            last, h = g == to, history.get(g)
+            lines.append({"grade": g, "kind": "target" if last else "grade", "components": grades.get(g) or {},
+                          "rolls": 1 if last else (h["rolls"] if h else None),
+                          "samples": None if last or not h else h["samples"]})
+    if step.get("exp") and (miss is None or "experimental" in miss):
+        lines.append({"grade": 0, "kind": "exp", "rolls": 1, "samples": None,
+                      "components": _clean(step.get("exp_components"))})
     return lines
 
 
-def _need(row: Dict[str, Any], n: int, rolls: Optional[int]) -> None:
+def _need(row: Dict[str, Any], n: int, ln: Dict[str, Any]) -> None:
     row["per_roll"] += n
+    rolls = ln["rolls"]
     row["need_est"] = None if rolls is None or row["need_est"] is None else row["need_est"] + n * rolls
+    if ln["samples"] is not None:
+        row["samples"] = ln["samples"] if row["samples"] is None else min(row["samples"], ln["samples"])
 
 
 def materials(steps: List[Dict[str, Any]], have: Dict[str, int], history: Dict[int, Dict[str, Any]],
               known: Dict[str, str]) -> List[Dict[str, Any]]:
     """The materials of all open steps, one row per material (``name`` as in the export, ``key`` or
     None, ``have``, ``per_roll`` with one roll per grade, ``need_est`` with the estimated rolls or
-    None without history, ``short``, ``unknown``, ``for`` the part labels). ``short`` is None when the
-    material's symbol is unknown. Estimates, no guarantee (EN) / Schätzung, ohne Gewähr (DE)."""
+    None without history, ``samples`` the fewest history rolls behind ``need_est`` (None when it is
+    None or needs no history), ``short``, ``unknown``, ``for`` the part labels). ``short`` is None
+    when the material's symbol is unknown. Estimates, no guarantee (EN) / Schätzung, ohne Gewähr (DE)."""
     rows: Dict[Any, Dict[str, Any]] = {}
+    keys = set(known.values()).union(have)
     for s in steps:
         for ln in step_lines(s, history):
             for name, n in ln["components"].items():
-                key = material_key(name, known, have)
+                key = _resolve(norm(name), known, keys)
                 r = rows.setdefault(key or name, {
                     "name": name, "key": key, "have": int(have.get(key) or 0) if key else 0, "per_roll": 0,
-                    "need_est": 0, "short": None, "unknown": key is None, "for": []})
-                _need(r, n, ln["rolls"])
+                    "need_est": 0, "samples": None, "short": None, "unknown": key is None, "for": []})
+                _need(r, n, ln)
                 if s.get("label") not in r["for"]:
                     r["for"].append(s.get("label"))
     for r in rows.values():
+        if r["need_est"] is None:
+            r["samples"] = None
         if r["key"]:
             r["short"] = max(0, (r["per_roll"] if r["need_est"] is None else r["need_est"]) - r["have"])
     return list(rows.values())

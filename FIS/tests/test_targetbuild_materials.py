@@ -194,6 +194,65 @@ class RollsTest(unittest.TestCase):
         r = tb.materials([step], have, {}, known)[0]
         self.assertEqual((r["key"], r["have"], r["short"]), ("shielddensityreports", 3, 2))
 
+    def test_zero_stock_material_resolves_from_any_event(self):
+        evs = [_e("09:00:00", "Materials", Raw=[], Manufactured=[], Encoded=[]),
+               _e("09:10:00", "MaterialCollected", Category="Manufactured", Name="zerothing",
+                  Name_Localised="Zero Thing", Count=2),
+               _e("09:15:00", "MaterialDiscarded", Category="Manufactured", Name="zerothing", Count=2),
+               _e("09:20:00", "EngineerCraft", Engineer="Test Engineer A", BlueprintName="X", Level=1,
+                  Ingredients=[{"Name": "craftedaway", "Name_Localised": "Crafted Away", "Count": 2}]),
+               _e("09:30:00", "MaterialTrade", TraderType="raw", Paid={
+                   "Material": "tradedaway", "Material_Localised": "Traded Away", "Category": "Raw", "Quantity": 6},
+                  Received={"Material": "carbon", "Category": "Raw", "Quantity": 1}),
+               _e("09:40:00", "Synthesis", Name="Limpet", Materials=[{"Name": "synthbit", "Count": 1}]),
+               _e("09:50:00", "MissionCompleted", MaterialsReward=[
+                   {"Name": "rewardbit", "Name_Localised": "Reward Bit", "Category": "Raw", "Count": 1}])]
+        have, known = tb.stock(evs)
+        self.assertEqual(have.get("zerothing", 0), 0)
+        step = {"blueprint": "B", "from_grade": 0, "quality": None, "to_grade": 1, "exp": None, "label": "L",
+                "grades": {1: {"Zero Thing": 3, "Crafted Away": 1, "Traded Away": 2, "synthbit": 1, "Reward Bit": 1,
+                               "Never Seen Thing": 1}}, "exp_components": {}}
+        rows = {r["name"]: r for r in tb.materials([step], have, {}, known)}
+        z = rows["Zero Thing"]
+        self.assertEqual((z["key"], z["unknown"], z["have"], z["per_roll"], z["short"]), ("zerothing", False, 0, 3, 3))
+        for name, key in (("Crafted Away", "craftedaway"), ("Traded Away", "tradedaway"), ("synthbit", "synthbit"),
+                          ("Reward Bit", "rewardbit")):
+            self.assertEqual((rows[name]["key"], rows[name]["short"]),
+                             (key, rows[name]["per_roll"] - rows[name]["have"]), name)
+        n = rows["Never Seen Thing"]
+        self.assertEqual((n["key"], n["unknown"], n["short"]), (None, True, None), "never seen: not guessed")
+        self.assertEqual(tb.known_names([_e("09:00:00", "Docked", Name="x", StationName="s")]), {})
+
+    def test_only_open_lines_with_missing(self):
+        h = {1: {"rolls": 3, "samples": 3}, 2: {"rolls": 2, "samples": 2}, 3: {"rolls": 4, "samples": 1}}
+        st = dict(_step(2, 4, 1.0, exp="x"), missing=["experimental"])
+        self.assertEqual(_kinds(tb.step_lines(st, h)), [(0, "exp")], "grade done, only the experimental is open")
+        st = dict(_step(2, 4, 1.0, exp="x"), missing=["grade"])
+        self.assertEqual(_kinds(tb.step_lines(st, h)), [(3, "grade"), (4, "target")], "the exp is fitted")
+        st = dict(_step(0, 2, None, exp="x"), missing=["blueprint", "grade", "experimental"])
+        self.assertEqual(_kinds(tb.step_lines(st, h)), [(1, "grade"), (2, "target"), (0, "exp")])
+        self.assertEqual(tb.step_lines(dict(_step(4, 4, 0.5), missing=[]), h), [])
+
+    def test_samples_behind_the_estimate(self):
+        h = {1: {"rolls": 3, "samples": 7}, 2: {"rolls": 2, "samples": 2}}
+        rows = {r["name"]: r for r in tb.materials([_step(0, 3)], {}, h, KNOWN)}
+        self.assertEqual((rows[A]["need_est"], rows[A]["samples"]), (3, 7))
+        self.assertEqual((rows[B]["need_est"], rows[B]["samples"]), (4, 2))
+        self.assertEqual((rows[C]["need_est"], rows[C]["samples"]), (4, None), "one fixed roll needs no history")
+        rows = {r["name"]: r for r in tb.materials([_step(0, 3)], {}, {1: h[1]}, KNOWN)}
+        self.assertEqual((rows[B]["need_est"], rows[B]["samples"]), (None, None))
+        both = {r["name"]: r for r in tb.materials([_step(0, 2), _step(0, 2)], {}, h, KNOWN)}
+        self.assertEqual(both[A]["samples"], 7)
+
+    def test_bad_values_are_skipped_not_raised(self):
+        st = _step(0, 2)
+        st["grades"] = {"x": {A: 1}, "1": {A: 2, B: -1, C: "3", D: True, E: 10 ** 9, 7: 1}, None: {A: 1}, 2: "bad"}
+        st["from_grade"], st["to_grade"] = "2", 10 ** 9
+        lines = tb.step_lines(st, {})
+        self.assertEqual(_kinds(lines), [(g, "grade") for g in range(1, 5)] + [(5, "target")], "grades clamp to 5")
+        self.assertEqual([x["components"] for x in lines], [{A: 2}, {}, {}, {}, {}])
+        self.assertEqual(tb.materials([dict(_step(0, 1), exp_components=None, grades=None)], {}, {}, {}), [])
+
 
 class WhereFoundTest(unittest.TestCase):
     EVS = [_e("10:00:00", "LaunchSRV"),
