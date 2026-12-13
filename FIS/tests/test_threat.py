@@ -18,6 +18,11 @@ from unittest import mock
 from fis import live
 from fis.live import LiveTracker
 
+from fis import flowdisplay
+from fis.data import Database
+from fis.server import App
+
+from tests import fixtures as fx
 from tests.test_api import fed_tracker, make_cfg
 
 
@@ -89,6 +94,84 @@ class TestThreat(unittest.TestCase):
             lt.feed_status({"event": "Status", "timestamp": _iso(now), "Flags": 8})
             self.assertIsNone(lt.threat)
             self.assertIsNone(lt.snapshot()["threat"])
+
+
+def _snap(events, t0):
+    """A threatwarn.Watch snapshot after `events` (each fed at its own timestamp)."""
+    from fis.model import plugin
+    w = plugin().threatwarn.Watch()
+    for e in events:
+        w.feed(e["event"], e, live.parse_ts(e["timestamp"]))
+    return w.snapshot()
+
+
+class TestThreatDisplay(unittest.TestCase):
+    """Task 7: /api/display carries the threat as the NN list `threat` on the warning levels."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp(prefix="fis-threat-disp-")
+        cls.db_path = fx.make_db(os.path.join(cls.tmp, "db.sqlite"))
+        cls.cfg = make_cfg(cls.db_path, cls.tmp)
+        cls.cfg.edmc_config = os.path.join(cls.tmp, "no-config.toml")
+        cls.cfg.displays = True
+        cls.app = App(cls.cfg, live=fed_tracker(cls.tmp), db=Database(cls.db_path))
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def _build(self, snap, show=True):
+        from fis.model import plugin
+        base = self.app.live_state()
+        with mock.patch.object(plugin().threatwarn, "SHOW", show), \
+                mock.patch.object(self.app, "live_state", lambda: dict(base, threat=snap)):
+            return flowdisplay.build(self.app, {})
+
+    @staticmethod
+    def _nn(d):
+        return next(p for p in d["pages"] if p["id"] == "nn")
+
+    def _attack(self, now):
+        return _snap([_pirate(now - 5), {"timestamp": _iso(now - 3), "event": "UnderAttack", "Target": "You"}], now)
+
+    def test_display_level3(self):
+        d = self._build(self._attack(time.time()))
+        nn = self._nn(d)
+        self.assertEqual(nn["causes"], [{"key": "threat", "level": 3}])
+        self.assertEqual(nn["level"], 3)
+        self.assertEqual(d["recommended"], "nn")
+        self.assertIs(d["tasks"]["nn"][0]["items"][0].get("big"), True)
+
+    def test_display_level2(self):
+        now = time.time()
+        d = self._build(_snap([_pirate(now - 5, "$Pirate_OnStartScanCargo08;")], now))
+        nn = self._nn(d)
+        self.assertEqual(nn["causes"], [{"key": "threat", "level": 2}])
+        self.assertEqual(nn["level"], 2)
+
+    def test_display_old_attack_nothing(self):
+        """Review 3: an attack 2 h old (a primed journal) raises nothing on any page."""
+        d = self._build(self._attack(time.time() - 7200))
+        for p in d["pages"]:
+            self.assertNotIn("threat", [c["key"] for c in p["causes"]], p["id"])
+        self.assertEqual(d["tasks"]["nn"], [])
+
+    def test_hidden_while_off(self):
+        d = self._build(self._attack(time.time()), show=False)
+        for p in d["pages"]:
+            self.assertNotIn("threat", [c["key"] for c in p["causes"]], p["id"])
+
+    def test_every_template_marked(self):
+        """Each threatwarn.MSG text, the argument words and the reason parts are N_() in display.js."""
+        from fis.model import plugin
+        path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                            "web", "js", "views", "display.js")
+        with open(path, encoding="utf-8") as fh:
+            js = fh.read()
+        words = list(plugin().threatwarn.MSG.values()) + ["NPC", "PLAYER", "THREAT"]
+        missing = [m for m in words if "N_(%s)" % json.dumps(m, ensure_ascii=False) not in js]
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":

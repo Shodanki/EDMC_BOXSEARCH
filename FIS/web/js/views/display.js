@@ -92,7 +92,7 @@ const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL &
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
 const CAUSE = { fuel: N_("FUEL"), heat: N_("HEAT"), hull: N_("HULL"), fsd: N_("FSD"), loss: N_("SHIP LOST"),
-  risk: N_("DATA AT STAKE") };
+  risk: N_("DATA AT STAKE"), threat: N_("THREAT") };
 const ROLE = { main: N_("main display"), side: N_("side display"), fixed: N_("fixed page") };
 const STORE = "fis.display";
 const MODE = { sphere: N_("sphere"), free: N_("free exploration"), mining: N_("mining"), bubble: N_("bubble") };
@@ -120,6 +120,21 @@ export const LINE_TEMPLATES = [
   N_("heading {heading}°"), N_("No open bio mark."), N_("BIO"), N_("{dist} m"), N_("far enough"), N_("too close ({m} m)"),
   N_("Hold: {limpets} limpets"), N_("{ore} t ore"), N_("{free} t free"), N_("Rate: {rate} t/h"),
   N_("Last rock: {name} {pct} %"),
+  // threat warning (5.4): threatwarn.MSG, the argument words (kind) and the reason parts
+  N_("THREAT"), N_("UNDER ATTACK"), N_("Pirate \"{name}\" ({kind}) scanning cargo"),
+  N_("Pirate \"{name}\" ({kind}) is hunting you"), N_("Pirate \"{name}\" ({kind}) starts an interdiction"),
+  N_("Pirate \"{name}\" ({kind}) declares an attack"), N_("Pirate \"{name}\" ({kind}) demands cargo"),
+  N_("Bounty hunter \"{name}\" ({kind}) is hostile"), N_("+{more} more"), N_("PLAYER"),
+  N_("{kind}: {name}"), N_("Attacker unknown"), N_("{ship} · {rank}"), N_("{ship} · rank unknown"),
+  N_("Lock target for details"), N_("Shields up · Hull {hull} %"), N_("Shields DOWN · Hull {hull} %"),
+  N_("Shields up"), N_("Shields DOWN"), N_("Hull {hull} %"), N_("Threat: sender unknown"), N_("Police on the way"),
+  N_("Security high – police likely"), N_("Security medium – police may come"), N_("Security low – police unlikely"),
+  N_("Criminal / anarchy – you are alone"), N_("Security unknown"), N_("Danger low – without guarantee"),
+  N_("Danger medium – without guarantee"), N_("Danger high – without guarantee"), N_("player"), N_("rank {rank}"),
+  N_("small ship"), N_("medium ship"), N_("large ship"), N_("shields down"), N_("hull {hullpct} %"),
+  N_("{n} attackers"), N_("rank unknown"), N_("ship unknown"), N_("Attack by {who} ({kind}): escaped"),
+  N_("Attack by {who} ({kind}): damage"), N_("Attack by {who} ({kind}): damage · repair {cr} cr"),
+  N_("Attack by {who} ({kind}): ship destroyed"),
 ];
 
 // a template in the display language: whole, or - joined by " · " and without an entry of its own - part by part
@@ -560,7 +575,7 @@ function nnBlock(nn) {
   const calm = nn.level === "calm";       // KOMFORT: quiet, no ⚠
   return el("div", { class: "disp-nn disp-nn-" + (nn.level === "danger" ? "danger" : calm ? "calm" : "warn") },
     el("div", { class: "disp-nn-title", text: (calm ? "" : "⚠ ") + tm(nn.title) }),
-    (nn.items || []).map((it) => el("div", { class: "disp-nn-item", text: "· " + tm(it) })));
+    (nn.items || []).map((it) => el("div", { class: "disp-nn-item" + (it.big ? " disp-nn-big" : ""), text: "· " + tm(it) })));
 }
 
 // E2: the checks before the jump - ticked green, an open one plain (amber for fuel)
