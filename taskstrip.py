@@ -37,6 +37,7 @@ from . import overlay
 from . import overlayscene
 from . import refuelguard
 from . import systasks
+from . import threatlive
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, logger
 from .sysdb import CURRENT, VALUABLE_CLASSES
 from .sysroute import shorten
@@ -50,7 +51,9 @@ EVENTS = frozenset({
     "Cargo", "Loadout", "StartUp", "LoadGame",
     # E1: the emergencies
     "StartJump", "HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died",
-    "Resurrect"})
+    "Resurrect",
+    # the threat warning
+    "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "ShipTargeted"})
 MINING_RECENT_S = 600.0          # prospected within this: mining mode
 MAX_SYSTEM_MIN = 240.0           # E3: a longer stay (AFK, a break) is no measure of a system
 
@@ -337,6 +340,9 @@ def gather() -> Dict[str, Any]:
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact(),
                                    calm=fuel_calm())
+    t = threatlive.facts()
+    if t:
+        facts["alerts"]["threat"] = t
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:
