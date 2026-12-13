@@ -341,6 +341,7 @@ class LiveTracker:
         self._jump_ship: Any = None
         self.threat: Any = _threat_watch()     # 5.4: the threat warning's state machine, None without it
         self._threat_last: Optional[float] = None   # BW16: time of the last event fed (a re-read is skipped)
+        self._threat_mark: Optional[float] = None   # BW19: set only while a rewritten journal is re-read
         self._threat_fid: Any = None                # BW17: the commander the Watch has seen
         self._book: Any = False            # CAL1: the CalibrationBook, made at the first Loadout
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
@@ -494,15 +495,16 @@ class LiveTracker:
 
     def _threat_feed(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
         """5.4: one event for the threat Watch; True when its snapshot changed (caller holds the lock).
-        An event older than the last one fed is a re-read journal (the game rewrote it) and is skipped;
-        another commander's LoadGame starts a fresh Watch, so the history is the current commander's."""
+        While a rewritten journal is re-read (BW19), events older than the mark were fed before and are
+        skipped; live tailing never drops one (the PC clock may step back). Another commander's LoadGame
+        starts a fresh Watch, so the history is the current commander's."""
         if self.threat is None or ts is None:
+            return False
+        if self._threat_mark is not None and ts < self._threat_mark:
             return False
         if ev == "LoadGame":
             self._threat_commander(e.get("FID"))
-        elif self._threat_last is not None and ts < self._threat_last:
-            return False
-        self._threat_last = ts
+        self._threat_last = ts if self._threat_last is None else max(self._threat_last, ts)
         changed = self.threat.feed(ev, e, ts)
         if changed or ev == "LoadGame":
             s["threat"] = self.threat.snapshot()      # a LoadGame resets hull and shields
@@ -512,7 +514,7 @@ class LiveTracker:
         """A LoadGame's FID: a different commander gets a fresh Watch and a fresh time guard."""
         if fid is not None and self._threat_fid is not None and fid != self._threat_fid:
             self.threat = _threat_watch()
-            self._threat_last = None
+            self._threat_last = self._threat_mark = None
         if fid is not None:
             self._threat_fid = fid
 
@@ -1141,7 +1143,11 @@ class LiveTracker:
                 self._offset = 0
                 self._partial = b""
                 self._head = self._head_of(self._file)
-            self._offset = self._read_lines(self._file, self._offset)
+                self._threat_mark = self._threat_last      # BW19: what is older was fed before
+            try:
+                self._offset = self._read_lines(self._file, self._offset)
+            finally:
+                self._threat_mark = None
         self._read_status()
         self._read_navroute()
         self.last_poll = time.time()

@@ -96,20 +96,52 @@ class TestThreat(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="fis-threat-")
         try:
             now = time.time()
-            path = self._fight_file(tmp, now)
+            self._fight_file(tmp, now)
             lt = LiveTracker(tmp)
             lt.prime()
             before = threatwarn.history(lt.snapshot()["threat"], now)
             self.assertEqual(len(before), 1)
-            lt._replaying = True
-            lt._read_lines(path, 0)          # the game rewrote the journal: the same lines again
-            lt._replaying = False
+            with mock.patch.object(lt, "_rewritten", return_value=True):
+                lt.poll_once()               # the game rewrote the journal: the same lines again
             self.assertEqual(threatwarn.history(lt.snapshot()["threat"], now), before)
             lt.feed(_pirate(now - 5))
             lt.feed({"timestamp": _iso(now - 4), "event": "UnderAttack", "Target": "You"})
             self.assertEqual(threatwarn.view(lt.snapshot()["threat"], now)["level"], 3)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_rewrite_with_loadgame_keeps_history(self):
+        import threatwarn
+        tmp = tempfile.mkdtemp(prefix="fis-threat-")
+        try:
+            now = time.time()
+            t0 = now - 7200
+            head = [{"timestamp": _iso(t0 - 30), "event": "Fileheader", "part": 1},
+                    {"timestamp": _iso(t0 - 20), "event": "Commander", "Name": "A", "FID": "F1"},
+                    {"timestamp": _iso(t0 - 10), "event": "LoadGame", "FID": "F1", "Commander": "A"}]
+            path = os.path.join(tmp, "Journal.2026-12-10T180000.01.log")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(json.dumps(e) for e in head + _fight(t0)) + "\n")
+            lt = LiveTracker(tmp)
+            lt.poll_once()
+            before = threatwarn.history(lt.snapshot()["threat"], now)
+            self.assertEqual(len(before), 1)
+            with mock.patch.object(lt, "_rewritten", return_value=True):
+                lt.poll_once()               # the rewrite path: read again from the start
+            self.assertEqual(threatwarn.history(lt.snapshot()["threat"], now), before)
+            self.assertIsNone(lt._threat_mark)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_clock_step_back_still_warns(self):
+        import threatwarn
+        lt = LiveTracker(".")
+        now = time.time()
+        lt.feed({"timestamp": _iso(now - 3), "event": "Docked", "StationName": "Invented Port"})
+        lt.feed(_pirate(now - 3600 - 2))
+        lt.feed({"timestamp": _iso(now - 3600 - 1), "event": "UnderAttack", "Target": "You"})
+        view = threatwarn.view(lt.snapshot()["threat"], now - 3600)
+        self.assertEqual(view["level"], 3)
 
     def _loaded(self, fid):
         import threatwarn
