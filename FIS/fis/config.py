@@ -75,12 +75,18 @@ def _read_ini(path: str) -> configparser.ConfigParser:
     return cp
 
 
+_LINE_BREAKS = str.maketrans("", "", "\r\n\x00")
+
+
 def _ini_value(v: Any) -> str:
-    """A value for fis.ini without control characters (audit 5.4 S-B1):
+    """A value for fis.ini without line breaks (audit 5.4 S-B1):
     configparser writes a carriage return raw, and reading it back starts a
     new line - a new key such as plugin_dir, or a file that no longer
-    parses. Every value is cleaned before it reaches the parser."""
-    return "".join(ch for ch in str(v) if ch.isprintable())
+    parses. Only \\r and \\n split a line when it is read (universal
+    newlines), plus NUL; every other character stays - a folder name may
+    hold a no-break or ideographic space. The strict check of what a page
+    sends is at the entry (server._hint_class)."""
+    return str(v).translate(_LINE_BREAKS)
 
 
 def _port(raw: Any, default: int) -> int:

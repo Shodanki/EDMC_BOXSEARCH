@@ -166,12 +166,29 @@ class TestConfig(unittest.TestCase):
             self.assertEqual((back.lan, back.token, back.port), (True, tok, c.port), "still readable: " + repr(bad))
             self.assertEqual(back.plugin_dir, Config().plugin_dir, "no new key: " + repr(bad))
             self.assertEqual(len(back.hint_off), 1, repr(bad))
-            self.assertTrue(back.hint_off[0].isprintable() and back.main_cmdr.isprintable(), repr(bad))
+            for v in (back.hint_off[0], back.main_cmdr):
+                self.assertFalse(set(v) & {"\r", "\n", "\x00"}, repr(bad))
         import configparser
         cp = configparser.ConfigParser(interpolation=None)
         cp.read(ini, encoding="utf-8")
         self.assertNotIn("b", cp["fis"])
         self.assertNotIn("plugin_dir", cp["fis"])
+
+    def test_paths_with_unusual_spaces_stay_as_they_are(self):
+        """Audit 5.4 S-B1 review: only line breaks leave a value - a folder name with an ideographic or a
+        no-break space, a soft hyphen or a joiner is a valid path and must survive save and load."""
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        c = Config().load(ini)
+        names = {"db_path": "D:\\Spiel\u3000Daten\\shboxsearch.sqlite",
+                 "journal_dir": "D:\\Saved\u00a0Games\\Frontier Developments",
+                 "plugin_dir": "D:\\EDMC\\plug\u00adins\\SHBOX\u200dSEARCH"}
+        for k, v in names.items():
+            setattr(c, k, v)
+        c.save()
+        back = Config().load(ini)
+        for k, v in names.items():
+            self.assertEqual(getattr(back, k), v, k)
 
 
 if __name__ == "__main__":
