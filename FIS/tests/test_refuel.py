@@ -580,7 +580,8 @@ class TestRefuelRoute(unittest.TestCase):
             app = SimpleNamespace(model=model, db=self.db, live_state=lambda live=live: live,
                                   archive=SimpleNamespace(events=lambda: reads.append("evs") or evs),
                                   fuel_favourites=lambda: reads.append("fav") or fav,
-                                  _learn_marks=lambda: {}, permit_marked=lambda: None)
+                                  _learn_marks=lambda: {}, permit_marked=lambda: None,
+                                  archive_loading=lambda: False)      # loaded (final review 5.4)
             h = SimpleNamespace(app=app, _dead_end=lambda live: None, _json=lambda out: out,
                                 _no_scoop_inputs=lambda live, h_app=app: Handler._no_scoop_inputs(
                                     SimpleNamespace(app=h_app), live))

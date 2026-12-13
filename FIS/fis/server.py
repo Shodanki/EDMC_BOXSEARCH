@@ -2548,13 +2548,29 @@ class Handler(BaseHTTPRequestHandler):
     def _get_nexthop(self, qs: Dict[str, Any]) -> None:
         """NH1: the systems within one jump, best chance of a find first."""
         from . import nexthop
+        loading = self.app.archive_loading()   # final review (5.4): the journal parts wait, as in BRIEFING
         live = self.app.live_state()
-        evs, fav = self._no_scoop_inputs(live)                 # NS6: read only without a fuel scoop (review M8)
+        evs, fav = (None, None) if loading else self._no_scoop_inputs(live)   # NS6: only without a scoop (M8)
         out = nexthop.build_nexthop(self.app.db, live, evs, fav,
                                     since=self.app._learn_marks().get("exist"),                  # LN3
                                     marked=self.app.permit_marked())                             # WF4
-        out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0): also in GALAXY
+        out["dead_end"] = None if loading else self._dead_end(live)     # SG1 (5.2.0): also in GALAXY
+        if loading:
+            self._hop_loading(out, live)
         return self._json(out)
+
+    def _hop_loading(self, out: Dict[str, Any], live: Dict[str, Any]) -> None:
+        """Final review (5.4): NEXT HOP while the archive is read - a ship
+        without a fuel scoop gets no station or carrier stop (NS6 needs the
+        archive's stations and carriers; _refuel_loading in BRIEFING), and
+        the answer says ``"archive": "loading"``."""
+        try:
+            scoopless = getattr(self.app.model._fuel_state(live), "scoop", None) is False
+        except Exception:
+            scoopless = False
+        if scoopless and out.get("fuel_stop"):
+            out["fuel_stop"] = None
+        out["archive"] = LOADING
 
     def _get_carrier(self, qs: Dict[str, Any]) -> None:
         """CARRIER: the own carrier, its jumps and hold."""

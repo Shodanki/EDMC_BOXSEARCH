@@ -58,6 +58,7 @@ PARTS = {
     "/api/galaxy": ("path", "carrier", "carrier_now", "stats", "fav_carriers"),
     "/api/returnpoints": ("carrier",),
     "/api/biotarget": (),
+    "/api/nexthop": ("dead_end",),             # final review (5.4)
 }
 # the live and database core each answers with at once
 CORE = {
@@ -74,6 +75,7 @@ CORE = {
     "/api/galaxy": ("systems", "spheres", "you", "boxels"),
     "/api/returnpoints": ("points", "paused"),
     "/api/biotarget": ("targets",),
+    "/api/nexthop": ("from", "range_ly", "rows", "total"),
 }
 # what changes with the clock between two answers, not with the archive -
 # and the database file's change time (each FIS here has its own copy)
@@ -269,6 +271,7 @@ class LoadingTest(unittest.TestCase):
         self.assertTrue(any(r.get("value") for r in sf["bio_all"]["rows"]), "a value from the sale")
         _c, d = self.s.get("/api/display")
         self.assertIsNotNone(_page(d, "debrief")["debrief"])
+        self.assertIsNotNone(self.s.get("/api/nexthop")[1]["dead_end"])
 
     def test_loading_while_the_scan_runs(self):
         app = self.s.app

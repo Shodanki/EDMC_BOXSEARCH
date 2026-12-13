@@ -14,7 +14,11 @@
 * The EDDiscovery archive switched to another file while the old one is
   still read: the new read starts when the old one ends, and ``loaded`` is
   set without any page asking (the 16 archive pages stopped at "Reading
-  your journals")."""
+  your journals").
+* NEXT HOP while the journals are read: no ONE-WAY? (dead end) and, for a
+  ship without a fuel scoop, no refuel stop from the half-read archive -
+  ``"archive": "loading"`` as BRIEFING; the cockpit display's refuel point
+  likewise; afterwards the answer of the code before."""
 
 import json
 import os
@@ -22,14 +26,17 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import types
 import unittest
 from unittest import mock
 
+from fis import flowdisplay, nexthop
 from fis.fleet import Archive
 
 from tests.test_loadtime_f2 import _EddStub, write_journal
 from tests.test_loadtime_f6 import JOURNAL, JUMP, _line, append
-from tests.test_loadtime_f7 import _F7App, ask
+from tests.test_loadtime_f7 import _F7App, _Live, ask
+from tests.test_loadtime_f9 import _Held, _Server, strip
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -230,6 +237,105 @@ class EddMovedTest(unittest.TestCase):
         self.assertEqual(self.read, ["old.sqlite"], "no read after switching off")
         self.assertEqual(self.ar.edd_state, {"state": "off"})
         self.assertEqual(self.calls, [1])
+
+
+def _old_nexthop(app):
+    """``Handler._get_nexthop`` before the final review, verbatim."""
+    h = _Live(app)
+    live = app.live_state()
+    evs, fav = h._no_scoop_inputs(live)
+    out = nexthop.build_nexthop(app.db, live, evs, fav, since=app._learn_marks().get("exist"),
+                                marked=app.permit_marked())
+    out["dead_end"] = h._dead_end(live)
+    return json.loads(json.dumps(out))
+
+
+class NextHopLoadingTest(unittest.TestCase):
+    def setUp(self):
+        self.s = _Server()
+        self.addCleanup(self.s.close)
+
+    def test_loading_then_the_old_answer(self):
+        app = self.s.app
+        held = _Held(app.archive)
+        try:
+            code, out = self.s.get("/api/nexthop")
+            old = _old_nexthop(app)
+        finally:
+            held.done()
+        self.assertEqual(code, 200)
+        self.assertEqual(out["archive"], "loading")
+        self.assertIsNone(out["dead_end"])
+        self.assertIsNotNone(old["dead_end"], "the old code answered ONE-WAY? from 0 events")
+        core = {k: v for k, v in out.items() if k not in ("archive", "dead_end")}
+        self.assertEqual(strip(core), strip({k: v for k, v in old.items() if k != "dead_end"}), "the core as before")
+        self.assertTrue(app.archive.loaded.wait(10))
+        code, out = self.s.get("/api/nexthop")
+        self.assertNotIn("archive", out)
+        self.assertIsNotNone(out["dead_end"])
+        self.assertEqual(strip(out), strip(_old_nexthop(app)))
+
+    def scoop(self, scoop):
+        p = mock.patch.object(self.s.app.model, "_fuel_state", return_value=types.SimpleNamespace(scoop=scoop))
+        p.start()
+        self.addCleanup(p.stop)
+        self.calls = []
+
+        def build(db, live, evs=None, fav=None, **k):
+            self.calls.append((evs, fav))
+            return {"rows": [], "total": 0, "fuel_stop": {"name": "Stop", "dist": 3.0}}
+        p = mock.patch("fis.nexthop.build_nexthop", side_effect=build)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_no_refuel_stop_without_a_scoop_while_loading(self):
+        self.scoop(False)
+        held = _Held(self.s.app.archive)
+        try:
+            out = self.s.get("/api/nexthop")[1]
+        finally:
+            held.done()
+        self.assertIsNone(out["fuel_stop"], "no station or carrier from 0 events")
+        self.assertEqual(self.calls, [(None, None)], "the archive is not read")
+        self.assertTrue(self.s.app.archive.loaded.wait(10))
+        out = self.s.get("/api/nexthop")[1]
+        self.assertEqual(out["fuel_stop"], {"name": "Stop", "dist": 3.0})
+        self.assertIsInstance(self.calls[-1][0], list)
+        self.assertTrue(self.calls[-1][0], "the archive's events once loaded")
+
+    def test_scoop_star_stop_stays_while_loading(self):
+        """A ship with a fuel scoop: its scoop star comes from the database."""
+        self.scoop(None)
+        held = _Held(self.s.app.archive)
+        try:
+            out = self.s.get("/api/nexthop")[1]
+        finally:
+            held.done()
+        self.assertEqual(out["fuel_stop"], {"name": "Stop", "dist": 3.0})
+        self.assertEqual(out["archive"], "loading")
+
+
+class DisplayRefuelTest(unittest.TestCase):
+    def test_no_refuel_point_while_loading(self):
+        app = types.SimpleNamespace(db=None, fuel_favourites=lambda: None)
+        live = {"system": {"pos": [0.0, 0.0, 0.0]}}
+        fs = {"refuel": {"near": []}}
+        with mock.patch("fis.fuelsafety.fuel_safety", return_value=fs) as fsafe:
+            with mock.patch.object(flowdisplay, "_loading", return_value=True):
+                self.assertIsNone(flowdisplay._refuel(app, live, []))
+            self.assertEqual(fsafe.call_count, 0)
+            with mock.patch.object(flowdisplay, "_loading", return_value=False):
+                self.assertIs(flowdisplay._refuel(app, live, []), False, "loaded: searched, none in reach (as before)")
+            self.assertEqual(fsafe.call_count, 1)
+
+
+class GalaxyHopViewTest(unittest.TestCase):
+    def test_hop_box_says_reading(self):
+        with open(os.path.join(WEB, "js", "views", "galaxy.js"), encoding="utf-8") as fh:
+            s = fh.read()
+        frame = s[s.index("function hopFrame()"):s.index("// BZ1 (5.2.0)")]
+        self.assertIn("if (archiveLoading(hop)) fuel.push(journalsLine());", frame)
+        self.assertIn("archiveLoading(data) || archiveLoading(hop)", s, "asked again until loaded")
 
 
 class UserFileDocsTest(unittest.TestCase):

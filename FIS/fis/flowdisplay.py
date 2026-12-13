@@ -390,7 +390,11 @@ def _refuel(app: Any, live: Dict[str, Any], evs: list) -> Any:
     favourites, as the QRH asks (ruling 14d). False when it was searched
     (plugin 5.4, a position) and none is in reach - the plugin's
     refuelguard.fact() says the same (final review M7); None with a plugin
-    older than 5.4, without a position or on any error."""
+    older than 5.4, without a position or on any error - and None until
+    the archive is loaded (final review 5.4: its stations and carriers are
+    not read yet, a False would be "none in reach" from 0 events)."""
+    if _loading(app):
+        return None
     try:
         from .fuelsafety import fuel_safety
         fav = app.fuel_favourites() if hasattr(app, "fuel_favourites") else None
