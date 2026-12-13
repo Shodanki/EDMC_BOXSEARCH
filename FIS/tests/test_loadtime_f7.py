@@ -69,8 +69,8 @@ def ask(app, cls=_Live, **qs):
 
 
 def plain(out):
-    """The answer without F7's marks."""
-    return {k: v for k, v in out.items() if k not in ("stale", "saved")}
+    """The answer without F7's marks (and the final review's stale_base)."""
+    return {k: v for k, v in out.items() if k not in ("stale", "saved", "stale_base")}
 
 
 def hourly(out):

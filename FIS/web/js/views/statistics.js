@@ -131,13 +131,35 @@ function shown() { return !!(root && root.isConnected && !(root.closest(".view")
 /** F7 review: the page shows stale numbers that wait for their rebuild (app.js's scan event). */
 export function waitsForRebuild() { return shown() && staleWaits(data); }
 
+/** Final review (5.4): a stale answer on the very part the page shows (the server's
+ *  stale_base) - its numbers wait for the same rebuild, drawing it again changes nothing. */
+function sameStaleBase(a, b) {
+  return !!(a && b && a.stale === true && b.stale === true && typeof a.stale_base === "string"
+    && a.stale_base === b.stale_base && (a.rebuild_failed === true) === (b.rebuild_failed === true));
+}
+
+/** Final review (5.4): a list, date or text field inside the page has the focus - a redraw
+ *  would close the open list or drop what was typed. */
+function editing() {
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  return !!(a && root && a !== root && root.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName || ""));
+}
+
 export async function update(ctx, reason) {
   if (!root || busy) return;
-  if (reason !== "show" && reason !== "data" && data) return;
+  if (reason !== "show" && reason !== "data" && reason !== "days" && data) return;
   if (reason === "show") forgetColony();          // Z2: read the scans again
   busy = true;
+  const before = data;
   try { data = await getJSON("/api/statistics" + (days ? "?days=" + days : "")); } catch (e) { data = null; }
   busy = false;
+  // final review (5.4): asked again while stale ("data") the page is drawn only for new
+  // numbers, never under an open list or a field being typed in - the answer is kept,
+  // drawn when asked again (sub-tabs draw it too)
+  if (reason === "data" && data && (sameStaleBase(before, data) || editing())) {
+    archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); });
+    return;
+  }
   render();
 }
 
@@ -170,7 +192,7 @@ function render() {
     return;
   }
   const sel = el("select", { class: "lay-pick", onchange: (e) => {
-    days = Number(e.target.value); localStorage.setItem("fis.stat.days", String(days)); update(null, "data");
+    days = Number(e.target.value); localStorage.setItem("fis.stat.days", String(days)); update(null, "days");
   } }, ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   sel.value = String(days);
   // F7: the last numbers while the new ones are built - the scan event (app.js) loads

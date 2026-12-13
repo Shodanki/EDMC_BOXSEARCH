@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import copy
 import gzip
+import hashlib
 import hmac
 import json
 import logging
@@ -524,6 +525,19 @@ class App:
         if hit[0][1][1] == sig[1][1]:
             return "stale", hit[1]
         return "miss", None
+
+    def statistics_base(self, key: str, base: Any) -> Optional[str]:
+        """Final review (5.4): a short name of the cached STATISTICS part
+        ``base`` of ``key`` - the page marks a stale answer with it
+        (``stale_base``) and draws a stale answer on the same part only
+        once, so an open list or a date field is not closed every few
+        seconds. None when the cache holds another part by now (the page
+        then draws as before)."""
+        with self._cache_lock:
+            hit = self._cache.get(key)
+        if not hit or hit[1] is not base:
+            return None
+        return hashlib.sha1(repr((key, hit[0])).encode("utf-8")).hexdigest()[:12]
 
     # F7 review (5.4): the shortest time between two background rebuilds of
     # one key (from the end of the last one). A full STATISTICS build takes
@@ -2784,7 +2798,8 @@ class Handler(BaseHTTPRequestHandler):
         kind, base = app.statistics_hit(key, sig)
         if kind != "fresh" and not self.SYNC_BUILD:
             if kind == "stale":
-                out = dict(self._with_crime_live(self._statistics_live(base)), stale=True)
+                out = dict(self._with_crime_live(self._statistics_live(base)), stale=True,
+                           stale_base=app.statistics_base(key, base))
             else:
                 out = self._saved_statistics(qs, live=True)
             if out is not None:
@@ -2813,7 +2828,8 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if live:
             saved = self._saved_live(saved)
-        return dict(self._with_crime_live(saved), stale=True, saved=True)
+        return dict(self._with_crime_live(saved), stale=True, saved=True,
+                    stale_base="saved" if live else "saved:loading")
 
     def _saved_live(self, saved: Dict[str, Any]) -> Dict[str, Any]:
         """F7 review (5.4): a saved answer with the parts _statistics_live
