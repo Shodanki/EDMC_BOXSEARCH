@@ -94,6 +94,25 @@ class TargetStoreTest(unittest.TestCase):
         self.assertEqual(self.store.get("F1"), {})
         self.assertEqual(len(glob.glob(self.path + ".bad*")), 1)
 
+    def test_hand_edited_values_kept_aside(self):
+        for bad in ({"version": 1, "commanders": {"F1": [1]}},
+                    {"version": 1, "commanders": {"F1": {"ships": {"7": "x"}}}},
+                    {"version": 1, "commanders": {"F1": {"ships": [1]}}}):
+            with self.subTest(bad=bad):
+                for f in glob.glob(self.path + ".bad*"):
+                    os.remove(f)
+                with open(self.path, "w", encoding="utf-8") as fh:
+                    json.dump(bad, fh)
+                store = targetbuild.TargetStore(self.path)
+                self.assertEqual(store.get("F1"), {})
+                self.assertEqual(len(glob.glob(self.path + ".bad*")), 1)
+                self.assertFalse(os.path.exists(self.path))
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"version": 1, "commanders": {"F1": {}, "F2": {"ships": {"7": _entry()}}}}, fh)
+        store = targetbuild.TargetStore(self.path)
+        self.assertEqual(list(store.get("F2")), ["7"])
+        self.assertEqual(store.get("F1"), {})
+
     def test_unreadable_file_is_busy_and_untouched(self):
         self.store.set("F1", 7, _entry())
         with open(self.path, "rb") as fh:

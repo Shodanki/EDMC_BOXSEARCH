@@ -148,6 +148,54 @@ class TestBasics(_Case):
         self.assertEqual([(o["id"], o["target_name"]) for o in out["others"]], [(3, "Elsewhere")])
         self.assertEqual(self.s.call("/api/targetbuild/remove", {"ship_id": 3})[1]["others"], [])
 
+    def test_a_target_of_another_ship_type_is_no_target(self):
+        self.s.app.target_builds.set(FID, 7, {"name": "Old Kestrel", "pasted_at": 1, "ship": "kestrelmkii",
+                                              "export": tf.EXPORT})
+        out = self.s.call("/api/targetbuild")[1]
+        self.assertIsNone(out["target"])
+        self.assertTrue(out["target_other_ship"])
+        self.assertNotIn("target_unreadable", out)
+        self.assertEqual((out["rows"], out["materials"], out["engineers"]), ([], [], []))
+        trip = self.s.call("/api/engineers?target=1")[1]["target_trip"]
+        self.assertEqual((trip["legs"], trip["open"]), ([], []))
+        self.assertEqual(self.s.paste(tf.text())[1]["target"]["name"], "Test Hawk (PvE)")
+        self.assertNotIn("target_other_ship", self.s.call("/api/targetbuild")[1])
+
+    def test_others_skip_a_target_of_a_sold_ship(self):
+        fl = {"ships": [{"id": 3, "type": "python", "name": "NEW", "type_name": "Python"},
+                        {"id": 4, "type": "cobramkiii", "name": "C", "type_name": "Cobra Mk III"}]}
+        saved = {"3": {"name": "Old Kestrel", "ship": "kestrelmkii"}, "4": {"name": "Cobra T", "ship": "cobramkiii"},
+                 "5": {"name": "Unknown", "ship": "hawk"}}
+        self.assertEqual([(o["id"], o["target_name"]) for o in tb._others(saved, fl, 7)],
+                         [(4, "Cobra T"), (5, "Unknown")])
+
+    def test_deeply_nested_body_is_400(self):
+        raw = b"[" * 200000 + b"]" * 200000                      # within the 1 MiB limit of the paste
+        self.assertEqual(self.s.call("/api/targetbuild", raw=raw)[0], 400)
+        raw = b'{"a":' * 150000 + b"1" + b"}" * 150000
+        self.assertEqual(self.s.call("/api/targetbuild", raw=raw)[0], 400)
+        self.assertFalse(os.path.exists(self.s.path))
+
+    def test_event_parts_read_the_events_inside_the_memo(self):
+        class Arch:
+            inside = False
+            reads = []
+
+            def events(self):
+                self.reads.append(self.inside)
+                return []
+
+            def memo(self, name, build, clone=None):
+                self.inside = True
+                try:
+                    return build()
+                finally:
+                    self.inside = False
+        a = Arch()
+        parts = tb._event_parts(a)
+        self.assertEqual(set(parts), {"scan", "have", "known", "history"})
+        self.assertEqual(a.reads, [True, True, True], "the state key first, then the events (F4)")
+
     def test_stored_modules_on_the_carrier_are_marked(self):
         stored = [{"item": "hpt_multicannon_turret_small", "eng": None, "system": "Test Alpha",
                    "market": 3700000001}, {"item": "int_sensors_size2_class5", "eng": None, "system": "Test Beta",

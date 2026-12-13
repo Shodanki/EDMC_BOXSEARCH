@@ -316,7 +316,17 @@ def target_of(data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _valid(data: Any) -> bool:
-    return isinstance(data, dict) and isinstance(data.get("commanders"), dict)
+    """The layout of the user file: every commander a dict, its ``ships`` (when there) a dict of dicts -
+    a hand-edited file of another shape is set aside instead of failing every answer."""
+    if not isinstance(data, dict) or not isinstance(data.get("commanders"), dict):
+        return False
+    for c in data["commanders"].values():
+        if not isinstance(c, dict):
+            return False
+        ships = c.get("ships")
+        if ships is not None and not (isinstance(ships, dict) and all(isinstance(e, dict) for e in ships.values())):
+            return False
+    return True
 
 
 class TargetStore:
@@ -948,8 +958,16 @@ def open_steps(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return [r["step"] for r in rows if r.get("step")]
 
 
+def _other_type(entry: Dict[str, Any], ship_type: Any) -> bool:
+    """True when the entry was pasted for another ship type than the one the ShipID names now (the game
+    gives a sold ship's ShipID to a new ship)."""
+    sym = entry.get("ship")
+    return isinstance(sym, str) and bool(sym) and bool(ship_type) and sym.lower() != str(ship_type).lower()
+
+
 def _others(saved: Dict[str, Dict[str, Any]], fl: Dict[str, Any], current: Any) -> List[Dict[str, Any]]:
-    """The targets stored for the commander's other ships."""
+    """The targets stored for the commander's other ships (not one pasted for a ship that ShipID no longer
+    names)."""
     ships = {s["id"]: s for s in fl.get("ships") or []}
     out = []
     for key, entry in saved.items():
@@ -957,6 +975,8 @@ def _others(saved: Dict[str, Dict[str, Any]], fl: Dict[str, Any], current: Any) 
         if sid is None or sid == current or not isinstance(entry, dict):
             continue
         sh = ships.get(sid) or {}
+        if _other_type(entry, sh.get("type")):
+            continue
         sym = str(entry.get("ship") or sh.get("type") or "")
         out.append({"id": sid, "name": sh.get("name"), "target_name": entry.get("name") or "",
                     "type_name": sh.get("type_name") or tn.ship_name(sym)})
@@ -988,12 +1008,13 @@ def _stored_target(entry: Optional[Dict[str, Any]], sid: Any) -> Tuple[Optional[
         return None, True
 
 
-def _event_parts(archive: Any, evs: List[Dict[str, Any]]) -> Dict[str, Any]:
+def _event_parts(archive: Any) -> Dict[str, Any]:
     """What the journal alone gives, once per journal state (a paste or a removal rebuilds only the rest):
-    the engineers scan (shared with /api/engineers), the stock with the known names, the roll history."""
-    scan = archive.memo("engineers_scan", lambda: engineers.scan(evs), clone=lambda x: x)
-    have, known = archive.memo("targetbuild_stock", lambda: stock(evs), clone=lambda x: x)
-    history = archive.memo("targetbuild_rolls", lambda: roll_estimates(evs), clone=lambda x: x)
+    the engineers scan (shared with /api/engineers), the stock with the known names, the roll history.
+    Each build reads the events itself, after memo() took the state key (F4)."""
+    scan = archive.memo("engineers_scan", lambda: engineers.scan(archive.events()), clone=lambda x: x)
+    have, known = archive.memo("targetbuild_stock", lambda: stock(archive.events()), clone=lambda x: x)
+    history = archive.memo("targetbuild_rolls", lambda: roll_estimates(archive.events()), clone=lambda x: x)
     return {"scan": scan, "have": have, "known": known, "history": history}
 
 
@@ -1024,18 +1045,21 @@ def build(archive: Any, journal_dir: Optional[str], saved: Dict[str, Dict], now:
     ship = {"id": sid, "type": str(lo.get("Ship") or "").lower(), "name": lo.get("ShipName") or sh.get("name"),
             "type_name": sh.get("type_name") or tn.ship_name(lo.get("Ship"))}
     entry = saved.get(str(sid)) if isinstance(saved, dict) else None
-    target, unreadable = _stored_target(entry, sid)
+    other_ship = isinstance(entry, dict) and _other_type(entry, ship["type"])
+    target, unreadable = _stored_target(None if other_ship else entry, sid)
     out: Dict[str, Any] = {"ship": ship, "target": None, "rows": [], "counts": {k: 0 for k in STATES},
                            "materials": [], "engineers": [], "stats": _stat_block(target, lo),
                            "others": _others(saved or {}, fl, sid), "estimate": True}
     if unreadable:
         out["target_unreadable"] = True
+    if other_ship:
+        out["target_other_ship"] = True      # pasted for a ship that had this ShipID before: no target now
     if target is not None:
         out["target"] = {"name": entry.get("name") or target["name"], "pasted_at": entry.get("pasted_at"),
                          "link": target["link"], "ship_name": target["ship_name"], "unread": target["unread"]}
         out.update(compare(target, lo, _stored(archive, journal_dir, evs)))
         steps = open_steps(out["rows"])
-        parts = _event_parts(archive, evs)
+        parts = _event_parts(archive)
         out["materials"] = _material_rows(steps, evs, parts)
         out["engineers"] = engineers_for(steps, parts["scan"])
     return out

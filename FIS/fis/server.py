@@ -2009,7 +2009,7 @@ class Handler(BaseHTTPRequestHandler):
     def _body(self, raw: bytes) -> Optional[Dict[str, Any]]:
         try:
             body = json.loads(raw.decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):        # RecursionError: deeply nested
             return None
         return body if isinstance(body, dict) else None
 
