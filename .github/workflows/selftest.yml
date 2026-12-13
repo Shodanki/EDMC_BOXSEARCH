@@ -169,6 +169,8 @@ jobs:
         run: python tests/route_finds.py
       - name: the task flow of one system - steps, modes, profiles, short forms (FL, 5.3.0)
         run: python tests/systasks.py
+      - name: Threat warning
+        run: python tests/threat_warn.py
       - name: the task flow in the plugin - off by default, the add-on panel lines (FL, 5.3.0)
         run: python tests/taskstrip.py
       - name: pause a survey sphere and resume it unchanged; the return and the control hint (5.3)
