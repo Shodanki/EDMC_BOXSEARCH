@@ -98,6 +98,8 @@ class App:
         self._cache: Dict[str, Tuple[Any, Any]] = {}
         self._cache_lock = threading.Lock()
         self._build_locks: Dict[str, threading.Lock] = {}     # I4: one build per cache key at a time
+        from .pollcache import PollCache
+        self.polls = PollCache()            # F14 (5.4): /api/display and /api/shipstatus per live state
         self._kepler_busy = False
         self._kepler_last: Optional[Dict[str, Any]] = None
         self._orbit_busy = False
@@ -1209,6 +1211,8 @@ class Handler(BaseHTTPRequestHandler):
             # 614 KB -> 120 KB (~10 ms), for the tablet in the home network
             body = gzip.compress(body, 5)
             extra = dict(extra or {}, **{"Content-Encoding": "gzip", "Vary": "Accept-Encoding"})
+        if self.command == "POST":
+            self._drop_polls()          # F14: before the writer hears back and asks again
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -1221,6 +1225,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _drop_polls(self) -> None:
+        """F14 (5.4): a write (POST) - the polled answers kept so far are not given again."""
+        polls = getattr(self.app, "polls", None)
+        if polls is not None:
+            polls.invalidate()
 
     # settings: only from the game PC itself, only from the FIS page
     LOCAL = ("127.0.0.1", "::1", "::ffff:127.0.0.1")
@@ -1326,6 +1336,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._error(500, "internal error - see the FIS console")
             except OSError:
                 return None
+        finally:
+            self._drop_polls()               # F14: also when nothing was sent
 
     def _dispatch(self, path: str, fn: Any, raw: bytes) -> None:
         """Run one POST handler - F9 review: a commander-keyed one only once
@@ -2155,8 +2167,11 @@ class Handler(BaseHTTPRequestHandler):
         only, schema v1 - for the FIS's own view and for devices we do not
         build. Off until switched on in SETTINGS > COCKPIT DISPLAYS.
         """
-        from . import flowdisplay
-        return self._json(flowdisplay.build(self.app, self._flow_settings()))
+        from . import flowdisplay, pollcache
+        app, settings = self.app, self._flow_settings()
+        # F14 (5.4): one build per live state for every display asking within TTL_S
+        return self._json(app.polls.get("display", pollcache.signature(app, qs, settings),
+                                        lambda: flowdisplay.build(app, settings)))
 
     def _get_system_current(self, qs: Dict[str, Any]) -> None:
         """The SYSTEM record of the current system."""
@@ -2366,7 +2381,14 @@ class Handler(BaseHTTPRequestHandler):
         return self._json(m.build_atlas(app.db, view, kind, near, limit, q, max_ly))
 
     def _get_shipstatus(self, qs: Dict[str, Any]) -> None:
-        """SHIP: status, modules, fuel, data at risk, ships lost or hidden."""
+        """SHIP: status, modules, fuel, data at risk, ships lost or hidden -
+        one build per live state for every tab asking within TTL_S (F14)."""
+        from . import pollcache
+        app = self.app
+        return self._json(app.polls.get("shipstatus", pollcache.signature(app, qs), self._shipstatus))
+
+    def _shipstatus(self) -> Dict[str, Any]:
+        """The /api/shipstatus answer (built anew)."""
         app = self.app
         m = app.model
         from . import shipview
@@ -2385,7 +2407,7 @@ class Handler(BaseHTTPRequestHandler):
             out.update(synthesis=None, archive=LOADING)
             if not out.get("empty"):
                 out["emergency"] = None
-            return self._json(out)
+            return out
         try:
             from . import synthesis
             out["synthesis"] = synthesis.build_synthesis(app.archive, ship=True)      # V2
@@ -2397,7 +2419,7 @@ class Handler(BaseHTTPRequestHandler):
                 out["emergency"] = emergency.collect(app.db, app.archive, live, out, app.fuel_favourites())
             except Exception:
                 out["emergency"] = None
-        return self._json(out)
+        return out
 
     def _get_nexthop(self, qs: Dict[str, Any]) -> None:
         """NH1: the systems within one jump, best chance of a find first."""
