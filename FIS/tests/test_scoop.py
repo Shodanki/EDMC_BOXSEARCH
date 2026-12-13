@@ -101,5 +101,26 @@ class TestBriefingMarks(_Base):
         self.assertIsNone(self.model.fuel_route(lv))
 
 
+class TestNavpointChipLayout(unittest.TestCase):
+    """13.12.: a navpoint's extra marks ("lost", "fuel out", "refuel stop",
+    "scoop at the latest", "no scoop") are its 6th and 7th child - the row's
+    grid has five columns, so they wrapped into the 3ch number column and broke
+    letter by letter. They span the row under the name instead."""
+
+    def test_extra_chips_span_the_row(self):
+        import os
+        import re
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "briefing.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        cols = re.search(r"\.navlist li \{[^}]*grid-template-columns: ([^;]+);", css).group(1)
+        self.assertEqual(len(cols.replace("minmax(7ch, max-content)", "M").split()), 5)
+        # the chips come after the five cells of the row
+        self.assertRegex(js, r'h\.lost \? chip\(t\("lost"\), "alert"\) : null,\s*fuel\)\);')
+        self.assertRegex(css, r"\.navlist li > \.chip:nth-child\(n\+6\) \{[^}]*grid-column: 2 / -1;")
+
+
 if __name__ == "__main__":
     unittest.main()

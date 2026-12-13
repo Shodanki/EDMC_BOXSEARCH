@@ -436,6 +436,8 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .navlist .nl-n { color: var(--dim); }
 .navlist .nl-ly { text-align: right; color: var(--green); white-space: nowrap; }   /* BF1: "112.0 ly" broke in two */
 .navlist .nl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 13.12.: "lost" / "fuel out" / "scoop at the latest" come after the five cells - under the name, not in the 3ch number column */
+.navlist li > .chip:nth-child(n+6) { grid-column: 2 / -1; justify-self: start; }
 .br-nav .scroll { max-height: 70vh; }
 .br-survey { grid-column: 2; }
 .br-carriers { grid-column: 2; }
