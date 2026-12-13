@@ -124,8 +124,9 @@ export function archiveRetry(key, fn, ms = 4000) {
 // F7 (5.4): STATISTICS answers its last numbers at once while the FIS builds
 // the new ones ({"stale": true}; at start-up the saved ones, {"saved": true}
 // too) and publishes a scan event with source "statistics" when done.
-// F7 review: a rebuild that failed at this state is not tried again
-// ({"rebuild_failed": true}) - the page says so and stops asking.
+// F7 review: a rebuild that failed at this state is not tried again by the
+// server ({"rebuild_failed": true}) - the page says so and asks again every
+// 30 s: a new journal state is tried again.
 /** The small "updating" mark of a stale answer, or null for a current one. */
 export function staleMark(d) {
   if (!d || d.stale !== true) return null;
@@ -136,6 +137,14 @@ export function staleMark(d) {
 
 /** True while a stale answer waits for its rebuild (the page asks again). */
 export function staleWaits(d) { return !!(d && d.stale === true && d.rebuild_failed !== true); }
+
+const FAILED_RETRY_MS = 30000;
+/** How long until a stale page asks again: 4 s while it waits for the rebuild, 30 s after a
+ *  failed rebuild (a new journal state is tried again), 0 for a current answer. */
+export function staleRetryMs(d) {
+  if (staleWaits(d)) return 4000;
+  return d && d.stale === true && d.rebuild_failed === true ? FAILED_RETRY_MS : 0;
+}
 
 // F9 (5.4): the live pages answer at once while the journals are read - their
 // journal parts are null and the answer says {"archive": "loading"}; those

@@ -108,7 +108,7 @@ d17546147625aeac104b6d4578258acd74007b22ef943fbe6bdcb3d7c4155e99  FIS/web/js/i18
 f436343b8fcdb76936d2959b848948129b49a9a852dd066b0cdfcdb97fa38da8  FIS/web/js/surfacedraw.js
 61a759ebeea43e7ebe1c65e973f84246412c7fd5c866cf5433906ca9661418cf  FIS/web/js/theme-boot.js
 0477db26bf8128d1d74bec450f8ed619e0659a675d58533759858a437eca85ef  FIS/web/js/toollinks.js
-a3aef17b50e02b009775be7d0cc92fa81dc888aa5353f8e955591f4ae9eeb5d4  FIS/web/js/ui.js
+32e8962f33fd89661a38460966f16ac6285bea939419a6804d177847d5dcc8fa  FIS/web/js/ui.js
 b87a3de5fed18fbf206bfcf8fbffb175df61641733cff765d7505d339b5891e1  FIS/web/js/views/atlas.js
 4c57a255d6d664fc67c2cbbeb46ccd1d239b43f1777e07bc13e9badd238c920d  FIS/web/js/views/briefing.js
 f9b2ebcddb1b90142ee3cc6b1317ee12dbd951d3a187c4f47af68d1ccc4fa060  FIS/web/js/views/carrier.js
@@ -136,7 +136,7 @@ b7eac1d56997e41c3ba600ff1974230d9cd22414f248b0b62d43ba8de50e5bf6  FIS/web/js/vie
 1731d4a02b3a9264af5cf390a42a225e55763bf86c49b3ca110e3b41f92b744d  FIS/web/js/views/scene.js
 b56e84e12da465a42f62fc9d5531c4d7ecb006b989e1a8db1650ecb9e933588e  FIS/web/js/views/settings.js
 0c3fd36689891c588adc8825c73067140d1ff36e03fbdab3ddff58f5e6d89893  FIS/web/js/views/ship.js
-2091648dee6fc826b86f90fb2f357e0f8cb61d385a1730199f47ac08d2896af3  FIS/web/js/views/statistics.js
+39f9ca75e2b8621f51952a2428704b3d1f5ea9d61a011fac031790d2e21a6a93  FIS/web/js/views/statistics.js
 2236cd64ae8d30175278f81c7a7771f96f6ef88535d9677ee93fb0bcec421c74  FIS/web/js/views/surface.js
 80aa50e0dea631eebdcbabb9c46f7b58644bc2c557512556d1f2d9248843df6c  FIS/web/js/views/tactical.js
 6e79b115fa703bee13cd256a6c0d83be7d5a7280d9a82923060934055b814b08  FIS/web/js/views/trade.js

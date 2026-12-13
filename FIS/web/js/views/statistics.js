@@ -9,7 +9,7 @@
 // period (the Statistics event from back then against the latest one).
 
 import { getJSON, postJSON } from "../api.js";
-import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, staleWaits, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, staleRetryMs, staleWaits, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { colonyFrame, forget as forgetColony } from "./colony.js";
@@ -157,7 +157,7 @@ export async function update(ctx, reason) {
   // numbers, never under an open list or a field being typed in - the answer is kept,
   // drawn when asked again (sub-tabs draw it too)
   if (reason === "data" && data && (sameStaleBase(drawn, data) || editing())) {
-    archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); });
+    archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); }, staleRetryMs(data) || 4000);
     return;
   }
   render();
@@ -199,7 +199,8 @@ function render() {
   // F7: the last numbers while the new ones are built - the scan event (app.js) loads
   // them; asked again meanwhile (F7 review: only while shown) in case the event came
   // before this answer or the server's pause between two rebuilds turned it away
-  if (staleWaits(data)) archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); });
+  const ms = staleRetryMs(data);
+  if (ms) archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); }, ms);
   const since = data.since_ts ? new Date(data.since_ts * 1000).toLocaleDateString() : "";
   if (!PANES.some(([k]) => k === sub)) sub = "overview";
   const tabs = el("div", { class: "kc-tabs st-tabs" }, ...PANES.map(([k, label]) => el("button", { class: sub === k ? "on" : "",

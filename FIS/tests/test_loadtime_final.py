@@ -90,6 +90,7 @@ const archivePending = (d) => !!(d && d.pending === true), archiveRetry = (k, fn
 const el = () => ({}), frame = () => ({}), fmt = String, hbar = () => ({}), journalsWait = () => ({}), meter = () => ({});
 const staleMark = () => null, withPopout = (x) => x;
 const staleWaits = (d) => !!(d && d.stale === true && d.rebuild_failed !== true);
+const staleRetryMs = (d) => (staleWaits(d) ? 4000 : d && d.stale === true && d.rebuild_failed === true ? 30000 : 0);
 const t = (s) => s, N_ = (s) => s, lang = () => "en", locale = () => "en";
 const carrierMoneyRows = () => [], colonyFrame = () => null, forgetColony = () => {}, cmdr = {};
 `;
@@ -173,7 +174,7 @@ class StatisticsViewTest(unittest.TestCase):
             ["same part", 1, True, True],                  # kept, not drawn, asks again
             ["same part again", 1, True, True],
             ["new part", 2, True, True],                   # new numbers: drawn
-            ["rebuild failed", 3, False, False],           # the "could not update" mark is drawn, no more asking
+            ["rebuild failed", 3, True, False],            # the "could not update" mark is drawn, asked again every 30 s
             ["fresh", 4, False, False],
             ["stale, no name", 5, True, True],             # without a name: drawn as before
             ["stale, no name again", 6, True, True],

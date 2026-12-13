@@ -543,7 +543,7 @@ class PageTest(unittest.TestCase):
     def test_statistics_shows_the_mark_and_reloads(self):
         s = self.read("views", "statistics.js")
         self.assertIn("staleMark(data)", s)
-        self.assertRegex(s, r"if \(staleWaits\(data\)\) archiveRetry\([^;]*if \(shown\(\)\)")
+        self.assertRegex(s, r"if \(ms\) archiveRetry\([^;]*if \(shown\(\)\)")
         self.assertIn('!(root.closest(".view") || {}).hidden', s)
         app = self.read("app.js")
         i = app.index('if (data && data.source === "statistics") {')
@@ -597,6 +597,35 @@ console.log(JSON.stringify(out));
         self.assertEqual(got["en"], list(keys))
         self.assertEqual(got["de"], [de[k] for k in keys])
         self.assertFalse(any(re.search(r"updating", s) for s in got["de"]))
+
+    @unittest.skipUnless(shutil.which("node"), "Node not installed")
+    def test_failed_rebuild_asks_again_slowly(self):
+        """6.: a failed rebuild is asked again every 30 s, a waiting one every 4 s, a current one never."""
+        script = r"""
+import fs from "fs";
+const code = fs.readFileSync(process.argv[2], "utf8").replace(/^import .*i18n\.js";$/m,
+  'const t = (s) => s, locale = () => "en", lang = () => "en";');
+fs.writeFileSync(process.argv[3], code);
+const ui = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
+console.log(JSON.stringify([ui.staleRetryMs({ stale: true }), ui.staleRetryMs({ stale: true, rebuild_failed: true }),
+  ui.staleRetryMs(null), ui.staleRetryMs({})]));
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            run, mod = os.path.join(tmp, "run.mjs"), os.path.join(WEB, "js", "_f7b_test_ui.mjs")
+            with open(run, "w", encoding="utf-8") as fh:
+                fh.write(script)
+            try:
+                res = subprocess.run([shutil.which("node"), run, os.path.join(WEB, "js", "ui.js"), mod],
+                                     capture_output=True, text=True, encoding="utf-8", timeout=60)
+            finally:
+                if os.path.exists(mod):
+                    os.remove(mod)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(json.loads(res.stdout), [4000, 30000, 0, 0])
+        s = self.read("views", "statistics.js")
+        self.assertEqual(s.count('archiveRetry("statistics-stale"'), 2)
+        self.assertEqual(s.count("staleRetryMs(data)"), 2)
+        self.assertNotIn("if (staleWaits(data))", s)
 
 
 if __name__ == "__main__":
