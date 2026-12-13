@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 # EDMC API
 from config import appname, config
 
+from . import deepspace as _deepspace_mod
 from . import groundmine
 from . import journalscan
 from . import miningstat
@@ -42,7 +43,7 @@ _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 VERSION = "5.3.0"
 PLUGIN_NAME = os.path.basename(_PLUGIN_DIR)
 logger = logging.getLogger("%s.%s" % (appname, PLUGIN_NAME))
-for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod):
+for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod, _deepspace_mod):
     _mod.logger = logger
 
 DB_FILE = os.path.join(_PLUGIN_DIR, "shboxsearch.sqlite")

@@ -376,6 +376,7 @@ def _carrier_item(now: float, fresh: bool = False) -> None:
     tri = situation.tritium_t(ly, c.used) if ly else None
     lines = situation.carrier_lines(c.dest or "?", c.departure, now, ly=ly, tritium=tri,
                                     tank=c.fuel if detail else None)
+    cool = cool if left <= 0 else []                # the cooldown only once the departure is past
     BOARD.put("carrier", (lines if detail else lines[:1]) + cool, max(10.0, left + 120), now)
 
 

@@ -198,7 +198,8 @@ re_.feed({"event": "CarrierStats", "CarrierID": 3700111})
 re_.feed({"event": "CarrierJump", "MarketID": 3700111, "timestamp": zulu(T0)})
 re_.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Y",
           "timestamp": zulu(T0 + 10), "DepartureTime": zulu(T0 + 1000)})
-check(cool_text(re_, T0 + 20)[0].startswith("CARRIER COOLDOWN ~"), "a new request replaces it by its estimate")
+check(re_.cooldown_until == T0 + 1000 + situation.LAND_S + situation.COOLDOWN_S and not re_.cooldown_exact,
+      "a new request replaces it by its estimate")
 re_.feed({"event": "LoadGame", "Commander": "Alpha"})
 re_.feed({"event": "LoadGame", "Commander": "Alpha"})
 check(re_.cooldown_until is not None, "the same commander's LoadGame keeps it")
@@ -215,6 +216,15 @@ try:
     check(any(x.startswith("CARRIER COOLDOWN 04:50") for x in on), "the board item stays during the cooldown: %s" % on)
     cockpitinfo._carrier_item(T0 + 400)
     check(not cockpitinfo.BOARD.has("carrier"), "and goes after it")
+    cockpitinfo.CARRIER = cd3 = situation.CarrierWatch()
+    cd3.feed({"event": "CarrierJumpRequest", "CarrierID": 5, "SystemName": "Zeta Pavonis",
+              "timestamp": zulu(T0 - 300), "DepartureTime": zulu(T0 + 600)})
+    cockpitinfo._carrier_item(T0, fresh=True)
+    on = [x for x, _c in cockpitinfo.BOARD.lines(T0, None)]
+    check(on and not any("COOLDOWN" in x for x in on), "no cooldown line during the jump countdown: %s" % on)
+    cockpitinfo._carrier_item(T0 + 610)
+    on = [x for x, _c in cockpitinfo.BOARD.lines(T0 + 610, None)]
+    check(any(x.startswith("CARRIER COOLDOWN ~") for x in on), "the cooldown once the departure is past: %s" % on)
 finally:
     cockpitinfo.CARRIER = saved
     cockpitinfo.BOARD.drop("carrier")

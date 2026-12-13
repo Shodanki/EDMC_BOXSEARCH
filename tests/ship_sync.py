@@ -352,5 +352,8 @@ finally:
     ST.net.offline = was_offline
     taskstrip.request, findlog.keep_prediction = _stubs
 
+print("deepspace logs into EDMC's log")
+check(deepspace.logger is state.logger, "deepspace uses the plugin's EDMC logger (its S4 INFO line)")
+
 print("ship sync: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
