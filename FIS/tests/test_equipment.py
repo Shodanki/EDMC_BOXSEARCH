@@ -231,9 +231,13 @@ class EquipmentTest(unittest.TestCase):
         self.assertEqual(set(d), {"generated", "list_ts", "list_at", "carrier", "count", "rows", "ships", "places"})
         self.assertEqual(set(d["ships"][0]), {"id", "name", "type", "type_name", "current", "edsy", "coriolis",
                                               "fits_n", "better_n"})
-        # sha256 of the view recorded from the code before the change (json, sorted keys)
+        for ship in d["ships"]:
+            ship.pop("edsy")
+            ship.pop("coriolis")
+        # sha256 of the view (json, sorted keys), recorded from the code at 45fb106 (verified identical before/after).
+        # The gzip planner links are left out: their bytes differ between Python versions (links tested elsewhere).
         self.assertEqual(hashlib.sha256(json.dumps(d, sort_keys=True).encode()).hexdigest(),
-                         "14940477c45a5ca8e658d343a33f81716ba51fba96c8b16c2de32e890e2f252c")
+                         "e398a43d533ee5db76a2bd92876f81354c59ae089e5d13a44a6596d700bfd195")
 
     def test_tab_in_carrier_view(self):
         car = _read("carrier.js")

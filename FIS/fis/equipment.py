@@ -282,7 +282,10 @@ def planner_links(lo: Dict[str, Any]) -> Dict[str, str]:
 
 # ------------------------------------------------------------ the view
 def own_fittings(evs: List[Dict[str, Any]], fleet_ships: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Own ships with a known fitting: name, type, slots, engineered slots, links and the Loadout itself."""
+    """Own ships with a known fitting: name, type, slots, engineered slots, links and the Loadout itself.
+
+    The loadout is the archive's own dict, not a copy: callers must not change the returned loadout.
+    """
     loadouts = fl._fleet_history(evs)[0]
     by_id = {s["id"]: s for s in fleet_ships if s.get("id") is not None}
     fits = fl._fittings(evs, by_id, loadouts)
