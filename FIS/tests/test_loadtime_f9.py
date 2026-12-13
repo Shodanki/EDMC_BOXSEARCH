@@ -385,6 +385,10 @@ class CommanderWriteTest(unittest.TestCase):
 
     def test_no_write_while_loading_then_under_the_commander(self):
         app = self.s.app
+        # F10 (5.4): the commander comes from the newest journal while loading -
+        # here the game has just begun a new one, no login in it yet
+        with open(os.path.join(self.s.tmp, "Journal.2026-12-02T090000.01.log"), "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(_e("02T09:00:00", "Fileheader", gameversion="4.2", part=1)) + "\r\n")
         held = _Held(app.archive)
         try:
             before = _files(self.s.tmp)
@@ -437,7 +441,8 @@ class NoWaitTest(unittest.TestCase):
             self.ar._scanned = 0.0                     # the scan began more than MIN_RESCAN_S ago
             t0 = time.time()
             self.assertEqual(self.ar.events(), [])
-            self.assertEqual(self.ar.commander(), (None, None))
+            # F10 (5.4): the commander from the newest journal, not "none"
+            self.assertEqual(self.ar.commander(), ("F9", "Tester"))
             self.assertLess(time.time() - t0, 5.0, "no wait for the scan")
         finally:
             held.done()

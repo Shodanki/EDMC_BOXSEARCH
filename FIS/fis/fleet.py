@@ -923,6 +923,9 @@ class Archive:
         self._memos: Dict[str, Tuple[Any, Any]] = {}     # OP1: fleet() / carrier() per journal state
         # F5 (5.4): (revision, commander()) - the last login, scanned once per revision
         self._cmdr: Optional[Tuple[int, Tuple[Optional[str], Optional[str]]]] = None
+        # F10 (5.4): ((newest journal, change time, size), its last login) -
+        # commander() before the journals were read once; never in _cmdr
+        self._early: Optional[Tuple[Any, Tuple[Optional[str], Optional[str]]]] = None
         # the EDDiscovery archive: off until use_edd(path)
         self._edd_path: Optional[str] = None
         self._edd_raw: List[Dict[str, Any]] = []     # every event read from it
@@ -1214,8 +1217,18 @@ class Archive:
         change of the event lists (journals read, EDDiscovery archive merged
         or switched) raises it under the same lock hold, and the scan and
         the memo happen under one lock hold too, so a remembered answer is
-        always the one of the lists of its revision."""
+        always the one of the lists of its revision.
+
+        F10 (5.4): until the journals were read once (the start-up scan
+        still runs) the last login of the newest journal alone, when it has
+        one - so SYSTEM, BRIEFING and EQUIPMENT have the right commander from
+        the first second. Never remembered as the archive's answer; once the
+        journals are read it is the full scan, as before."""
         self.refresh()
+        if not self._refreshed:
+            early = self._early_commander()
+            if early[0]:
+                return early
         with self._lock:
             memo = self._cmdr
             if memo is None or memo[0] != self.rev:
@@ -1229,6 +1242,47 @@ class Archive:
             for e in lst:
                 if e["event"] == "Commander" and e.get("_fid"):
                     last = e
+        return (last["_fid"], last.get("Name")) if last else (None, None)
+
+    def _early_commander(self) -> Tuple[Optional[str], Optional[str]]:
+        """F10 (5.4): (FID, name) of the last login in the newest journal
+        (the archive's own file order), read once per (file, change time,
+        size); (None, None) without one."""
+        paths = sorted(glob.glob(os.path.join(self.journal_dir, "Journal.*.log")))
+        if not paths:
+            return None, None
+        try:
+            st = os.stat(paths[-1])
+        except OSError:
+            return None, None
+        key = (paths[-1], st.st_mtime_ns, st.st_size)
+        memo = self._early
+        if memo is None or memo[0] != key:
+            memo = self._early = (key, Archive._login_in(paths[-1]))
+        return memo[1]
+
+    @staticmethod
+    def _login_in(path: str) -> Tuple[Optional[str], Optional[str]]:
+        """F10: the last login with a FID of one journal file, as the full
+        scan finds it in that file (the same _take, the commander carried
+        within the file); unreadable or half-written lines are skipped."""
+        try:
+            with open(path, "rb") as fh:
+                data = fh.read()
+        except OSError:
+            return None, None
+        out: List[Dict[str, Any]] = []
+        fid: Optional[str] = None
+        for raw in data.splitlines():
+            if b'"Commander"' not in raw and b'"LoadGame"' not in raw:
+                continue
+            try:
+                e = json.loads(raw.decode("utf-8", errors="replace"))
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("event") in ("Commander", "LoadGame"):
+                fid = Archive._take(e, fid, out)
+        last = next((e for e in reversed(out) if e["event"] == "Commander" and e.get("_fid")), None)
         return (last["_fid"], last.get("Name")) if last else (None, None)
 
     def events(self, fid: Optional[str] = None) -> List[Dict[str, Any]]:
