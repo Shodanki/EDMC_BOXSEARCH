@@ -31,7 +31,7 @@ import threading
 import time
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
-from . import eddarchive, fleet
+from . import eddarchive, equipment, fleet
 from .equipment import classify, fits_slot, item_key
 from .live import parse_ts
 
@@ -41,6 +41,7 @@ LEVELS = ("required", "recommended", "useful")
 STALE_S = 30 * 86400           # a sale place older than this is shown as stale
 MAX_SEEN = 3                   # sale places listed per check
 EDD_OUTFIT_S = 6 * 3600        # EDD's outfitting lists are read again at most this often
+EDD_RETRY_S = 60               # after a failed read the next one waits this long
 
 
 class Rule(NamedTuple):
@@ -217,41 +218,56 @@ def live_outfitting(journal_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     try:
         with open(os.path.join(journal_dir, "Outfitting.json"), encoding="utf-8") as fh:
             d = json.load(fh)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return None
-    if not isinstance(d, dict) or not isinstance(d.get("Items"), list):
+    iso = d.get("timestamp") if isinstance(d, dict) else None
+    if not isinstance(iso, str) or not isinstance(d.get("Items"), list):
         return None
-    keys = [item_key(str(it["Name"])) for it in d["Items"] if isinstance(it, dict) and it.get("Name")]
+    keys = [item_key(it["Name"]) for it in d["Items"] if isinstance(it, dict) and isinstance(it.get("Name"), str)
+            and it["Name"]]
     if not keys:
         return None
-    iso = d.get("timestamp")
     return dict(eddarchive.clean_place(d.get("MarketID"), d.get("StationName"), d.get("StarSystem")),
-                iso=iso if isinstance(iso, str) else "", items=keys)
+                iso=iso, items=keys)
 
 
 _EDD_LOCK = threading.Lock()
-_EDD_OUTFIT: Dict[str, Any] = {"path": None, "t": 0.0, "sig": None, "lists": []}
+_EDD_OUTFIT: Dict[str, Any] = {"path": None, "t": 0.0, "sig": None, "lists": [], "failed": None}
+
+
+def _edd_due(c: Dict[str, Any], path: str, sig: Any, now: float) -> bool:
+    """Whether the cache must be read again: another file, a back-off that
+    has run out, or a changed file after EDD_OUTFIT_S."""
+    if c["path"] != path:
+        return True
+    if c["failed"] is not None:
+        return now - c["failed"] > EDD_RETRY_S
+    return sig != c["sig"] and now - c["t"] > EDD_OUTFIT_S
 
 
 def edd_outfitting(path: Optional[str]) -> List[Dict[str, Any]]:
     """The outfitting lists of EDDiscovery's archive (eddarchive.outfitting_lists),
     read once per file state and then at most every EDD_OUTFIT_S; empty when
-    `path` is None (switch off) or the file is locked, odd or unreadable (a
-    failed read is not remembered: the next call tries again). The dicts are
-    shared with the cache; callers must not change them."""
+    `path` is None (switch off). A locked, odd or unreadable file never breaks
+    the check: the failure is logged, the lists of the last good read of the
+    same file stay (none for another file) and the next read waits EDD_RETRY_S.
+    The dicts are shared with the cache; callers must not change them."""
     if not path:
         return []
     with _EDD_LOCK:
         c = _EDD_OUTFIT
         sig = eddarchive.signature(path)
-        if c["path"] != path or (sig != c["sig"] and time.time() - c["t"] > EDD_OUTFIT_S):
+        now = time.time()
+        if _edd_due(c, path, sig, now):
             try:
                 lists = eddarchive.outfitting_lists(path)
             except Exception as exc:          # a locked, odd or huge file must never break the check
-                log.warning("EDDiscovery outfitting lists unreadable: %s", exc)
-                c.update(path=None, t=0.0, sig=None, lists=[])
-                return []
-            c.update(path=path, t=time.time(), sig=sig, lists=lists)
+                log.warning("EDDiscovery outfitting lists unreadable (%s): %r", type(exc).__name__, exc)
+                same = c["path"] == path
+                c.update(path=path, sig=c["sig"] if same else None, t=c["t"] if same else 0.0, failed=now,
+                         lists=c["lists"] if same else [])
+                return list(c["lists"])
+            c.update(path=path, t=now, sig=sig, lists=lists, failed=None)
         return list(c["lists"])
 
 
@@ -361,3 +377,112 @@ def find_missing(rule: Rule, ship: Dict[str, Any], stored: List[Dict[str, Any]],
         return {"stored": [], "ships": [], "seen": []}
     return {"stored": _stored_hits(pre, ship, stored, now), "ships": _other_hits(pre, ship, others),
             "seen": _seen_hits(pre, sales, here, positions)}
+
+
+def _read_json(path: str) -> Optional[Dict[str, Any]]:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError, RecursionError):
+        return None
+    return d if isinstance(d, dict) else None
+
+
+def files_sig(journal_dir: Optional[str], edd_path: Optional[str]) -> Tuple[Any, ...]:
+    """(mtime, size) of the files a role check reads besides the archive -
+    Outfitting.json, Cargo.json and EDDiscovery's file: a cached answer is
+    only good while they are the same."""
+    paths = [os.path.join(journal_dir, n) for n in ("Outfitting.json", "Cargo.json")] if journal_dir else []
+    return tuple(eddarchive.signature(p) for p in paths + ([edd_path] if edd_path else []))
+
+
+def _newest_per_place(lists: Iterable[Optional[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+    """Only the newest list of every place (first one wins a tie, so the
+    journal folder's list goes before EDDiscovery's): an older list must not
+    still offer what a station dropped since."""
+    best: Dict[Any, Tuple[float, Dict[str, Any]]] = {}
+    for lst in lists:
+        if not lst:
+            continue
+        ts = parse_ts(lst.get("iso")) or 0.0
+        ident = place_id(lst)
+        if ident not in best or ts > best[ident][0]:
+            best[ident] = (ts, lst)
+    return [v[1] for v in best.values()]
+
+
+def _ship_entry(archive: Any, ship_id: int) -> Optional[Dict[str, Any]]:
+    return next((s for s in archive.fleet()["ships"] if s.get("id") == ship_id), None)
+
+
+def _storage(archive: Any, journal_dir: Optional[str], evs: List[Dict[str, Any]]
+             ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """The modules in storage with a "where" (carrier or station name as
+    EQUIPMENT names it) and the time of the storage list."""
+    snap = equipment.latest_snapshot(journal_dir, archive.commander()[0])
+    if not snap:
+        return [], None
+    car = archive.carrier()
+    cs = (car or {}).get("stats") or {}
+    carrier_id = cs.get("CarrierID")
+    stations = equipment._stations(evs, snap)
+    if carrier_id is not None:
+        stations[carrier_id] = " ".join(x for x in (cs.get("Name"), cs.get("Callsign")) if x)
+    out = [dict(x, where=equipment._where(x, carrier_id, stations)[1]) for x in equipment.stored_now(snap, evs)]
+    return out, snap.get("timestamp")
+
+
+def _checks_with_finders(res: Dict[str, Any], fitted: Optional[Dict[str, Any]], ctx: Dict[str, Any]
+                         ) -> Dict[str, List[Dict[str, Any]]]:
+    """The checks per role; a missing one of a known fitting gets "find"."""
+    rules = {r.id: r for rs in RULES.values() for r in rs}
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    for role, rows in res["roles"].items():
+        out[role] = []
+        for c in rows:
+            c = dict(c)
+            if fitted is not None and c["status"] == "missing":
+                c["find"] = find_missing(rules[c["id"]], fitted, ctx["stored"], ctx["others"], ctx["sales"],
+                                         ctx["here"], ctx["positions"], ctx["now"])
+            out[role].append(c)
+    return out
+
+
+def build(archive: Any, live: Optional[Dict[str, Any]], journal_dir: Optional[str], edd_path: Optional[str],
+          ship_id: int, now: float) -> Dict[str, Any]:
+    """The role check of one own ship (ROLE CHECK, 5.4): per role its checks
+    and, for each missing one, where it can be had. Ships come ordered by
+    their 0-5 dots. Reads the archive, Cargo.json and Outfitting.json of the
+    journal folder and, while `edd_path` is given, EDDiscovery's outfitting
+    lists; nothing here changes what the archive holds."""
+    entry = _ship_entry(archive, ship_id)
+    if entry is None:
+        return {"generated": now, "error": "unknown ship"}
+    evs = archive.events()
+    fittings = equipment.own_fittings(evs, archive.fleet()["ships"])
+    fitted = next((f for f in fittings if f["id"] == ship_id), None)
+    stored, storage_ts = _storage(archive, journal_dir, evs)
+    live_list = live_outfitting(journal_dir)
+    edd = edd_outfitting(edd_path) if fitted is not None else []
+    sales = sale_index(_newest_per_place([live_list] + edd), now)
+    here = ((live or {}).get("system") or {}).get("pos")
+    cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) if journal_dir else None
+    current = bool(entry.get("current"))
+    res = check_ship(fitted["loadout"] if fitted else None, limpets_aboard(cargo, current))
+    others = [dict(f, where=(_ship_entry(archive, f["id"]) or {}).get("location") or "")
+              for f in fittings if f["id"] != ship_id]
+    ctx = {"stored": stored, "others": others, "sales": sales, "here": here, "positions": archive.positions(),
+           "now": now}
+    checks = _checks_with_finders(res, fitted, ctx)
+    dots = (entry.get("rating") or {}).get("roles") or {}
+    order = sorted(ROLES, key=lambda r: (-int(dots.get(r) or 0), ROLES.index(r)))
+    lo = fitted["loadout"] if fitted else None
+    return {"generated": now,
+            "ship": {"id": ship_id, "name": (fitted or entry).get("name"), "type_name": entry.get("type_name"),
+                     "current": current},
+            "known": res["known"],
+            "roles": [{"role": r, "dots": int(dots.get(r) or 0), "checks": checks[r]} for r in order],
+            "not_rated": res["not_rated"],
+            "links": {"edsy": fitted["edsy"], "coriolis": fitted["coriolis"]} if fitted else None,
+            "fsd": fleet.fsd_of(lo) if lo else None,
+            "sources": {"outfitting_now": live_list is not None, "edd": bool(edd_path), "storage_ts": storage_ts}}

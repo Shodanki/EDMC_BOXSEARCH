@@ -53,7 +53,7 @@ _ARCHIVE_ROUTES = frozenset({
     "/api/statistics", "/api/ledger", "/api/ledger/statement", "/api/dailypnl", "/api/trip", "/api/trip/spans",
     "/api/carrier", "/api/carriers/known", "/api/carriers/visit", "/api/jumpplan",
     "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers",
-    "/api/targetbuild"})
+    "/api/targetbuild", "/api/rolecheck"})
 
 # F9 (5.4): the live pages answer at once while the archive is read - these
 # parts of theirs come from the journal archive and are None until it is
@@ -2897,6 +2897,27 @@ class Handler(BaseHTTPRequestHandler):
         engineers - computed locally from the journal and FIS/target_builds.json, nothing goes online."""
         return self._json(self.app.target_build())
 
+    def _get_rolecheck(self, qs: Dict[str, Any]) -> None:
+        """5.4 ROLE CHECK, ``/api/rolecheck?ship=<id>``: the checks of one own ship per role and where a missing
+        module can be had - journals, storage and outfitting lists only, nothing goes online. Built once per
+        journal state and minute (the 30-day and transit times move with the clock); 400 for a bad ship."""
+        from . import equipment, rolecheck
+        try:
+            ship = int((qs.get("ship") or [""])[0])
+        except ValueError:
+            return self._error(400, "bad ship")
+        app = self.app
+        ar = app.archive
+        key = ar.state_key()                                   # first: a newer state can only cost a rebuild
+        snap = equipment.latest_snapshot(app.cfg.journal_dir, key[1])
+        live = app.live_state()
+        edd = ar.edd_source()
+        now = time.time()
+        sig = (key, (snap or {}).get("timestamp"), rolecheck.files_sig(app.cfg.journal_dir, edd), edd,
+               tuple((live.get("system") or {}).get("pos") or ()), int(now // 60))
+        return self._json(app.cached("rolecheck:%d" % ship, sig, lambda: rolecheck.build(
+            ar, live, app.cfg.journal_dir, edd, ship, now)))
+
     def _target_pending(self) -> bool:
         """True (and 409 sent, nothing written) while the journals are read: the current ship is not
         settled yet."""
@@ -3475,6 +3496,7 @@ _GET_ROUTES = {
     "/api/colony": Handler._get_colony,
     "/api/engineers": Handler._get_engineers,
     "/api/targetbuild": Handler._get_targetbuild,
+    "/api/rolecheck": Handler._get_rolecheck,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,

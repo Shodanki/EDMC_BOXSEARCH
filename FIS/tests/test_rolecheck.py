@@ -179,7 +179,8 @@ class SaleSeen(unittest.TestCase):
             with open(p, "w") as fh:
                 fh.write("not a database")
             self.reset_cache()
-            self.assertEqual(rc.edd_outfitting(p), [])
+            with self.assertLogs("fis.rolecheck", "WARNING"):
+                self.assertEqual(rc.edd_outfitting(p), [])
         self.assertEqual(rc.edd_outfitting(None), [])
 
     def test_edd_cached(self):
@@ -215,7 +216,7 @@ class SaleSeen(unittest.TestCase):
         self.assertEqual(got["items"], ["int_repairer_size3_class5"])
         self.assertEqual((got["market"], got["station"], got["system"]), (5, "Testport", "Testia"))
 
-    def test_edd_nested_error_is_empty_and_retried(self):
+    def test_edd_failure_backs_off_then_retries(self):
         import os
         import tempfile
         from unittest import mock
@@ -225,10 +226,60 @@ class SaleSeen(unittest.TestCase):
             with open(p, "w") as fh:
                 fh.write("x")
             self.reset_cache()
-            with mock.patch.object(eddarchive, "outfitting_lists", side_effect=RecursionError) as m:
+            with mock.patch.object(eddarchive, "outfitting_lists", side_effect=RecursionError) as m, \
+                    mock.patch.object(rc.time, "time", return_value=1000.0), \
+                    self.assertLogs("fis.rolecheck", "WARNING") as cm:
                 self.assertEqual(rc.edd_outfitting(p), [])
-                self.assertEqual(rc.edd_outfitting(p), [])      # a failure is not cached for 6 h
+                self.assertEqual(rc.edd_outfitting(p), [])      # inside the back-off: not asked again
+                self.assertEqual(m.call_count, 1)
+                self.assertIn("RecursionError", cm.output[0])    # an empty message still names the type
+                rc.time.time.return_value = 1000.0 + rc.EDD_RETRY_S + 1
+                self.assertEqual(rc.edd_outfitting(p), [])
                 self.assertEqual(m.call_count, 2)
+
+    def test_edd_failure_keeps_the_last_good_lists(self):
+        import os
+        import tempfile
+        from unittest import mock
+        from fis import eddarchive
+        good = [{"market": 1, "station": "S", "system": "X", "iso": "2026-01-01T00:00:00Z", "items": ["k"]}]
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "EDDUser.sqlite")
+            with open(p, "w") as fh:
+                fh.write("x")
+            self.reset_cache()
+            with mock.patch.object(rc.time, "time", return_value=1000.0):
+                with mock.patch.object(eddarchive, "outfitting_lists", return_value=good):
+                    self.assertEqual(rc.edd_outfitting(p), good)
+                with open(p, "w") as fh:                           # the file changed, the read is due ...
+                    fh.write("longer")
+                rc.time.time.return_value = 1000.0 + rc.EDD_OUTFIT_S + 1
+                with mock.patch.object(eddarchive, "outfitting_lists", side_effect=OSError("locked")) as m, \
+                        self.assertLogs("fis.rolecheck", "WARNING"):
+                    self.assertEqual(rc.edd_outfitting(p), good)   # ... and fails: the old lists stay
+                    self.assertEqual(rc.edd_outfitting(p), good)
+                    self.assertEqual(m.call_count, 1)
+                rc.time.time.return_value += rc.EDD_RETRY_S + 1
+                with mock.patch.object(eddarchive, "outfitting_lists", return_value=[]) as m:
+                    self.assertEqual(rc.edd_outfitting(p), [])
+                    self.assertEqual(m.call_count, 1)
+
+    def test_edd_other_file_does_not_inherit_old_lists(self):
+        import os
+        import tempfile
+        from unittest import mock
+        from fis import eddarchive
+        with tempfile.TemporaryDirectory() as d:
+            a, b = os.path.join(d, "a.sqlite"), os.path.join(d, "b.sqlite")
+            for q in (a, b):
+                with open(q, "w") as fh:
+                    fh.write("x")
+            self.reset_cache()
+            with mock.patch.object(eddarchive, "outfitting_lists", return_value=[{"market": 1}]):
+                rc.edd_outfitting(a)
+            with mock.patch.object(eddarchive, "outfitting_lists", side_effect=OSError("x")), \
+                    self.assertLogs("fis.rolecheck", "WARNING"):
+                self.assertEqual(rc.edd_outfitting(b), [])
 
     def test_odd_place_types_do_not_break_the_index(self):
         odd = {"market": [1], "station": 5, "system": {"a": 1}, "iso": self.iso(1), "items": ["k"]}
@@ -402,6 +453,255 @@ class FindMissing(unittest.TestCase):
         self.assertEqual([s["name"] for s in self.find("mining.collector", ship, others=[other])["ships"]], ["Miner"])
         sales = {item: [{"market": 1, "station": "P", "system": "S", "ts": self.NOW, "stale": False}]}
         self.assertEqual(len(self.find("mining.prospector", ship, sales=sales)["seen"]), 1)
+
+
+FILE = "Journal.2026-12-01T090000.01.log"
+
+
+def _ev(ts, ev, **kw):
+    return dict({"timestamp": "2026-12-01T%sZ" % ts, "event": ev}, **kw)
+
+
+def _loadout(ts, sid, ship, name, mods, **kw):
+    return _ev(ts, "Loadout", Ship=ship, ShipID=sid, ShipName=name, ShipIdent="XX-%d" % sid,
+               Modules=[{"Slot": s, "Item": i} for s, i in mods], **kw)
+
+
+# invented: a probe explorer (current, no surface scanner) and an Asp in storage with one
+JOURNAL = [
+    _ev("08:59:00", "Commander", FID="F1", Name="Tester"),
+    _loadout("09:00:00", 7, "asp", "Spare",
+             [("FrameShiftDrive", "int_hyperdrive_size5_class5"), ("Slot01_Size3", "int_detailedsurfacescanner_tiny")],
+             CargoCapacity=0, MaxJumpRange=30.0),
+    _ev("09:01:00", "StoredShips", StationName="Home Port", StarSystem="Testia", MarketID=11,
+        ShipsHere=[], ShipsRemote=[{"ShipID": 7, "ShipType": "asp", "Name": "Spare", "Value": 1, "Hot": False,
+                                    "StarSystem": "Testia", "InTransit": False}]),
+    _ev("09:02:00", "LoadGame", FID="F1", Commander="Tester", Ship="diamondbackxl", ShipID=52, ShipName="Probe"),
+    _loadout("09:02:01", 52, "diamondbackxl", "Probe",
+             [("FrameShiftDrive", "int_hyperdrive_size5_class5"), ("Slot01_Size4", "int_fuelscoop_size4_class5")],
+             CargoCapacity=0, MaxJumpRange=40.0),
+    _ev("09:03:00", "StoredModules", MarketID=11, StationName="Home Port", StarSystem="Testia",
+        Items=[{"Name": "$int_repairer_size3_class5_name;", "StorageSlot": 1, "StarSystem": "Testia",
+                "MarketID": 11, "TransferCost": 0, "TransferTime": 0, "BuyPrice": 10, "Hot": False}]),
+    _ev("09:03:30", "FSDJump", StarSystem="Salia", SystemAddress=2, StarPos=[6.0, 8.0, 0.0]),
+    _ev("09:04:00", "FSDJump", StarSystem="Testia", SystemAddress=1, StarPos=[0.0, 0.0, 0.0]),
+]
+OUTFITTING = {"timestamp": "2026-12-01T09:05:00Z", "event": "Outfitting", "MarketID": 21, "StationName": "Sale Port",
+              "StarSystem": "Salia", "Items": [{"Name": "int_detailedsurfacescanner_tiny", "BuyPrice": 5}]}
+
+
+class BuildTest(unittest.TestCase):
+    NOW = 1_796_000_000.0
+
+    def setUp(self):
+        import json
+        import os
+        import shutil
+        import tempfile
+        from fis.fleet import Archive
+        self.dir = tempfile.mkdtemp(prefix="fis-rc-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        with open(os.path.join(self.dir, FILE), "w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(e) + chr(10) for e in JOURNAL)
+        self.ar = Archive(self.dir)
+        self.ar.refresh()
+
+    def put(self, name, data):
+        import json
+        import os
+        with open(os.path.join(self.dir, name), "w", encoding="utf-8") as fh:
+            json.dump(data, fh)
+
+    def build(self, ship=52, edd=None, live=None):
+        return rc.build(self.ar, live, self.dir, edd, ship, self.NOW)
+
+    def test_build_orders_by_dots(self):
+        out = self.build()
+        self.assertTrue(out["known"])
+        self.assertEqual([r["role"] for r in out["roles"]],
+                         sorted(rc.ROLES, key=lambda r: (-next(x["dots"] for x in out["roles"] if x["role"] == r),
+                                                         rc.ROLES.index(r))))
+        self.assertEqual(out["roles"][0]["role"], "exploration")
+        self.assertGreater(out["roles"][0]["dots"], 0)
+        self.assertEqual((out["ship"]["id"], out["ship"]["name"], out["ship"]["current"]), (52, "Probe", True))
+        self.assertIn("edsy.org", out["links"]["edsy"])
+        self.assertEqual(out["fsd"]["item"], "int_hyperdrive_size5_class5")
+
+    def test_build_unknown_ship(self):
+        out = self.build(ship=999)
+        self.assertEqual(out["error"], "unknown ship")
+        self.assertEqual(out["generated"], self.NOW)
+
+    def test_missing_check_finds_storage_ship_and_sale(self):
+        self.put("Outfitting.json", OUTFITTING)
+        out = self.build(live={"system": {"pos": [3.0, 4.0, 0.0]}})
+        expl = next(r for r in out["roles"] if r["role"] == "exploration")["checks"]
+        dss = next(c for c in expl if c["id"] == "exploration.dss")
+        self.assertEqual(dss["status"], "missing")
+        self.assertEqual([s["name"] for s in dss["find"]["ships"]], ["Spare"])
+        self.assertEqual(dss["find"]["ships"][0]["where"], "Testia")
+        self.assertEqual([s["station"] for s in dss["find"]["seen"]], ["Sale Port"])
+        self.assertEqual(dss["find"]["seen"][0]["ly"], 5.0)
+        afmu = next(c for c in expl if c["id"] == "exploration.afmu")
+        self.assertEqual(afmu["status"], "missing")
+        self.assertEqual(afmu["find"]["stored"][0]["where"], "Home Port")
+        scoop = next(c for c in expl if c["id"] == "exploration.scoop")
+        self.assertEqual(scoop["status"], "ok")
+        self.assertNotIn("find", scoop)
+
+    def test_sale_distance_needs_the_live_position(self):
+        self.put("Outfitting.json", OUTFITTING)
+        for live in (None, {}, {"system": {"pos": None}}):
+            seen = next(c for r in self.build(live=live)["roles"] for c in r["checks"]
+                        if c["id"] == "exploration.dss")["find"]["seen"]
+            self.assertIsNone(seen[0]["ly"])
+
+    def test_no_fitting_all_unknown_no_finder(self):
+        import json
+        import os
+        with open(os.path.join(self.dir, FILE), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(_ev("09:10:00", "StoredShips", StationName="Home Port", StarSystem="Testia",
+                                    MarketID=11, ShipsHere=[], ShipsRemote=[
+                                        {"ShipID": 7, "ShipType": "asp", "Name": "Spare", "Value": 1,
+                                         "Hot": False, "StarSystem": "Testia", "InTransit": False},
+                                        {"ShipID": 8, "ShipType": "cobramkiii", "Name": "Bare", "Value": 1,
+                                         "Hot": False, "StarSystem": "Testia", "InTransit": False}])) + chr(10))
+        from fis.fleet import Archive
+        self.ar = Archive(self.dir)
+        self.ar.refresh()
+        out = self.build(ship=8)
+        self.assertFalse(out["known"])
+        self.assertIsNone(out["links"])
+        for r in out["roles"]:
+            for c in r["checks"]:
+                self.assertEqual(c["status"], "unknown")
+                self.assertNotIn("find", c)
+
+    def test_edd_off_not_read(self):
+        from unittest import mock
+        from fis import eddarchive
+        with mock.patch.object(eddarchive, "outfitting_lists", side_effect=AssertionError("EDD read")) as m:
+            out = self.build(edd=None)
+        self.assertFalse(m.called)
+        self.assertFalse(out["sources"]["edd"])
+
+    def test_sources_named(self):
+        out = self.build()
+        self.assertFalse(out["sources"]["outfitting_now"])
+        self.assertEqual(out["sources"]["storage_ts"], "2026-12-01T09:03:00Z")
+        self.put("Outfitting.json", OUTFITTING)
+        self.assertTrue(self.build()["sources"]["outfitting_now"])
+
+    def test_newest_list_per_place_wins(self):
+        """A station that dropped an item: the older EDD list must not still offer it."""
+        from unittest import mock
+        old = {"market": 21, "station": "Sale Port", "system": "Salia", "iso": "2026-11-20T00:00:00Z",
+               "items": ["int_detailedsurfacescanner_tiny", "int_repairer_size3_class5"]}
+        self.put("Outfitting.json", OUTFITTING)                 # newer, no repairer
+        with mock.patch.object(rc, "edd_outfitting", return_value=[old]) as m:
+            out = self.build(edd="x")
+        self.assertTrue(m.called)
+        self.assertTrue(out["sources"]["edd"])
+        checks = {c["id"]: c for r in out["roles"] for c in r["checks"]}
+        self.assertEqual(checks["exploration.afmu"]["find"]["seen"], [])
+        self.assertEqual(len(checks["exploration.dss"]["find"]["seen"]), 1)
+
+    def test_older_live_list_loses_to_newer_edd(self):
+        from unittest import mock
+        new = {"market": 21, "station": "Sale Port", "system": "Salia", "iso": "2026-12-02T00:00:00Z",
+               "items": ["int_repairer_size3_class5"]}
+        self.put("Outfitting.json", OUTFITTING)
+        with mock.patch.object(rc, "edd_outfitting", return_value=[new]):
+            out = self.build(edd="x")
+        checks = {c["id"]: c for r in out["roles"] for c in r["checks"]}
+        self.assertEqual(checks["exploration.dss"]["find"]["seen"], [])
+        self.assertEqual(len(checks["exploration.afmu"]["find"]["seen"]), 1)
+
+    def test_build_does_not_change_the_archive_loadouts(self):
+        import copy
+        before = copy.deepcopy(self.ar.fleet()["ships"])
+        self.build()
+        self.build(ship=7)
+        self.assertEqual(self.ar.fleet()["ships"], before)
+
+    def test_limpets_from_cargo_only_for_the_current_ship(self):
+        self.put("Cargo.json", {"Vessel": "Ship", "Inventory": [{"Name": "drones", "Count": 4}]})
+        for sid, want in ((52, "ok"), (7, "unknown")):
+            out = self.build(ship=sid)
+            mining = next(r for r in out["roles"] if r["role"] == "mining")["checks"]
+            self.assertEqual(next(c for c in mining if c["id"] == "mining.limpets")["status"],
+                             "ok" if sid == 52 else want)
+
+
+class LiveRobust(unittest.TestCase):
+    def test_live_outfitting_skips_odd_rows(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Outfitting.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp": "2026-01-02T10:00:00Z", "MarketID": 5, "StationName": "T", "StarSystem": "S",
+                           "Items": [{"Name": 5}, {"Name": ["x"]}, {"Name": "int_repairer_size3_class5"}]}, fh)
+            self.assertEqual(rc.live_outfitting(d)["items"], ["int_repairer_size3_class5"])
+            with open(os.path.join(d, "Outfitting.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp": 5, "MarketID": 5, "StationName": "T", "StarSystem": "S",
+                           "Items": [{"Name": "int_repairer_size3_class5"}]}, fh)
+            self.assertIsNone(rc.live_outfitting(d))
+
+    def test_live_outfitting_deeply_nested_file(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Outfitting.json"), "w", encoding="utf-8") as fh:
+                fh.write("[" * 100000)
+            self.assertIsNone(rc.live_outfitting(d))
+
+
+class RouteTest(unittest.TestCase):
+    def test_route_over_http(self):
+        import json
+        import os
+        import shutil
+        import tempfile
+        import threading
+        import urllib.error
+        import urllib.request
+        from fis.data import Database
+        from fis.server import App, make_server, _ARCHIVE_ROUTES, _GET_ROUTES
+        from tests import fixtures as fx
+        from tests.test_api import fed_tracker, make_cfg
+        self.assertIn("/api/rolecheck", _GET_ROUTES)
+        self.assertIn("/api/rolecheck", _ARCHIVE_ROUTES)
+        tmp = tempfile.mkdtemp(prefix="fis-rcapi-")
+        self.addCleanup(shutil.rmtree, tmp, True)
+        with open(os.path.join(tmp, FILE), "w", encoding="utf-8") as fh:
+            fh.writelines(json.dumps(e) + chr(10) for e in JOURNAL)
+        db = Database(fx.make_db(os.path.join(tmp, "db.sqlite")))
+        srv = make_server(App(make_cfg(db.path, tmp), live=fed_tracker(tmp), db=db), host="127.0.0.1", port=0)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        base = "http://127.0.0.1:%d/api/rolecheck" % srv.server_address[1]
+        for _ in range(100):
+            with urllib.request.urlopen(base + "?ship=52", timeout=5) as r:
+                js = json.loads(r.read())
+            if not js.get("pending"):
+                break
+            import time
+            time.sleep(0.1)
+        self.assertTrue(js["known"])
+        self.assertEqual(js["ship"]["id"], 52)
+        from unittest import mock
+        with mock.patch("fis.rolecheck.build", wraps=rc.build) as built:
+            for _ in range(2):
+                with urllib.request.urlopen(base + "?ship=52", timeout=5) as r:
+                    r.read()
+        self.assertLessEqual(built.call_count, 1, "two answers of one state build at most once (minute edge)")
+        for bad in ("?ship=x", "", "?ship=1.5"):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                urllib.request.urlopen(base + bad, timeout=5)
+            self.assertEqual(ctx.exception.code, 400)
+            ctx.exception.close()
 
 
 if __name__ == "__main__":
