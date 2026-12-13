@@ -281,7 +281,7 @@ function knownCarriers() {
 function fetchVisit(cs) {
   return getJSON("/api/carriers/visit?cs=" + encodeURIComponent(cs)).catch((e) => {
     const m = /HTTP (\d+)/.exec(e.message || "");
-    return { _err: e.message || String(e), _status: m ? Number(m[1]) : 0 };
+    return { _err: e, _status: m ? Number(m[1]) : 0 };
   });
 }
 
@@ -296,7 +296,11 @@ function takeVisit(v) {
     closeVisit(false);
     return;
   }
-  if (v && v._err) { visitMsg = v._err; return; }
+  // audit 5.4 O-2: in words like the other carrier messages - never the raw address
+  if (v && v._err) {
+    visitMsg = failText(v._status ? { message: "HTTP " + v._status } : v._err, N_("Could not load this carrier: {e}"));
+    return;
+  }
   visit = v; visitMsg = "";
 }
 

@@ -418,6 +418,7 @@ Object.assign(globalThis, {
   frame: (title, tag, body) => el("div", { class: "frame" }, el("h2", { text: title }), tag ? el("span", { text: tag }) : null, [body].flat()),
   meter: () => el("i"), withPopout: (f) => f, copyText: () => {}, planView: () => el("div"), equipmentView: () => el("div"),
   postJSON: async () => ({}), postJob: async () => ({}),
+  failText: (e, msg) => (e && e.archive ? e.message : globalThis.t(msg, { e: (e && e.message) || e })),
   // F2 (5.4): the ui.js helpers for a page that waits for the journals
   archivePending: (d) => !!(d && d.pending === true && d.reason === "archive"),
   archiveRetry: (key) => { globalThis.__retries = (globalThis.__retries || []).concat([key]); },
@@ -426,7 +427,7 @@ Object.assign(globalThis, {
   localStorage: { getItem: (k) => (k in mem ? mem[k] : null), setItem: (k, v) => { mem[k] = String(v); } },
 });
 const src = fs.readFileSync(process.argv[2], "utf8").replace(/^import .*$/mg, "")
-  + "\nexport const __h = { st: () => ({ visitCs, tab, knownMsg }), takeVisit, openVisit, closeVisit, render,"
+  + "\nexport const __h = { st: () => ({ visitCs, tab, knownMsg, visitMsg }), takeVisit, openVisit, closeVisit, render,"
   + " set: (d, k) => { data = d; known = k; } };\n";
 fs.writeFileSync(process.argv[3], src);
 const url = new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href;
@@ -447,6 +448,13 @@ out.f400 = h.st();
 h = await fresh("visit", "K4T-9PB");
 h.takeVisit({ _err: "HTTP 500", _status: 500 });
 out.f500 = h.st();
+// audit 5.4 O-2: any other error in words like the other carrier messages, never the raw address
+h = await fresh("visit", "K4T-9PB");
+h.takeVisit({ _err: new Error("/api/carriers/visit?cs=K4T-9PB → HTTP 503"), _status: 503 });
+out.f503 = h.st();
+h = await fresh("visit", "K4T-9PB");
+h.takeVisit({ _err: new Error("Failed to fetch"), _status: 0 });
+out.fnet = h.st();
 // F2 (5.4): pending while the journals are read - the page stays, no "no longer known"
 h = await fresh("visit", "K4T-9PB");
 h.takeVisit({ pending: true, reason: "archive" });
@@ -508,6 +516,12 @@ class TestVisitJs(unittest.TestCase):
         self.assertIn("no longer known", self.out["f400"]["knownMsg"])
         self.assertEqual(self.out["f500"]["visitCs"], "K4T-9PB")         # a server error keeps the page
 
+    def test_other_errors_in_words(self):
+        """Audit 5.4 O-2: an HTTP error other than 400/404 showed "/api/carriers/visit?cs=… → HTTP 500"."""
+        self.assertEqual(self.out["f503"]["visitMsg"], "Could not load this carrier: HTTP 503")
+        self.assertEqual(self.out["fnet"]["visitMsg"], "Could not load this carrier: Failed to fetch")
+        self.assertEqual(self.out["f503"]["visitCs"], "K4T-9PB")
+
     def test_focus_moves_with_the_page(self):
         self.assertIn("kc-back", self.out["openFocus"].split())
         self.assertEqual(self.out["closeFocus"], ["kc-link", "K4T-9PB"])
@@ -534,7 +548,7 @@ class TestTexts(unittest.TestCase):
             "the newest {n} of {m} trades", "{n} trades",
             "Orders, finances, bar, shipyard and outfitting are only known for your own carrier.",
             "This carrier is no longer known - back to KNOWN CARRIERS.",
-            "({n} of {m} sales with known cost)")
+            "({n} of {m} sales with known cost)", "Could not load this carrier: {e}")
 
     def test_new_texts_have_german(self):
         used, de = set(used_keys()), german()

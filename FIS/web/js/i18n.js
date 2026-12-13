@@ -1807,6 +1807,7 @@ const DE = /*DE*/{
   "{n} trades": "{n} Geschäfte",
   "Orders, finances, bar, shipyard and outfitting are only known for your own carrier.": "Aufträge, Finanzen, Bar, Werft und Ausrüstung sind nur für deinen eigenen Träger bekannt.",
   "This carrier is no longer known - back to KNOWN CARRIERS.": "Dieser Träger ist nicht mehr bekannt - zurück zu BEKANNTE TRÄGER.",
+  "Could not load this carrier: {e}": "Träger nicht geladen: {e}",
   "ORDER HISTORY": "AUFTRAGSVERLAUF",
   "journal": "Journal",
   "pieces": "Stück",
