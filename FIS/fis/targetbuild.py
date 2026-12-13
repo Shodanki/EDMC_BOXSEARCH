@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """
-5.4: TARGET BUILD - compare a Coriolis export with the current ship.
+5.4: TARGET BUILD - compare a Coriolis export with the current ship; the materials of the open
+engineering steps against the stock (recipes only from the export, stock and history from the journal).
 
 This part is the user file ``FIS/target_builds.json``: the export the
 commander pasted as the target build of a ship, one per commander (FID) and
@@ -28,9 +29,9 @@ import math
 import os
 import re
 import threading
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
-from . import engineers, equipment, favourites, fleet, userfile
+from . import craftstats, engineers, equipment, favourites, fleet, inventory, userfile
 from .targetnames import (ARMOUR, CORE, GROUPS, MATERIAL_EXCEPTIONS, RATING, SHIPS, VARIANTS,  # noqa: F401
                           families, family_of, norm, ship_symbol)
 
@@ -596,4 +597,141 @@ def engineers_for(steps: List[Dict[str, Any]], sc: Any) -> List[Dict[str, Any]]:
         out.append({"label": s["label"], "blueprint": s["blueprint"], "to_grade": s["to_grade"],
                     "exp": s["exp"], "who": who, "known": bool(who),
                     "in_person": bool(s["exp"]) or not any(w["remote"] and w["unlocked"] for w in who)})
+    return out
+
+
+# ---- materials per roll (T6) ------------------------------------------------------------------------------
+
+_SOURCES = ("srv", "mining", "raw", "manufactured", "encoded")
+
+
+def roll_estimates(evs: Iterable[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
+    """{grade: {"rolls", "samples"}}: how many rolls a grade takes to fill its quality, from the
+    commander's own ``EngineerCraft`` events. One roll gains ``Quality`` minus the previous
+    ``Quality`` of the same slot (or module), blueprint and grade; the first one gains its Quality.
+    Gains of zero or less (a new module) are ignored. An estimate, no guarantee."""
+    last: Dict[Tuple[Any, str, int], float] = {}
+    gains: Dict[int, List[float]] = {}
+    for e in evs:
+        q, level = e.get("Quality"), e.get("Level")
+        if e.get("event") != "EngineerCraft" or isinstance(q, bool) or not isinstance(q, (int, float)) \
+                or isinstance(level, bool) or not isinstance(level, int):
+            continue
+        key = (e.get("Slot") or e.get("Module"), str(e.get("BlueprintName") or "").lower(), level)
+        gain = q - last.get(key, 0.0)
+        last[key] = q
+        if gain > 0:
+            gains.setdefault(level, []).append(gain)
+    return {lv: {"rolls": max(1, math.ceil(1 / (sum(g) / len(g)) - 1e-9)), "samples": len(g)}
+            for lv, g in gains.items()}
+
+
+def material_key(name: str, known: Dict[str, str], have: Iterable[str] = ()) -> Optional[str]:
+    """The journal symbol of a material named in the export, or None (never a guess). In this order:
+    the normalised name when it is a symbol the commander has (``have``) or knows (``known`` values);
+    the commander's own localised name (``known``: normalised name -> symbol); our small table of
+    encoded names (``MATERIAL_EXCEPTIONS``)."""
+    n = norm(name)
+    if not n:
+        return None
+    if n in have or n in known.values():
+        return n
+    return known.get(n) or MATERIAL_EXCEPTIONS.get(n)
+
+
+def stock(evs: Iterable[Dict[str, Any]]) -> Tuple[Dict[str, int], Dict[str, str]]:
+    """What is on board, from the journal's ``Materials`` event and what happened since: ({symbol:
+    count}, {normalised localised name: symbol}) - the second one is for ``material_key``."""
+    rows = inventory.ship_materials(list(evs))["rows"]
+    return ({r["key"]: r["count"] for r in rows}, {norm(r["name"]): r["key"] for r in rows})
+
+
+def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The recipe lines of one open step (``Row.step``), each ``{"grade", "kind", "rolls",
+    "components"}``; ``rolls`` None where the history has no estimate for that grade:
+    - "finish": an unfinished current grade (0 < quality < 1), the rest of its rolls;
+    - "grade": each grade from the current one + 1 up to, but not including, the target, the
+      estimated rolls to fill it; "target": the target grade, one roll;
+    - "exp": the experimental's components, once (grade 0)."""
+    frm, to, q = step.get("from_grade") or 0, step.get("to_grade") or 0, step.get("quality")
+    grades = {int(k): v for k, v in (step.get("grades") or {}).items()}
+    lines: List[Dict[str, Any]] = []
+    if to > frm > 0 and isinstance(q, (int, float)) and not isinstance(q, bool) and 0 < q < 1:
+        h = history.get(frm)
+        rolls = max(1, math.ceil((1 - q) * h["rolls"] - 1e-9)) if h else None
+        lines.append({"grade": frm, "kind": "finish", "rolls": rolls, "components": grades.get(frm) or {}})
+    for g in range(frm + 1, to + 1):
+        last = g == to
+        lines.append({"grade": g, "kind": "target" if last else "grade", "components": grades.get(g) or {},
+                      "rolls": 1 if last else (history[g]["rolls"] if g in history else None)})
+    if step.get("exp"):
+        lines.append({"grade": 0, "kind": "exp", "rolls": 1, "components": step.get("exp_components") or {}})
+    return lines
+
+
+def _need(row: Dict[str, Any], n: int, rolls: Optional[int]) -> None:
+    row["per_roll"] += n
+    row["need_est"] = None if rolls is None or row["need_est"] is None else row["need_est"] + n * rolls
+
+
+def materials(steps: List[Dict[str, Any]], have: Dict[str, int], history: Dict[int, Dict[str, Any]],
+              known: Dict[str, str]) -> List[Dict[str, Any]]:
+    """The materials of all open steps, one row per material (``name`` as in the export, ``key`` or
+    None, ``have``, ``per_roll`` with one roll per grade, ``need_est`` with the estimated rolls or
+    None without history, ``short``, ``unknown``, ``for`` the part labels). ``short`` is None when the
+    material's symbol is unknown. Estimates, no guarantee (EN) / Schätzung, ohne Gewähr (DE)."""
+    rows: Dict[Any, Dict[str, Any]] = {}
+    for s in steps:
+        for ln in step_lines(s, history):
+            for name, n in ln["components"].items():
+                key = material_key(name, known, have)
+                r = rows.setdefault(key or name, {
+                    "name": name, "key": key, "have": int(have.get(key) or 0) if key else 0, "per_roll": 0,
+                    "need_est": 0, "short": None, "unknown": key is None, "for": []})
+                _need(r, n, ln["rolls"])
+                if s.get("label") not in r["for"]:
+                    r["for"].append(s.get("label"))
+    for r in rows.values():
+        if r["key"]:
+            r["short"] = max(0, (r["per_roll"] if r["need_est"] is None else r["need_est"]) - r["have"])
+    return list(rows.values())
+
+
+def _categories(evs: List[Dict[str, Any]]) -> Dict[str, str]:
+    """{symbol: lower-case category} from every event that names one."""
+    cats: Dict[str, str] = {}
+    for e in evs:
+        for part in (e, e.get("Paid"), e.get("Received")):
+            if isinstance(part, dict) and (part.get("Name") or part.get("Material")) and part.get("Category"):
+                cats.setdefault(str(part.get("Name") or part.get("Material")).lower(), str(part["Category"]).lower())
+        for cat in ("Raw", "Manufactured", "Encoded") if e.get("event") == "Materials" else ():
+            for m in e.get(cat) or []:
+                cats.setdefault(str(m.get("Name") or "").lower(), cat.lower())
+    return cats
+
+
+def _traders(evs: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """{trader type: the last trade}, each with the station docked at before it."""
+    out: Dict[str, Dict[str, Any]] = {}
+    station = system = None
+    for e in evs:
+        if e.get("event") == "Docked":
+            station, system = e.get("StationName"), e.get("StarSystem")
+        elif e.get("event") == "MaterialTrade" and e.get("TraderType"):
+            out[str(e["TraderType"]).lower()] = {"station": station, "system": system, "ts": e.get("timestamp")}
+    return out
+
+
+def where_found(keys: Iterable[str], evs: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """Per material symbol where the commander got it: ``from`` ("srv", "mining", "raw", "manufactured",
+    "encoded" or None - the main source of what was collected) and ``trader`` (the last
+    ``MaterialTrade`` of the material's category: station, system, ts - or None)."""
+    evs = list(evs)
+    mats = craftstats.collect(evs)[0]
+    cats, traders = _categories(evs), _traders(evs)
+    out = {}
+    for k in keys:
+        src = mats.get(k, {}).get("from") or {}
+        main = max(src, key=src.get) if src else None
+        out[k] = {"from": main if main in _SOURCES else None, "trader": traders.get(cats.get(k, ""))}
     return out
