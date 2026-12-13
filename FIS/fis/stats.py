@@ -167,8 +167,12 @@ class _Session:
                 "jumps_h": round(self.jumps / h, 1), "value_h": int(value / h) if self.has_value() else None}
 
 
+SESSIONS_KEEP = 12          # STATISTICS lists the newest sessions only
+
+
 def play_sessions(evs: List[Dict[str, Any]], body_value: Any = None,
-                  bio_values: Optional[Dict[str, Dict[str, int]]] = None, keep: int = 12) -> Dict[str, Any]:
+                  bio_values: Optional[Dict[str, Dict[str, int]]] = None,
+                  keep: int = SESSIONS_KEEP) -> Dict[str, Any]:
     """
     RT1 (5.0): systems and value per hour, per game session - a LoadGame,
     or a pause of SESSION_GAP_S, starts a new one. Value is what you

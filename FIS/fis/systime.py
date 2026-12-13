@@ -108,7 +108,10 @@ def _median(xs: List[float]) -> Optional[float]:
     return xs[m] if len(xs) % 2 else (xs[m - 1] + xs[m]) / 2.0
 
 
-def build(evs: List[Dict[str, Any]], db: Any = None, fid: Optional[str] = None, keep: int = 40) -> Dict[str, Any]:
+KEEP = 40                   # the card lists the newest systems only
+
+
+def build(evs: List[Dict[str, Any]], db: Any = None, fid: Optional[str] = None, keep: int = KEEP) -> Dict[str, Any]:
     """The card: the last `keep` systems you worked in, newest first, with
     the estimate where one was kept, and the median of time / estimate."""
     est = estimates(db, fid)

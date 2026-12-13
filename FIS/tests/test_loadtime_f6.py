@@ -8,16 +8,23 @@
 (a) The archive's revision rises only when the kept events change: a journal
     line the filter drops (``Music``) or half a line leaves it, a kept event
     (``FSDJump``) raises it by one, a crime event kept slim raises it too.
-    Every answer built from the archive is that of a fresh archive."""
+    Every answer built from the archive is that of a fresh archive.
+(b) STATISTICS cuts its session and time-per-system cards from the whole
+    lists forecast_inputs() keeps, instead of building both again: only the
+    row lists depend on ``keep``, the counts and medians are over every row.
+    Checked against the old ``_statistics`` (kept below as the reference) on
+    journals with more sessions and systems than the cards show."""
 
+import calendar
 import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from unittest import mock
 
-from fis import fleet, stats
+from fis import fleet, stats, systime
 from fis.data import Database
 from fis.fleet import Archive
 from fis.server import App, Handler
@@ -71,6 +78,97 @@ def append(tmp, name, *lines):
     with open(os.path.join(tmp, name), "a", encoding="utf-8") as fh:
         for ln in lines:
             fh.write(ln + "\r\n")
+
+
+# ---------------------------------------------------------------- (b)/(c): journals for STATISTICS
+OCTOBER = "Journal.2026-10-01T080000.01.log"
+
+
+def _ts(text):
+    return float(calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%S")))
+
+
+def _stat_event(when, n):
+    """A Statistics event; ``n`` grows the numbers."""
+    return {"timestamp": when, "event": "Statistics",
+            "Exploration": {"Systems_Visited": 100 + n, "Total_Hyperspace_Jumps": 50 + n,
+                            "Total_Hyperspace_Distance": 1000 + 20 * n, "Planets_Scanned_To_Level_3": 10 + n},
+            "Bank_Account": {"Current_Wealth": 1000000 * (n + 1)},
+            "Crime": {"Fines": n, "Total_Fines": 100 * n, "Bounties_Received": 0},
+            "Smuggling": {"Black_Markets_Traded_With": n}}
+
+
+def october_lines():
+    """16 sessions of 40 minutes with four worked systems each (64 systems:
+    more than either card lists), Statistics events before, across and
+    after the 30-day cut of T0, one 30 s after it."""
+    out = []
+    for d in range(16):
+        day = "2026-10-%02d" % (d + 1)
+        out.append({"timestamp": day + "T08:00:00Z", "event": "LoadGame", "Commander": "Test", "FID": FID,
+                    "Credits": 1000000, "Ship": "python", "ShipID": 1})
+        for j in range(4):
+            n = 4 * d + j
+            hh = "T08:%02d:00Z" % (10 * j)
+            addr = 7700000 + n
+            out.append({"timestamp": day + hh, "event": "FSDJump", "StarSystem": "F6 Sys %d" % n,
+                        "SystemAddress": addr, "StarPos": [float(n), 0.0, 0.0], "JumpDist": 9.0,
+                        "FuelUsed": 1.0, "FuelLevel": 20.0})
+            out.append({"timestamp": day + "T08:%02d:30Z" % (10 * j), "event": "FSSDiscoveryScan",
+                        "Progress": 1.0, "BodyCount": 2, "SystemName": "F6 Sys %d" % n, "SystemAddress": addr})
+            out.append({"timestamp": day + "T08:%02d:00Z" % (10 * j + 2), "event": "Scan", "ScanType": "Detailed",
+                        "BodyName": "F6 Sys %d 1" % n, "BodyID": 1, "StarSystem": "F6 Sys %d" % n,
+                        "SystemAddress": addr, "PlanetClass": "High metal content body",
+                        "WasDiscovered": n % 3 == 0, "WasMapped": False, "MassEM": 0.5, "TerraformState": ""})
+            out.append({"timestamp": day + "T08:%02d:00Z" % (10 * j + 5), "event": "SAAScanComplete",
+                        "BodyName": "F6 Sys %d 1" % n, "BodyID": 1, "SystemAddress": addr,
+                        "ProbesUsed": 4 + n % 3, "EfficiencyTarget": 5})
+        out.append({"timestamp": day + "T08:40:00Z", "event": "Music", "MusicTrack": "NoTrack"})
+    for i, when in enumerate(("2026-10-02T09:00:00Z", "2026-10-15T09:00:00Z", "2026-10-21T12:00:30Z",
+                              "2026-10-22T09:00:00Z", "2026-11-10T09:00:00Z", "2026-11-19T09:00:00Z")):
+        out.append(_stat_event(when, i))
+    return sorted(out, key=lambda e: e["timestamp"])
+
+
+def old_statistics(h, days):
+    """``Handler._statistics`` before F6, verbatim but for the time-per-system
+    card, built here without its cache (the same call)."""
+    import time as _time
+    app = h.app
+    out = stats.build_statistics(app.archive, days)
+    try:
+        out["crime"] = stats.crime_status(app.archive.events(), days)
+    except Exception:
+        out["crime"] = None
+    try:
+        from fis import capi, carriermoney
+        out["carrier_money"] = carriermoney.build(capi.path_for(app.cfg.plugin_dir), app.archive.carrier(),
+                                                  app.archive.events(),
+                                                  _time.time() - days * 86400 if days else None)
+    except Exception:
+        out["carrier_money"] = None
+    try:
+        from fis import learn
+        out["learning"] = learn.learning_status(app.archive, app.db)
+        out["learning"]["models"] = learn.model_status(app.calib.info, app.live_state(), app.calib.model)
+        un = app._unsold_now()
+        out["learning"]["models"]["value"] = un["exploration"].get("calibration") if un else None
+        out["learning"]["finds"] = learn.find_odds(app.db)
+        out["learning"]["edsm_names"] = learn.edsm_names(app.db)
+        out["learning"]["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))
+        out["learning"]["forecast"] = app.forecasts()
+        out["learning"]["scoop"] = app.scoop()
+        out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),
+                                      lambda: learn.bio_rates(app.db, extra=app.archive_planets()))
+        from fis.shipview import _bodyvalue
+        out["sessions"] = stats.play_sessions(app.archive.events(), _bodyvalue(), app.archive.organic_values())
+        evs = app.archive.events()
+        out["systime"] = systime.build(evs, app.db, app.archive.commander()[0])
+        out["learning"]["reality"] = app.reality(out)
+    except Exception:
+        out["learning"] = None
+    out.update(h._statistics_journal_parts())
+    return h._with_crime_live(out)
 
 
 class _Folder(unittest.TestCase):
@@ -242,6 +340,79 @@ class AnswersTest(_Folder):
         h._api("/api/statistics", {})
         self.assertEqual(h.out["crime"]["new_events"], {"PrisonRelease": 1})
         self.assertEqual(self.answers(app), self.answers(self.app()))
+
+
+class _StatsApp(unittest.TestCase):
+    """A FIS over the October sessions and the F4 journal (an own carrier
+    with its money, trade, a death ...), at a clock the test moves."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="fis-f6s-")
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        write_journal(self.tmp)
+        with open(os.path.join(self.tmp, OCTOBER), "w", encoding="utf-8") as fh:
+            for e in october_lines():
+                fh.write(json.dumps(e) + "\r\n")
+        db = fx.make_db(os.path.join(self.tmp, "db.sqlite"))
+        self.now = T0
+        p = mock.patch("time.time", side_effect=lambda: self.now)
+        p.start()
+        self.addCleanup(p.stop)
+        cfg = make_cfg(db, self.tmp)
+        cfg.ini_path = os.path.join(self.tmp, "fis.ini")
+        cfg.edmc_config = os.path.join(self.tmp, "no-config.toml")
+        self.app = App(cfg, live=fed_tracker(self.tmp), db=Database(db))
+        self.app.archive.refresh(force=True)
+        self.app.archive.ready()
+        self.kepler = {"pending": True}
+        self.orbit = {"pending": True}
+        for name, fn in (("kepler_check", lambda *a, **k: self.kepler), ("orbit_check", lambda *a, **k: self.orbit)):
+            p = mock.patch.object(self.app, name, fn)
+            p.start()
+            self.addCleanup(p.stop)
+        self.call("/api/statistics")          # the first build may touch the database file (its WAL)
+
+    def call(self, path, **qs):
+        h = _Stub(self.app)
+        h._api(path, {k: [str(v)] for k, v in qs.items()})
+        return h.out
+
+    def old(self, days):
+        return old_statistics(_Stub(self.app), days)
+
+    def check(self, label=""):
+        for days in (None, 7, 30, 90):
+            qs = {"days": days} if days else {}
+            self.assertEqual(dump(self.call("/api/statistics", **qs)), dump(self.old(days)),
+                             "days=%s %s" % (days, label))
+
+
+class PlayCardsTest(_StatsApp):
+    def test_fixture_has_more_rows_than_the_cards(self):
+        inp = self.app.forecast_inputs()
+        self.assertGreater(len(inp["sessions"]["sessions"]), stats.SESSIONS_KEEP)
+        self.assertGreater(len(inp["systime"]["systems"]), systime.KEEP)
+
+    def test_cut_cards_equal_the_built_ones(self):
+        from fis.shipview import _bodyvalue
+        ar = self.app.archive
+        ses, st = self.app.statistics_play()
+        self.assertEqual(ses, stats.play_sessions(ar.events(), _bodyvalue(), ar.organic_values()))
+        self.assertEqual(st, systime.build(ar.events(), self.app.db, ar.commander()[0]))
+        self.assertEqual(len(ses["sessions"]), stats.SESSIONS_KEEP)
+        self.assertEqual(len(st["systems"]), systime.KEEP)
+
+    def test_each_built_once(self):
+        with self.app._cache_lock:
+            self.app._cache.clear()
+        with mock.patch.object(stats, "play_sessions", wraps=stats.play_sessions) as ps, \
+                mock.patch.object(systime, "build", wraps=systime.build) as sb:
+            self.call("/api/statistics")
+            self.call("/api/statistics", days=30)
+        self.assertEqual((ps.call_count, sb.call_count), (1, 1))
+
+    def test_statistics_as_before(self):
+        self.check()
 
 
 if __name__ == "__main__":

@@ -422,7 +422,13 @@ class App:
     def forecast_inputs(self) -> Dict[str, Any]:
         """B-24: your minutes per worked system (own-4) and value per hour of
         your sessions of at least 30 min (RT1/FX0), cached while the
-        journals and the database stand still."""
+        journals and the database stand still.
+
+        F6b (5.4): with the whole systime card and the whole session list
+        ("systime", "sessions": every row, newest first) - STATISTICS cuts
+        its cards from them (statistics_play) instead of building both
+        again. Only the row lists depend on ``keep``; the counts and medians
+        are over every row either way."""
         evs = self.archive.events()
         sig = (len(evs), evs[-1].get("timestamp") if evs else None, self.db.mtime())
 
@@ -433,8 +439,19 @@ class App:
             ses = stats.play_sessions(evs, _bodyvalue(), self.archive.organic_values(), keep=1 << 30)
             long_ = [r for r in ses["sessions"] if r["minutes"] * 60 >= stats.SESSION_MIN_S]
             return {"minutes": {r["id64"]: r["minutes"] for r in st["systems"]},
-                    "value_h": [r["value_h"] for r in long_ if r["value_h"] is not None]}
+                    "value_h": [r["value_h"] for r in long_ if r["value_h"] is not None],
+                    "systime": st, "sessions": ses}
         return self.cached("forecast_inputs", sig, build)
+
+    def statistics_play(self) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        """F6b (5.4): STATISTICS' session card (stats.play_sessions) and
+        time-per-system card (systime.build), each with its default number
+        of rows, cut from the whole lists forecast_inputs() keeps."""
+        from . import stats, systime
+        inp = self.forecast_inputs()
+        ses, st = inp["sessions"], inp["systime"]
+        return (dict(ses, sessions=ses["sessions"][:stats.SESSIONS_KEEP]),
+                dict(st, systems=st["systems"][:systime.KEEP]))
 
     def sphere_forecast(self, survey: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """B-24: hours, value and finds still ahead in the active sphere -
@@ -2624,13 +2641,8 @@ class Handler(BaseHTTPRequestHandler):
             out["learning"]["scoop"] = app.scoop()                      # B-15
             out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),    # BQ1, EA2
                                           lambda: learn.bio_rates(app.db, extra=app.archive_planets()))
-            from .shipview import _bodyvalue
-            out["sessions"] = stats.play_sessions(app.archive.events(), _bodyvalue(), app.archive.organic_values())
-            from . import systime        # own-4: time per system against the route's estimate
-            evs = app.archive.events()
-            out["systime"] = app.cached("systime", (len(evs), evs[-1].get("timestamp") if evs else None,
-                                                    app.db.mtime()),
-                                        lambda: systime.build(evs, app.db, app.archive.commander()[0]))
+            # RT1 sessions, own-4 time per system against the route's estimate (F6b: built once)
+            out["sessions"], out["systime"] = app.statistics_play()
             out["learning"]["reality"] = app.reality(out)                # V0: every model against reality
         except Exception:
             out["learning"] = None
