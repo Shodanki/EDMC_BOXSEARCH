@@ -642,6 +642,38 @@ class TestServer(_Base):
         st, h, _b = self.get("/api/health")
         self.assertEqual(h.get("Cache-Control"), "no-store")            # data never cached
 
+    def test_no_framing_on_any_response(self):
+        """Audit 5.4 S-B3: another site could show the FIS in a hidden frame and lure clicks on its own
+        buttons (the frame is same-origin). Every response forbids framing - the 304 and errors too."""
+        import http.client
+        port = self.srv.server_address[1]
+        want = ("DENY", "frame-ancestors 'none'")
+
+        def ask(method, path, headers=None, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request(method, path, body=body, headers=headers or {})
+            r = c.getresponse()
+            r.read()
+            c.close()
+            return r.status, (r.getheader("X-Frame-Options"), r.getheader("Content-Security-Policy"))
+        st, h = ask("GET", "/")
+        self.assertEqual((st, h), (200, want))
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", "/js/i18n.js")
+        r = c.getresponse()
+        r.read()
+        etag = r.getheader("ETag")
+        c.close()
+        for method, path, hdr, body, code in (("GET", "/api/health", None, None, 200),
+                                              ("GET", "/js/i18n.js", {"If-None-Match": etag}, None, 304),
+                                              ("GET", "/nope.html", None, None, 404),
+                                              ("HEAD", "/", None, None, 200),
+                                              ("POST", "/api/settings", {"Content-Type": "application/json"},
+                                               b"{}", 403),
+                                              ("BREW", "/", None, None, 501)):
+            st, h = ask(method, path, hdr, body)
+            self.assertEqual((st, h), (code, want), "%s %s" % (method, path))
+
     def test_sse(self):
         req = urllib.request.Request(self.base + "/api/events")
         r = urllib.request.urlopen(req, timeout=5)

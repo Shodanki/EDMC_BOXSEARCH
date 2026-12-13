@@ -1335,6 +1335,18 @@ class Handler(BaseHTTPRequestHandler):
 
     GZIP_MIN = 2048                   # smaller answers are sent as they are
 
+    # audit 5.4 S-B3: no other page may show the FIS in a frame (clickjacking:
+    # a hidden FIS under another site's buttons passed the same-origin checks).
+    # The FIS frames nothing itself - its own windows are popups (?solo=).
+    FRAME_HEADERS = (("X-Frame-Options", "DENY"), ("Content-Security-Policy", "frame-ancestors 'none'"))
+
+    def end_headers(self) -> None:
+        """Every response - JSON, pages, 304, the event stream, the server's
+        own error pages - carries the frame headers."""
+        for k, v in self.FRAME_HEADERS:
+            self.send_header(k, v)
+        super().end_headers()
+
     def _send(self, code: int, body: bytes, ctype: str, extra: Optional[Dict[str, str]] = None,
               cache: str = "no-store") -> None:
         if (len(body) >= self.GZIP_MIN and ctype.startswith("application/json")
