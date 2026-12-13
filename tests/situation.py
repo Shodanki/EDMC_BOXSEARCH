@@ -268,5 +268,12 @@ ev({"event": "SAASignalsFound", "SystemAddress": 99, "BodyName": "Test Sys 2 A R
 ring = [t for t in info() if "RING" in t or "Platinum" in t]
 check(any("Platinum x2 · sold 231 k/t" in t for t in ring), "a ring: its hotspots and your price: %s" % ring)
 
+print("S2: the ship unconfirmed")
+unc = situation.unconfirmed_lines("2026-12-07T06:00:00Z")
+check(2 <= len(unc) <= 3 and unc[0] == ("? SHIP UNCONFIRMED", situation.COL["warn"]),
+      "the first line says it in the warning colour: %s" % unc)
+check(any("relog to confirm" in t for t, _c in unc) and all(len(t) <= situation.LINE_MAX for t, _c in unc),
+      "a line says to relog, all fit the column")
+
 print("situation: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

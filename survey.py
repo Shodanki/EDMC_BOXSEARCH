@@ -44,6 +44,7 @@ from . import permitmarks
 from . import planning
 from . import probewin
 from . import routewin
+from . import shipsync
 from . import uithread
 from . import updater
 
@@ -337,6 +338,11 @@ def _replay_fuel() -> None:
     files = journalscan.journal_files(d, 6)
     older = _archive_lines(("Commander", "LoadGame", "Loadout", "Cargo", "FSDJump"), files, "fuel model")
     journalscan.replay_fuel_events(itertools.chain(older, journalscan.read_events(files)), ST.fuel)
+    # S2: a ship taken from an older file, with no LoadGame/Loadout in the newest, is unconfirmed
+    since = shipsync.unconfirmed_since(
+        journalscan.read_events_matching(files[-1:], ('"LoadGame"', '"Loadout"')), ST.fuel.ship, ST.fuel.ship_ts)
+    if since:
+        uithread._ui(lambda: shipsync.mark_unconfirmed(since))
     logger.info("fuel | %s", ST.fuel.summary())
     lm = ST.fuel.learned()
     logger.info("learning | fuel model of this ship: %s, power %.2f, %d jumps%s", lm["source"],

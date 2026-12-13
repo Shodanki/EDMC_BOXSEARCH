@@ -216,6 +216,7 @@ def _briefing_fuel(info: Dict[str, Any], kind: str) -> None:
         info["fuel_warning"] = w
     elif ST.fuel and ST.fuel.jumps_left is not None:
         info["jumps_left"] = ST.fuel.jumps_left
+    info["ship_unconfirmed"] = bool(getattr(ST.fuel, "unconfirmed", False))        # S2
 
 
 CORRIDOR_META = "route_corridor"   # H3 #2: plot suggestion for the FIS (JSON)

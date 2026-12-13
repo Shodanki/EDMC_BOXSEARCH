@@ -150,6 +150,15 @@ def _lost_line(lost: Dict[str, Any]) -> Line:
     return (("LOST IN CRASH  %s - redo" % ", ".join(bits))[:44], COL["alert"])
 
 
+def _jumps_left_lines(info: Dict[str, Any]) -> List[Line]:
+    """The briefing's fuel line; S2: with a ship nobody confirmed yet it carries a ? and says so."""
+    unsure = bool(info.get("ship_unconfirmed"))
+    out: List[Line] = [("FUEL  %d full-range jumps%s" % (info["jumps_left"], "?" if unsure else ""), COL["dim"])]
+    if unsure:
+        out.append(("  (ship unconfirmed)", COL["dim"]))
+    return out
+
+
 def briefing_lines(info: Dict[str, Any]) -> List[Line]:
     """
     BRIEFING block. info keys (all optional):
@@ -209,7 +218,7 @@ def briefing_lines(info: Dict[str, Any]) -> List[Line]:
     if info.get("fuel_warning"):
         out.append((info["fuel_warning"][:44], COL["alert"]))
     elif info.get("jumps_left") is not None:
-        out.append(("FUEL  %d full-range jumps" % info["jumps_left"], COL["dim"]))
+        out.extend(_jumps_left_lines(info))
     return out[:MAX_LINES]
 
 

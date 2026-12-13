@@ -275,6 +275,10 @@ class FuelState:
         self.ship_type: Optional[str] = None   # NS2: the journal's Ship name, lower case
         # S4: the type last seen behind (commander, ShipID): the game reuses an ID for another ship
         self._types: Dict[Tuple[Any, Any], str] = {}
+        # S2 (5.4): the ship came from an older journal and no LoadGame/Loadout confirmed it yet:
+        # no jump is learnt, fuel figures carry "?"; ship_ts: journal time of the last Loadout/LoadGame fed
+        self.unconfirmed = False
+        self.ship_ts = ""
 
     def retype(self, cmdr: Any, ship_id: Any, ship_type: Optional[str]) -> bool:
         """S4: a ShipID the game gave to another ship (sold, bought again) is
@@ -330,6 +334,8 @@ class FuelState:
         not learnt: it went up to four times as far for the same fuel.
         """
         v = e.get("event")
+        if v in ("Loadout", "LoadGame"):
+            self.ship_ts = str(e.get("timestamp") or self.ship_ts)
         if v == "Loadout":
             self._loadout(e, cmdr)
             self.book.loadout(cmdr, e)
@@ -348,7 +354,7 @@ class FuelState:
             if e.get("FuelUsed") is not None:
                 mass = self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel"))
                 self.suspect = self.foreign_jump(e, mass)          # S3: only the last jump's
-                if not self.suspect and not e.get("BoostUsed"):
+                if not self.suspect and not e.get("BoostUsed") and not self.unconfirmed:
                     learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"), mass, ts)
             if e.get("FuelLevel") is not None:
                 self.level = float(e["FuelLevel"])
@@ -738,7 +744,14 @@ class FuelState:
         return " | ".join(bits)
 
     def warning(self) -> Optional[str]:
-        """A short warning when fuel is getting tight, otherwise None."""
+        """A short warning when fuel is getting tight, otherwise None; with
+        a ship no LoadGame or Loadout confirmed yet (S2) it is marked."""
+        text = self._warning()
+        if text and self.unconfirmed:
+            return "? %s (ship unconfirmed)" % text
+        return text
+
+    def _warning(self) -> Optional[str]:
         j = self.jumps_left
         if j is None:
             return None

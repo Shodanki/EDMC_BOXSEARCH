@@ -133,6 +133,14 @@ def loadout_lost_lines(ship: str) -> List[Line]:
             ("  Settings > Output > Ship Loadout", COL["warn"])]
 
 
+def unconfirmed_lines(since: str) -> List[Line]:
+    """5.4 (S2/H2): the ship comes from an older journal - the newest holds
+    no LoadGame - so it may not be the ship flown now."""
+    return [("? SHIP UNCONFIRMED", COL["warn"]),
+            (("  taken from the journal of %s" % since[:16].replace("T", " "))[:LINE_MAX], COL["dim"]),
+            ("  relog to confirm", COL["dim"])]
+
+
 def hazard_lines(star_type: Optional[str]) -> List[Line]:
     """The arrival star can hurt: neutron star, white dwarf, black hole."""
     st = star_type or ""

@@ -240,7 +240,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `journal.py` | 568 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 829 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 587 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
-| `cockpit.py` | 421 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
+| `cockpit.py` | 422 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
 | `taskstrip.py` | 502 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
 | `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
@@ -256,7 +256,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
-| `deepspace.py` | 990 | Fuel model, tritium rings, carrier staging | — |
+| `deepspace.py` | 1030 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
 | `fuelsafe.py` | 307 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
 | `fuelguard.py` | 339 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |
