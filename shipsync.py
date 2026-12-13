@@ -261,6 +261,8 @@ def mark_unconfirmed(since: str) -> None:
     """S2 (main thread): the fuel bootstrap took the ship from an older
     journal, the newest holds no LoadGame - unconfirmed until the next
     LoadGame or Loadout."""
+    if ST.fuel is not None and ST.fuel.ship_ts != since:
+        return                  # a newer LoadGame/Loadout was fed meanwhile
     SYNC.unconfirmed = since
     if ST.fuel is not None:
         ST.fuel.unconfirmed = True

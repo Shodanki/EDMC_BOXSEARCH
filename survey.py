@@ -340,7 +340,8 @@ def _replay_fuel() -> None:
     journalscan.replay_fuel_events(itertools.chain(older, journalscan.read_events(files)), ST.fuel)
     # S2: a ship taken from an older file, with no LoadGame/Loadout in the newest, is unconfirmed
     since = shipsync.unconfirmed_since(
-        journalscan.read_events_matching(files[-1:], ('"LoadGame"', '"Loadout"')), ST.fuel.ship, ST.fuel.ship_ts)
+        journalscan.read_events_matching(journalscan.session_files(files), ('"LoadGame"', '"Loadout"')),
+        ST.fuel.ship, ST.fuel.ship_ts)
     if since:
         uithread._ui(lambda: shipsync.mark_unconfirmed(since))
     logger.info("fuel | %s", ST.fuel.summary())

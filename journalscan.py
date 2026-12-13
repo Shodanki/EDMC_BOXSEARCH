@@ -30,6 +30,7 @@ import calendar
 import glob
 import json
 import os
+import re
 import time
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
@@ -38,7 +39,7 @@ if __package__:     # inside the plugin package (EDMC)
 else:               # on its own: the FIS, plain imports
     from procgen import star_pos
 
-__all__ = ["journal_files", "newest_location", "last_body", "approached_bodies", "WorkMeter",
+__all__ = ["journal_files", "session_files", "newest_location", "last_body", "approached_bodies", "WorkMeter",
            "replay_work", "replay_fuel", "replay_fuel_events", "read_events", "read_events_matching"]
 
 LOCATION_EVENTS = ("FSDJump", "Location", "CarrierJump")
@@ -52,6 +53,19 @@ def journal_files(folder: Optional[str], last: Optional[int] = None) -> List[str
     files = sorted(glob.glob(os.path.join(folder, "Journal.*.log"))
                    + glob.glob(os.path.join(folder, "Journal_*.log")))
     return files[-last:] if last else files
+
+
+def session_files(files: List[str]) -> List[str]:
+    """S2: the files of the newest session - the last file and, while it is a
+    continuation part (Journal.<stamp>.02.log), the parts before it down to
+    part 1 (the game writes LoadGame there only)."""
+    out = files[-1:]
+    for i in range(len(files) - 2, -1, -1):
+        m = re.search(r"\.(\d+)\.log$", os.path.basename(out[0]))
+        if not m or int(m.group(1)) <= 1:
+            break
+        out.insert(0, files[i])
+    return out
 
 
 def _lines_backwards(files: List[str]) -> Iterator[str]:

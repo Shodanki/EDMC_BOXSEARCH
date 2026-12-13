@@ -250,6 +250,7 @@ check(not (fs.warning() or "").startswith("?"), "confirmed: the plain warning")
 
 was_offline = ST.net.offline
 ST.net.offline = True
+_stubs = (taskstrip.request, findlog.keep_prediction)
 taskstrip.request = lambda: None                  # their threads would race the closing database
 findlog.keep_prediction = lambda *a, **k: None
 try:
@@ -260,13 +261,16 @@ try:
         shipsync.SYNC = shipsync.Sync()
         write(os.path.join(d, "Journal.2026-12-07T060000.01.log"),
               [ev("2026-12-07T06:00:00Z", "Commander", Name="Tester", FID="F1"),
-               ev("2026-12-07T06:00:01Z", "LoadGame", Ship="Eagle", ShipID=29, FuelLevel=6.0), eagle("2026-12-07T06:00:02Z")])
+               ev("2026-12-07T06:00:01Z", "LoadGame", Ship="Eagle", ShipID=29, FuelLevel=6.0), eagle("2026-12-07T06:00:02Z"),
+               ev("2026-12-07T06:05:00Z", "FSDJump", StarSystem="A", SystemAddress=1, StarPos=[0, 0, 0],
+                  JumpDist=14.016, FuelUsed=0.939311, FuelLevel=5.0)])
         newest = os.path.join(d, "Journal.2026-12-07T080000.01.log")
         write(newest, [ev("2026-12-07T08:00:00Z", "Music", MusicTrack="NoTrack")])    # the game rewrote it: no LoadGame
         ST.cmdr = "Tester"
         ST.fuel = deepspace.FuelState()
         survey._replay_fuel()
         settle()
+        check(len(ST.fuel.jumps) == 1, "the replay itself learns the older file's jump")
         check(ST.fuel.ship is not None and ST.fuel.unconfirmed is True,
               "boot: the ship came from an older file - unconfirmed (%s)" % (ST.fuel.ship,))
         check("ship unconfirmed" in ST.ship_note and ST.fuel.ship_ts in ST.ship_note, "the panel note: %r" % ST.ship_note)
@@ -290,7 +294,7 @@ try:
         check(len(ST.fuel.jumps) == n + 1, "confirmed: the next jump is learnt")
 
         # a Loadout shipsync reads from the journal confirms too
-        shipsync.mark_unconfirmed("2026-12-07T06:00:02Z")
+        shipsync.mark_unconfirmed(ST.fuel.ship_ts)
         check(ST.fuel.unconfirmed is True, "marked again")
         shipsync._take(eagle("2026-12-07T09:00:00Z"), lambda lo: None, False)
         check(ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "", "a Loadout read by _take confirms")
@@ -312,6 +316,31 @@ try:
         got = ship_meta()
         check(got and got["id"] == 29 and got["type"] == "eagle" and got["name"] == "",
               "H3: a Loadout read from the journal by _take: the Eagle (%s)" % got)
+
+        shipsync.mark_unconfirmed(ST.fuel.ship_ts)
+        applied = []
+        shipsync._take(panther("2026-12-07T09:30:00Z"), applied.append, False)     # another ship: applied
+        check(len(applied) == 1 and ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "",
+              "a Loadout of another ship, applied from the journal, confirms")
+
+        # MINOR 3: a newer LoadGame/Loadout was fed meanwhile - the late mark is dropped
+        shipsync.mark_unconfirmed("2020-01-01T00:00:00Z")
+        check(ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "", "a stale mark is ignored")
+
+        # a session continued in a part file: LoadGame lives in part 1 only - not unconfirmed
+        for f in os.listdir(d):
+            os.remove(os.path.join(d, f)) if f.startswith("Journal") else None
+        p1 = os.path.join(d, "Journal.2026-12-08T090000.01.log")
+        p2 = os.path.join(d, "Journal.2026-12-08T090000.02.log")
+        write(p1, [ev("2026-12-08T09:00:01Z", "LoadGame", Ship="Eagle", ShipID=29, FuelLevel=6.0),
+                   eagle("2026-12-08T09:00:02Z"), ev("2026-12-08T10:00:00Z", "Continued", Part=2)])
+        write(p2, [ev("2026-12-08T10:00:00Z", "Fileheader", part=2), ev("2026-12-08T10:01:00Z", "Music")])
+        shipsync.SYNC = shipsync.Sync()
+        ST.fuel = deepspace.FuelState()
+        survey._replay_fuel()
+        settle()
+        check(ST.fuel.ship is not None and ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "",
+              "part 2 of the same session without LoadGame: the ship stays confirmed")
         with ST.lock:
             ST.db.cx.close()
             ST.db = None
@@ -321,6 +350,7 @@ except Exception:
     fails += 1
 finally:
     ST.net.offline = was_offline
+    taskstrip.request, findlog.keep_prediction = _stubs
 
 print("ship sync: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
