@@ -202,6 +202,7 @@ def empty_state() -> Dict[str, Any]:
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
         "music": None,          # A1 (5.4.0): the latest Music track, until Docked / Undocked
+        "threat": None,         # 5.4: the plugin's threatwarn.Watch snapshot, None without it
         "journal": None,        # file being followed
         "last_event": None, "last_event_ts": None,
     }
@@ -274,6 +275,17 @@ def _calibration_book() -> Any:
         return None
 
 
+def _threat_watch() -> Any:
+    """5.4: a new threatwarn.Watch of the plugin, None where the plugin's
+    modules are not loaded or older than 5.4."""
+    try:
+        from .model import plugin
+        mod = getattr(plugin(), "threatwarn", None)
+        return mod.Watch() if mod is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install)
+        return None
+
+
 def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> List[float]:
     """One jump for the fuel model: [ly, t] and, with the Loadout's unladen
     mass, the ship's mass before the jump (unladen + fuel before + cargo, SK2)."""
@@ -327,6 +339,7 @@ class LiveTracker:
         self._jumps_by_ship: Dict[Any, List[Any]] = {}     # fuel model per ship
         self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since]
         self._jump_ship: Any = None
+        self.threat: Any = _threat_watch()     # 5.4: the threat warning's state machine, None without it
         self._book: Any = False            # CAL1: the CalibrationBook, made at the first Loadout
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
         # before prime(); jumps before a ship's reset are not learnt
@@ -471,9 +484,20 @@ class LiveTracker:
         if ev in MUSIC_END and s.get("music"):
             s["music"] = None      # A1: a docking, a launch or a new session ends the music before it
             out = out or "status"
+        if self._threat_feed(s, e, ev, ts):
+            out = out or "status"
         if ev in SCAN_EVENTS:
             out = "scan"
         return out
+
+    def _threat_feed(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
+        """5.4: one event for the threat Watch; True when its snapshot changed (caller holds the lock)."""
+        if self.threat is None or ts is None:
+            return False
+        if not self.threat.feed(ev, e, ts):
+            return False
+        s["threat"] = self.threat.snapshot()
+        return True
 
     def _on_commander(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """The commander's name."""
@@ -883,6 +907,8 @@ class LiveTracker:
             if s.get("srv") and new["flags2"] & 1:
                 s["srv"]["on_foot"] = True        # left the vehicle (Nomad: sampling on foot)
             s["status"] = new
+            if self.threat is not None and self.threat.status(new["flags"]):
+                s["threat"] = self.threat.snapshot()
             if new["body_name"] and new["lat"] is not None:
                 fx = s.get("last_fix") or {}
                 same = fx.get("body") == new["body_name"]

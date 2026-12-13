@@ -87,6 +87,7 @@ def plugin():
         p.permitmarks = _optional("permitmarks")   # plugin 5.2+: own permit marks (WF4)
         p.systasks = _optional("systasks")         # plugin 5.3+: the task flow (FL)
         p.refuel = _optional("refuel")             # plugin 5.4+: fuel without a fuel scoop (NS6)
+        p.threatwarn = _optional("threatwarn")     # plugin 5.4+: the threat warning's Watch
         _plugin = p
     return _plugin
 
