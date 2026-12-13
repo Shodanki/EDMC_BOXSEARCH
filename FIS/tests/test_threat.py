@@ -308,7 +308,8 @@ class TestThreatHazards(unittest.TestCase):
         h = self._haz(snap, now)
         lines = self._lines(h)
         self.assertEqual(len(lines), 1)
-        self.assertEqual(lines[0]["v"], {"by": "Peter Fernow", "player": False, "outcome": "damaged", "cost": 46350})
+        self.assertEqual(lines[0]["v"], {"by": "Peter Fernow", "player": False, "outcome": "damaged", "cost": 46350,
+                                         "attackers": [{"name": "Peter Fernow", "kind": "npc"}]})
         self.assertEqual(lines[0]["level"], "warn")
         self.assertEqual(lines[0]["system"], "Invented Gap")
         self.assertEqual(h["counts"].get("warn", 0), base["counts"].get("warn", 0) + 1)
@@ -337,6 +338,62 @@ class TestThreatHazards(unittest.TestCase):
         self.assertEqual(lines[0]["level"], "danger")
         self.assertEqual(lines[0]["v"]["outcome"], "destroyed")
         self.assertIsNone(lines[0]["v"]["cost"])
+
+    def test_hazard_line_kind_per_attacker(self):
+        """F1: an NPC pirate and a player in one attack - each attacker with its own kind."""
+        now = time.time()
+        t0 = now - 7200
+        ev = [_pirate(t0), {"timestamp": _iso(t0 + 5), "event": "Interdicted", "Submitted": False,
+                            "Interdictor": "Cmdr Foo", "IsPlayer": True},
+              {"timestamp": _iso(t0 + 8), "event": "UnderAttack", "Target": "You"}]
+        lines = self._lines(self._haz(_snap(ev, now), now))
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["v"]["attackers"], [{"name": "Peter Fernow", "kind": "npc"},
+                                                      {"name": "Cmdr Foo", "kind": "player"}])
+        self.assertEqual((lines[0]["v"]["by"], lines[0]["v"]["player"]), ("Peter Fernow, Cmdr Foo", True))
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_ship_js_kind_per_name(self):
+        """F1: HAZARD LOG renders "name (KIND)" per attacker; one attacker and none read as before."""
+        from pathlib import Path
+        from tests.test_displaypad import _node
+        web = Path(__file__).resolve().parents[1] / "web" / "js" / "views"
+        cases = [
+            {"kind": "Encounter", "v": {"by": "Peter Fernow, Cmdr Foo", "player": True, "outcome": "escaped",
+                                        "cost": None, "attackers": [{"name": "Peter Fernow", "kind": "npc"},
+                                                                    {"name": "Cmdr Foo", "kind": "player"}]}},
+            {"kind": "Encounter", "v": {"by": "Cmdr Foo, Lise Yarrow", "player": True, "outcome": "destroyed",
+                                        "cost": None, "attackers": [{"name": "Cmdr Foo", "kind": "player"},
+                                                                    {"name": "Lise Yarrow", "kind": None}]}},
+            {"kind": "Encounter", "v": {"by": "Peter Fernow", "player": False, "outcome": "damaged", "cost": 46350,
+                                        "attackers": [{"name": "Peter Fernow", "kind": "npc"}]}},
+            {"kind": "Encounter", "v": {"by": "?", "player": False, "outcome": "escaped", "cost": None,
+                                        "attackers": []}},
+            {"kind": "Interdicted", "v": {"by": "Cmdr Foo", "player": True, "submitted": False}},
+        ]
+        out = json.loads(_node([web / "padmap.js", web / "ship.js"],
+                               "const fmt = (v) => String(v);\n"
+                               "export function __run(cs) { return cs.map((it) => t(HAZ[hazKey(it)] || it.kind, "
+                               "hazArgs(it))); }", cases))
+        self.assertEqual(out, ["Attack by Peter Fernow (NPC), Cmdr Foo (PLAYER): escaped",
+                               "Attack by Cmdr Foo (PLAYER), Lise Yarrow (NPC): ship destroyed",
+                               "Attack by Peter Fernow (NPC): damage · repair 46350 cr",
+                               "Attack by ? (NPC): escaped",
+                               "interdicted by Cmdr Foo"])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_display_big_only_when_true(self):
+        """C-m8: only big === true makes an emergency line big."""
+        from pathlib import Path
+        from tests.test_displaypad import _node
+        web = Path(__file__).resolve().parents[1] / "web" / "js" / "views"
+        nn = {"level": "danger", "title": {"t": "UNDER ATTACK", "a": {}},
+              "items": [{"t": "a", "a": {}, "big": True}, {"t": "b", "a": {}, "big": "yes"},
+                        {"t": "c", "a": {}, "big": 1}, {"t": "d", "a": {}}]}
+        out = json.loads(_node([web / "padmap.js", web / "display.js"],
+                               "export function __run(cs) { return cs.map((nn) => nnBlock(nn)); }", [nn]))
+        self.assertEqual([k["a"]["class"] for k in out[0]["k"][1:]],
+                         ["disp-nn-item disp-nn-big", "disp-nn-item", "disp-nn-item", "disp-nn-item"])
 
     def test_ship_js_templates(self):
         """Each out_* template is used in ship.js and has a German entry."""

@@ -63,10 +63,20 @@ function hazKey(it) {
   if (it.kind !== "Encounter") return it.kind;
   return it.v.outcome === "damaged" && it.v.cost ? "EncounterRepaired" : OUTCOME[it.v.outcome] || "EncounterEscaped";
 }
+// F1: an attack's attackers, each with its own kind - "A (NPC), B" plus the template's "({kind})" for the last
+function encWho(v) {
+  const kw = (player) => t(player ? "PLAYER" : "NPC");
+  const a = (Array.isArray(v.attackers) ? v.attackers : []).filter((x) => x && x.name);
+  if (!a.length) return { who: v.by || "?", kind: kw(v.player) };
+  const last = a[a.length - 1];
+  return { who: a.slice(0, -1).map((x) => x.name + " (" + kw(x.kind === "player") + ")").concat([last.name]).join(", "),
+    kind: kw(last.kind === "player") };
+}
 // the template arguments of a row
 function hazArgs(it) {
+  const enc = it.kind === "Encounter" ? encWho(it.v) : null;
   return { by: it.v.by || "?", pct: it.v.pct, m: it.v.module || "", b: it.v.boost ? fmt(it.v.boost, 1) : "?",
-    who: it.v.by || "?", kind: it.kind === "Encounter" ? t(it.v.player ? "PLAYER" : "NPC") : "", cr: it.v.cost ? fmt(it.v.cost, 0) : "" };
+    who: enc ? enc.who : it.v.by || "?", kind: enc ? enc.kind : "", cr: it.v.cost ? fmt(it.v.cost, 0) : "" };
 }
 const REPORT = {
   module_damaged: N_("{w} at {v} %"), module_off: N_("{w} switched off"), ammo_empty: N_("{w}: ammunition empty"),

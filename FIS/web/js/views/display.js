@@ -575,7 +575,7 @@ function nnBlock(nn) {
   const calm = nn.level === "calm";       // KOMFORT: quiet, no ⚠
   return el("div", { class: "disp-nn disp-nn-" + (nn.level === "danger" ? "danger" : calm ? "calm" : "warn") },
     el("div", { class: "disp-nn-title", text: (calm ? "" : "⚠ ") + tm(nn.title) }),
-    (nn.items || []).map((it) => el("div", { class: "disp-nn-item" + (it.big ? " disp-nn-big" : ""), text: "· " + tm(it) })));
+    (nn.items || []).map((it) => el("div", { class: "disp-nn-item" + (it.big === true ? " disp-nn-big" : ""), text: "· " + tm(it) })));
 }
 
 // E2: the checks before the jump - ticked green, an open one plain (amber for fuel)

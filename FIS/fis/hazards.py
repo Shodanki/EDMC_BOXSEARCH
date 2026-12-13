@@ -69,14 +69,14 @@ ENCOUNTER_LEVEL = {"destroyed": "danger", "damaged": "warn", "escaped": "info"}
 def _encounter_item(enc: Dict[str, Any]) -> Dict[str, Any]:
     """One closed attack (threatwarn.history) as a HAZARD LOG line."""
     att = sorted(enc.get("attackers", {}).values(), key=lambda a: a.get("t") or 0)
-    names = [a["name"] for a in att if a.get("name")]
-    if not names and enc.get("who"):
-        names = [enc["who"]]
+    who = [{"name": a["name"], "kind": a.get("kind")} for a in att if a.get("name")]     # F1: a kind per name
+    if not who and enc.get("who"):
+        who = [{"name": enc["who"], "kind": enc.get("kind")}]
     outcome = enc["outcome"]
     return {"kind": "Encounter", "level": ENCOUNTER_LEVEL.get(outcome, "info"), "t": enc["end"], "t_last": enc["end"],
             "n": 1, "system": enc.get("system"), "body": None,
-            "v": {"by": ", ".join(names) or "?", "player": any(a.get("kind") == "player" for a in att),
-                  "outcome": outcome, "cost": enc.get("cost")}}
+            "v": {"by": ", ".join(a["name"] for a in who) or "?", "player": any(a.get("kind") == "player" for a in att),
+                  "outcome": outcome, "cost": enc.get("cost"), "attackers": who}}
 
 
 def build_hazards(archive: Any, days: Optional[float] = None, now: Optional[float] = None,
