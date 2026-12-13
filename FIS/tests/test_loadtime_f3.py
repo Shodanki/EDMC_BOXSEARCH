@@ -290,10 +290,26 @@ class BusyTest(_Base):
         self.addCleanup(p.stop)
         return started
 
+    def published(self, app):
+        """The scan events of the hub, as (source, keys)."""
+        seen = []
+        real = app.hub.publish
+
+        def rec(kind, data):
+            if kind == "scan":
+                seen.append((data.get("source"), sorted(data)))
+            return real(kind, data)
+        p = mock.patch.object(app.hub, "publish", rec)
+        p.start()
+        self.addCleanup(p.stop)
+        return seen
+
     def test_kepler_no_second_build(self):
         """A non-wait kepler_check() while a waiting build runs starts no
-        thread; after it the flag is down again."""
+        thread; after it the flag is down again and the pages are told once
+        (scan, source kepler - the background build's event)."""
         app = make_app(self.tmp)
+        pub = self.published(app)
         inside, release = threading.Event(), threading.Event()
         real = app._kepler_compute
 
@@ -308,23 +324,30 @@ class BusyTest(_Base):
         started = self.count_threads()
         self.assertEqual(app.kepler_check(), {"pending": True})
         self.assertEqual(started, [])
+        self.assertEqual(pub, [])
         release.set()
         th.join(30)
         self.assertFalse(app._kepler_busy)
         self.assertIn("kepler_check", app._cache)
+        self.assertEqual(pub, [("kepler", ["source", "ts"])])
+        app.kepler_check(wait=True)                    # a cache hit: nothing new to tell
+        self.assertEqual(len(pub), 1)
 
     def test_kepler_wait_keeps_a_running_threads_flag(self):
         """A waiting call while a background build runs leaves its flag to it."""
         app = make_app(self.tmp)
+        pub = self.published(app)
         app._kepler_busy = True
         with mock.patch.object(app, "_kepler_compute", return_value={"n": 1}):
             app.kepler_check(wait=True)
         self.assertTrue(app._kepler_busy)
+        self.assertEqual(pub, [], "the running build publishes itself")
 
     def test_orbit_no_second_build(self):
         app = make_app(self.tmp)
         app.archive.refresh(force=True)
         self.wait_loaded(app)
+        pub = self.published(app)
         inside, release = threading.Event(), threading.Event()
         from fis import orbitnow
         real = orbitnow.check
@@ -342,9 +365,11 @@ class BusyTest(_Base):
         started = self.count_threads()
         app.orbit_check()
         self.assertEqual(started, [])
+        self.assertEqual(pub, [])
         release.set()
         th.join(30)
         self.assertFalse(app._orbit_busy)
+        self.assertEqual(pub, [("orbit", ["source", "ts"])])
 
     def test_no_orbit_result_from_a_loading_archive(self):
         """While the archive loads the orbit check computes and keeps
@@ -367,6 +392,7 @@ class BusyTest(_Base):
             self.assertEqual(app.orbit_check(), {"pending": True})
             self.assertEqual(si.call_count, 0)
         self.assertNotIn("orbit_check", app._cache)
+        self.assertFalse(app._orbit_busy)
         self.assertIsNone(app._orbit_last)
         gate.set()
         self.wait_loaded(app)

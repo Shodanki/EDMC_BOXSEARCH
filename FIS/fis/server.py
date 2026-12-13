@@ -288,8 +288,11 @@ class App:
     # F3 (5.4): the start-up work, one step after the other in one thread.
     # Calibration and the Kepler check (database only) run while the
     # EDDiscovery archive loads in its own thread; the orbit check needs the
-    # loaded archive; the pages are built last, so their cached answers hold
-    # the calibration, Kepler and orbit results; then TRADE's EDD means.
+    # loaded archive; the pages are built after them, so the answers the
+    # warm-up builds hold their results - unless a request built a page first
+    # (at loaded, Kepler may still run): its answer stays cached for the
+    # minute, as before (F6c). The wait builds publish "scan" when done, as
+    # the background builds do. Then TRADE's EDD means.
     WARM_STEPS = ("journals", "calibration", "kepler", "loaded", "orbit", "pages", "trade_means")
     # the pages' first requests (the views' default variants), built through
     # their own handlers and caches - the same keys a request uses
@@ -482,11 +485,14 @@ class App:
             with self._cache_lock:          # F13: a request meanwhile starts no second build
                 busy, self._kepler_busy = self._kepler_busy, True
             try:
-                return self._kepler_compute(sig)
+                val = self._kepler_compute(sig)
             finally:
-                if not busy:                # a background build still running keeps its flag
+                if not busy:                # a background build still running keeps its flag (and publishes)
                     with self._cache_lock:
                         self._kepler_busy = False
+            if not busy:                    # as the background build: the pages turned away load again
+                self.hub.publish("scan", {"source": "kepler", "ts": time.time()})
+            return val
         with self._cache_lock:
             busy, self._kepler_busy = self._kepler_busy, True
         if not busy:
@@ -561,11 +567,14 @@ class App:
             with self._cache_lock:          # F13: a request meanwhile starts no second build
                 busy, self._orbit_busy = self._orbit_busy, True
             try:
-                return self.cached("orbit_check", sig, build)
+                val = self.cached("orbit_check", sig, build)
             finally:
                 if not busy:
                     with self._cache_lock:
                         self._orbit_busy = False
+            if not busy:                    # as the background build: the pages turned away load again
+                self.hub.publish("scan", {"source": "orbit", "ts": time.time()})
+            return val
         with self._cache_lock:
             busy, self._orbit_busy = self._orbit_busy, True
         if not busy:
