@@ -199,6 +199,8 @@ const DE = /*DE*/{
   "Medium Criminal": "Mittel kriminell",
   "High Criminal": "Hoch kriminell",
   "Anarchy": "Anarchie",
+  "Anarchy - no police": "Anarchie - keine Polizei",
+  "Criminal security - no police help": "Kriminelles System - keine Hilfe der Polizei",
   "You have been there": "Du warst schon dort",
   "ALSO": "AUCH",
   "LOST": "VERLOREN",

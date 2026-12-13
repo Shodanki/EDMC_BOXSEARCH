@@ -36,9 +36,11 @@ const STATUS = {
 const SEC_LEVEL = { low: N_("Low Criminal"), medium: N_("Medium Criminal"), high: N_("High Criminal"), anarchy: N_("Anarchy") };
 function securityRow(s) {
   if (!s) return null;
-  const d = new Date(s.ts).toLocaleDateString(locale());
-  const text = s.level === "anarchy" ? t("Anarchy (last visit {d}) - no police", { d })
-    : t("Criminal security (last visit {d}) - no police help", { d });
+  const when = new Date(s.ts);
+  const d = Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString(locale());   // no "Invalid Date"
+  const text = s.level === "anarchy"
+    ? (d ? t("Anarchy (last visit {d}) - no police", { d }) : t("Anarchy - no police"))
+    : (d ? t("Criminal security (last visit {d}) - no police help", { d }) : t("Criminal security - no police help"));
   return row(t("SECURITY"), el("span", { class: "c-amber", title: t(SEC_LEVEL[s.level] || "Low Criminal"), text: "⚠ " + text }));
 }
 

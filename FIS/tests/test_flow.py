@@ -29,7 +29,7 @@ from tests.test_api import fed_tracker, make_cfg
 # the tabs stay as they are (Grundsatz 05.12.): their payloads keep these keys
 BRIEFING_KEYS = ['approach', 'bio_target', 'boxel', 'carriers_here', 'carriers_where', 'dead_end', 'expectation',
                  'fuel', 'fuel_route', 'generated', 'materials_found', 'navroute', 'panel_sweep', 'permit_mark',
-                 'signals', 'sphere', 'sphere_paused', 'status', 'target', 'wayfinder', 'wayfinder_offer']   # 5.3: + the return hint; 5.4: + the switch offer
+                 'security', 'signals', 'sphere', 'sphere_paused', 'status', 'target', 'wayfinder', 'wayfinder_offer']   # 5.3: + the return hint; 5.4: + the switch offer
 # map_note (5.3, 06.12.): why the SYSTEM map is empty - a key added on purpose
 SYSTEM_KEYS = ['also_by', 'bio', 'bio_multi', 'bodies', 'body_count', 'fav_here', 'fix', 'fss_complete', 'generated',
                'id64', 'info_level', 'kepler', 'known', 'known_sources', 'known_updated', 'map_note', 'name', 'nav_beacon',

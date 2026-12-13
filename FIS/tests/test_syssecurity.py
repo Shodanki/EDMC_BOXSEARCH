@@ -114,6 +114,11 @@ class PageTest(unittest.TestCase):
                    "Anarchie (letzter Besuch {d}) - keine Polizei", "Niedrig kriminell", "Mittel kriminell",
                    "Hoch kriminell", "SICHERHEIT"):
             self.assertIn(de, i)
+        self.assertIn("Number.isNaN(when.getTime())", b, "no Invalid Date")
+        self.assertIn('t("Anarchy - no police")', b)
+        self.assertIn('t("Criminal security - no police help")', b)
+        self.assertIn("Kriminelles System - keine Hilfe der Polizei", i)
+        self.assertIn("Anarchie - keine Polizei", i)
         self.assertLess(b.index("securityRow(b.security)"), b.index('row(t("VISITED")'))
 
 

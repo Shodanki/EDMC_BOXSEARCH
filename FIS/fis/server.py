@@ -2380,6 +2380,7 @@ class Handler(BaseHTTPRequestHandler):
             idx = arch.memo("syssecurity", lambda: syssecurity.index(arch.events()), clone=lambda x: x)
             return syssecurity.criminal(idx, tg.get("id64"), tg.get("name"))
         except Exception:
+            log.debug("target security lookup failed", exc_info=True)
             return None
 
     def _refuel_loading(self, out: Dict[str, Any], live: Dict[str, Any]) -> None:
