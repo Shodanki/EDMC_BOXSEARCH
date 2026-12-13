@@ -675,7 +675,7 @@ body.solo #views { padding-top: var(--solo-top); }
 .cag tr.away td { opacity: .6; }
 .rc-btn { font: inherit; background: none; border: 1px solid rgba(var(--cyan-rgb), .3); color: var(--cyan); cursor: pointer; padding: 0 6px; }
 .rc-btn.on, .rc-btn:hover { background: rgba(var(--cyan-rgb), .12); }
-.rc-cell { padding: 8px 10px; border-left: 2px solid rgba(var(--cyan-rgb), .35); background: rgba(0,0,0,.2); }
+.rc-cell { padding: 8px 10px; border-left: 2px solid rgba(var(--cyan-rgb), .35); background: rgba(var(--bg-rgb), .5); }
 .rc-role { margin-bottom: 8px; }
 .rc-lvl { color: var(--dim); } .rc-lvl-required { color: var(--caut); border-color: var(--caut); }
 .rc-role h3 { margin: 4px 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--cyan); }

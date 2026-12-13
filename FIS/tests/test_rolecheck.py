@@ -962,6 +962,35 @@ class Panel(unittest.TestCase):
         self.assertIn("serial", js)
         self.assertIn("export function roleCheckBusy", js)
 
+    @unittest.skipUnless(__import__("shutil").which("node"), "node not installed")
+    def test_busy_only_before_the_first_answer(self):
+        """C-m7: while the journals are read the row is no longer busy - it can be closed or switched."""
+        from tests.test_targetbuild_page import DOM_STUBS, run_view
+        stubs = DOM_STUBS + """
+let resolve = null;
+const getJSON = () => new Promise((r) => { resolve = r; });
+"""
+        body = """
+const row = roleCheckRow({ id: 7 }, "mining", 3);
+const before = roleCheckBusy(row);
+resolve({ pending: true, reason: "archive" }); await tick(); await tick();
+process.stdout.write(JSON.stringify([before, roleCheckBusy(row), retries.length]));
+"""
+        self.assertEqual(run_view(PANEL, stubs, body), [True, False, 1])
+
+    def test_open_row_can_always_be_closed(self):
+        with open(os.path.join(WEB, "js", "views", "carrier.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        tog = js[js.index("const toggleCheck"):js.index("const rows = list.flatMap")]
+        self.assertIn("checkId !== String(s.id)", tog[:tog.index("return;")], "busy only blocks another ship")
+
+    def test_cell_background_is_a_theme_token(self):
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        rule = next(ln for ln in css.splitlines() if ln.startswith(".rc-cell {"))
+        self.assertNotIn("rgba(0", rule.replace(" ", ""))
+        self.assertIn("var(--", rule[rule.index("background"):])
+
     def test_flown_now_unknown_ship_and_chip(self):
         js = _panel()
         self.assertIn("h.current", js)

@@ -54,7 +54,15 @@ export function refreshTargetBuild() {
     lastJSON = now;
     data = d;
     return same;                                  // unchanged: keep the paste box, its focus and caret
-  }, () => { failed = true; return !!data; } /* keep what was shown, if anything */).then((same) => { busy = false; if (!same) draw(); });
+  }, () => { failed = true; return !!data; } /* keep what was shown, if anything */).then((same) => {
+    busy = false;
+    if (!same) draw();
+    else if (archivePending(data)) askAgainLater();    // C-m5: the same pending answer asks again too
+  });
+}
+
+function askAgainLater() {
+  archiveRetry("targetbuild", () => { if (box && box.isConnected) refreshTargetBuild(); });
 }
 
 function draw() {
@@ -66,7 +74,7 @@ function draw() {
   }
   if (archivePending(data)) {            // the journals are still read
     box.replaceChildren(journalsWait(t("TARGET BUILD")));
-    archiveRetry("targetbuild", () => { if (box && box.isConnected) refreshTargetBuild(); });
+    askAgainLater();
     return;
   }
   if (data.empty || !data.target) clearTripFlag();
@@ -187,7 +195,7 @@ function table() {
 
 function row(r) {
   const [label, cls] = stateOf(r);
-  return el("tr", { class: "tb-" + r.state },
+  return el("tr", { class: "tbr-" + r.state },      // tbr-: never one of the section's own tb- classes
     el("td", { class: "small", text: t(GROUP[r.group] || r.group || "") }),
     el("td", { text: r.target || "–" }),
     el("td", { class: r.now ? "" : "c-dim", text: r.now ? r.now + (r.grade_now ? " G" + r.grade_now : "") : "–" }),

@@ -738,7 +738,7 @@ function airWing() {
     el("span", { class: "c-dim small", text: t("{n} of {m} ships", { n: list.length, m: ships.length }) }));
   checkRow = null;   // checkKept (id, role, row) lets a re-render keep an answer already fetched
   const toggleCheck = (s) => {
-    if (checkRow && roleCheckBusy(checkRow)) return;           // one answer at a time
+    if (checkRow && roleCheckBusy(checkRow) && checkId !== String(s.id)) return;   // one answer at a time; closing always
     checkId = checkId === String(s.id) ? "" : String(s.id);
     checkKept = null;
     store("fis.cag.check", checkId);

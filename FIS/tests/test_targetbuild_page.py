@@ -11,6 +11,8 @@ import glob
 import json
 import os
 import re
+import shutil
+import subprocess
 import unittest
 
 from tests import test_i18n
@@ -22,6 +24,39 @@ SECTION = os.path.join("js", "views", "targetbuild.js")
 def _read(*parts):
     with open(os.path.join(WEB, *parts), encoding="utf-8") as fh:
         return fh.read()
+
+
+# a view module run in node: its imports dropped, `stubs` stand in for them, `body` runs at the end
+# (top-level await) and writes its JSON answer
+DOM_STUBS = r"""
+const node = (tag, attrs, kids) => ({ tag, attrs: Object.assign({}, attrs || {}), childNodes: kids, isConnected: true,
+  get firstChild() { return this.childNodes[0]; }, getAttribute(k) { return this.attrs[k]; },
+  setAttribute(k, v) { this.attrs[k] = String(v); }, replaceChildren(...k) { this.childNodes = k; },
+  append(...k) { this.childNodes.push(...k); } });
+const el = (tag, attrs, ...k) => node(tag, attrs, k.flat(Infinity).filter((x) => x !== null && x !== undefined));
+const t = (s, v) => (v ? s.replace(/\{(\w+)\}/g, (m, k) => (v[k] !== undefined ? String(v[k]) : m)) : s);
+const N_ = (s) => s;
+const archivePending = (d) => !!(d && d.pending === true && d.reason === "archive");
+const retries = [];
+const archiveRetry = (key, fn) => { retries.push(key); };
+const failText = (e) => String(e);
+const chip = (text) => el("span", { text });
+const fmt = (v) => String(v);
+const frame = (title, sub, rows) => ({ frame: title, rows });
+const journalsWait = (title) => ({ wait: title });
+const tick = () => new Promise((r) => setTimeout(r, 0));
+"""
+
+
+def run_view(path, stubs, body):
+    """The JSON the module's `body` writes (node, the module source on stdin)."""
+    with open(path, encoding="utf-8") as fh:
+        src = re.sub(r"^import .*$", "", fh.read(), flags=re.M)
+    r = subprocess.run(["node", "--input-type=module"], input=stubs + "\n" + src + "\n" + body,
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    if r.returncode != 0:
+        raise AssertionError(r.stderr)
+    return json.loads(r.stdout)
 
 
 def _texts(js):
@@ -131,6 +166,29 @@ class TestTargetBuildPage(unittest.TestCase):
         mat = js[js.index("function matRow"):js.index("function foundText")]
         self.assertRegex(mat, r"unknown \|\| .*\? \"–\"|unknown \? \"–\"", "an unmatched material shows no need")
         self.assertIn("!unknown && m.samples", mat, "and no 'from N rolls'")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_identical_pending_answer_asks_again(self):
+        """C-m5: an answer equal to the last pending one still schedules the next ask."""
+        stubs = DOM_STUBS + """
+let answers = [{ pending: true, reason: "archive" }, { pending: true, reason: "archive" }];
+const getJSON = () => Promise.resolve(answers.shift());
+const postJSON = () => Promise.reject(new Error("not here"));
+"""
+        body = """
+targetBuildSection(); await tick(); await tick();
+const first = retries.length;
+refreshTargetBuild(); await tick(); await tick();
+process.stdout.write(JSON.stringify([first, retries.length]));
+"""
+        self.assertEqual(run_view(os.path.join(WEB, SECTION), stubs, body), [1, 2])
+
+    def test_row_classes_do_not_meet_other_classes(self):
+        """C-m6: the compare rows are tbr-<state>; "tb-eng" / "tb-remove" belong to the engineers list and
+        the remove button."""
+        js = _read(SECTION)
+        self.assertTrue('el("tr", { class: "tbr-" + r.state }' in js, "rows are tbr-<state>")
+        self.assertFalse('class: "tb-" + r.state' in js, "no tb-<state> row class left")
 
 
 if __name__ == "__main__":

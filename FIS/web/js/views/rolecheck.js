@@ -49,7 +49,7 @@ export function roleCheckRow(ship, firstRole, colspan) {
   return row;
 }
 
-/** True while the row has no answer yet (still loading, or waiting for the journals): ignore a second click then. */
+/** True while the row waits for its first answer (not while the journals are read): ignore a click on another ship then. */
 export function roleCheckBusy(row) {
   const cell = row && row.firstChild;
   return !!cell && cell.getAttribute("data-state") === "loading";
@@ -58,6 +58,7 @@ export function roleCheckBusy(row) {
 function load(cell, ship, firstRole, key) {
   getJSON("/api/rolecheck?ship=" + encodeURIComponent(ship.id)).then((d) => {
     if (archivePending(d)) {
+      cell.setAttribute("data-state", "waiting");        // C-m7: not busy - the row can be closed or switched
       cell.replaceChildren(el("div", { class: "c-dim", text: t("Reading your journals …") }));
       archiveRetry(key, () => { if (cell.isConnected) load(cell, ship, firstRole, key); });
       return;
