@@ -352,6 +352,8 @@ CMDR_POSTS = {
     "/api/unsold/sold": {"parts": ["explo", "bio"]},
     "/api/wayfinder": {"action": "off"},
     "/api/returnpoints": {"action": "add", "name": SYS, "id64": SYS_ID},
+    "/api/targetbuild": {"text": "{}"},
+    "/api/targetbuild/remove": {"ship_id": 7},
 }
 # after the release, these write under the commander now known (the rest asks online or needs a plan)
 WRITES = {"/api/carriers/favourite": "favourites.json", "/api/ship/lost_hidden": None,

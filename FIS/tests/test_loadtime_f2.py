@@ -44,7 +44,8 @@ PENDING = {"pending": True, "reason": "archive"}
 PATHS = ["/api/statistics", "/api/ledger", "/api/ledger/statement", "/api/dailypnl?view=day&at=2026-12-01",
          "/api/trip?from=2026-12-01&to=2026-12-02", "/api/trip/spans",
          "/api/carrier", "/api/carriers/known", "/api/carriers/visit?cs=" + CS, "/api/jumpplan",
-         "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers"]
+         "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers",
+         "/api/targetbuild"]
 # never pending: live, database or files
 AT_ONCE = ["/api/config", "/api/live", "/api/health", "/api/ship"]
 # what changes with the clock between two answers, not with the archive

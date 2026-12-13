@@ -817,3 +817,134 @@ def where_found(keys: Iterable[str], evs: Iterable[Dict[str, Any]]) -> Dict[str,
         main = max(src, key=src.get) if src else None
         out[k] = {"from": main if main in _SOURCES else None, "trader": traders.get(cats.get(k, ""))}
     return out
+
+
+# ---- the answer (T7) ----------------------------------------------------------------------------------------
+
+def _last_loadout(evs: Iterable[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    lo = None
+    for e in evs:
+        if e.get("event") == "Loadout" and isinstance(e.get("Modules"), list):
+            lo = e
+    return lo
+
+
+def _own_names(fl: Dict[str, Any]) -> Dict[str, str]:
+    """{normalised ship name: journal symbol} of the commander's own (localised) ship names."""
+    own = {norm(v): k for k, v in (fl.get("names") or {}).items() if isinstance(v, str)}
+    own.update({norm(s.get("type_name")): s["type"] for s in fl.get("ships") or [] if s.get("type")})
+    own.pop("", None)
+    return own
+
+
+def _ship_of(target: Dict[str, Any], own: Dict[str, str]) -> Optional[str]:
+    """The journal symbol of the export's ship: the ship name decides when there is one (never
+    a guess when it does not resolve); the Coriolis ship ids only for an export without a name."""
+    names = [target["ship_name"]] if target["ship_name"].strip() else target["ship_ids"]
+    for n in names:
+        sym = ship_symbol(n, own)
+        if sym:
+            return sym.lower()
+    return None
+
+
+def prepare(text: str, evs: List[Dict[str, Any]], fl: Dict[str, Any], now: float) -> Tuple[int, Dict[str, Any]]:
+    """A pasted export as the entry to store for the current ship: ``(ship_id, {"name", "pasted_at",
+    "ship", "export"})``. Raises ParseError: not_json, not_coriolis, too_large (``parse``), no_ship (no
+    Loadout seen), unknown_ship (the ship name does not resolve), wrong_ship (it is not the current ship)."""
+    target = parse(text)
+    lo = _last_loadout(evs)
+    if lo is None or isinstance(lo.get("ShipID"), bool) or not isinstance(lo.get("ShipID"), int):
+        raise ParseError("no_ship")
+    sym = _ship_of(target, _own_names(fl))
+    if sym is None:
+        raise ParseError("unknown_ship")
+    if sym != str(lo.get("Ship") or "").lower():
+        raise ParseError("wrong_ship")
+    export = json.loads(text.lstrip("\ufeff"))
+    return lo["ShipID"], {"name": target["name"], "pasted_at": int(now), "ship": sym, "export": export}
+
+
+def _stored(archive: Any, journal_dir: Optional[str], evs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The modules in storage now; those on the commander's own carrier get ``place`` "carrier"."""
+    snap = equipment.latest_snapshot(journal_dir, archive.commander()[0])
+    items = equipment.stored_now(snap, evs)
+    cid = ((archive.carrier() or {}).get("stats") or {}).get("CarrierID")
+    for x in items:
+        if cid is not None and x.get("market") == cid:
+            x["place"] = "carrier"
+    return items
+
+
+def open_steps(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The open engineering steps of the compare rows, in row order."""
+    return [r["step"] for r in rows if r.get("step")]
+
+
+def _others(saved: Dict[str, Dict[str, Any]], fl: Dict[str, Any], current: Any) -> List[Dict[str, Any]]:
+    """The targets stored for the commander's other ships."""
+    ships = {s["id"]: s for s in fl.get("ships") or []}
+    out = []
+    for key, entry in saved.items():
+        sid = int(key) if str(key).isdigit() else None
+        if sid is None or sid == current or not isinstance(entry, dict):
+            continue
+        sh = ships.get(sid) or {}
+        sym = str(entry.get("ship") or sh.get("type") or "")
+        out.append({"id": sid, "name": sh.get("name"), "target_name": entry.get("name") or "",
+                    "type_name": sh.get("type_name") or sym.replace("_", " ").title()})
+    return sorted(out, key=lambda o: o["id"])
+
+
+def _stat_block(target: Optional[Dict[str, Any]], lo: Dict[str, Any]) -> Dict[str, Any]:
+    return {"coriolis": dict(target["stats"]) if target else {},
+            "loadout": {"MaxJumpRange": lo.get("MaxJumpRange"), "UnladenMass": lo.get("UnladenMass")}}
+
+
+def _target_of(entry: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The stored export read again; None when there is none or the file was edited into nonsense."""
+    if not isinstance(entry, dict):
+        return None
+    try:
+        return parse(json.dumps(entry.get("export"), ensure_ascii=False, separators=(",", ":")))
+    except ParseError as e:
+        log.warning("the stored target build cannot be read again (%s)", e.code)
+        return None
+
+
+def _material_rows(steps: List[Dict[str, Any]], evs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    have, known = stock(evs)
+    rows = materials(steps, have, roll_estimates(evs), known)
+    found = where_found([r["key"] for r in rows if r["key"]], evs)
+    for r in rows:
+        r["found"] = found.get(r["key"]) if r["key"] else None
+    return rows
+
+
+def build(archive: Any, journal_dir: Optional[str], saved: Dict[str, Dict], now: float) -> Dict[str, Any]:
+    """The answer of GET /api/targetbuild for the ship in the last Loadout: ``ship``, ``target`` (None
+    without one), the compare ``rows`` and ``counts``, the ``materials`` and the ``engineers`` of the open
+    steps, ``stats``, the targets of ``others`` ships; ``{"empty": True}`` without a Loadout. An estimate,
+    no guarantee (EN) / Schätzung, ohne Gewähr (DE). ``saved``: the commander's entries by ShipID."""
+    evs = archive.events()
+    lo = _last_loadout(evs)
+    if lo is None:
+        return {"empty": True}
+    fl = archive.fleet()
+    sid = lo.get("ShipID")
+    sh = next((s for s in fl["ships"] if s["id"] == sid), {})
+    ship = {"id": sid, "type": str(lo.get("Ship") or "").lower(), "name": lo.get("ShipName") or sh.get("name"),
+            "type_name": sh.get("type_name") or str(lo.get("Ship") or "?").replace("_", " ").title()}
+    entry = saved.get(str(sid)) if isinstance(saved, dict) else None
+    target = _target_of(entry)
+    out: Dict[str, Any] = {"ship": ship, "target": None, "rows": [], "counts": {k: 0 for k in STATES},
+                           "materials": [], "engineers": [], "stats": _stat_block(target, lo),
+                           "others": _others(saved or {}, fl, sid), "estimate": True}
+    if target is not None:
+        out["target"] = {"name": entry.get("name") or target["name"], "pasted_at": entry.get("pasted_at"),
+                         "link": target["link"], "ship_name": target["ship_name"], "unread": target["unread"]}
+        out.update(compare(target, lo, _stored(archive, journal_dir, evs)))
+        steps = open_steps(out["rows"])
+        out["materials"] = _material_rows(steps, evs)
+        out["engineers"] = engineers_for(steps, engineers.scan(evs))
+    return out

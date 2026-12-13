@@ -52,7 +52,8 @@ ARCHIVE_PENDING = {"pending": True, "reason": "archive"}
 _ARCHIVE_ROUTES = frozenset({
     "/api/statistics", "/api/ledger", "/api/ledger/statement", "/api/dailypnl", "/api/trip", "/api/trip/spans",
     "/api/carrier", "/api/carriers/known", "/api/carriers/visit", "/api/jumpplan",
-    "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers"})
+    "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers",
+    "/api/targetbuild"})
 
 # F9 (5.4): the live pages answer at once while the archive is read - these
 # parts of theirs come from the journal archive and are None until it is
@@ -70,7 +71,7 @@ _COMMANDER_POSTS = frozenset({
     "/api/carriers/favourite", "/api/carriers/lookup", "/api/carriers/nearby",
     "/api/jumpplan/plan", "/api/jumpplan/clear", "/api/jumpplan/import", "/api/jumpplan/full",
     "/api/jumpplan/online", "/api/ship/lost_hidden", "/api/unsold/sold", "/api/wayfinder",
-    "/api/returnpoints"})
+    "/api/returnpoints", "/api/targetbuild", "/api/targetbuild/remove"})
 
 
 def _pos_choice(qs: Dict[str, Any]) -> Optional[str]:
@@ -147,6 +148,9 @@ class App:
         from .returnpoints import ReturnPointStore
         # 5.3 RETURN POINTS: systems to come back to (FIS-owned file next to fis.ini, per commander)
         self.return_points = ReturnPointStore(os.path.join(os.path.dirname(cfg.ini_path), "return_points.json"))
+        from .targetbuild import FILE as TARGET_FILE, TargetStore
+        # 5.4 TARGET BUILD: the pasted Coriolis exports, one per ship (FIS-owned file next to fis.ini, per commander)
+        self.target_builds = TargetStore(os.path.join(os.path.dirname(cfg.ini_path), TARGET_FILE))
         from .statslast import FILE as STATS_LAST, StatsLastStore
         # F7 (5.4): STATISTICS' last answer for a cold start (FIS-owned file next to fis.ini, per commander)
         self.stats_last = StatsLastStore(os.path.join(os.path.dirname(cfg.ini_path), STATS_LAST), __version__)
@@ -838,6 +842,22 @@ class App:
             return out
         return self.cached("mining_reality", sig, build)
 
+    def target_build(self) -> Dict[str, Any]:
+        """5.4 TARGET BUILD: ``targetbuild.build`` for the commander's current ship, once per journal state,
+        target file and storage list (the answer holds nothing that moves with the clock)."""
+        from . import equipment, targetbuild
+        ar = self.archive
+        key = ar.state_key()                                   # first: a newer state can only cost a rebuild
+        snap = equipment.latest_snapshot(self.cfg.journal_dir, key[1])
+        sig = (key, self.target_builds.mtime(), (snap or {}).get("timestamp"))
+        return self.cached("targetbuild", sig, lambda: targetbuild.build(
+            ar, self.cfg.journal_dir, self.target_builds.get(key[1]), time.time()))
+
+    def forget_target_build(self) -> None:
+        """The cached TARGET BUILD answer is stale (the file was written): drop it."""
+        with self._cache_lock:
+            self._cache.pop("targetbuild", None)
+
     def cached(self, key: str, sig: Any, build) -> Any:
         """Rebuild only when the database or the relevant live data moved.
         One build per key at a time (I4): a parallel request for the same key
@@ -1460,8 +1480,8 @@ class Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(n) if 0 < n <= limit else b""
         if n > limit or n < 0:
             self.close_connection = True
-            if limit < n <= 65536:
-                # a too large body is still read (and dropped) up to 64 KiB, or
+            if limit < n <= max(65536, limit + 65536):
+                # a too large body is still read (and dropped) up to 64 KiB over the limit, or
                 # Windows resets the connection before the 400 arrives
                 # (test_losthidden.test_locks failed about once in three runs)
                 try:
@@ -2858,9 +2878,77 @@ class Handler(BaseHTTPRequestHandler):
         """ENGINEERS (5.4, experimental): what is left on the ship, what the
         Remote Workshop can do, the trip to the workshops - journal only.
         F8 (5.4): built once per journal state (it reads the journal alone)."""
-        from . import engineers
+        from . import engineers, targetbuild
         ar = self.app.archive
-        return self._json(ar.memo("engineers", lambda: engineers.build(ar.events())))
+        out = ar.memo("engineers", lambda: engineers.build(ar.events()))
+        if (qs.get("target") or [""])[0] != "1":
+            return self._json(out)
+        # 5.4 TARGET BUILD: also the trip for the target's open steps that need a visit in person
+        ans = self.app.target_build()
+        steps = targetbuild.open_steps(ans.get("rows") or [])
+        near = [s for s, w in zip(steps, ans.get("engineers") or []) if w["in_person"]]
+        sc = ar.memo("engineers_scan", lambda: engineers.scan(ar.events()), clone=lambda x: x)
+        return self._json(dict(out, target_trip=engineers.target_trip(near, sc)))
+
+    def _get_targetbuild(self, qs: Dict[str, Any]) -> None:
+        """5.4 TARGET BUILD: the target of the current ship against its fitting, the open materials and
+        engineers - computed locally from the journal and FIS/target_builds.json, nothing goes online."""
+        return self._json(self.app.target_build())
+
+    def _target_pending(self) -> bool:
+        """True (and 409 sent, nothing written) while the journals are read: the current ship and
+        commander are not settled yet."""
+        if self.app.archive_pending() is None:
+            return False
+        self._json(dict(COMMANDER_PENDING), 409)
+        return True
+
+    def _target_refused(self, err: Any) -> None:
+        self._json({"error": "target build refused: %s" % err.code, "code": err.code}, 400)
+
+    def _post_targetbuild(self, raw: bytes) -> None:
+        """
+        5.4, POST /api/targetbuild {"text": the pasted Coriolis export}: keep it as the target build of
+        the current ship (one per ship; FIS/target_builds.json, the only thing written, never the game
+        or the export). Only from the FIS page; with LAN the token. 400 with ``code``: not_json,
+        not_coriolis, too_large, no_ship, unknown_ship, wrong_ship; nothing is written then.
+        """
+        from . import targetbuild
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        app = self.app
+        if self._target_pending():
+            return None
+        body = self._body(raw)
+        text = body.get("text") if body else None
+        if not isinstance(text, str):
+            return self._json({"error": "bad request", "code": "not_json"}, 400)
+        try:
+            sid, entry = targetbuild.prepare(text, app.archive.events(), app.archive.fleet(), time.time())
+        except targetbuild.ParseError as e:
+            return self._target_refused(e)
+        app.target_builds.set(app.fid(), sid, entry)
+        app.forget_target_build()
+        log.info("target build saved for ship %s", sid)
+        return self._get_targetbuild({})
+
+    def _post_targetbuild_remove(self, raw: bytes) -> None:
+        """5.4, POST /api/targetbuild/remove {"ship_id": int}: forget the target of one ship (the file
+        FIS/target_builds.json). Same locks as the paste. The answer is the GET answer plus ``removed``."""
+        if not self._page_write_ok():
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
+        body = self._body(raw) or {}
+        sid = body.get("ship_id")
+        if not isinstance(sid, int) or isinstance(sid, bool):
+            return self._error(400, "ship_id: a whole number")
+        app = self.app
+        if self._target_pending():
+            return None
+        removed = app.target_builds.remove(app.fid(), sid)
+        app.forget_target_build()
+        return self._json(dict(app.target_build(), removed=removed))
 
     def _get_colony(self, qs: Dict[str, Any]) -> None:
         """COLONY CANDIDATES (Z2): scanned systems scored for colonisation."""
@@ -3282,6 +3370,8 @@ _POST_ROUTES = {
     "/api/display/hint_off": Handler._post_hint_off,
     "/api/permitmarks": Handler._post_permit_marks,
     "/api/returnpoints": Handler._post_return_points,
+    "/api/targetbuild": Handler._post_targetbuild,
+    "/api/targetbuild/remove": Handler._post_targetbuild_remove,
     "/api/settings": Handler._post_settings,
 }
 
@@ -3328,8 +3418,8 @@ def _link_query(raw: str) -> str:
     return urlencode(pairs, safe=",")
 
 
-# bodies larger than 4 KiB: only a Spansh route to import
-_POST_LIMITS = {"/api/jumpplan/import": 256 * 1024}
+# bodies larger than 4 KiB: a Spansh route to import, a pasted Coriolis export (its 512 KiB, JSON-escaped)
+_POST_LIMITS = {"/api/jumpplan/import": 256 * 1024, "/api/targetbuild": 2 * 512 * 1024 + 4096}
 
 # GET path -> its Handler method (4.12: was one chain of 48)
 _GET_ROUTES = {
@@ -3370,6 +3460,7 @@ _GET_ROUTES = {
     "/api/cgoals": Handler._get_cgoals,
     "/api/colony": Handler._get_colony,
     "/api/engineers": Handler._get_engineers,
+    "/api/targetbuild": Handler._get_targetbuild,
     "/api/galaxy": Handler._get_galaxy,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
