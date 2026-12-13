@@ -648,11 +648,14 @@ _TOP = ("MaterialCollected", "MaterialDiscarded", "ScientificResearch")
 
 def _named(e: Dict[str, Any]) -> Iterable[Dict[str, Any]]:
     """The dicts of one event that carry a material's ``Name`` (and maybe ``Name_Localised``)."""
-    ev = e.get("event")
+    ev = e.get("event") if isinstance(e, dict) else None
+    if not isinstance(ev, str):
+        return ()
     parts: List[Any] = [e] if ev in _TOP else [e.get("Paid"), e.get("Received")] if ev == "MaterialTrade" else []
     for k in _NAMED.get(ev, ()):
-        parts.extend(e.get(k) or [])
-    return (p for p in parts if isinstance(p, dict))
+        if isinstance(e.get(k), list):          # damaged lines: only a list holds materials, never guessed
+            parts.extend(e[k])
+    return [p for p in parts if isinstance(p, dict)]
 
 
 def known_names(evs: Iterable[Dict[str, Any]]) -> Dict[str, str]:
@@ -664,7 +667,7 @@ def known_names(evs: Iterable[Dict[str, Any]]) -> Dict[str, str]:
     for e in evs:
         for p in _named(e):
             raw = p.get("Name") or p.get("Material")
-            if not isinstance(raw, str) or not raw.strip():
+            if not isinstance(raw, str) or not norm(raw):
                 continue
             key = raw.strip().lower()
             known[norm(key)] = key
@@ -707,7 +710,7 @@ def _recipes(grades: Any) -> Dict[int, Dict[str, int]]:
     for k, v in (grades.items() if isinstance(grades, dict) else ()):
         try:
             out[int(k)] = _clean(v)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             continue
     return out
 
@@ -724,6 +727,7 @@ def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List
     - "exp": the experimental's components, once (grade 0)."""
     frm, to, q = _grade(step.get("from_grade")), _grade(step.get("to_grade")), step.get("quality")
     miss = step.get("missing")
+    miss = miss if isinstance(miss, (list, tuple, set)) else None      # anything else: no filter
     grades = _recipes(step.get("grades"))
     lines: List[Dict[str, Any]] = []
     if miss is None or "grade" in miss:
@@ -731,13 +735,13 @@ def step_lines(step: Dict[str, Any], history: Dict[int, Dict[str, Any]]) -> List
             h = history.get(frm)
             # the history keeps only the rolled-up count, so this rounds up and errs high
             rolls = max(1, math.ceil((1 - q) * h["rolls"] - 1e-9)) if h else None
-            lines.append({"grade": frm, "kind": "finish", "rolls": rolls, "samples": h["samples"] if h else None,
+            lines.append({"grade": frm, "kind": "finish", "rolls": rolls, "samples": h.get("samples") if h else None,
                           "components": grades.get(frm) or {}})
         for g in range(frm + 1, to + 1):
             last, h = g == to, history.get(g)
             lines.append({"grade": g, "kind": "target" if last else "grade", "components": grades.get(g) or {},
                           "rolls": 1 if last else (h["rolls"] if h else None),
-                          "samples": None if last or not h else h["samples"]})
+                          "samples": None if last or not h else h.get("samples")})
     if step.get("exp") and (miss is None or "experimental" in miss):
         lines.append({"grade": 0, "kind": "exp", "rolls": 1, "samples": None,
                       "components": _clean(step.get("exp_components"))})

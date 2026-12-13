@@ -253,6 +253,26 @@ class RollsTest(unittest.TestCase):
         self.assertEqual([x["components"] for x in lines], [{A: 2}, {}, {}, {}, {}])
         self.assertEqual(tb.materials([dict(_step(0, 1), exp_components=None, grades=None)], {}, {}, {}), [])
 
+    def test_damaged_journal_lines_never_raise(self):
+        odd = ["junk", 5, None, {"event": ["x"]}, {"event": {"a": 1}}, {"event": None},
+               {"event": "EngineerCraft", "Ingredients": 5}, {"event": "Materials", "Raw": True},
+               {"event": "EngineerCraft", "Ingredients": {"Name": "dictform", "Count": 1}},
+               {"event": "Synthesis", "Materials": ["str", 3, None, {"Name": 7}, {"Name": "  "}, {"Name": ["a"]}]},
+               {"event": "MaterialTrade", "Paid": "x", "Received": 4},
+               {"event": "MaterialCollected", "Name": {"a": 1}}, {"event": "MaterialCollected", "Name": ""},
+               {"event": "MaterialCollected", "Name": "goodone", "Name_Localised": ["x"]},
+               {"event": "MaterialCollected", "Name": "Other", "Name_Localised": "Other Thing"}]
+        known = tb.known_names(odd)
+        self.assertEqual(known, {"goodone": "goodone", "other": "other", "otherthing": "other"},
+                         "dict-form Ingredients stay skipped, never guessed")
+        h = {1: {"rolls": 3}}
+        for bad in (5, "grade", True, {"grade": 1}, 1.5):
+            ln = tb.step_lines(dict(_step(1, 3, 0.5, exp="x"), missing=bad), h)
+            self.assertEqual(_kinds(ln), [(1, "finish"), (2, "grade"), (3, "target"), (0, "exp")], repr(bad))
+            self.assertIsNone(ln[0]["samples"], "no samples key in the history: None, no KeyError")
+        for k in (10 ** 400, float("inf"), float("nan")):
+            self.assertEqual(tb.step_lines(dict(_step(0, 1), grades={k: {A: 1}}), {})[0]["components"], {})
+
 
 class WhereFoundTest(unittest.TestCase):
     EVS = [_e("10:00:00", "LaunchSRV"),
