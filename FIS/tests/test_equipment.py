@@ -15,6 +15,7 @@ import unittest
 import urllib.parse
 
 from fis import equipment as eq
+from fis import fleet as fl
 from fis.fleet import Archive
 
 CARRIER = 3712967680
@@ -76,6 +77,20 @@ class EquipmentTest(unittest.TestCase):
         self.assertEqual(eq.classify("int_hyperdrive_overcharge_size5_class5")["core"], "FrameShiftDrive")
         self.assertEqual(eq.classify("type7_armour_grade3")["hull"], "type7")
         self.assertEqual(eq.classify("int_cargorack_size6_class1")["group"], "optional")
+
+    def test_law_and_disorder_utilities(self):
+        """L&D F2: the two utility modules of game 4.5 are utilities, not weapon
+        hardpoints, and every new module has a readable name (FDevIDs 11.12.2026)."""
+        for item in ("hpt_scanjammer", "hpt_manifestscanneutraliser"):
+            self.assertEqual(eq.classify(item)["group"], "utility", item)
+        names = {"hpt_scanjammer": "Scanner Scrambler",
+                 "hpt_manifestscanneutraliser": "Manifest Scan Neutraliser",
+                 "hpt_fsddestabiliserminelauncher_fixed_medium": "FSD Destabiliser Mine Launcher (F) M",
+                 "int_silentrunning_mkii_size2_class3": "Emissions Sink Stabiliser 2C"}
+        for item, name in names.items():
+            self.assertEqual(fl.module_name(item), name, item)
+        # the old mine launcher keeps its name
+        self.assertEqual(fl.module_name("hpt_minelauncher_fixed_small"), "Mine Launcher (F) S")
         self.assertEqual(eq.item_key("$int_engine_size5_class5_name;"), "int_engine_size5_class5")
 
     def test_fits_by_slot_and_size(self):

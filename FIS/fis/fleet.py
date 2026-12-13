@@ -260,6 +260,10 @@ _NAMES = [
     ("hpt_chafflauncher", "Chaff Launcher"), ("hpt_electroniccountermeasure", "ECM"),
     ("hpt_plasmapointdefence", "Point Defence"), ("hpt_antiunknownshutdown", "Shutdown Field Neutraliser"),
     ("hpt_xenoscanner", "Xeno Scanner"),
+    # Law & Disorder (game 4.5, FDevIDs outfitting.csv 11.12.2026)
+    ("hpt_scanjammer", "Scanner Scrambler"), ("hpt_manifestscanneutraliser", "Manifest Scan Neutraliser"),
+    ("hpt_fsddestabiliserminelauncher", "FSD Destabiliser Mine Launcher"),
+    ("int_silentrunning_mkii", "Emissions Sink Stabiliser"),
     ("hpt_pulselaserburst", "Burst Laser"), ("hpt_pulselaser", "Pulse Laser"), ("hpt_beamlaser", "Beam Laser"),
     ("hpt_multicannon", "Multi-cannon"), ("hpt_atmulticannon", "AX Multi-cannon"),
     ("hpt_cannon", "Cannon"), ("hpt_slugshot", "Fragment Cannon"), ("hpt_railgun", "Rail Gun"),
@@ -349,7 +353,8 @@ _MINING = ("hpt_mininglaser", "hpt_mining_abrblstr", "hpt_mining_seismchrgwarhd"
 _UTILITY_NOT_WEAPON = ("hpt_shieldbooster", "hpt_heatsinklauncher", "hpt_chafflauncher",
                        "hpt_electroniccountermeasure", "hpt_plasmapointdefence",
                        "hpt_antiunknownshutdown", "hpt_cloudscanner", "hpt_crimescanner",
-                       "hpt_cargoscanner", "hpt_mrascanner", "hpt_xenoscanner")
+                       "hpt_cargoscanner", "hpt_mrascanner", "hpt_xenoscanner",
+                       "hpt_scanjammer", "hpt_manifestscanneutraliser")
 
 
 def _clamp(v: float) -> int:
