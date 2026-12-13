@@ -180,6 +180,13 @@ early.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "
 check(early.feed({"event": "CarrierJump", "timestamp": zulu(T0 - 1200)}) is False
       and early.departure is not None and not early.cooldown_exact,
       "a MarketID-less jump 20 min before departure is foreign: request kept, estimate kept")
+stranger = situation.CarrierWatch()
+stranger.feed({"event": "CarrierStats", "CarrierID": 3700111})
+stranger.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Y",
+               "timestamp": zulu(T0 - 900), "DepartureTime": zulu(T0)})
+check(stranger.feed({"event": "CarrierJump", "MarketID": 3999999, "timestamp": zulu(T0 + 51)}) is False
+      and stranger.departure is not None and not stranger.cooldown_exact,
+      "a foreign MarketID inside the window: request kept, still the estimate")
 none_ = situation.CarrierWatch()
 none_.feed({"event": "CarrierJump", "timestamp": zulu(T0)})
 check(none_.cooldown_left(T0 + 1) is None, "a MarketID-less jump with no request: nothing")

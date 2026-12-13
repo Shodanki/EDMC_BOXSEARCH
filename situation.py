@@ -574,7 +574,7 @@ class CarrierWatch:
         own = self._is_own_jump(e, t)
         if own and t is not None:
             self.cooldown_until, self.cooldown_exact = t + COOLDOWN_S, True
-        if self.departure is None or not (own or e.get("MarketID")):
+        if self.departure is None or not own:
             return False
         self.dest = self.departure = self.requested = None
         return True
