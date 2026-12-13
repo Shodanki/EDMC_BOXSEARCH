@@ -113,6 +113,8 @@ jobs:
         run: python tests/fuel_safety.py
       - name: NS7 - the tank after a ship swap is unknown until Status.json, LoadGame gives the level
         run: python tests/ship_swap_fuel.py
+      - name: calm low-fuel warning while a scoop star lies ahead - star class, hops, task flow (KOMFORT, 5.4)
+        run: python tests/fuel_calm.py
       - name: NS1 - no scoop advice for a ship without a fuel scoop (overlay, route, panel, task flow)
         run: python tests/no_scoop.py
       - name: NS2 - pad size per ship and refuel points from Docked (5.4)
@@ -171,7 +173,7 @@ jobs:
         run: python tests/systasks.py
       - name: Threat warning
         run: python tests/threat_warn.py
-      - name: Threat warning in the plugin - situation column, emergency list, hidden for now (5.4)
+      - name: Threat warning in the plugin - situation column, emergency list (5.4)
         run: python tests/threat_live.py
       - name: the task flow in the plugin - off by default, the add-on panel lines (FL, 5.3.0)
         run: python tests/taskstrip.py
