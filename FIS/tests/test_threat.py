@@ -256,6 +256,38 @@ class TestThreatDisplay(unittest.TestCase):
         missing = [m for m in words if "N_(%s)" % json.dumps(m, ensure_ascii=False) not in js]
         self.assertEqual(missing, [])
 
+    def _fuel_build(self, hops, snap):
+        """/api/display with the fuel fixture of test_flow's _calm_display (K11) and a threat snapshot."""
+        from fis.model import plugin
+        base = self.app.live_state()
+        here = base["system"]["name"]
+        nav = [{"name": here, "id64": base["system"]["id64"], "pos": base["system"].get("pos"), "star_class": "T"}] + \
+              [{"name": "Qux %d" % i, "id64": 900 + i, "pos": [float(i), 0.0, 0.0], "star_class": c}
+               for i, c in enumerate(hops)]
+        lv = dict(base, system=dict(base["system"], star_class="T"), navroute=nav, fuel={"main": 20.0},
+                  jumps=[[50.0, 5.0]] * 5, ship=dict(base.get("ship") or {}, max_jump=50.0, fuel_capacity=32.0),
+                  loadout={"event": "Loadout", "Ship": "quxship",
+                           "Modules": [{"Slot": "Slot01_Size5", "Item": "int_fuelscoop_size5_class5"}]},
+                  target=dict(base.get("target") or {}, name=fx.NEXT, remaining_jumps=5), threat=snap)
+        with mock.patch.object(plugin().threatwarn, "SHOW", True), mock.patch.object(self.app, "live_state", lambda: lv):
+            return flowdisplay.build(self.app, {})
+
+    def test_threat_with_fuel_cause(self):
+        """A level-3 threat and a fuel level 2 together: the threat leads and the display recommends nn."""
+        d = self._fuel_build(["T", "T", "T", "T", "T"], self._attack(time.time()))
+        fuel = next(p for p in d["pages"] if p["id"] == "fuel")
+        self.assertEqual(fuel["level"], 2)
+        self.assertEqual(self._nn(d)["causes"][0], {"key": "threat", "level": 3})
+        self.assertEqual(d["tasks"]["nn"][0]["key"], "threat")
+        self.assertEqual((self._nn(d)["level"], d["recommended"]), (3, "nn"))
+
+    def test_threat_with_calm_fuel(self):
+        """A level-2 threat with a calm tank: the threat cause stands, the fuel page raises nothing."""
+        now = time.time()
+        d = self._fuel_build(["T", "K", "T", "T", "T"], _snap([_pirate(now - 5, "$Pirate_OnStartScanCargo08;")], now))
+        self.assertEqual(self._nn(d)["causes"], [{"key": "threat", "level": 2}])
+        self.assertEqual(next(p for p in d["pages"] if p["id"] == "fuel")["causes"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
