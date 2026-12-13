@@ -30,6 +30,10 @@ each Market event with the market's items, so market_means() takes the
 newest mean per commodity from there (the same switch; only the event
 Market, only Name and MeanPrice of its items are kept).
 
+5.4 role check: outfitting_lists() reads only the event Outfitting (Market
+stays in EDD_SKIP) and of it only MarketID, StationName, StarSystem, the
+timestamp and the module names of Items - where a module was seen for sale.
+
 EDDiscovery is Apache-2.0 software; no part of it is used here, only its
 file is read. Nothing is sent anywhere.
 """
@@ -38,6 +42,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
@@ -176,6 +181,30 @@ def market_means(path: str) -> Dict[str, Dict[str, Any]]:
                     k = str(it["Name"]).lower()
                     if ts >= (out.get(k) or {}).get("iso", ""):
                         out[k] = {"mean": int(mean), "station": e.get("StationName"), "iso": ts}
+    finally:
+        con.close()
+    return out
+
+
+def outfitting_lists(path: str) -> List[Dict[str, Any]]:
+    """5.4 role check: per Outfitting event with Items the station and its
+    module keys: [{"market", "station", "system", "iso", "items": [key, ...]}].
+    Rows without Items are skipped; nothing else of the event is kept."""
+    out: List[Dict[str, Any]] = []
+    con = _connect(path)
+    try:
+        for (data,) in by_id(con, "EventData", "+EventType = 'Outfitting'", []):
+            try:
+                e = json.loads(data)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(e, dict) or not isinstance(e.get("Items"), list):
+                continue
+            keys = [re.sub(r"^\$|_name;$|;$", "", str(it["Name"]).strip().lower())
+                    for it in e["Items"] if isinstance(it, dict) and it.get("Name")]
+            if keys:
+                out.append({"market": e.get("MarketID"), "station": e.get("StationName"),
+                            "system": e.get("StarSystem"), "iso": e.get("timestamp") or "", "items": keys})
     finally:
         con.close()
     return out

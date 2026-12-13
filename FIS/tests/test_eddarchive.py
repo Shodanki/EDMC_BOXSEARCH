@@ -211,5 +211,53 @@ class TestSwitch(unittest.TestCase):
             self.assertTrue(config.Config().load(ini).edd_archive)
 
 
+class TestOutfittingLists(unittest.TestCase):
+    """5.4 role check: only Outfitting rows with Items, only the named fields."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "EDDUser.sqlite")
+        con = sqlite3.connect(self.db)
+        con.execute("CREATE TABLE Commanders (Id INTEGER PRIMARY KEY, Name TEXT NOT NULL, EdsmApiKey TEXT NOT NULL)")
+        con.execute("CREATE TABLE JournalEntries (Id INTEGER PRIMARY KEY AUTOINCREMENT, TravelLogId INTEGER, "
+                    "CommanderId INTEGER, EventTypeId INTEGER, EventType TEXT, EventTime DATETIME, EventData TEXT)")
+        rows = [
+            line("2026-01-02T10:00:00Z", "Outfitting", MarketID=77, StationName="Testport", StarSystem="Testia",
+                 Items=[{"Name": "$int_fuelscoop_size4_class5_name;", "BuyPrice": 5}]),
+            line("2026-01-03T10:00:00Z", "Outfitting", MarketID=78, StationName="Nowhere", StarSystem="Testia"),
+            line("2026-01-04T10:00:00Z", "Market", MarketID=77, Items=[{"Name": "gold"}]),
+        ]
+        con.executemany("INSERT INTO JournalEntries (TravelLogId, CommanderId, EventTypeId, EventType, EventTime, "
+                        "EventData) VALUES (1, 1, 0, ?, ?, ?)", [(e["event"], e["timestamp"], json.dumps(e)) for e in rows])
+        con.commit()
+        con.close()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_outfitting_lists(self):
+        got = eddarchive.outfitting_lists(self.db)
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0]["items"], ["int_fuelscoop_size4_class5"])
+        self.assertEqual((got[0]["market"], got[0]["station"], got[0]["system"], got[0]["iso"]),
+                         (77, "Testport", "Testia", "2026-01-02T10:00:00Z"))
+        self.assertNotIn("BuyPrice", json.dumps(got))
+
+    def test_outfitting_without_items_skipped(self):
+        self.assertNotIn(78, [x["market"] for x in eddarchive.outfitting_lists(self.db)])
+
+    def test_outfitting_opened_read_only(self):
+        real = eddarchive._connect
+        with mock.patch.object(eddarchive, "_connect", wraps=real) as spy:
+            eddarchive.outfitting_lists(self.db)
+        spy.assert_called_once_with(self.db)
+        con = real(self.db)
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                con.execute("INSERT INTO Commanders VALUES (9, 'X', 'k')")
+        finally:
+            con.close()
+
+
 if __name__ == "__main__":
     unittest.main()

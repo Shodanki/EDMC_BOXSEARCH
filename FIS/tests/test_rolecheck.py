@@ -142,5 +142,74 @@ class RoleCheck(unittest.TestCase):
         self.assertEqual(len(ids), len(set(ids)))
 
 
+class SaleSeen(unittest.TestCase):
+    NOW = 1_800_000_000.0
+
+    @staticmethod
+    def lst(market, iso, items=("int_fuelscoop_size4_class5",)):
+        return {"market": market, "station": "Port %s" % market, "system": "Testia", "iso": iso, "items": list(items)}
+
+    def iso(self, days):
+        import time
+        return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.NOW - days * 86400))
+
+    def test_sighting_stale_after_30_days(self):
+        old = rc.sale_index([self.lst(1, self.iso(31))], self.NOW)["int_fuelscoop_size4_class5"][0]
+        new = rc.sale_index([self.lst(1, self.iso(29))], self.NOW)["int_fuelscoop_size4_class5"][0]
+        self.assertTrue(old["stale"])
+        self.assertFalse(new["stale"])
+
+    def test_sale_index_newest_per_market(self):
+        idx = rc.sale_index([self.lst(1, self.iso(5)), self.lst(1, self.iso(2)), self.lst(2, self.iso(9))], self.NOW)
+        got = idx["int_fuelscoop_size4_class5"]
+        self.assertEqual([g["market"] for g in got], [1, 2])
+        self.assertEqual(len(got), 2)
+        self.assertGreater(got[0]["ts"], got[1]["ts"])
+
+    def test_edd_unreadable_is_empty(self):
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "EDDUser.sqlite")
+            with open(p, "w") as fh:
+                fh.write("not a database")
+            rc._EDD_OUTFIT.update(path=None, t=0.0, sig=None, lists=[])
+            self.assertEqual(rc.edd_outfitting(p), [])
+        self.assertEqual(rc.edd_outfitting(None), [])
+
+    def test_edd_cached(self):
+        import os
+        import tempfile
+        from unittest import mock
+        from fis import eddarchive
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "EDDUser.sqlite")
+            with open(p, "w") as fh:
+                fh.write("x")
+            rc._EDD_OUTFIT.update(path=None, t=0.0, sig=None, lists=[])
+            with mock.patch.object(eddarchive, "outfitting_lists", return_value=[{"market": 1}]) as m:
+                self.assertEqual(rc.edd_outfitting(p), [{"market": 1}])
+                self.assertEqual(rc.edd_outfitting(p), [{"market": 1}])
+                self.assertEqual(m.call_count, 1)
+
+    def test_live_outfitting_missing_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(rc.live_outfitting(d))
+        self.assertIsNone(rc.live_outfitting(None))
+
+    def test_live_outfitting_slim_shape(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "Outfitting.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp": "2026-01-02T10:00:00Z", "MarketID": 5, "StationName": "Testport",
+                           "StarSystem": "Testia", "Items": [{"Name": "int_repairer_size3_class5", "BuyPrice": 9}]}, fh)
+            got = rc.live_outfitting(d)
+        self.assertEqual(got["items"], ["int_repairer_size3_class5"])
+        self.assertEqual((got["market"], got["station"], got["system"]), (5, "Testport", "Testia"))
+
+
 if __name__ == "__main__":
     unittest.main()

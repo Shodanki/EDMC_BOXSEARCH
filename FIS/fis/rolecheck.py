@@ -22,13 +22,22 @@ no name knows is counted as "not rated" and never turns a check into
 The ratings 0-5 of ``fleet.rate_loadout`` stay as they are; the check only
 lists. Read only; no file, no network.
 """
+import json
+import os
 import re
-from typing import Any, Dict, List, NamedTuple, Optional, Tuple
+import sqlite3
+import threading
+import time
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
-from . import fleet
+from . import eddarchive, fleet
+from .equipment import item_key
+from .live import parse_ts
 
 ROLES = ("combat", "mining", "transport", "exploration", "passengers", "sar")
 LEVELS = ("required", "recommended", "useful")
+STALE_S = 30 * 86400           # a sale place older than this is shown as stale
+EDD_OUTFIT_S = 6 * 3600        # EDD's outfitting lists are read again at most this often
 
 
 class Rule(NamedTuple):
@@ -195,3 +204,59 @@ def check_ship(loadout: Optional[Dict[str, Any]], limpets: Optional[int]) -> Dic
     lo = loadout if isinstance(loadout, dict) and loadout.get("Modules") is not None else None
     roles = {r: [_status(rule, lo, limpets) for rule in RULES[r]] for r in ROLES}
     return {"known": lo is not None, "roles": roles, "not_rated": _not_rated(lo) if lo else 0}
+
+
+def live_outfitting(journal_dir: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The list of Outfitting.json in the journal folder (slim: market, station,
+    system, iso, items), or None when there is none or it is unreadable."""
+    if not journal_dir:
+        return None
+    try:
+        with open(os.path.join(journal_dir, "Outfitting.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("Items"), list):
+        return None
+    keys = [item_key(str(it["Name"])) for it in d["Items"] if isinstance(it, dict) and it.get("Name")]
+    if not keys:
+        return None
+    return {"market": d.get("MarketID"), "station": d.get("StationName"), "system": d.get("StarSystem"),
+            "iso": d.get("timestamp") or "", "items": keys}
+
+
+_EDD_LOCK = threading.Lock()
+_EDD_OUTFIT: Dict[str, Any] = {"path": None, "t": 0.0, "sig": None, "lists": []}
+
+
+def edd_outfitting(path: Optional[str]) -> List[Dict[str, Any]]:
+    """The outfitting lists of EDDiscovery's archive (eddarchive.outfitting_lists),
+    read once per file state and then at most every EDD_OUTFIT_S; empty when
+    `path` is None (switch off) or the file is locked, odd or unreadable."""
+    if not path:
+        return []
+    with _EDD_LOCK:
+        c = _EDD_OUTFIT
+        sig = eddarchive.signature(path)
+        if c["path"] != path or (sig != c["sig"] and time.time() - c["t"] > EDD_OUTFIT_S):
+            try:
+                lists = eddarchive.outfitting_lists(path)
+            except (sqlite3.Error, OSError, ValueError):
+                lists = []
+            c.update(path=path, t=time.time(), sig=sig, lists=lists)
+        return list(c["lists"])
+
+
+def sale_index(lists: Iterable[Dict[str, Any]], now: float) -> Dict[str, List[Dict[str, Any]]]:
+    """Module key -> the newest sighting per market, newest first:
+    {"market", "station", "system", "ts", "stale"} (stale = older than STALE_S)."""
+    best: Dict[str, Dict[Any, Dict[str, Any]]] = {}
+    for lst in lists:
+        ts = parse_ts(lst.get("iso")) or 0.0
+        for k in lst.get("items") or []:
+            per = best.setdefault(k, {})
+            cur = per.get(lst.get("market"))
+            if cur is None or ts > cur["ts"]:
+                per[lst.get("market")] = {"market": lst.get("market"), "station": lst.get("station"),
+                                          "system": lst.get("system"), "ts": ts, "stale": now - ts > STALE_S}
+    return {k: sorted(v.values(), key=lambda s: -s["ts"]) for k, v in best.items()}
