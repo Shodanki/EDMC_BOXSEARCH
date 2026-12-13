@@ -7,7 +7,7 @@
 
 import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { postJSON } from "../api.js";
+import { postJSON, failText } from "../api.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
 
 let root = null;
@@ -116,7 +116,7 @@ export function update(ctx, reason) {
     row(t("STAR"), ...star),
     row("STATUS", statusEl),
   ];
-  const wf = wayfinderRow(b.wayfinder);                   // WAYFINDER (5.2.0)
+  const wf = wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx);                   // WAYFINDER (5.2.0)
   if (wf) rows.splice(1, 0, wf);
   const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
   if (de) rows.splice(2, 0, de);
@@ -426,7 +426,30 @@ function hazardChip(kind, blink) {
 
 // WAYFINDER (5.2.0): where the galaxy map selects nothing, the pick in the
 // NAV panel rated, and the next pick by name
-function wayfinderRow(w) {
+// 5.4: the switch by hand - on with the goal "out of the region", or off again
+function wayfinderSwitch(body, label, ctx) {
+  const msg = el("span", { class: "c-dim small" });
+  const btn = el("button", { class: body.action === "on" ? "btn-primary" : "", text: label });
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await postJSON("/api/wayfinder", body);
+      ctx.refresh("briefing");
+      ctx.refresh("ship");                                // the header shows WAYFINDER at once
+    } catch (e) {
+      msg.textContent = " " + failText(e, "not sent: {e}");
+      btn.disabled = false;
+    }
+  };
+  return el("div", { class: "row-btns" }, btn, msg);
+}
+function wayfinderRow(w, offer, ctx) {
+  if (offer && !(w && w.active)) {
+    return row(t("WAYFINDER (experimental)"), el("div", { title: t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions") },
+      el("div", { class: "c-amber", text: t("The galaxy map seems to select nothing here (picks without a route). Choose a goal and switch WAYFINDER on.") }),
+      wayfinderSwitch({ action: "on", goal: { kind: "region" } },
+        t("Activate Wayfinder navigation → {n}", { n: t("out of the region") }), ctx)));
+  }
   if (!w || !w.active) return null;
   const parts = [];
   if (w.rating) parts.push(el("div", { class: "c-amber", text: wayRating(w.rating) }));
@@ -442,6 +465,7 @@ function wayfinderRow(w) {
       { n: b.name, d: (b.approx ? "~" : "") + fmt(b.ly, 1) }) + " · " + hopReason(b, { alone: true }) }));
   }
   if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
+  parts.push(wayfinderSwitch({ action: "off" }, t("Deactivate Wayfinder navigation"), ctx));
   // user 05.12.: an experimental feature - said in the label and the tooltip
   return row(t("WAYFINDER (experimental)"), el("div", { title: t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions") + "\n" +
     t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));

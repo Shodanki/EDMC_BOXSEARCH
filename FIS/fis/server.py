@@ -2359,6 +2359,7 @@ class Handler(BaseHTTPRequestHandler):
         out["bio_target"] = None if loading else self._bio_briefing(out)            # BZ2 (5.2.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
+        out["wayfinder_offer"] = self._wayfinder_offer(out, live)             # 5.4: the switch by hand
         from . import returnpoints
         out["sphere_paused"] = returnpoints.paused_sphere(app.db)               # 5.3: the return hint
         if loading:
@@ -2391,6 +2392,21 @@ class Handler(BaseHTTPRequestHandler):
             return app.archive.events(), app.fuel_favourites()
         except Exception:
             return None, None
+
+    def _wayfinder_offer(self, out: Dict[str, Any], live: Dict[str, Any]) -> bool:
+        """5.4: BRIEFING offers WAYFINDER's one-click switch (wayfindmode.offer):
+        a pick without a route, or the target or the current system marked
+        by hand as permit-locked."""
+        from . import wayfindmode
+        cur = (live or {}).get("system") or {}
+        mark = bool((out.get("permit_mark") or {}).get("mark"))
+        if not mark:
+            marked = self.app.permit_marked()
+            try:
+                mark = bool(marked and cur.get("name") and marked(cur["name"], cur.get("id64")))
+            except Exception:
+                mark = False
+        return wayfindmode.offer(live, bool((out.get("wayfinder") or {}).get("active")), mark)
 
     def _permit_briefing(self, b: Dict[str, Any], live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """WF4b (user 05.12.): "Report as permit locked" in the BRIEFING - for

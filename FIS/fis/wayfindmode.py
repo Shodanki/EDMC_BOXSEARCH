@@ -37,8 +37,9 @@ FILE_NAME = "wayfinder_mode.json"
 KINDS = ("system", "carrier", "region")
 NOTE_S = 600.0              # "goal reached" is shown this long
 WATCH = 2                   # picks without a route: the galaxy map seems blocked (wayfind.WATCH)
+OFFER_PICKS = 1             # BRIEFING offers the switch after this many picks without a route
 
-__all__ = ["FILE_NAME", "state", "write", "goal_from", "blocked"]
+__all__ = ["FILE_NAME", "state", "write", "goal_from", "blocked", "offer"]
 
 
 def _load(path: str) -> Dict[str, Any]:
@@ -81,6 +82,12 @@ def write(path: str, cmdr: Optional[str], active: bool, goal: Optional[Dict[str,
 def blocked(live: Optional[Dict[str, Any]]) -> bool:
     """WATCH picks without a plotted route: the galaxy map seems blocked here."""
     return ((live or {}).get("unrouted") or 0) >= WATCH
+
+
+def offer(live: Optional[Dict[str, Any]], active: bool, marked: bool) -> bool:
+    """5.4: BRIEFING offers the one-click switch ("out of the region") while
+    WAYFINDER is off and a pick got no route, or the system is marked by hand."""
+    return (not active) and (((live or {}).get("unrouted") or 0) >= OFFER_PICKS or bool(marked))
 
 
 def _reached(goal: Dict[str, Any], ts: float, live: Dict[str, Any], plugin_reached: float) -> bool:
