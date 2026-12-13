@@ -153,7 +153,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     from . import hazards, materials
     here = (live.get("system") or {}).get("pos")
     out["jumponium"] = None if loading else materials.build_jumponium(archive, db, here)
-    out["hazards"] = None if loading else hazards.build_hazards(archive, now=now)
+    out["hazards"] = None if loading else hazards.build_hazards(archive, now=now, encounters=_encounters(live, now))
     out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir)
     out["target"] = build_target(live, db)
     out["unsold"] = None if loading else _unsold(archive, unsold_limits, value_since, sold_marks)
@@ -171,6 +171,15 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
         except Exception:
             pass
     return out
+
+
+def _encounters(live: Dict[str, Any], now: float) -> Optional[List[Dict[str, Any]]]:
+    """The closed attacks for the HAZARD LOG (threat warning, in memory); None while the feature is off."""
+    from .model import plugin
+    tw = getattr(plugin(), "threatwarn", None)
+    if tw is None or not getattr(tw, "SHOW", False):
+        return None
+    return tw.history(live.get("threat"), now)
 
 
 def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,

@@ -52,7 +52,22 @@ const HAZ = {
   Died: N_("ship destroyed"), JetConeDamage: N_("jet cone damaged {m}"), JetConeBoost: N_("FSD supercharged ×{b}"),
   FighterDestroyed: N_("fighter destroyed"), SRVDestroyed: N_("SRV destroyed"),
   LifeSupportOff: N_("life support was off (AFMU repaired it)"),
+  // 5.4 threat warning: one line per attack (the plugin's out_* texts), picked by outcome and repair cost
+  EncounterEscaped: N_("Attack by {who} ({kind}): escaped"), EncounterDamaged: N_("Attack by {who} ({kind}): damage"),
+  EncounterRepaired: N_("Attack by {who} ({kind}): damage · repair {cr} cr"),
+  EncounterDestroyed: N_("Attack by {who} ({kind}): ship destroyed"),
 };
+const OUTCOME = { escaped: "EncounterEscaped", damaged: "EncounterDamaged", destroyed: "EncounterDestroyed" };
+// the HAZ key of a row: an attack line by its outcome (damage with a known cost is "repaired"), else the event
+function hazKey(it) {
+  if (it.kind !== "Encounter") return it.kind;
+  return it.v.outcome === "damaged" && it.v.cost ? "EncounterRepaired" : OUTCOME[it.v.outcome] || "EncounterEscaped";
+}
+// the template arguments of a row
+function hazArgs(it) {
+  return { by: it.v.by || "?", pct: it.v.pct, m: it.v.module || "", b: it.v.boost ? fmt(it.v.boost, 1) : "?",
+    who: it.v.by || "?", kind: it.kind === "Encounter" ? t(it.v.player ? "PLAYER" : "NPC") : "", cr: it.v.cost ? fmt(it.v.cost, 0) : "" };
+}
 const REPORT = {
   module_damaged: N_("{w} at {v} %"), module_off: N_("{w} switched off"), ammo_empty: N_("{w}: ammunition empty"),
   ammo_low: N_("{w}: ammunition {v} %"), afmu: N_("AFMU repaired {w} to {v} %"),
@@ -810,7 +825,7 @@ function hazards() {
   const items = H.items.slice(0, 14).map(it => el("div", { class: "hz-row " + it.level },
     el("span", { class: "c-dim", text: new Date(it.t * 1000).toDateString() === new Date().toDateString()
       ? new Date(it.t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : stamp(it.t) }),
-    el("span", { text: t(HAZ[it.kind] || it.kind, { by: it.v.by || "?", pct: it.v.pct, m: it.v.module || "", b: it.v.boost ? fmt(it.v.boost, 1) : "?" })
+    el("span", { text: t(HAZ[hazKey(it)] || it.kind, hazArgs(it))
       + (it.n > 1 ? "  ×" + it.n : "") + (it.kind === "UnderAttack" && it.v.target && it.v.target !== "You" ? " (" + it.v.target + ")" : "") }),
     el("span", { class: "c-dim small", text: short(it) })));
   return frame(t("HAZARD LOG"), tag || t("this session"), items.length ? items

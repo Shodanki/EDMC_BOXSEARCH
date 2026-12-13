@@ -63,9 +63,27 @@ def _entry(e: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"kind": ev, "level": LEVEL.get(ev, "warn"), "t": parse_ts(e.get("timestamp")), "v": v, "n": 1}
 
 
-def build_hazards(archive: Any, days: Optional[float] = None, now: Optional[float] = None) -> Dict[str, Any]:
+ENCOUNTER_LEVEL = {"destroyed": "danger", "damaged": "warn", "escaped": "info"}
+
+
+def _encounter_item(enc: Dict[str, Any]) -> Dict[str, Any]:
+    """One closed attack (threatwarn.history) as a HAZARD LOG line."""
+    att = sorted(enc.get("attackers", {}).values(), key=lambda a: a.get("t") or 0)
+    names = [a["name"] for a in att if a.get("name")]
+    if not names and enc.get("who"):
+        names = [enc["who"]]
+    outcome = enc["outcome"]
+    return {"kind": "Encounter", "level": ENCOUNTER_LEVEL.get(outcome, "info"), "t": enc["end"], "t_last": enc["end"],
+            "n": 1, "system": enc.get("system"), "body": None,
+            "v": {"by": ", ".join(names) or "?", "player": any(a.get("kind") == "player" for a in att),
+                  "outcome": outcome, "cost": enc.get("cost")}}
+
+
+def build_hazards(archive: Any, days: Optional[float] = None, now: Optional[float] = None,
+                  encounters: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     """The HAZARD LOG for this session (since the last LoadGame) or the last
-    days: events with time, place and level, repeats folded."""
+    days: events with time, place and level, repeats folded. encounters
+    (threatwarn.history) add one line per closed attack, merged by time."""
     now = time.time() if now is None else now
     evs = archive.events()
     if days:
@@ -104,6 +122,10 @@ def build_hazards(archive: Any, days: Optional[float] = None, now: Optional[floa
             continue
         it["t_last"] = ts
         out.append(it)
+    for enc in encounters or []:
+        if enc.get("end") is not None and enc["end"] >= since:
+            out.append(_encounter_item(enc))
+    out.sort(key=lambda it: it["t"] or 0)
     counts: Dict[str, int] = {}
     for it in out:
         counts[it["level"]] = counts.get(it["level"], 0) + 1

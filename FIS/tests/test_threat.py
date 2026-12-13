@@ -289,5 +289,84 @@ class TestThreatDisplay(unittest.TestCase):
         self.assertEqual(next(p for p in d["pages"] if p["id"] == "fuel")["causes"], [])
 
 
+class TestThreatHazards(unittest.TestCase):
+    """Task 9: SHIP > HAZARD LOG gets one line per level-3 attack, with outcome and repair cost."""
+
+    def setUp(self):
+        from fis import fleet as fl
+        self.tmp = tempfile.TemporaryDirectory()
+        self.ar = fl.Archive(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _haz(self, snap, now, show=True):
+        from fis import shipview
+        from fis.model import plugin
+        with mock.patch.object(plugin().threatwarn, "SHOW", show):
+            live = {"threat": snap, "loadout": {"event": "Loadout", "Ship": "quxship", "Modules": []}}
+            return shipview.build_shipstatus(live, self.ar, self.tmp.name, now=now)["hazards"]
+
+    @staticmethod
+    def _lines(h):
+        return [i for i in h["items"] if i["kind"] == "Encounter"]
+
+    def test_hazard_line_damaged(self):
+        now = time.time()
+        snap = _snap(_fight(now - 7200), now)
+        base = self._haz(None, now)
+        h = self._haz(snap, now)
+        lines = self._lines(h)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["v"], {"by": "Peter Fernow", "player": False, "outcome": "damaged", "cost": 46350})
+        self.assertEqual(lines[0]["level"], "warn")
+        self.assertEqual(lines[0]["system"], "Invented Gap")
+        self.assertEqual(h["counts"].get("warn", 0), base["counts"].get("warn", 0) + 1)
+
+    def test_hazard_hidden_while_off(self):
+        now = time.time()
+        self.assertEqual(self._lines(self._haz(_snap(_fight(now - 7200), now), now, show=False)), [])
+
+    def test_hazard_level2_no_line(self):
+        now = time.time()
+        t0 = now - 3600
+        ev = []
+        for i in range(6):
+            nm = "Invented Pirate %d" % i
+            for dt, sym in ((i * 0.5, "$Pirate_OnStartScanCargo08;"), (10 + i, "$Pirate_OnNoCargoFound02;")):
+                e = _pirate(t0 + dt, sym)
+                e["From"] = "$npc_name_decorate:#name=%s;" % nm
+                e["From_Localised"] = nm
+                ev.append(e)
+        self.assertEqual(self._lines(self._haz(_snap(ev, now), now)), [])
+
+    def test_hazard_destroyed(self):
+        now = time.time()
+        t0 = now - 7200
+        ev = [_pirate(t0), {"timestamp": _iso(t0 + 5), "event": "Interdicted", "Submitted": False,
+                            "Interdictor": "Peter Fernow", "IsPlayer": False},
+              {"timestamp": _iso(t0 + 30), "event": "Died"}]
+        lines = self._lines(self._haz(_snap(ev, now), now))
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["level"], "danger")
+        self.assertEqual(lines[0]["v"]["outcome"], "destroyed")
+        self.assertIsNone(lines[0]["v"]["cost"])
+
+    def test_ship_js_templates(self):
+        """Each out_* template is used in ship.js and has a German entry."""
+        from fis.model import plugin
+        base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(base, "views", "ship.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        with open(os.path.join(base, "i18n.js"), encoding="utf-8") as fh:
+            i18n = fh.read()
+        for k, text in plugin().threatwarn.MSG.items():
+            if k.startswith("out_"):
+                self.assertIn("N_(%s)" % json.dumps(text, ensure_ascii=False), js, k)
+                self.assertIn(json.dumps(text, ensure_ascii=False) + ":", i18n, k)
+        for key in ("EncounterEscaped", "EncounterDamaged", "EncounterRepaired", "EncounterDestroyed"):
+            self.assertIn(key, js)
+
+
 if __name__ == "__main__":
     unittest.main()
