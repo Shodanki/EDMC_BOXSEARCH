@@ -24,9 +24,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import favourites, userfile
 from .targetnames import (ARMOUR, CORE, GROUPS, MATERIAL_EXCEPTIONS, RATING, SHIPS, VARIANTS,  # noqa: F401
@@ -36,6 +37,211 @@ log = logging.getLogger("fis.targetbuild")
 
 MAX_BYTES = 512 * 1024              # the pasted export text, UTF-8 bytes
 FILE = "target_builds.json"
+SCHEMA_PREFIX = "https://coriolis.io/schemas/ship-loadout/"
+LINK_PREFIX = "https://coriolis.io/"
+_MOUNTS = (("fixed", "fixed"), ("gimb", "gimbal"), ("turret", "turret"))
+
+
+class ParseError(ValueError):
+    """The pasted text is not a usable export. ``code``: not_json, not_coriolis or too_large."""
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _int(v: Any) -> Optional[int]:
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _comps(c: Any) -> Dict[str, int]:
+    """Material name -> count, only well-formed positive entries."""
+    if not isinstance(c, dict):
+        return {}
+    return {k: v for k, v in c.items() if isinstance(k, str) and _int(v) and v > 0}
+
+
+def _grades(g: Any) -> Dict[int, Dict[str, int]]:
+    """The per-grade recipes of a blueprint: a dict keyed "1".."5" or a list (grade = position)."""
+    if isinstance(g, list):
+        pairs = list(enumerate(g, 1))
+    elif isinstance(g, dict):
+        pairs = [(k, v) for k, v in g.items()]
+    else:
+        return {}
+    out: Dict[int, Dict[str, int]] = {}
+    for k, v in pairs:
+        try:
+            n = int(k)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(v, dict):
+            out[n] = _comps(v.get("components"))
+    return out
+
+
+def _eng(bp: Any) -> Optional[Dict[str, Any]]:
+    """The engineering of one module (blueprint, grade, experimental, recipes) or None."""
+    if not isinstance(bp, dict):
+        return None
+    name, grade = bp.get("fdname"), _int(bp.get("grade"))
+    if not isinstance(name, str) or not name or grade is None:
+        return None
+    sp = bp.get("special") if isinstance(bp.get("special"), dict) else {}
+    exp = sp.get("edname")
+    return {"blueprint": name, "grade": grade, "exp": exp if isinstance(exp, str) and exp else None,
+            "grades": _grades(bp.get("grades")), "exp_components": _comps(sp.get("components"))}
+
+
+def _family(name: Any, group_key: str, base: str, generic: str) -> Optional[str]:
+    """The family of a module: the base one, a known variant, or None (not checkable)
+    when the export names something we cannot place."""
+    n = norm(name) if isinstance(name, str) else ""
+    if not n or n == generic:
+        return base
+    hit = VARIANTS.get((group_key, n))
+    return hit[0] if hit else None
+
+
+def _rating(d: Dict[str, Any], rated: bool) -> Optional[int]:
+    r = d.get("rating")
+    return RATING.get(r) if rated and isinstance(r, str) else None
+
+
+def _label(group: str, d: Dict[str, Any]) -> str:
+    """The export's own ``name``, else group + class + rating + mount."""
+    name = d.get("name")
+    if isinstance(name, str) and name:
+        return name
+    parts = [group, "%s%s" % (d.get("class", ""), d.get("rating", "") if isinstance(d.get("rating"), str) else "")]
+    if isinstance(d.get("mount"), str):
+        parts.append(d["mount"])
+    return " ".join(parts)
+
+
+def _core(key: str, d: Any) -> Dict[str, Any]:
+    """One core slot (raises ValueError with the reason when it cannot be read)."""
+    slot, base = CORE[key]
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+    size = _int(d.get("class"))
+    if size is None:
+        raise ValueError("no class")
+    name = d.get("name")
+    return {"group": "core", "slot": slot, "label": _label(key, d),
+            "family": _family(name, key, base, norm(key)), "size": size, "cls": _rating(d, True),
+            "mount": None, "eng": _eng(d.get("blueprint"))}
+
+
+def _mount(v: Any) -> Optional[str]:
+    n = norm(v)
+    return next((m for pre, m in _MOUNTS if n.startswith(pre)), None)
+
+
+def _slot_mod(kind: str, d: Any) -> Dict[str, Any]:
+    """One hardpoint, utility or optional internal entry (ValueError when unreadable)."""
+    if not isinstance(d, dict):
+        raise ValueError("not an object")
+    group = d.get("group")
+    size = _int(d.get("class"))
+    if not isinstance(group, str) or not group.strip():
+        raise ValueError("no group")
+    if size is None:
+        raise ValueError("no class")
+    g = norm(group)
+    row = GROUPS.get(g)
+    name = d.get("name")
+    family = _family(name, g, row["family"], g) if row else None
+    return {"group": kind, "slot": None, "label": _label(group, d), "family": family, "size": size,
+            "cls": _rating(d, bool(row and row["rated"])),
+            "mount": _mount(d.get("mount")) if kind == "hardpoint" else None, "eng": _eng(d.get("blueprint"))}
+
+
+def _armour(b: Any) -> Dict[str, Any]:
+    name = b.get("name") if isinstance(b, dict) else b
+    if not isinstance(name, str) or not name:
+        raise ValueError("no name")
+    suffix = ARMOUR.get(norm(name))
+    return {"group": "armour", "slot": "Armour", "label": name, "family": "armour_" + suffix if suffix else None,
+            "size": None, "cls": None, "mount": None, "eng": None}
+
+
+def _link(refs: Any, unread: List[str]) -> Tuple[Optional[str], List[str]]:
+    """(first coriolis.io https link or None, the raw shipId list); other URLs go to ``unread``."""
+    link: Optional[str] = None
+    ids: List[str] = []
+    for r in refs if isinstance(refs, list) else []:
+        if not isinstance(r, dict):
+            continue
+        if isinstance(r.get("shipId"), str):
+            ids.append(r["shipId"])
+        url = r.get("url")
+        if not isinstance(url, str):
+            continue
+        if url.startswith(LINK_PREFIX):
+            link = link or url
+        else:
+            unread.append("link not kept (only https://coriolis.io/ is used): " + url[:200])
+    return link, ids
+
+
+def _stats(st: Any) -> Dict[str, float]:
+    """Only the finite numbers of the export's stats."""
+    if not isinstance(st, dict):
+        return {}
+    return {k: float(v) for k, v in st.items()
+            if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)}
+
+
+def _read_all(comps: Dict[str, Any], top: Dict[str, Any], mods: List[Dict[str, Any]], unread: List[str]) -> None:
+    def sect(name: str) -> Any:
+        return comps.get(name) if name in comps else top.get(name)
+
+    std = sect("standard")
+    std = std if isinstance(std, dict) else {}
+    for key in CORE:
+        if std.get(key) is None:
+            continue
+        try:
+            mods.append(_core(key, std[key]))
+        except ValueError as e:
+            unread.append("standard %s: %s" % (key, e))
+    if std.get("bulkheads") is not None:
+        try:
+            mods.append(_armour(std["bulkheads"]))
+        except ValueError as e:
+            unread.append("standard bulkheads: %s" % e)
+    for part, kind in (("hardpoints", "hardpoint"), ("utility", "utility"), ("internal", "optional")):
+        items = sect(part)
+        for i, d in enumerate(items if isinstance(items, list) else []):
+            if d is None:
+                continue
+            try:
+                mods.append(_slot_mod(kind, d))
+            except ValueError as e:
+                unread.append("%s[%d]: %s" % (part, i, e))
+
+
+def parse(text: str) -> Dict[str, Any]:
+    """Read a pasted Coriolis export into a target (see the module doc). Raises ParseError."""
+    if len(text.encode("utf-8", "replace")) > MAX_BYTES:
+        raise ParseError("too_large")
+    try:
+        data = json.loads(text.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        raise ParseError("not_json") from None
+    if not isinstance(data, dict) or not str(data.get("$schema", "")).startswith(SCHEMA_PREFIX):
+        raise ParseError("not_coriolis")
+    comps = data.get("components") if isinstance(data.get("components"), dict) else {}
+    parts = ("standard", "hardpoints", "utility", "internal")
+    if not any(isinstance(comps.get(k, data.get(k)), (dict, list)) for k in parts):
+        raise ParseError("not_coriolis")
+    mods: List[Dict[str, Any]] = []
+    unread: List[str] = []
+    _read_all(comps, data, mods, unread)
+    link, ids = _link(data.get("references"), unread)
+    name, ship = data.get("name"), data.get("ship")
+    return {"name": name if isinstance(name, str) else "", "ship_name": ship if isinstance(ship, str) else "",
+            "ship_ids": ids, "link": link, "modules": mods, "unread": unread, "stats": _stats(data.get("stats"))}
 
 
 def _valid(data: Any) -> bool:
