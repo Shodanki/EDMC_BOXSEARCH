@@ -61,12 +61,11 @@ class CompareTest(unittest.TestCase):
         c = res["counts"]
         self.assertEqual(set(c), {"fit", "eng", "wrong", "missing", "stored", "unchecked", "remove"})
         self.assertEqual(c["unchecked"], 1)
-        self.assertEqual(c["remove"], 1)                      # the second fitted plasma
+        self.assertEqual(c["remove"], 0)                      # the spare plasma sits beside an unchecked target
         self.assertEqual(c["eng"], 1)                         # the power plant: G3 of G4 + experimental
         self.assertEqual(c["wrong"], 0)
         self.assertEqual(c["missing"], 0)
-        pp = _rows(res, "core", "powerPlant 5A")[0] if _rows(res, "core", "powerPlant 5A") else None
-        self.assertIsNotNone(pp)
+        pp = _rows(res, "core", "powerPlant 5A")[0]
         self.assertEqual((pp["state"], pp["missing"], pp["grade_now"]), ("eng", ["grade", "experimental"], 3))
 
     def test_wrong_rating_and_size(self):
@@ -97,9 +96,12 @@ class CompareTest(unittest.TestCase):
                                                  ExperimentalEffect="SPECIAL_POWERPLANT_HIGHCHARGE")), ("fit", []))
         self.assertEqual(tb.eng_state(want, _eng(Level=5, Quality=0.4)), ("fit", []))
         self.assertEqual(tb.eng_state(want, _eng(ExperimentalEffect=None)), ("eng", ["experimental"]))
-        self.assertEqual(tb.eng_state(want, _eng(BlueprintName="PowerPlant_LowEmissions")), ("eng", ["blueprint"]))
-        self.assertEqual(tb.eng_state(want, None), ("eng", ["blueprint"]))
-        self.assertEqual(tb.eng_state(want, {}), ("eng", ["blueprint"]))
+        self.assertEqual(tb.eng_state(want, _eng(BlueprintName="PowerPlant_LowEmissions")),
+                         ("eng", ["blueprint", "grade", "experimental"]))
+        self.assertEqual(tb.eng_state(want, None), ("eng", ["blueprint", "grade", "experimental"]))
+        self.assertEqual(tb.eng_state(want, {}), ("eng", ["blueprint", "grade", "experimental"]))
+        self.assertEqual(tb.eng_state(dict(want, exp=None), None), ("eng", ["blueprint", "grade"]))
+        self.assertEqual(tb.eng_state(dict(want, grade=0, exp=None), None), ("eng", ["blueprint"]))
         self.assertEqual(tb.eng_state(want, _eng(EngineerID=399999, Engineer=None)), ("fit", []))
         self.assertEqual(tb.eng_state(None, None), ("fit", []))
         self.assertEqual(tb.eng_state(None, _eng()), ("fit", []))
@@ -110,15 +112,15 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(_rows(res, "core", "powerPlant 5A")[0]["state"], "fit")
 
     def test_unchecked_and_remove(self):
-        res = tb.compare(TARGET, _lo(LargeHardpoint3="hpt_multicannon_gimbal_large"), [])
+        res = tb.compare(TARGET, _lo(LargeHardpoint3="hpt_multicannon_gimbal_large",
+                                     TinyHardpoint3="hpt_chafflauncher_tiny"), [])
         unc = _rows(res, "hardpoint", "Mk II Test Variant")[0]
         self.assertEqual((unc["state"], unc["now"]), ("unchecked", None))
         rem = [r for r in res["rows"] if r["state"] == "remove"]
-        names = sorted(r["now"] for r in rem)
-        self.assertEqual(len(rem), 2)                           # the spare plasma and the gimballed cannon
-        self.assertTrue(any("ulti" in n for n in names))
-        self.assertTrue(all(r["target"] is None for r in rem))
-        self.assertEqual(res["counts"]["remove"], 2)
+        self.assertEqual(len(rem), 1)                           # hardpoint leftovers sit beside an unchecked row
+        self.assertEqual((rem[0]["group"], rem[0]["target"]), ("utility", None))
+        self.assertTrue(rem[0]["now"])
+        self.assertEqual(res["counts"]["remove"], 1)
 
     def test_stored_module_found(self):
         st = {"item": "hpt_shieldbooster_size0_class5", "eng": None, "level": None, "market": 42,
@@ -153,8 +155,7 @@ class CompareTest(unittest.TestCase):
                      Engineering=_eng(BlueprintName="PowerPlant_LowEmissions"))
         self.assertEqual(_rows(tb.compare(TARGET, _lo(PowerPlant=other), []), "core",
                                "powerPlant 5A")[0]["step"]["from_grade"], 0)
-        self.assertIsNone(_rows(res, "core", "thrusters 5A")[0]["step"] if _rows(res, "core", "thrusters 5A")
-                          else None)
+        self.assertIsNone(_rows(res, "core", "MkII Agile Boost Thrusters")[0]["step"])
 
     def test_missing_module_and_family_aliases(self):
         res = tb.compare(TARGET, _lo(Slot03_Size2=None), [])
@@ -175,6 +176,51 @@ class CompareTest(unittest.TestCase):
         res = tb.compare(TARGET, _lo(Radar=None, Armour=None), [])
         self.assertEqual(_rows(res, "core", "sensors 2A")[0]["state"], "missing")
         self.assertEqual(_rows(res, "armour")[0]["state"], "missing")
+
+    def test_duplicate_engineered_modules_in_any_order(self):
+        def booster(grade, exp, name):
+            return fx._item("Shield Booster", 0, "A", blueprint={
+                "fdname": "ShieldBooster_Resistive", "grade": grade, "grades": {},
+                "special": {"edname": exp, "name": name, "components": {}} if exp else {}})
+
+        def fitted(slot, level, exp):
+            return dict(fx._mod(slot, "hpt_shieldbooster_size0_class5"), Engineering={
+                "EngineerID": 300100, "BlueprintName": "ShieldBooster_Resistive", "Level": level, "Quality": 1.0,
+                "ExperimentalEffect": exp})
+
+        for pairs in ((("5", "special_kinetic"), ("5", "special_explosive")),
+                      (("5", None), ("3", None))):
+            t = copy.deepcopy(fx.EXPORT)
+            t["components"]["utility"] = [booster(int(g), e, "x") for g, e in pairs]
+            tgt = tb.parse(fx.text(t))
+            lo = _lo(TinyHardpoint1=None, TinyHardpoint2=None, TinyHardpoint3=None, TinyHardpoint4=None)
+            lo["Modules"] += [fitted("TinyHardpoint1", int(g), e) for g, e in reversed(pairs)]
+            res = tb.compare(tgt, lo, [])
+            self.assertEqual([r["state"] for r in res["rows"] if r["group"] == "utility"], ["fit", "fit"], pairs)
+
+    def test_passenger_cabin_class_compared(self):
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["internal"] = [fx._item("Business Class Passenger Cabin", 3, "E")]
+        tgt = tb.parse(fx.text(t))
+        for item, state in (("int_passengercabin_size3_class2", "fit"), ("int_passengercabin_size3_class1", "wrong")):
+            res = tb.compare(tgt, _lo(Slot04_Size3=item), [])
+            self.assertEqual([r["state"] for r in res["rows"] if r["group"] == "optional" and r["target"]], [state])
+
+    def test_stored_prefers_plain_for_plain_target_and_counts_once(self):
+        plain = {"item": "int_cargorack_size2_class1", "eng": None, "market": 1, "system": "A"}
+        engd = dict(plain, eng="CargoRack_Whatever", level=1, market=2, system="B")
+        res = tb.compare(TARGET, _lo(Slot03_Size2=None), [engd, plain])
+        self.assertEqual(_rows(res, "optional", "Cargo Rack 2E")[0]["stored"]["market"], 1)
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["internal"] = [fx._item("Cargo Rack", 2, "E"), fx._item("Cargo Rack", 2, "E")]
+        lo = _lo(Slot03_Size2=None, Slot01_Size5=None, Slot02_Size3=None, Military01=None)
+        res = tb.compare(tb.parse(fx.text(t)), lo, [plain, dict(plain)])
+        self.assertEqual([r["stored"]["count"] for r in res["rows"] if r["group"] == "optional"], [1, 1])
+
+    def test_weapon_variant_suffixes_match_family(self):
+        for item in ("hpt_multicannon_turret_small_strong", "hpt_multicannon_turret_small_advanced"):
+            res = tb.compare(TARGET, _lo(SmallHardpoint1=item), [])
+            self.assertEqual(_rows(res, "hardpoint", "Multi-cannon 1F Turret")[0]["state"], "fit", item)
 
 
 if __name__ == "__main__":

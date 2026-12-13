@@ -43,6 +43,8 @@ LINK_PREFIX = "https://coriolis.io/"
 MAX_LINK = 2000                     # a kept link: at most this long, no blanks or control characters
 MAX_PER_SECTION = 200               # modules read per section
 MAX_UNREAD = 50                     # "not read" lines kept
+_CABINS = {"economyclasspassengercabin": 1, "businessclasspassengercabin": 2, "firstclasspassengercabin": 3,
+           "luxurypassengercabin": 4}       # the journal's class number of a passenger cabin
 _MOUNTS = (("fixed", "fixed"), ("gimb", "gimbal"), ("turret", "turret"))
 
 
@@ -157,7 +159,7 @@ def _slot_mod(kind: str, d: Any) -> Dict[str, Any]:
     name = d.get("name")
     family = _family(name, g, row["family"], g) if row else None
     return {"group": kind, "slot": None, "label": _label(group, d), "family": family, "size": size,
-            "cls": _rating(d, bool(row and row["rated"])),
+            "cls": _CABINS.get(g) or _rating(d, bool(row and row["rated"])),
             "mount": _mount(d.get("mount")) if kind == "hardpoint" else None, "eng": _eng(d.get("blueprint"))}
 
 
@@ -354,6 +356,7 @@ class TargetStore:
 
 # ------------------------------------------------------------ compare with the ship
 _CANON: Dict[str, str] = {f: row["family"] for row in GROUPS.values() for f in families(row)}
+_VARIANT_TAIL = re.compile(r"_(fixed|gimbal|turret)_(tiny|small|medium|large|huge)_\w+$")   # _burst, _strong ...
 _SIZE_WORD = {1: "small", 2: "medium", 3: "large", 4: "huge"}
 STATES = ("fit", "eng", "wrong", "missing", "stored", "unchecked", "remove")
 
@@ -363,14 +366,16 @@ def _same(a: Optional[str], b: Optional[str]) -> bool:
 
 
 def eng_state(want: Optional[Dict[str, Any]], have: Optional[Dict[str, Any]]) -> Tuple[str, List[str]]:
-    """("fit", []) or ("eng", missing) with missing from "blueprint", "grade", "experimental".
+    """("fit", []) or ("eng", missing) with missing from "blueprint", "grade", "experimental"
+    (without the blueprint, the grade and the experimental the target asks for are open too).
     Blueprint and experimental compare without case; a level at or above the grade is enough
     (the quality is ignored); a target without engineering is always "fit"."""
     if not want:
         return "fit", []
     have = have if isinstance(have, dict) else {}
     if not _same(want.get("blueprint"), have.get("BlueprintName")):
-        return "eng", ["blueprint"]
+        return "eng", ["blueprint"] + (["grade"] if want.get("grade") else []) \
+            + (["experimental"] if want.get("exp") else [])
     missing: List[str] = []
     level = have.get("Level")
     if not isinstance(level, int) or level < (want.get("grade") or 0):
@@ -385,7 +390,10 @@ def _have(m: Dict[str, Any]) -> Dict[str, Any]:
     item = equipment.item_key(m.get("Item"))
     c = equipment.classify(item)
     mount = re.search(r"_(fixed|gimbal|turret)_", item)
-    fam = "armour_" + item.split("_armour_", 1)[1] if c["group"] == "armour" else family_of(item)
+    if c["group"] == "armour":
+        fam = "armour_" + item.split("_armour_", 1)[1]
+    else:
+        fam = family_of(_VARIANT_TAIL.sub("", item) if item.startswith("hpt_") else item)
     eng = m.get("Engineering") if isinstance(m.get("Engineering"), dict) else None
     return {"slot": m.get("Slot") or "", "item": item, "family": fam, "size": c["size"], "cls": c["cls"],
             "mount": mount.group(1) if mount else None, "eng": eng}
@@ -440,8 +448,9 @@ def _fits_known(w: Dict[str, Any], loadout: Dict[str, Any]) -> bool:
 
 
 def _stored_for(w: Dict[str, Any], stored: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    """The stored module that would do (an engineered one with an equal blueprint first); it is taken
-    out of ``stored`` so that a second missing module does not use it again."""
+    """The stored module that would do (an engineered one with an equal blueprint first; a plain one
+    first when the target is not engineered); it is taken out of ``stored`` so that a second missing module
+    does not use it again, hence ``count`` is 1 for each row."""
     cand = []
     for x in stored:
         h = _have({"Item": x.get("item")})
@@ -450,11 +459,10 @@ def _stored_for(w: Dict[str, Any], stored: List[Dict[str, Any]]) -> Optional[Dic
     if not cand:
         return None
     bp = (w.get("eng") or {}).get("blueprint")
-    cand.sort(key=lambda x: (not _same(bp, x.get("eng")), not x.get("eng")))
+    cand.sort(key=lambda x: (not _same(bp, x.get("eng")), (not x.get("eng")) if bp else bool(x.get("eng"))))
     x = cand[0]
-    n = sum(1 for y in cand if y.get("market") == x.get("market"))
     stored.remove(x)
-    return {"where": x.get("place") or "station", "system": x.get("system"), "market": x.get("market"), "count": n}
+    return {"where": x.get("place") or "station", "system": x.get("system"), "market": x.get("market"), "count": 1}
 
 
 def _row(w: Optional[Dict[str, Any]], h: Optional[Dict[str, Any]], state: str, group: str,
@@ -502,31 +510,35 @@ def _match_core(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]], ctx: A
     return rows
 
 
-def _take(w: Dict[str, Any], haves: List[Dict[str, Any]], pred: Any, bp_only: bool) -> Optional[Dict[str, Any]]:
-    """The first fitted module for the target one; ``bp_only``: only one with the target's blueprint."""
-    bp = (w.get("eng") or {}).get("blueprint")
-    for h in haves:
-        if pred(w, h) and (not bp_only or _same(bp, (h["eng"] or {}).get("BlueprintName"))):
-            return h
-    return None
+def _assign(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]]) -> Dict[int, Tuple[int, bool]]:
+    """Wanted index -> (fitted index, exact). Exact pairs first, the best engineering match first (so that
+    two equal modules with different engineering find each other in any order), then the same family as wrong."""
+    pairs = sorted((len(eng_state(w.get("eng"), h["eng"])[1]), i, j)
+                   for i, w in enumerate(wants) if w["family"] is not None
+                   for j, h in enumerate(haves) if _exact(w, h))
+    got: Dict[int, Tuple[int, bool]] = {}
+    used = set()
+    for _, i, j in pairs:
+        if i not in got and j not in used:
+            got[i] = (j, True)
+            used.add(j)
+    for i, w in enumerate(wants):
+        if i in got or w["family"] is None:
+            continue
+        j = next((j for j, h in enumerate(haves) if j not in used and _kin(w, h)), None)
+        if j is not None:
+            got[i] = (j, False)
+            used.add(j)
+    return got
 
 
 def _match_multiset(group: str, wants: List[Dict[str, Any]], haves: List[Dict[str, Any]], ctx: Any
                     ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Hardpoints, utilities and optionals as multisets. Returns (rows for the wanted ones in
-    their order, the fitted modules left over). Exact matches first (one with the target's
-    blueprint preferred), then the same family as wrong."""
-    left = list(haves)
-    pair: Dict[int, Tuple[Dict[str, Any], bool]] = {}
-    for stage, pred, bp_only, exact in ((1, _exact, True, True), (2, _exact, False, True),
-                                        (3, _kin, False, False)):
-        for i, w in enumerate(wants):
-            if i in pair or w["family"] is None or (stage == 1 and not w.get("eng")):
-                continue
-            h = _take(w, left, pred, bp_only)
-            if h is not None:
-                left.remove(h)
-                pair[i] = (h, exact)
+    their order, the fitted modules left over)."""
+    got = _assign(wants, haves)
+    left = [h for j, h in enumerate(haves) if j not in {g[0] for g in got.values()}]
+    pair = {i: (haves[j], ex) for i, (j, ex) in got.items()}
     rows = []
     for i, w in enumerate(wants):
         if w["family"] is None:
@@ -555,7 +567,8 @@ def compare(target: Dict[str, Any], loadout: Dict[str, Any], stored: List[Dict[s
     for group, sg in slot_groups.items():
         part, left = _match_multiset(group, [w for w in wanted if w["group"] == group],
                                      [h for h in haves if fleet.slot_group(h["slot"]) == sg], ctx)
-        rows += part + [_row(None, h, "remove", group) for h in left]
+        unsure = any(w["family"] is None for w in wanted if w["group"] == group)   # a leftover may be that one
+        rows += part + ([] if unsure else [_row(None, h, "remove", group) for h in left])
     counts = {k: 0 for k in STATES}
     for r in rows:
         counts[r["state"]] += 1
