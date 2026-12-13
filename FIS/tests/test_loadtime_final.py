@@ -8,7 +8,9 @@
 * STATISTICS while stale: the answer names the cached part it stands on
   (``stale_base``); the page draws a stale answer on the same part only
   once and never redraws under an open list or a field being typed in
-  (Node), so the "Growth over" list and the TRIP REPORT dates stay usable."""
+  (Node), so the "Growth over" list and the TRIP REPORT dates stay usable.
+* ``FIS/stats_last.json`` is named where the rule book and the README list
+  the files the FIS writes and an update never overwrites."""
 
 import json
 import os
@@ -21,6 +23,7 @@ from tests.test_loadtime_f6 import JOURNAL, JUMP, _line, append
 from tests.test_loadtime_f7 import _F7App, ask
 
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class StaleBaseTest(_F7App):
@@ -158,6 +161,26 @@ class StatisticsViewTest(unittest.TestCase):
             ["no focus, same part", 11, True, True],
             ["show, same part", 12, True, True],           # opening the page always draws
         ])
+
+
+class UserFileDocsTest(unittest.TestCase):
+    def read(self, name):
+        with open(os.path.join(ROOT, name), encoding="utf-8") as fh:
+            return fh.read()
+
+    def test_rule_book_lists_it(self):
+        s = self.read("CONTRIBUTING.md")
+        block = s[s.index("The user's data is never overwritten by an update"):s.index("## 8.")]
+        for name in ("`return_points.json`", "`stats_last.json`"):
+            self.assertIn(name, block)
+
+    def test_readme_keep_list_names_it(self):
+        s = self.read("README.md")
+        i = s.index("Keep\n`FIS/fis.ini`")
+        block = s[i:s.index("\n\n", i)]
+        for name in ("`FIS/return_points.json`", "`FIS/stats_last.json`"):
+            self.assertIn(name, block)
+        self.assertIn("STATISTICS numbers", block)
 
 
 if __name__ == "__main__":
