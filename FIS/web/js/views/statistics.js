@@ -9,7 +9,7 @@
 // period (the Statistics event from back then against the latest one).
 
 import { getJSON, postJSON } from "../api.js";
-import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { colonyFrame, forget as forgetColony } from "./colony.js";
@@ -167,6 +167,9 @@ function render() {
     days = Number(e.target.value); localStorage.setItem("fis.stat.days", String(days)); update(null, "data");
   } }, ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   sel.value = String(days);
+  // F7: the last numbers while the new ones are built - the scan event (app.js) loads
+  // them; asked again meanwhile in case the event came before this answer
+  if (data.stale) archiveRetry("statistics-stale", () => { if (root && root.isConnected) update(null, "data"); });
   const since = data.since_ts ? new Date(data.since_ts * 1000).toLocaleDateString() : "";
   if (!PANES.some(([k]) => k === sub)) sub = "overview";
   const tabs = el("div", { class: "kc-tabs st-tabs" }, ...PANES.map(([k, label]) => el("button", { class: sub === k ? "on" : "",
@@ -174,7 +177,7 @@ function render() {
     onclick: () => { sub = k; localStorage.setItem("fis.stat.sub", k); render(); } })));
   const head = withPopout(frame(t("STATISTICS"), t("as of {d}", { d: new Date(data.ts * 1000).toLocaleString() }), [
     el("div", { class: "gal-row st-headrow" }, el("span", { class: "c-dim", text: t("Growth over") }), sel,
-      el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), tabs),
+      el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), staleMark(data), tabs),
     el("div", { class: "c-dim small", text: t("The game's own numbers, written at every login; the journals reach back to {d}.",
       { d: new Date(data.first_ts * 1000).toLocaleDateString() }) }),
   ], { cls: "st-head", appear: false }), "statistics");

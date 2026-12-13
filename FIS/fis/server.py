@@ -143,6 +143,11 @@ class App:
         from .returnpoints import ReturnPointStore
         # 5.3 RETURN POINTS: systems to come back to (FIS-owned file next to fis.ini, per commander)
         self.return_points = ReturnPointStore(os.path.join(os.path.dirname(cfg.ini_path), "return_points.json"))
+        from .statslast import FILE as STATS_LAST, StatsLastStore
+        # F7 (5.4): STATISTICS' last answer for a cold start (FIS-owned file next to fis.ini, per commander)
+        self.stats_last = StatsLastStore(os.path.join(os.path.dirname(cfg.ini_path), STATS_LAST), __version__)
+        self._stats_saved: Dict[Any, Any] = {}       # F7: (fid, days) -> the key of the answer saved last
+        self._rebuilding: set = set()                # F7: cache keys rebuilt in the background now
         lr = model.plugin().learnreset
         if lr is not None:
             self.live.fuel_since = lr.fuel_since(lr.load(self.learn_reset_path))
@@ -504,6 +509,75 @@ class App:
         minute of the old key is gone. Read before the events."""
         state = self.archive.state_key()
         return (self.db.mtime(), state, self.period_cut(days, now))
+
+    def statistics_hit(self, key: str, sig: Tuple[Any, ...]) -> Tuple[str, Any]:
+        """F7 (5.4): what the cache holds for a STATISTICS key at ``sig`` -
+        ("fresh", base) for this very state, ("stale", base) for an older
+        state of the same commander (statistics_sig's journal state names
+        the commander), else ("miss", None)."""
+        with self._cache_lock:
+            hit = self._cache.get(key)
+        if not hit:
+            return "miss", None
+        if hit[0] == sig:
+            return "fresh", hit[1]
+        if hit[0][1][1] == sig[1][1]:
+            return "stale", hit[1]
+        return "miss", None
+
+    def rebuild_later(self, key: str, sig: Any, build, source: str = "statistics") -> bool:
+        """F7 (5.4): build ``key`` at ``sig`` through cached() in one daemon
+        thread - never on the request's - and publish ``scan`` with
+        ``source`` when it is done, so the page asks again. One rebuild per
+        key at a time: False (nothing started) while one runs. A failed
+        build is logged and publishes nothing (no loop of asks)."""
+        busy = self.__dict__.setdefault("_rebuilding", set())
+        with self._cache_lock:
+            if key in busy:
+                return False
+            busy.add(key)
+
+        def run() -> None:
+            ok = False
+            try:
+                self.cached(key, sig, build)
+                ok = True
+            except Exception:
+                log.exception("FIS: background rebuild of %s failed", key)
+            finally:
+                with self._cache_lock:
+                    busy.discard(key)
+            if ok:
+                self.hub.publish("scan", {"source": source, "ts": time.time()})
+        threading.Thread(target=run, name="fis-rebuild", daemon=True).start()
+        return True
+
+    def saved_statistics(self, days: Optional[int]) -> Optional[Dict[str, Any]]:
+        """F7 (5.4): the saved last STATISTICS answer of the commander known
+        now (at start-up from the newest journal, F10) for ``days``, or None."""
+        try:
+            return self.stats_last.load(self.fid(), days)
+        except Exception:
+            return None
+
+    def save_statistics(self, days: Optional[int], sig: Any, answer: Dict[str, Any]) -> bool:
+        """F7 (5.4): keep a complete STATISTICS answer for the next cold
+        start - once per (commander, period) and cached state, never while
+        the archive is loading. False when nothing was written."""
+        if self.archive_loading():
+            return False
+        fid = self.fid()
+        done = self.__dict__.setdefault("_stats_saved", {})
+        if not fid or done.get((fid, days)) == sig:
+            return False
+        try:
+            ok = self.stats_last.save(fid, days, answer)
+        except Exception:
+            log.exception("FIS: saving the last STATISTICS answer failed")
+            ok = False
+        if ok:
+            done[(fid, days)] = sig
+        return ok
 
     def period_cut(self, days: Optional[int], now: float) -> Optional[Tuple[int, int]]:
         """F6c (5.4): where the start of a period of ``days`` (None: all
@@ -1105,6 +1179,9 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "SHBOX-FIS/" + __version__
     app: App  # set on the class by make_server
     protocol_version = "HTTP/1.1"
+    # F7 (5.4): False - STATISTICS answers an older (or the saved) part at
+    # once and rebuilds in the background; True - it builds in the request
+    SYNC_BUILD = False
 
     def log_message(self, fmt: str, *args: Any) -> None:  # quiet console
         """Quiet: requests are written only with FIS_DEBUG set."""
@@ -2076,7 +2153,8 @@ class Handler(BaseHTTPRequestHandler):
             if path in _ARCHIVE_ROUTES:
                 pending = self.app.archive_pending()      # F2: never an answer from the half-read archive
                 if pending is not None:
-                    return self._json(pending)
+                    saved = self._saved_statistics(qs) if path == "/api/statistics" else None
+                    return self._json(saved if saved is not None else pending)     # F7: the saved one
             return route(self, qs)
         app = self.app
         m = app.model
@@ -2652,14 +2730,51 @@ class Handler(BaseHTTPRequestHandler):
         the tank in jumps, the fuel, Kepler and orbit checks, the
         existence model, Frontier's carrier file, the hourly journal parts,
         the legal state) is added to it on every answer
-        (_statistics_live), as the old minute's build would have had it."""
+        (_statistics_live), as the old minute's build would have had it.
+
+        F7 (5.4): when the cached part is of an older state of the same
+        commander, the answer is that part with today's live parts, marked
+        ``"stale": true``, and the new part is built in the background
+        (App.rebuild_later, which publishes ``scan`` with source
+        "statistics" when done). Without any part of this commander the
+        saved last answer (stats_last.json) stands in the same way, marked
+        ``"saved": true`` too. Only without either the build runs in the
+        request, as before. A complete answer is saved for the next start."""
         app = self.app
         days = _days(qs)              # M2: only the spans the pages offer
         app.archive.refresh()
         now = time.time()
+        key = "statistics:%s" % days
         sig = app.statistics_sig(days, now)
-        base = app.cached("statistics:%s" % days, sig, lambda: self._statistics(days, now))
-        return self._json(self._with_crime_live(self._statistics_live(base)))
+
+        def build() -> Dict[str, Any]:
+            return self._statistics(days, now)
+        kind, base = app.statistics_hit(key, sig)
+        if kind != "fresh" and not self.SYNC_BUILD:
+            if kind == "stale":
+                app.rebuild_later(key, sig, build)
+                return self._json(dict(self._with_crime_live(self._statistics_live(base)), stale=True))
+            saved = self._saved_statistics(qs)
+            if saved is not None:
+                app.rebuild_later(key, sig, build)
+                return self._json(saved)
+        if kind != "fresh":
+            base = app.cached(key, sig, build)
+        out = self._with_crime_live(self._statistics_live(base))
+        self._json(out)
+        app.save_statistics(days, sig, out)
+        return None
+
+    def _saved_statistics(self, qs: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """F7 (5.4): while the archive is read (the F2 gate), the saved last
+        STATISTICS answer of the commander known so far, marked stale and
+        saved - with the legal state now beside it (live data, no journal).
+        Its other parts stay as saved: built now they would come from the
+        half-read archive and the pending checks. None without one."""
+        saved = self.app.saved_statistics(_days(qs))
+        if saved is None:
+            return None
+        return dict(self._with_crime_live(saved), stale=True, saved=True)
 
     def _with_crime_live(self, out: Dict[str, Any]) -> Dict[str, Any]:
         """CMDR STATUS (5.3.0): the legal state and the system's security
@@ -3067,6 +3182,8 @@ _GET_ROUTES = {
 class _WarmHandler(Handler):
     """F3 (5.4): the handler without a socket, for the warm-up - the
     answer is built through the page's own code and caches, then dropped."""
+
+    SYNC_BUILD = True          # F7: the warm-up builds, it never answers a stale part
 
     def __init__(self, app: App) -> None:      # no request: nothing to read or send
         self.app = app

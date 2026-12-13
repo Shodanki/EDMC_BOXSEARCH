@@ -121,6 +121,16 @@ export function archiveRetry(key, fn, ms = 4000) {
   archiveRetries.set(key, setTimeout(() => { archiveRetries.delete(key); fn(); }, ms));
 }
 
+// F7 (5.4): STATISTICS answers its last numbers at once while the FIS builds
+// the new ones ({"stale": true}; at start-up the saved ones, {"saved": true}
+// too) and publishes a scan event with source "statistics" when done.
+/** The small "updating" mark of a stale answer, or null for a current one. */
+export function staleMark(d) {
+  if (!d || d.stale !== true) return null;
+  return el("span", { class: "c-amber small stale-mark",
+    text: d.saved === true ? t("saved numbers – updating …") : t("updating …") });
+}
+
 // F9 (5.4): the live pages answer at once while the journals are read - their
 // journal parts are null and the answer says {"archive": "loading"}; those
 // boxes show journalsLine() instead of "none" or 0 until the archive event.

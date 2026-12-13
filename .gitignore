@@ -30,5 +30,6 @@ FIS/permit_marks.json*
 FIS/return_points.json*
 FIS/market_means.json*
 FIS/fis_calls.json*
+FIS/stats_last.json*
 FIS/tests/data/
 FIS/.run.lock

@@ -54,6 +54,10 @@ def dump(obj):
 class _Stub(Handler):
     """The handler without a socket: the answer is kept, not sent."""
 
+    # F7: these compare built answers - STATISTICS builds in the request here
+    # (its stale and saved answers: test_loadtime_f7)
+    SYNC_BUILD = True
+
     def __init__(self, app):
         self.app = app
         self.client_address = ("127.0.0.1", 0)
