@@ -146,17 +146,22 @@ function notesBanner(n) {
   const b = el("div", { id: "edmc-banner", class: "files-banner", role: "alert" });
   b.append(el("strong", {}, t("EDMC did not pass on the ship's loadout ({n}x, last: {ship}).", { n: lo.n, ship: lo.ship }) + " "),
     t("SHBOXSEARCH read it from the journal. Fix in EDMC: Settings > Output - switch off 'Ship Loadout' or set an output folder, then restart EDMC."));
-  if (old) old.replaceWith(b); else document.body.prepend(b);
+  if (old) old.replaceWith(b);
+  else if (document.getElementById("ship-banner")) document.getElementById("ship-banner").before(b);   // above the ship line
+  else document.body.prepend(b);
 }
 // 5.4 (H3): the overlay names another ship than the journal - its own banner line
 function shipBanner(n) {
   const old = document.getElementById("ship-banner");
+  const edmc = document.getElementById("edmc-banner");
   const sh = n && n.ship;
   if (!sh) { if (old) old.remove(); return; }
   const b = el("div", { id: "ship-banner", class: "files-banner", role: "alert" });
   b.append(t("Overlay sees {o} - FIS sees {f}. The plugin's ship is out of date - see the EDMC note above or relog.",
     { o: sh.overlay, f: sh.fis }));
-  if (old) old.replaceWith(b); else document.body.prepend(b);
+  if (old) old.replaceWith(b);
+  else if (edmc) edmc.after(b);          // its text points up to the EDMC note: always below it
+  else document.body.prepend(b);
 }
 const loadNotes = () => getJSON("/api/notes").then((n) => { notesBanner(n); shipBanner(n); }).catch(() => {});
 loadNotes();

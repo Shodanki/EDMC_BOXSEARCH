@@ -173,6 +173,9 @@ class ShipMismatchTest(unittest.TestCase):
             src = fh.read()
         self.assertIn('t("%s"' % en, src)
         self.assertIn('id: "ship-banner"', src)
+        # the ship line points up to the EDMC note: below it on first load and on later updates
+        self.assertIn("edmc.after(b)", src)
+        self.assertIn('getElementById("ship-banner").before(b)', src)
         self.assertEqual(german()[en], de)
 
 
