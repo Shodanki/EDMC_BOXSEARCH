@@ -203,12 +203,14 @@ try:
         threatlive.journal(e["event"], dict(e, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))))
     loc = {"event": "Location", "StarSystem": "Log Sys", "SystemSecurity": "$SYSTEM_SECURITY_low;"}
     at(loc, base)
-    at(dict(ATTACK), base + 1)
-    at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 70)     # a quiet close
-    at({"event": "UnderAttack", "Target": "You"}, base + 100)                     # the rejoin
-    at({"event": "FSDJump", "StarSystem": "Other"}, base + 110)                   # closes again
+    at({"event": "UnderAttack", "Target": "You"}, base + 1)                      # encounter A opens
+    at({"event": "FSDJump", "StarSystem": "Other"}, base + 5)                      # A closes
+    at({"event": "UnderAttack", "Target": "You"}, base + 400)                     # encounter B opens
+    at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 470)     # B closes quietly
+    at({"event": "UnderAttack", "Target": "You"}, base + 500)                     # B rejoins
+    at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 580)     # B closes again
     closes = [m for m in logs if "closed" in m]
-    check(len(closes) == 1, "one real encounter, one close line (%s)" % closes)
+    check(len(closes) == 2, "two encounters, one close line each (%s)" % closes)
     threatlive.logger.info = real_info
     threatlive._clock = real
 
@@ -225,6 +227,24 @@ try:
     ev(ATTACK)
     check(len(asked) == 1, "an interdiction: one rebuild request (%d)" % len(asked))
     taskstrip.request = real_req
+    cfg[state.CFG["flow_panel"]] = False
+    taskstrip.settings_changed()
+
+    print("check_dashboard_expiry_rebuilds")
+    reset()
+    cfg[state.CFG["flow_panel"]] = True
+    taskstrip.settings_changed()
+    ev(ATTACK)
+    check([x["key"] for x in (taskstrip.RESULT or {}).get("nn") or []][:1] == ["threat"], "the list leads with the threat")
+    built = []
+    real_req = taskstrip.request
+    taskstrip.request = lambda: built.append(1) or real_req()
+    threatlive._clock = lambda: real() + 61
+    load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 0})
+    check(len(built) == 1, "the quiet close asks for a rebuild (%d)" % len(built))
+    check(not [x for x in (taskstrip.RESULT or {}).get("nn") or [] if x["key"] == "threat"], "and the list ends empty")
+    taskstrip.request = real_req
+    threatlive._clock = real
     cfg[state.CFG["flow_panel"]] = False
     taskstrip.settings_changed()
 
