@@ -30,9 +30,12 @@ Standard library only.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 if __package__:
     from . import fsdmodel
@@ -270,6 +273,28 @@ class FuelState:
         # Without one, no scoop star is ever advised (a Panther Mk II was sent to KGBFOAM stars)
         self.scoop: Optional[bool] = None
         self.ship_type: Optional[str] = None   # NS2: the journal's Ship name, lower case
+        # S4: the type last seen behind (commander, ShipID): the game reuses an ID for another ship
+        self._types: Dict[Tuple[Any, Any], str] = {}
+
+    def retype(self, cmdr: Any, ship_id: Any, ship_type: Optional[str]) -> bool:
+        """S4: a ShipID the game gave to another ship (sold, bought again) is
+        another ship. True when the type behind (commander, ShipID) changed and
+        its jump history was dropped; the key keeps its shape (learn_reset.json)."""
+        t = (ship_type or "").strip().lower()
+        if not t or ship_id is None:
+            return False
+        key = (cmdr, ship_id)
+        was = self._types.get(key)
+        self._types[key] = t
+        if was is None or was == t:
+            return False
+        logger.info("fuel | ShipID %s is now a %s (was a %s) - its jump history starts anew", ship_id, t, was)
+        for k in [k for k in self._by_ship if tuple(k[:2]) == key]:
+            del self._by_ship[k]
+        if self.ship is not None and tuple(self.ship[:2]) == key:
+            self.jumps = []
+            self.drive = None
+        return True
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -311,6 +336,7 @@ class FuelState:
         elif v == "LoadGame" and e.get("ShipID") is not None:
             self.book.ship(cmdr, e.get("ShipID"))
             self._note_type(e)
+            self.retype(cmdr, e.get("ShipID"), e.get("Ship"))
             if self.set_ship((cmdr, e.get("ShipID"))):
                 self.scoop = None                  # the next Loadout tells
             if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
@@ -366,6 +392,7 @@ class FuelState:
         NS7: another ship than before (a swap at the shipyard) has a tank of
         its own - the level is unknown (0) until Status.json or a jump says."""
         if e.get("ShipID") is not None:
+            self.retype(cmdr, e.get("ShipID"), e.get("Ship"))
             before = tuple(self.ship[:2]) if self.ship is not None else None
             self.set_ship((cmdr, e.get("ShipID")), e.get("UnladenMass"))
             if before is not None and before != (cmdr, e.get("ShipID")):

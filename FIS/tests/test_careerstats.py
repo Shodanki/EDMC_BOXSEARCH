@@ -58,6 +58,18 @@ class CareerStatsTest(unittest.TestCase):
         self.assertEqual((rows[5]["name"], rows[5]["jumps"], rows[5]["ly"], rows[5]["systems"]), ("EXPLORER", 3, 100, 2))
         self.assertEqual((rows[6]["name"], rows[6]["type"], rows[6]["lost"]), (None, "corsair", 1), "a blank name is none")
 
+    def test_ships_reused_id_new_row(self):
+        """S4: a ShipID the game gave to another ship type is another row."""
+        evs = [
+            {"event": "Loadout", "timestamp": ts(1, 9), "ShipID": 5, "Ship": "Eagle"},
+            {"event": "FSDJump", "timestamp": ts(1, 9), "SystemAddress": 1, "JumpDist": 10.0},
+            {"event": "FSDJump", "timestamp": ts(1, 10), "SystemAddress": 2, "JumpDist": 10.0},
+            {"event": "Loadout", "timestamp": ts(2, 9), "ShipID": 5, "Ship": "Asp"},
+            {"event": "FSDJump", "timestamp": ts(2, 9), "SystemAddress": 3, "JumpDist": 20.0},
+        ]
+        rows = sorted(cs.ships(evs), key=lambda r: r["type"])
+        self.assertEqual([(r["id"], r["type"], r["jumps"]) for r in rows], [(5, "asp", 1), (5, "eagle", 2)])
+
     def test_bio_catalogue(self):
         cat = cs.bio_catalogue(EVS, {"Bacterium Informem": {"value": 8418000}})
         self.assertEqual([g["genus"] for g in cat], ["Bacterium"], "only analysed species")
