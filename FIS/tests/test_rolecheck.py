@@ -6,7 +6,7 @@
 """Role check rules and the check of one fitting (invented Loadouts)."""
 import unittest
 
-from fis import fleet
+from fis import equipment, fleet
 from fis import rolecheck as rc
 
 
@@ -213,3 +213,103 @@ class SaleSeen(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FindMissing(unittest.TestCase):
+    NOW = 1_800_000_000.0
+
+    @staticmethod
+    def ship(*mods, sid=1, name="Test Ship"):
+        loadout = {"Modules": [{"Slot": s, "Item": i} for s, i in mods]}
+        return {"id": sid, "name": name, "type": "python", "slots": equipment.ship_slots(loadout),
+                "eng": {}, "loadout": loadout}
+
+    @staticmethod
+    def stored(item, system="Testia", transit_until=None):
+        return {"item": item, "name": item, "system": system, "market": 7, "eng": None, "level": None,
+                "quality": None, "hot": False, "price": None, "slot_no": None, "transit_until": transit_until}
+
+    def rule(self, rid):
+        return next(r for rs in rc.RULES.values() for r in rs if r.id == rid)
+
+    def find(self, rid, ship, stored=(), others=(), sales=None, here=None, positions=None):
+        return rc.find_missing(self.rule(rid), ship, list(stored), list(others), sales or {}, here,
+                               positions or {}, self.NOW)
+
+    def test_stored_fit_uses_fits_slot(self):
+        ship = self.ship(("Military01", "int_hullreinforcement_size1_class1"))
+        got = self.find("combat.hullreinf", ship, [self.stored("int_hullreinforcement_size4_class2")])
+        self.assertEqual([s["fits"] for s in got["stored"]], [True])
+        only_mil = self.ship(("Military01", "int_hullreinforcement_size1_class1"))
+        got = self.find("exploration.scoop", only_mil, [self.stored("int_fuelscoop_size4_class5")])
+        self.assertEqual([s["fits"] for s in got["stored"]], [False])
+        got = self.find("combat.hullreinf", ship, [self.stored("python_armour_grade3")])
+        self.assertEqual(got["stored"], [])
+
+    def test_stored_row_and_transit(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        got = self.find("exploration.scoop", ship,
+                        [self.stored("int_fuelscoop_size4_class5", transit_until=self.NOW + 90)])
+        self.assertEqual(got["stored"][0]["where"], "Testia")
+        self.assertEqual(got["stored"][0]["transit_s"], 90)
+        self.assertEqual(got["stored"][0]["name"], "int_fuelscoop_size4_class5")
+
+    def test_from_other_ship(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        other = self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=2, name="Other")
+        same = self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=1, name="Itself")
+        got = self.find("exploration.dss", ship, others=[same, other])
+        self.assertEqual([s["name"] for s in got["ships"]], ["Other"])
+        self.assertEqual(got["ships"][0]["module"], fleet.module_name("int_detailedsurfacescanner_tiny"))
+        self.assertEqual(other["loadout"]["Modules"][0]["Item"], "int_detailedsurfacescanner_tiny")
+
+    def test_seen_sorted_and_capped(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        item = "int_fuelscoop_size4_class5"
+        day = 86400
+
+        def s(market, system, days):
+            return {"market": market, "station": "P%s" % market, "system": system,
+                    "ts": self.NOW - days * day, "stale": days > 30}
+        sales = {item: [s(1, "Far", 1), s(2, "Near", 2), s(3, "Nowhere", 3), s(4, "Mid", 4), s(5, "Near", 40)]}
+        pos = {"Far": [100.0, 0.0, 0.0], "Near": [3.0, 4.0, 0.0], "Mid": [10.0, 0.0, 0.0]}
+        got = self.find("exploration.scoop", ship, sales=sales, here=[0.0, 0.0, 0.0], positions=pos)["seen"]
+        self.assertEqual([g["station"] for g in got], ["P2", "P4", "P1"])
+        self.assertEqual(got[0]["ly"], 5.0)
+        self.assertEqual([g["stale"] for g in got], [False, False, False])
+        sales[item] = sales[item][2:]
+        got = self.find("exploration.scoop", ship, sales=sales, here=[0.0, 0.0, 0.0], positions=pos)["seen"]
+        self.assertEqual([g["station"] for g in got], ["P4", "P3", "P5"])
+        self.assertIsNone(got[1]["ly"])
+        self.assertTrue(got[2]["stale"])
+        self.assertEqual(got[0]["items"], [fleet.module_name(item)])
+        self.assertLessEqual(rc.MAX_SEEN, 3)
+
+    def test_seen_without_own_position(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        item = "int_fuelscoop_size4_class5"
+        sales = {item: [{"market": 1, "station": "P", "system": "Far", "ts": self.NOW, "stale": False}]}
+        got = self.find("exploration.scoop", ship, sales=sales, here=None, positions={"Far": [1.0, 2.0, 3.0]})
+        self.assertIsNone(got["seen"][0]["ly"])
+
+    def test_limpet_rule_finds_controllers(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        got = self.find("mining.collector", ship, [self.stored("int_dronecontrol_collection_size1_class1"),
+                                                   self.stored("int_dronecontrol_repair_size1_class1")])
+        self.assertEqual([s["name"] for s in got["stored"]], ["int_dronecontrol_collection_size1_class1"])
+
+    def test_cargo_rule_has_no_finder(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        item = "int_cargorack_size4_class1"
+        sales = {item: [{"market": 1, "station": "P", "system": "S", "ts": self.NOW, "stale": False}]}
+        got = self.find("transport.cargo", ship, [self.stored(item)], [ship], sales)
+        self.assertEqual(got, {"stored": [], "ships": [], "seen": []})
+        self.assertEqual(self.find("combat.weapon", ship, [self.stored(item)]), {"stored": [], "ships": [], "seen": []})
+
+    def test_find_does_not_mutate_loadout(self):
+        import copy
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        other = self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=2)
+        before = copy.deepcopy(other)
+        self.find("exploration.dss", ship, others=[other])
+        self.assertEqual(other, before)

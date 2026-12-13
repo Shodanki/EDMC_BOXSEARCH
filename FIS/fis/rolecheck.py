@@ -23,6 +23,7 @@ The ratings 0-5 of ``fleet.rate_loadout`` stay as they are; the check only
 lists. Read only; no file, no network.
 """
 import json
+import math
 import os
 import re
 import sqlite3
@@ -31,12 +32,13 @@ import time
 from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from . import eddarchive, fleet
-from .equipment import item_key
+from .equipment import classify, fits_slot, item_key
 from .live import parse_ts
 
 ROLES = ("combat", "mining", "transport", "exploration", "passengers", "sar")
 LEVELS = ("required", "recommended", "useful")
 STALE_S = 30 * 86400           # a sale place older than this is shown as stale
+MAX_SEEN = 3                   # sale places listed per check
 EDD_OUTFIT_S = 6 * 3600        # EDD's outfitting lists are read again at most this often
 
 
@@ -260,3 +262,84 @@ def sale_index(lists: Iterable[Dict[str, Any]], now: float) -> Dict[str, List[Di
                 per[lst.get("market")] = {"market": lst.get("market"), "station": lst.get("station"),
                                           "system": lst.get("system"), "ts": ts, "stale": now - ts > STALE_S}
     return {k: sorted(v.values(), key=lambda s: -s["ts"]) for k, v in best.items()}
+
+
+def _prefixes(rule: Rule) -> Tuple[str, ...]:
+    """The module-name prefixes a rule can be met with; empty for rules a
+    module cannot meet (cargo, weapon, FSD, limpets aboard)."""
+    if rule.kind == "module":
+        return rule.arg
+    if rule.kind == "limpet":
+        return tuple(pre for pre, funcs in fleet.LIMPET_FUNCS.items() if set(funcs) & set(rule.arg))
+    return ()
+
+
+def _stored_hits(prefixes: Tuple[str, ...], ship: Dict[str, Any], stored: List[Dict[str, Any]],
+                 now: float) -> List[Dict[str, Any]]:
+    out = []
+    for x in stored:
+        item = x.get("item") or ""
+        c = classify(item)
+        if c["group"] == "armour" or not item.startswith(prefixes):
+            continue
+        until = x.get("transit_until")
+        out.append({"name": x.get("name") or fleet.module_name(item),
+                    "where": x.get("where") or x.get("system") or "?",
+                    "fits": any(fits_slot(item, c, s) for s in ship.get("slots") or []),
+                    "transit_s": int(until - now) if until and until > now else 0})
+    out.sort(key=lambda h: not h["fits"])
+    return out
+
+
+def _other_hits(prefixes: Tuple[str, ...], ship: Dict[str, Any], others: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    out = []
+    for o in others:
+        if o.get("id") == ship.get("id"):
+            continue
+        for m in (o.get("loadout") or {}).get("Modules") or []:
+            item = item_key(m.get("Item"))
+            if item.startswith(prefixes):
+                out.append({"name": o.get("name"), "module": fleet.module_name(item), "where": o.get("where") or ""})
+                break
+    return out
+
+
+def _distance(here: Optional[List[float]], system: Any, positions: Dict[str, List[float]]) -> Optional[float]:
+    pos = positions.get(system) if isinstance(system, str) else None
+    if not here or not pos or len(here) < 3 or len(pos) < 3:
+        return None
+    return round(math.dist(here[:3], pos[:3]), 1)
+
+
+def _seen_hits(prefixes: Tuple[str, ...], sales: Dict[str, List[Dict[str, Any]]], here: Optional[List[float]],
+               positions: Dict[str, List[float]]) -> List[Dict[str, Any]]:
+    """One place per market with the matching modules, fresh before stale,
+    then nearest first (unknown distance last), at most MAX_SEEN."""
+    per: Dict[Any, Dict[str, Any]] = {}
+    for key, sights in sales.items():
+        if not key.startswith(prefixes):
+            continue
+        for sg in sights:
+            p = per.setdefault(sg.get("market"), {
+                "station": sg.get("station"), "system": sg.get("system"), "ts": sg.get("ts"),
+                "stale": bool(sg.get("stale")), "ly": _distance(here, sg.get("system"), positions), "items": []})
+            name = fleet.module_name(key)
+            if name not in p["items"]:
+                p["items"].append(name)
+    rows = list(per.values())
+    rows.sort(key=lambda r: (r["stale"], r["ly"] is None, r["ly"] or 0.0, -(r["ts"] or 0.0)))
+    return rows[:MAX_SEEN]
+
+
+def find_missing(rule: Rule, ship: Dict[str, Any], stored: List[Dict[str, Any]], others: List[Dict[str, Any]],
+                 sales: Dict[str, List[Dict[str, Any]]], here: Optional[List[float]],
+                 positions: Dict[str, List[float]], now: float) -> Dict[str, List[Dict[str, Any]]]:
+    """Where a missing module of `rule` can be had: in storage (with whether
+    it fits a slot of `ship`), in another own ship, last seen for sale (at
+    most MAX_SEEN places, stale ones after the fresh ones). Only module and
+    limpet rules have a finder; nothing here changes its arguments."""
+    pre = _prefixes(rule)
+    if not pre:
+        return {"stored": [], "ships": [], "seen": []}
+    return {"stored": _stored_hits(pre, ship, stored, now), "ships": _other_hits(pre, ship, others),
+            "seen": _seen_hits(pre, sales, here, positions)}
