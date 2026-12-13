@@ -137,8 +137,8 @@ def docs_both_triggers(root, readme, sec1, flat):
         check("once per low-fuel phase" in text and "once per plotted route" in text and "whatever the fuel" in text,
               "%s: the low-fuel and the plotted-route trigger" % where)
     check("runs low or its plotted route is one-way" in prefs, "prefs: the setting's label names both triggers")
-    check("off, no online answer is shown" not in flat1 and "the FIS cannot see the switch" in flat1,
-          "CONTRIBUTING: the switch hides answers in the plugin; the FIS shows stored ones up to 24 h")
+    check("neither the plugin nor the FIS shows an online answer" in flat1 and "the FIS cannot see the switch" not in flat1,
+          "CONTRIBUTING: off, the switch hides online answers in the plugin and in the FIS (audit C-02, 5.4)")
     check("the time of the last `Docked` for a journal station" in fisreadme, "FIS/README: age_s of a journal station")
     check("the nearest of the points loaded for the plan" in fisreadme, "FIS/README: alt is the nearest loaded point")
     table = dict(re.findall(r"^\| `(\w+\.py)` \| (\d+) \|", readme, re.M))
