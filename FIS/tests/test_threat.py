@@ -85,6 +85,57 @@ class TestThreat(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def _fight_file(self, tmp, now):
+        path = os.path.join(tmp, "Journal.2026-12-10T180000.01.log")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(json.dumps(e) for e in _fight(now - 7200)) + "\n")
+        return path
+
+    def test_rewrite_reread_keeps_history(self):
+        import threatwarn
+        tmp = tempfile.mkdtemp(prefix="fis-threat-")
+        try:
+            now = time.time()
+            path = self._fight_file(tmp, now)
+            lt = LiveTracker(tmp)
+            lt.prime()
+            before = threatwarn.history(lt.snapshot()["threat"], now)
+            self.assertEqual(len(before), 1)
+            lt._replaying = True
+            lt._read_lines(path, 0)          # the game rewrote the journal: the same lines again
+            lt._replaying = False
+            self.assertEqual(threatwarn.history(lt.snapshot()["threat"], now), before)
+            lt.feed(_pirate(now - 5))
+            lt.feed({"timestamp": _iso(now - 4), "event": "UnderAttack", "Target": "You"})
+            self.assertEqual(threatwarn.view(lt.snapshot()["threat"], now)["level"], 3)
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _loaded(self, fid):
+        import threatwarn
+        lt = LiveTracker(".")
+        t0 = time.time() - 7200
+        lt.feed({"timestamp": _iso(t0 - 10), "event": "LoadGame", "FID": "F1", "Commander": "A"})
+        for e in _fight(t0):
+            lt.feed(e)
+        self.assertEqual(len(threatwarn.history(lt.snapshot()["threat"], time.time())), 1)
+        lt.feed({"timestamp": _iso(t0 + 500), "event": "Loadout", "HullHealth": 0.5})
+        lt.feed({"timestamp": _iso(t0 + 600), "event": "LoadGame", "FID": fid, "Commander": "B"})
+        return lt.snapshot()["threat"]
+
+    def test_other_commander_starts_fresh(self):
+        import threatwarn
+        snap = self._loaded("F2")
+        self.assertEqual(threatwarn.history(snap, time.time()), [])
+        self.assertIsNone(snap["hull"])
+
+    def test_same_commander_keeps_history(self):
+        import threatwarn
+        snap = self._loaded("F1")
+        self.assertEqual(len(threatwarn.history(snap, time.time())), 1)
+        self.assertIsNone(snap["hull"])
+        self.assertIsNone(snap["shields_up"])
+
     def test_no_plugin(self):
         with mock.patch.object(live, "_threat_watch", return_value=None):
             lt = LiveTracker(".")
