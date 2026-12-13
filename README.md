@@ -3325,6 +3325,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * **Target info:** 4.5 no longer sends a locked ship's `Bounty`; SHIP › TARGET now shows the bounty from the new global value, the fine, and what is still unconfirmed here. The game's new legal state *Unknown* shows dim.
 * **CMDR STATUS** in FIS › STATISTICS: your own record - the legal state now (live from Status.json), the system's security and government in the game's own words (*Low Criminal*, *Criminal* for the former anarchies), fines, bounties and payoffs, smuggling and on-foot offences from the game's Statistics event (for the period and in all), the crimes and payments in your journals, and a short note on what 4.5 changed. Zeros stay quiet; read from the journals only.
 * Bounties handed in after 4.5 (at an Administrative Contact, per faction) clear the vouchers at stake in LEDGER as before; the LEDGER text no longer names Interstellar Factors, which the game removed.
+* **New modules:** EQUIPMENT names the modules 4.5 brought (Scanner Scrambler, Manifest Scan Neutraliser, FSD Destabiliser Mine Launcher, Emissions Sink Stabiliser) and files the two scanners under utilities, not weapons.
 
 ### The task flow
 * **One list per system:** FSS, DSS, panel sweep, bodies, jump - each done ✓, next ▸ or open ○, with the next action spelled out ("DSS: map 3 · terraformable · 512 LS"). Without a sphere it follows free exploration; mining (hotspot, prospector, hold) and the bubble get lists of their own.
