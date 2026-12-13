@@ -11,11 +11,14 @@ needs command-line parameters."""
 from __future__ import annotations
 
 import configparser
+import logging
 import os
 import secrets
 import sys
 import threading
 from typing import Any, Dict, List, Optional
+
+log = logging.getLogger("fis.config")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INI_PATH = os.path.join(ROOT, "fis.ini")
@@ -58,6 +61,23 @@ def _path(raw: str) -> str:
     """Expand %VARS% and ~; relative paths count from the FIS folder."""
     p = os.path.expanduser(os.path.expandvars(raw.strip()))
     return p if os.path.isabs(p) else os.path.normpath(os.path.join(ROOT, p))
+
+
+def is_network_path(raw: str) -> bool:
+    """S-B1: True for a UNC or device path (``\\\\server``, ``//server``, ``\\\\?\\UNC``) after
+    %VARS% and ~ are expanded. The FIS never reads its database, journals or
+    plugin code from a share. Drive letters and relative paths are local."""
+    p = os.path.expanduser(os.path.expandvars((raw or "").strip()))
+    return p.replace("/", "\\").startswith("\\\\")
+
+
+def _local_path(key: str, raw: str, default: str) -> str:
+    """A path from fis.ini: the default (and a warning naming only the key)
+    for a network path, else the expanded path."""
+    if is_network_path(raw):
+        log.warning("fis.ini: %s is a network path - ignored, the default is used", key)
+        return default
+    return _path(raw or default)
 
 
 _SAVE_LOCK = threading.Lock()     # A3: one writer of fis.ini at a time
@@ -208,9 +228,9 @@ class Config:
         self.port = _port(s.get("port"), self.port)
         self.lan = _bool(s.get("lan", "false"))
         self.token = (s.get("token", "") or "").strip()
-        self.db_path = _path(s.get("db_path", "") or self.db_path)
-        self.journal_dir = _path(s.get("journal_dir", "") or self.journal_dir)
-        self.plugin_dir = _path(s.get("plugin_dir", "") or self.plugin_dir)
+        self.db_path = _local_path("db_path", s.get("db_path", ""), self.db_path)
+        self.journal_dir = _local_path("journal_dir", s.get("journal_dir", ""), self.journal_dir)
+        self.plugin_dir = _local_path("plugin_dir", s.get("plugin_dir", ""), self.plugin_dir)
         self.route_filters = s.get("route_filters", self.route_filters) or DEFAULT_FILTERS
         src = (s.get("route_source", "") or "plugin").strip().lower()
         self.route_source = src if src in ("plugin", "ini") else "plugin"
@@ -301,8 +321,14 @@ class Config:
         for k, v, d in (("db_path", self.db_path, DEFAULT_DB),
                         ("journal_dir", self.journal_dir, DEFAULT_JOURNAL),
                         ("plugin_dir", self.plugin_dir, DEFAULT_PLUGIN)):
+            if is_network_path(v):
+                log.warning("fis.ini: %s is a network path - ignored, the default is used", k)
+                v = d
+                setattr(self, k, d)
             if os.path.normcase(os.path.normpath(v)) != os.path.normcase(os.path.normpath(d)):
                 cp.set("fis", k, _ini_value(v))
+            elif is_network_path(cp.get("fis", k, fallback="")):
+                cp.remove_option("fis", k)
         tmp = "%s.%d.tmp" % (self.ini_path, os.getpid())
         try:
             with open(tmp, "w", encoding="utf-8") as fh:
