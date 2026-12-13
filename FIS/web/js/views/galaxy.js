@@ -15,7 +15,7 @@
 // jump by jump, in both modes.
 
 import { getJSON, postJSON } from "../api.js";
-import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
+import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
@@ -257,6 +257,11 @@ export async function update(ctx, reason) {
   if (mc !== "") qs.set("mc", mc);
   const before = data && data.you ? data.you.id : null;
   try { data = await getJSON("/api/galaxy?" + qs.toString()); } catch (e) { data = null; }
+  // F9 (5.4): while the journals are read the map comes from the database, your path and
+  // carrier follow - empty layers until then, the FLIGHT LOG says "reading"
+  if (archiveLoading(data)) data = Object.assign({}, data, { path: data.path || [], carrier: data.carrier || [] });
+  if (archiveLoading(bioT)) bioT = null;                  // BIO TARGET: its values follow too
+  if (archiveLoading(data)) archiveRetry("galaxy", () => { if (root && root.isConnected && (!gctx || gctx.store.view === "galaxy")) update(gctx, "data"); });
   try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
   try { way = await getJSON("/api/wayfinder"); } catch (e) { way = null; }      // WF3
   try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
@@ -731,6 +736,7 @@ function bioTargetFrame() {
   rad.value = String(bioRadius);
   const R = bioT.result;
   const body = [el("div", { class: "gal-row bio-pick" }, pick, rad)];
+  if (archiveLoading(bioT)) body.push(journalsLine("Cr · "));     // F9 (5.4): what your sales paid follows
   if (R) {
     body.push(el("div", { class: "c-dim small", text: t("found on {k} of {n} landable planets on this PC", { k: R.found, n: R.planets }) }));
     const fit = (R.fits.pair || []).slice(0, 3).map((f) => f.key[0] + (f.key[1] && f.key[1] !== "None" ? " · " + f.key[1] : "") + " ~" + fmt(f.p, 0) + " % (" + f.n + ")");
@@ -752,7 +758,7 @@ function bioTargetFrame() {
 function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
-  const st = data.stats;
+  const st = data.stats || {};
   if (focus) side.append(focusFrame());
   if (way) side.append(wayFrame());                           // WF3 (5.2.0)
   side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
@@ -767,7 +773,8 @@ function renderSide() {
     ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   daySel.value = String(days);
   side.append(frame(t("FLIGHT LOG"), period, [
-    el("div", { class: "gal-big" }, el("span", { class: "c-cyan", text: fmt(st.ly, 0) + " ly" }), el("span", { class: "c-dim", text: "  " + t("{n} jumps · {s} systems", { n: st.jumps, s: st.systems }) })),
+    archiveLoading(data) ? journalsLine()
+      : el("div", { class: "gal-big" }, el("span", { class: "c-cyan", text: fmt(st.ly, 0) + " ly" }), el("span", { class: "c-dim", text: "  " + t("{n} jumps · {s} systems", { n: st.jumps, s: st.systems }) })),
     el("div", { class: "gal-row" }, el("span", { class: "c-dim", text: t("Period") }), daySel),
     data.you ? el("div", { class: "small c-dim", text: t("You: {n} · {d} ly from Sol", { n: data.you.name, d: fmt(Math.hypot(data.you.x, data.you.y, data.you.z), 0) }) }) : null,
   ], { appear: false }));

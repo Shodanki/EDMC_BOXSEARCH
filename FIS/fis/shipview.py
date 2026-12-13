@@ -95,9 +95,11 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                      now: Optional[float] = None, lost_hidden: Any = None,
                      unsold_limits: Optional[Dict[str, int]] = None,
                      value_since: Optional[float] = None,
-                     sold_marks: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+                     sold_marks: Optional[Dict[str, float]] = None, loading: bool = False) -> Dict[str, Any]:
     """The SHIP view: status, modules, fuel, data at risk (with the own
-    limits and the commander's SM1 sold marks), cargo, ships lost or hidden."""
+    limits and the commander's SM1 sold marks), cargo, ships lost or hidden.
+    loading (F9, 5.4): the archive is still read - jumponium, hazards and
+    unsold data (with the ships lost) are None until it is loaded."""
     now = time.time() if now is None else now
     st = live.get("status") or {}
     flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
@@ -149,11 +151,12 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
 
     # ---------------------------------------------------------- logistics
     from . import hazards, materials
-    out["jumponium"] = materials.build_jumponium(archive, db, (live.get("system") or {}).get("pos"))
-    out["hazards"] = hazards.build_hazards(archive, now=now)
+    here = (live.get("system") or {}).get("pos")
+    out["jumponium"] = None if loading else materials.build_jumponium(archive, db, here)
+    out["hazards"] = None if loading else hazards.build_hazards(archive, now=now)
     out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir)
     out["target"] = build_target(live, db)
-    out["unsold"] = _unsold(archive, unsold_limits, value_since, sold_marks)
+    out["unsold"] = None if loading else _unsold(archive, unsold_limits, value_since, sold_marks)
     if out["unsold"] is not None and db is not None and hasattr(db, "lost_summary"):
         try:
             # where data went down with the ship and is not redone yet - all

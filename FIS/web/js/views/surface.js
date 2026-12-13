@@ -8,7 +8,7 @@
 // circles for exobiology. Local map in metres around you / the last fix.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, C, alpha } from "../ui.js";
+import { el, frame, fmt, C, alpha, archiveLoading, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 import { drawMap, COL, ICON, TONE, vehicleLabel } from "../surfacedraw.js";
@@ -273,6 +273,7 @@ function bioRows(d) {
   }
   const live = new Map((d.bio || []).map(b => [b.species, b]));
   const out = [el("div", { class: "sf-bio-h", text: t("BIO · {n} SIGNALS", { n: Math.max(all.signals, all.rows.length) }) })];
+  if (archiveLoading(d)) out.push(journalsLine("Cr · "));        // F9 (5.4): what your sales paid follows
   for (const r of all.rows) {
     const name = r.species || r.genus;
     if (r.state === "begun" && live.has(r.species)) {

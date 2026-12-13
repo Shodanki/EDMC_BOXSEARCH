@@ -6,7 +6,7 @@
 // SYSTEM – the current system in 3D (view id "tactical").
 // Three.js if the CDN is reachable, otherwise the 2D canvas fallback.
 
-import { el, frame, fmt, chip, ago, classDe, fixLabel, ageText } from "../ui.js";
+import { el, frame, fmt, chip, ago, classDe, fixLabel, ageText, archiveLoading, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 
 // SYSTEM REPORT: the server sends facts (fis/science.system_report), the words are here
@@ -271,6 +271,8 @@ function accessTag(p) {
 }
 
 function poiFrame(sys) {
+  // F9 (5.4): the places come from your journals - "reading" until they are read
+  if (sys.poi === null && archiveLoading(sys)) return frame(t("POINTS OF INTEREST"), "", journalsLine(), { cls: "sr-frame", appear: false });
   const list = sys.poi || [];
   if (!list.length) return null;
   const CARRIERS_SHOWN = 8;                // the latest sightings; the bubble has dozens
@@ -344,6 +346,8 @@ function renderSide() {
     title: t("Each scan says how far the body is from the arrival star. Within 1 % of its own orbit counts as confirmed; more than 5 % off, the body is placed at the game's distance."),
     text: t("positions checked {n}/{m}", { n: kw.ok, m: kw.checked })
       + (kw.trusted ? " · " + t("{k} placed by the game's distance", { k: kw.trusted }) : "") }));
+  // F9 (5.4): time here, your carrier, the nav beacon and the places follow once the journals are read
+  if (archiveLoading(sys)) head.push(journalsLine("◌ "));
   // own-4: the time spent here so far against the route's first estimate after the FSS
   const th = sys.time_here;
   if (th && (th.minutes || th.estimate)) {

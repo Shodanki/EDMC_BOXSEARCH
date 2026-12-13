@@ -12,7 +12,7 @@
 // and how often each can still be made from the materials on board.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, chip, kv, num, meter, withPopout, minutesAgo } from "../ui.js";
+import { el, frame, fmt, chip, kv, num, meter, withPopout, minutesAgo, archiveLoading, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 
 const FLAG = {
@@ -89,6 +89,8 @@ function synthRow(r) {
 
 function synthesis() {
   const S = data.synthesis;
+  // F9 (5.4): your recipes come from your journals - "reading" until they are read
+  if (!S && archiveLoading(data)) return frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" });
   if (!S) return null;
   const body = [];
   for (const k of S.kinds) {

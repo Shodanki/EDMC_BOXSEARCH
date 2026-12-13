@@ -37,8 +37,15 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
     """/api/surface (model.build_surface with the archive), once per state:
     the body asked for, the database, the archive and what of the live state
     the answer shows (Status.json - position, heading, life support, SRV
-    cargo -, the vehicle and the suit). A burst of requests builds it once."""
+    cargo -, the vehicle and the suit). A burst of requests builds it once.
+
+    F9 (5.4): while the archive is still read, built without it and not
+    cached - the bio values (``bio_all``) and the Rhino's ship part come
+    once it is loaded; the answer says ``"archive": "loading"``."""
     live = live or {}
+    from .fleet import LOADING, loading
+    if loading(getattr(app, "archive", None)):
+        return dict(app.model.build_surface(app.db, live, id64, body, archive=None), archive=LOADING)
     rev = getattr(getattr(app, "archive", None), "rev", None)
     sig = (id64, body, _mtime(app), rev, (live.get("system") or {}).get("id64"),
            json.dumps([live.get("status"), live.get("vehicle"), live.get("suit")], sort_keys=True, default=str))

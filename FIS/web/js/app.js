@@ -6,7 +6,7 @@
 // SHBOX FIS – application shell: state, view switching, ship bar, live push.
 
 import { getJSON, subscribe } from "./api.js";
-import { blinkFor, fmt, el } from "./ui.js";
+import { archiveLoading, archiveRetry, blinkFor, fmt, el } from "./ui.js";
 import { initLang, t, N_, lang, setLang, locale, applyStatic } from "./i18n.js";
 import * as layout from "./layout.js";
 import * as fullscreen from "./fullscreen.js";
@@ -246,11 +246,14 @@ async function refresh(what) {
       }
       if (mounted.has("tactical")) tactical.update(ctx, "data");
       if (mounted.has("planet")) planet.update(ctx, "fix");      // follows the last fix
+      // F9 (5.4): the journal parts are still read - ask once more, in case the archive event came first
+      if (archiveLoading(store.system)) archiveRetry("system", () => { refresh("system"); refresh("planet"); });
     }
     if (what === "briefing" || what === "all") {
       store.briefing = await getJSON("/api/briefing");
       try { store.survey = await getJSON("/api/survey"); } catch (e) { store.survey = null; }
       if (mounted.has("briefing")) briefing.update(ctx, "data");
+      if (archiveLoading(store.briefing) || archiveLoading(store.survey)) archiveRetry("briefing", () => refresh("briefing"));   // F9
     }
     if (what === "ship" || what === "all") {
       store.ship = await getJSON("/api/ship");
@@ -476,6 +479,12 @@ subscribe({
       for (const v of ["statistics", "ledger", "carrier", "trade", "cg", "engineers", "mining", "ship"]) {
         if (mounted.has(v) && (v !== "ship" || store.view === "ship")) VIEWS[v].update(ctx, "data");
       }
+      // F9 (5.4): the live pages' journal parts ("reading your journals") - SYSTEM, PLANET
+      // and the cockpit displays follow below, BRIEFING with its sphere here
+      for (const v of ["vehicle", "surface", "galaxy"]) {
+        if (mounted.has(v) && store.view === v) VIEWS[v].update(ctx, "data");
+      }
+      later("archive-briefing", 300, () => refresh("briefing"));
     }
     later("scan", 1200, () => { refresh("system"); refresh("planet"); });
     later("notes", 3000, loadNotes);          // H1: the plugin's note comes with its database

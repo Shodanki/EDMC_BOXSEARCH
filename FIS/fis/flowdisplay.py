@@ -21,11 +21,17 @@ import time
 from typing import Any, Dict, List, Optional
 
 from . import displaypad, displaysurface, displaytarget, flowfacts, linemsg
+from .fleet import LOADING, loading
 from .live import on_surface
 
 # a page that fails is logged to the FIS console (not passed off as "no data")
 log = logging.getLogger("fis.display")
 _LOGGED: set = set()          # each failure once - /api/display is fetched many times a minute
+
+
+def _loading(app: Any) -> bool:
+    """F9 (5.4): the FIS's archive is still read (fleet.loading)."""
+    return loading(getattr(app, "archive", None))
 
 
 def _failed(what: str, exc: BaseException) -> None:
@@ -275,7 +281,8 @@ def _risk(app: Any, live: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str,
     except Exception:
         cpos = None
     try:
-        unsold = app._unsold_now()
+        # F9: the unsold data comes with the archive - none until it is loaded
+        unsold = None if _loading(app) else app._unsold_now()
     except Exception:
         unsold = None
     return flowfacts.risk(unsold, (live.get("system") or {}).get("pos"), cpos, settings)
@@ -296,7 +303,7 @@ def _minutes(app: Any, survey: Any) -> List[float]:
     """E3: minutes per worked system (systime, the same as STATISTICS uses) -
     the sphere's own once PLAN_MIN_N are learnt there, else all of yours."""
     sv = survey or {}
-    if not sv.get("active") or not sv.get("center"):
+    if not sv.get("active") or not sv.get("center") or _loading(app):    # F9: learnt from the archive
         return []
     try:
         mins = app.forecast_inputs()["minutes"]
@@ -325,7 +332,10 @@ def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str
 
 def _tritium(app: Any) -> Optional[Dict[str, Any]]:
     """TRITIUM: the carrier's jump plan (CARRIER > JUMP PLAN), only while one
-    is open - what it needs against the carrier's tank and the hold."""
+    is open - what it needs against the carrier's tank and the hold. None
+    until the archive is loaded (F9): the carrier's tank comes from it."""
+    if _loading(app):
+        return None
     try:
         from . import capi, jumpplan, shipview
         plan = (app.jumpplans.get(app.archive.commander()[0]) or {}).get("plan")
@@ -426,7 +436,7 @@ def _mining(app: Any, live: Dict[str, Any], evs: list, survey: Any) -> Optional[
         return None
     try:
         from . import mining
-        hold = mining.build_live(app.archive, live, app.cfg.journal_dir, db=app.db)
+        hold = mining.build_live(app.archive, live, app.cfg.journal_dir, db=app.db, loading=_loading(app))
     except Exception:
         hold = None
     out = flowfacts.mining(prospect, hold, bool((survey or {}).get("carrier")))
@@ -436,7 +446,10 @@ def _mining(app: Any, live: Dict[str, Any], evs: list, survey: Any) -> Optional[
 
 def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
     """E6/E7: the last systems, the session, one profile hint - from the
-    journal archive (fis/debrief.py), cached while the journals stand still."""
+    journal archive (fis/debrief.py), cached while the journals stand still.
+    F9 (5.4): None (and ``"archive": "loading"``) until the archive is loaded."""
+    if _loading(app):
+        return {"id": "debrief", "level": 0, "debrief": None, "archive": LOADING}
     from . import debrief, hazards
     from .live import parse_ts
     p = app.model.plugin()
@@ -558,6 +571,8 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
     out["situation"] = _situation(live, out["pages"], bool(facts.get("mining")), sys_sig)
     top = max(out["pages"], key=lambda p: p["level"])
     out["recommended"] = top["id"] if top["level"] > 0 else "tasks"
+    if deb.get("archive") == LOADING:          # F9: the archive's parts come once it is loaded
+        out["archive"] = LOADING
     return out
 
 

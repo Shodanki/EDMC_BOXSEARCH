@@ -5,7 +5,7 @@
 // Copyright (c) 2025-2026 Shodanki
 // BRIEFING – the next jump, Wing-Commander style.
 
-import { blinkFor, el, frame, fmt, chip, countUp, hbar } from "../ui.js";
+import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { postJSON } from "../api.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
@@ -84,7 +84,7 @@ export function update(ctx, reason) {
       { cls: "br-main", appear }));
     const ret = returnRow(b, here, null);
     if (ret) root.append(frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }));
-    const ch0 = carriersTile(b && b.carriers_here, appear, "here");
+    const ch0 = carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b));
     if (ch0) root.append(ch0);
     if (b && b.navroute && b.navroute.length) root.append(navList(b.navroute, null, appear, b.fuel_route));
     const sv0 = surveyTile(ctx.store.survey, appear);
@@ -124,6 +124,7 @@ export function update(ctx, reason) {
   if (ps) rows.splice(wf ? 2 : 1, 0, ps);
   const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
   if (bt) rows.push(bt);
+  if (archiveLoading(b)) rows.push(journalsLine("◌ "));    // F9 (5.4): one-way, valuable bio follow
   const pmr = permitRow(b.permit_mark, ctx);              // WF4b (5.2.0)
   if (pmr) rows.push(pmr);
   const ret = returnRow(b, here, tg);                     // 5.3 RETURN POINTS
@@ -195,7 +196,7 @@ export function update(ctx, reason) {
 
   root.append(frame("BRIEFING", np, el("div", { class: "br-rows" }, ...rows),
     { kind: unknown ? "disc" : "hot", cls: "br-main", appear }));
-  const ch = carriersTile(b.carriers_here, appear, b.carriers_where);
+  const ch = carriersTile(b.carriers_here, appear, b.carriers_where, archiveLoading(b));
   if (ch) root.append(ch);
   if (b.navroute && b.navroute.length) root.append(navList(b.navroute, tg.name, appear, b.fuel_route));
   const sv = surveyTile(ctx.store.survey, appear);
@@ -228,7 +229,10 @@ function carAge(s) {
   return s < 3600 ? t("{n} min ago", { n: Math.max(1, Math.round(s / 60)) }) : s < 172800 ? t("{n} h ago", { n: Math.round(s / 3600) })
     : t("{n} days ago", { n: Math.round(s / 86400) });
 }
-function carriersTile(list, appear, where) {
+function carriersTile(list, appear, where, reading = false) {
+  // F9 (5.4): your carriers come from your journals - "reading", never "none", until they are read
+  if (!list && reading) return frame(where === "target" ? t("CARRIERS AT THE TARGET") : t("CARRIERS HERE"), t("last known"),
+    journalsLine(), { cls: "br-carriers", appear });
   if (!list || !list.length) return null;
   const rows = list.map((c) => el("div", { class: "br-car" },
     el("span", { class: c.kind === "own" ? "c-amber" : "c-cyan", text: (c.kind === "own" ? "◆ " : "★ ") + [c.name, c.callsign].filter(Boolean).join(" ") }),
@@ -284,6 +288,7 @@ function surveyTile(s, appear) {
     body.push(hbar("BOXEL ✓", s.boxels.complete, s.boxels.total, s.boxels.complete + "/" + s.boxels.total));
   const fc = forecastRows(s.forecast);
   if (fc) body.push(fc);
+  else if (archiveLoading(s)) body.push(journalsLine(t("AHEAD") + "  "));      // F9 (5.4): the forecast learns from your journals
   const extra = [];
   // C1: the survey counts for the main commander
   if (s.commander) extra.push(el("span", { class: "c-dim", text: t("for {n}", { n: s.commander }) +
@@ -385,6 +390,7 @@ function refuelLine(r) {
 function fuelLine(fr) {
   if (!fr) return null;
   if (fr.refuel) return refuelLine(fr.refuel);
+  if (fr.refuel === null) return journalsLine("⛽ ");     // F9 (5.4): the refuel plan needs your journals' stations
   // NS1 (10.12.2026): without a fuel scoop only a station or carrier refuels
   if (fr.stranded && fr.scoop === false) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard
     ? "Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before"

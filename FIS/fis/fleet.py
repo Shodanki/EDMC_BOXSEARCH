@@ -562,6 +562,19 @@ _SLIM = {
 
 ALL_COMMANDERS = "*"      # Archive.events(ALL_COMMANDERS): every commander's events
 
+# F9 (5.4): the mark of a live page's answer while the archive is still read:
+# {"archive": LOADING}, its archive parts None (fis/server.py and the pages)
+LOADING = "loading"
+
+
+def loading(archive: Any) -> bool:
+    """F9 (5.4): True while ``archive`` is not loaded yet (Archive.ready) -
+    the live pages answer at once then and leave their archive parts out.
+    Without a warm-up the first ask reads the journals at once, as before
+    F2; a stand-in archive without ``ready`` (or none) counts as loaded."""
+    ready = getattr(archive, "ready", None)
+    return ready is not None and not ready()
+
 
 def _fleet_history(evs: List[Dict[str, Any]]
                    ) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, str], Optional[Dict[str, Any]], Optional[int]]:
@@ -1031,8 +1044,13 @@ class Archive:
         """Read the journals again - only the files that changed, and of a
         file that only grew only the new lines - at most every MIN_RESCAN_S
         unless forced. A5 (5.1.0): the reading and parsing happen outside the
-        archive's lock; under it only the results are swapped in."""
+        archive's lock; under it only the results are swapped in.
+        F9 (5.4): until ``loaded`` a reader never waits for the start-up scan
+        (a scan of more than MIN_RESCAN_S held every live page up) - it takes
+        what is there; once loaded nothing changes."""
         if not force and time.time() - self._scanned < self.MIN_RESCAN_S:
+            return
+        if not force and not self.loaded.is_set() and self._refresh_lock.locked():
             return
         with self._refresh_lock:
             self._scanned = time.time()

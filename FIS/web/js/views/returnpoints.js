@@ -12,7 +12,7 @@
 // game: the jump plan stays a plan, the commander enters every jump.
 
 import { getJSON, postJSON } from "../api.js";
-import { el, frame, fmt, copyText } from "../ui.js";
+import { archiveLoading, el, frame, fmt, copyText, journalsLine } from "../ui.js";
 import { t } from "../i18n.js";
 import { handOver } from "./jumpplan.js";
 
@@ -118,6 +118,7 @@ export function returnFrame(ctx, opts) {
   if (rp.paused) parts.push(pausedRow(rp.paused, ctx, opts));
   for (const p of rp.points || []) parts.push(pointRow(p, ctx, opts.redraw));
   if (!parts.length) parts.push(el("div", { class: "empty", text: t("No return point yet.") }));
+  if (archiveLoading(rp)) parts.push(journalsLine("◆ "));     // F9 (5.4): the carrier and its distances follow
   const add = [];
   const known = (n) => (rp.points || []).some((p) => String(p.name).toLowerCase() === String(n).toLowerCase());
   for (const s of [opts.here, opts.focus]) {

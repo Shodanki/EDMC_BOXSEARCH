@@ -33,6 +33,7 @@ from . import __version__, setup
 from . import qr as qr_mod
 from .config import WEB_DIR, Config
 from .data import Database
+from .fleet import LOADING
 from .live import Hub, LiveTracker
 
 _RE_SYS = re.compile(r"^/api/system/(\d+)$")
@@ -45,6 +46,13 @@ _ARCHIVE_ROUTES = frozenset({
     "/api/statistics", "/api/ledger", "/api/ledger/statement", "/api/dailypnl", "/api/trip", "/api/trip/spans",
     "/api/carrier", "/api/carriers/known", "/api/carriers/visit", "/api/jumpplan",
     "/api/equipment", "/api/inventory", "/api/mining", "/api/trade", "/api/cgoals", "/api/engineers"})
+
+# F9 (5.4): the live pages answer at once while the archive is read - these
+# parts of theirs come from the journal archive and are None until it is
+# loaded, the answer marked {"archive": LOADING}; nothing built without the
+# archive is cached. The rest is live data and the plugin database.
+SYSTEM_ARCHIVE_PARTS = ("poi", "nav_beacon", "time_here", "carrier", "carrier_incoming", "bio_multi")
+BODY_ARCHIVE_PARTS = ("dss", "ring_spots")
 
 
 def _pos_choice(qs: Dict[str, Any]) -> Optional[str]:
@@ -136,6 +144,14 @@ class App:
         if ready is None or ready():
             return None
         return dict(ARCHIVE_PENDING)
+
+    def archive_loading(self) -> bool:
+        """F9 (5.4): True while the archive is not loaded (archive_pending) -
+        the live pages answer at once with their live and database core,
+        their archive parts None and ``"archive": "loading"``, and cache
+        nothing built without the archive."""
+        from .fleet import loading
+        return loading(self.archive)
 
     def _learn_marks(self) -> Dict[str, Any]:
         """The model resets (plugin learnreset), empty with an older plugin."""
@@ -521,6 +537,7 @@ class App:
         change. pos (Z3a): "scan" or "now" as chosen in the browser; without
         a choice "now" only once the orbit check holds (orbitnow.mode)."""
         from . import orbitnow
+        loading = self.archive_loading()          # F9: first - without a warm-up this reads the journals
         orbit = self.orbit_check()
         mode, auto = orbitnow.mode(pos, orbit)
         live = self.live_state()
@@ -534,11 +551,17 @@ class App:
                self.fid(), mode)
         self.calib.maybe_refresh()
         cm, om = self.calib.model, self.calib.order_model
-        out = self.cached("sys:%d" % id64, sig, lambda: self.model.build_system(
-            self.db, id64, live, self.cfg.filters, cost_model=cm, order_model=om,
-            skip_arrival=self.cfg.skip_arrival, archive=self.archive, fid=self.fid(), at_scan=mode == "scan"))
+
+        def build(archive: Any) -> Dict[str, Any]:
+            return self.model.build_system(
+                self.db, id64, live, self.cfg.filters, cost_model=cm, order_model=om,
+                skip_arrival=self.cfg.skip_arrival, archive=archive, fid=self.fid(), at_scan=mode == "scan")
+        # F9: before the archive is loaded the record is built without it, and never cached
+        out = build(None) if loading else self.cached("sys:%d" % id64, sig, lambda: build(self.archive))
         out = dict(out, positions={"mode": mode, "auto": auto, "default": orbitnow.mode(None, orbit)[0],
                                    "orbit": orbit if orbit and not orbit.get("pending") else None})
+        if loading:
+            return dict(out, archive=LOADING, **{k: None for k in SYSTEM_ARCHIVE_PARTS})
         out = self._with_places(self._with_favourites(self._with_carrier(out, id64)), id64)
         try:
             out = dict(out, time_here=self._time_here(id64))
@@ -1242,6 +1265,9 @@ class Handler(BaseHTTPRequestHandler):
         from . import returnpoints
         app = self.app
         you = (app.live_state().get("system") or {}).get("pos")
+        if app.archive_loading():              # F9: the carrier comes with the archive
+            return self._json(dict(returnpoints.build(app.return_points.get(app.fid()),
+                                                      returnpoints.paused_sphere(app.db), you, None), archive=LOADING))
         return self._json(returnpoints.build(app.return_points.get(app.fid()), returnpoints.paused_sphere(app.db),
                                              you, app.carrier_now()))
 
@@ -1777,9 +1803,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(app.system(int(mm.group(1)), _pos_choice(qs)))
         mm = _RE_BODY.match(path)
         if mm:
-            out = m.build_body(app.db, int(mm.group(1)), int(mm.group(2)), app.archive, fid=app.fid())
+            loading = app.archive_loading()            # F9: no journal parts until the archive is loaded
+            out = m.build_body(app.db, int(mm.group(1)), int(mm.group(2)), None if loading else app.archive,
+                               fid=app.fid())
             if out is None:
                 return self._error(404, "body not found")
+            if loading:
+                out = dict(out, archive=LOADING, **{k: None for k in BODY_ARCHIVE_PARTS})
             return self._json(out)
         return self._error(404, "unknown endpoint")
 
@@ -1870,20 +1900,39 @@ class Handler(BaseHTTPRequestHandler):
         """The BRIEFING of the jump target, with the carriers there."""
         app = self.app
         m = app.model
+        loading = app.archive_loading()        # F9: the journal parts wait for the archive
         live = app.live_state()
-        evs, fav = self._no_scoop_inputs(live)
+        evs, fav = (None, None) if loading else self._no_scoop_inputs(live)
         out = m.build_briefing(app.db, live, fid=app.fid(), edd=app.edd_stars(), evs=evs, fav=fav)
-        out["carriers_here"] = app.carriers_here(live)
+        out["carriers_here"] = None if loading else app.carriers_here(live)
         # at the jump target when there is one (11.11.: a carrier left
         # behind in the current system says nothing about the next one)
         out["carriers_where"] = "target" if out.get("target") else "here"
-        out["dead_end"] = self._dead_end(live)                 # SG1 (5.2.0)
-        out["bio_target"] = self._bio_briefing(out)            # BZ2 (5.2.0)
+        out["dead_end"] = None if loading else self._dead_end(live)                 # SG1 (5.2.0)
+        out["bio_target"] = None if loading else self._bio_briefing(out)            # BZ2 (5.2.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
         from . import returnpoints
         out["sphere_paused"] = returnpoints.paused_sphere(app.db)               # 5.3: the return hint
+        if loading:
+            self._refuel_loading(out, live)
+            out["archive"] = LOADING
         return self._json(out)
+
+    def _refuel_loading(self, out: Dict[str, Any], live: Dict[str, Any]) -> None:
+        """F9: a ship without a fuel scoop - its refuel plan on the route
+        (NS6, fuel_route.refuel) needs the archive's stations and carriers:
+        None until it is loaded, and no refuel stop marked on the route."""
+        fr = out.get("fuel_route")
+        try:
+            scoopless = getattr(self.app.model._fuel_state(live), "scoop", None) is False
+        except Exception:
+            scoopless = False
+        if not fr or not (scoopless or fr.get("refuel")):
+            return
+        out["fuel_route"] = dict(fr, refuel=None)
+        for p in out.get("navroute") or []:
+            p.pop("refuel_stop", None)
 
     def _no_scoop_inputs(self, live: Dict[str, Any]) -> Tuple[Optional[List[Dict[str, Any]]], Optional[Dict[str, Any]]]:
         """NS6 (5.4): the archive's events and the favourites for the refuel
@@ -1949,8 +1998,11 @@ class Handler(BaseHTTPRequestHandler):
         and the known planets with the best chance (optionally ?radius= ly)."""
         from . import biotarget
         app = self.app
-        values = app.archive.organic_values()
+        loading = app.archive_loading()        # F9: what your sales paid comes with the archive
+        values = {} if loading else app.archive.organic_values()
         out: Dict[str, Any] = {"targets": biotarget.targets(app.db, values)}
+        if loading:
+            out["archive"] = LOADING
         tgt = (qs.get("target") or [""])[0].strip()
         if tgt:
             try:
@@ -1993,6 +2045,9 @@ class Handler(BaseHTTPRequestHandler):
             app.vehicle_tanks.learn(v["type"], full.get("t"), v.get("name"),
                                     time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(full.get("ts") or 0)))
         out = m.build_vehicle(live, tanks=app.vehicle_tanks.all())
+        if app.archive_loading():             # F9: the recipes come with the archive
+            out.update(synthesis=None, archive=LOADING)
+            return self._json(out)
         try:                                  # V1c: recipes from your own Synthesis events
             from . import synthesis
             out["synthesis"] = synthesis.build_synthesis(app.archive)
@@ -2050,11 +2105,17 @@ class Handler(BaseHTTPRequestHandler):
             live = dict(live, fuel_warning=m._fuel_state(live).warning() if live.get("ship") else None)
         except Exception:
             pass
+        loading = app.archive_loading()        # F9: the journal parts wait for the archive
         out = shipview.build_shipstatus(live, app.archive, app.cfg.journal_dir, app.db,
                                         lost_hidden=app.lost_hidden,
                                         unsold_limits=app.cfg.unsold,
                                         value_since=app._learn_marks().get("value"),
-                                        sold_marks=app._sold_marks())
+                                        sold_marks=app._sold_marks(), loading=loading)
+        if loading:
+            out.update(synthesis=None, archive=LOADING)
+            if not out.get("empty"):
+                out["emergency"] = None
+            return self._json(out)
         try:
             from . import synthesis
             out["synthesis"] = synthesis.build_synthesis(app.archive, ship=True)      # V2
@@ -2154,7 +2215,7 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         from . import mining
         return self._json(mining.build_live(app.archive, app.live_state(), app.cfg.journal_dir,
-                                            db=app.db))
+                                            db=app.db, loading=app.archive_loading()))     # F9
 
     def _get_mining(self, qs: Dict[str, Any]) -> None:
         """MINING: sessions, hold, limpets, rings."""
@@ -2405,6 +2466,9 @@ class Handler(BaseHTTPRequestHandler):
             mc = None
         days = _days(qs)              # M2: only the spans the pages offer
         live = app.live_state()
+        if app.archive_loading():     # F9: the map from the database at once, the journal layers later
+            return self._json(dict(galaxy.build_galaxy(app.db, app.archive, live, mc, days, loading=True),
+                                   fav_carriers=None, archive=LOADING))
         pos = tuple((live.get("system") or {}).get("pos") or ())
         nav = len(live.get("navroute") or [])
         app.archive.refresh()
@@ -2436,6 +2500,9 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         m = app.model
         out = dict(app.cached("survey", app.db.mtime(), lambda: m.build_survey(app.db)))
+        if app.archive_loading():              # F9: the forecast learns from your journals
+            out.update(forecast=None, archive=LOADING)
+            return self._json(out)
         try:
             out["forecast"] = self.app.sphere_forecast(out)
         except Exception:

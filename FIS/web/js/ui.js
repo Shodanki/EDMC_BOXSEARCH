@@ -121,6 +121,17 @@ export function archiveRetry(key, fn, ms = 4000) {
   archiveRetries.set(key, setTimeout(() => { archiveRetries.delete(key); fn(); }, ms));
 }
 
+// F9 (5.4): the live pages answer at once while the journals are read - their
+// journal parts are null and the answer says {"archive": "loading"}; those
+// boxes show journalsLine() instead of "none" or 0 until the archive event.
+/** True for a live page's answer while the journals are still read. */
+export function archiveLoading(d) { return !!(d && d.archive === "loading"); }
+
+/** The line a box shows while its part waits for the journals. */
+export function journalsLine(prefix = "") {
+  return el("div", { class: "c-dim small", text: prefix + t("Reading your journals …") });
+}
+
 export function kv(pairs) {
   const box = el("div", { class: "kv" });
   for (const [k, v] of pairs) {

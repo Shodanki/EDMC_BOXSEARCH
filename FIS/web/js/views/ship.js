@@ -13,7 +13,7 @@
 // and function report) and the loadmaster's column (cargo, fuel, locker).
 
 import { getJSON, postJSON, postJob } from "../api.js";
-import { blinkFor, el, frame, fmt, meter, withPopout, copyText } from "../ui.js";
+import { archiveLoading, archiveRetry, blinkFor, el, frame, fmt, journalsLine, journalsWait, meter, withPopout, copyText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
 import { padRows } from "./padmap.js";
@@ -136,6 +136,8 @@ function stamp(ts) {
 // and how often the materials on board make it again - learnt, not looked up
 function shipSynthesis() {
   const S = data.synthesis;
+  // F9 (5.4): your recipes come from your journals - "reading" until they are read
+  if (!S && archiveLoading(data)) return el("div", { class: "sh-grid" }, frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" }));
   const rows = [];
   for (const r of (S && S.recipes) || []) {
     const byKey = Object.fromEntries(r.materials.map((m) => [m.key, m]));
@@ -160,6 +162,8 @@ function shipSynthesis() {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  if (archiveLoading(data)) archiveRetry("ship", () => { if (root && root.isConnected) update(null, "data"); });
+  if (data && data.empty && archiveLoading(data)) { root.append(journalsWait(t("SHIP"))); return; }   // F9: no fitting yet
   if (!data || data.empty) {
     root.append(frame(t("SHIP"), "", el("div", { class: "empty" }, t("NO SHIP DATA"), el("br"),
       el("span", { class: "c-dim", text: t("Log in to the game – the fitting is written at start, docking and outfitting.") }))));
@@ -311,6 +315,7 @@ function qrhStep(L, s, ticks) {
 
 function qrhView() {
   const E = data.emergency;
+  if (!E && archiveLoading(data)) return frame(t("QRH"), "", journalsLine());       // F9 (5.4)
   if (!E) return frame(t("QRH"), "", el("div", { class: "c-dim", text: t("no data yet") }));
   const out = [];
   for (const L of E.lists) {
@@ -390,6 +395,7 @@ function lastLoss(U) {
 
 function unsold() {
   const U = data.unsold;
+  if (!U && archiveLoading(data)) return frame(t("UNSOLD DATA"), "", journalsLine(), { cls: "sh-unsold", appear: false });   // F9 (5.4)
   if (!U) return null;
   const B = U.bio, X = U.exploration;
   // after a crash nothing is unsold any more - the lost systems still show
@@ -767,6 +773,7 @@ function report() {
 // nearest bodies where you measured it
 function jumponium() {
   const J = data.jumponium;
+  if (!J && archiveLoading(data)) return frame(t("JUMPONIUM"), "", journalsLine(), { cls: "sh-jump", appear: false });   // F9 (5.4)
   if (!J) return null;
   const mat = (k) => t(MAT[k] || k);
   const have = Object.fromEntries(J.materials.map(m => [m.key, m]));
@@ -792,6 +799,7 @@ function jumponium() {
 // ------------------------------------------------------------ hazard log (B7)
 function hazards() {
   const H = data.hazards;
+  if (!H && archiveLoading(data)) return frame(t("HAZARD LOG"), "", journalsLine(), { appear: false });   // F9 (5.4)
   if (!H) return null;
   const c = H.counts || {};
   const tag = (c.danger ? c.danger + " ▲ " : "") + (c.warn ? c.warn + " △" : "");

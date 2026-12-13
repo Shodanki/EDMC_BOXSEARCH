@@ -29,6 +29,7 @@ import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from . import linemsg
+from .fleet import LOADING, loading
 from .live import parse_ts
 
 # the services a station offers, in plain words (StationServices, lower case);
@@ -461,15 +462,20 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
         fid = None
     db = getattr(app, "db", None)
     st = live.get("status") or {}
+    # F9 (5.4): what you know of a station (the docking history, the FSS) comes
+    # from the archive - none until it is loaded, the page says "loading"
+    wait = loading(getattr(app, "archive", None))
     blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
                        (live.get("target") or {}).get("ts") or live.get("route_ts")),
               "ship": (ship_block(live.get("ship_target")), (live.get("ship_target") or {}).get("ts")),
-              "station": (station_block(_history(app, evs, fid), evs, live, db),
+              "station": (None if wait else station_block(_history(app, evs, fid), evs, live, db),
                           max(st.get("dest_ts") or 0, (live.get("pad") or {}).get("ts") or 0))}
     order = sorted((k for k in ("jump", "ship", "station") if blocks[k][0] is not None),
                    key=lambda k: -(blocks[k][1] or 0))
     out: Dict[str, Any] = {"id": "target", "level": 0, "order": order}
     out.update({k: v[0] for k, v in blocks.items()})
+    if wait and ((st.get("destination") or {}).get("name") or (live.get("pad") or {}).get("station")):
+        out["archive"] = LOADING          # a destination or station picked: its block follows
     return out
 
 

@@ -33,7 +33,7 @@
 // SHIP's picture (padmap.js), and the situation layer shows it, above all, from docking granted until down.
 
 import { getJSON, postJSON } from "../api.js";
-import { el, fmt, classDe } from "../ui.js";
+import { archiveLoading, archiveRetry, el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
 import { SituationLayer, tickDisplay } from "../situation.js";
@@ -293,6 +293,7 @@ export async function update(ctx, reason) {
   busy = true;
   try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
   finally { busy = false; }
+  if (archiveLoading(data)) archiveRetry("display", () => { if (root && root.isConnected) update(ctx, "data"); });   // F9 (5.4)
   if (data && typeof data.auto_external === "boolean" && data.auto_external !== env.autoExternal && !view.panel) {
     env.autoExternal = data.auto_external;
     applyEnv(prof, disp, profileFrom(location.search, loadStored(), env));
@@ -498,7 +499,7 @@ function body(id, page) {
   if (id === "jump") return jumpPage(page.jump || {});
   if (id === "fuel") return fuelPage(page.fuel || {});
   if (id === "flightplan") return planPage(page.plan);
-  if (id === "debrief") return debriefPage(page.debrief || {});
+  if (id === "debrief") return archiveLoading(page) && !page.debrief ? journalsEmpty() : debriefPage(page.debrief || {});
   if (id === "nn") return nnPage(page.nn || []);
   if (id === "lamps") return lampsPage(page);
   if (id === "target") return targetPage(page);
@@ -688,6 +689,9 @@ async function hintOff(cls) {
   update();
 }
 
+// F9 (5.4): a page part from the journals while they are still read
+function journalsEmpty() { return el("div", { class: "disp-empty c-dim", text: t("Reading your journals …") }); }
+
 function debriefPage(d) {
   const s = d.session;
   const rows = (d.systems || []).map((r) => el("div", { class: "disp-deb" + (r.open ? " st-active" : "") },
@@ -769,8 +773,9 @@ export function targetOrder(page) {
 function targetPage(page) {
   const blocks = { jump: tgtJump, ship: tgtShip, station: tgtStation };
   const order = targetOrder(page);
-  if (!order.length) return el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
-  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])));
+  const reading = archiveLoading(page) ? journalsEmpty() : null;       // F9 (5.4): what you know of a station follows
+  if (!order.length) return reading || el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
+  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])), reading);
 }
 
 function tgtBlock(title, kids) {

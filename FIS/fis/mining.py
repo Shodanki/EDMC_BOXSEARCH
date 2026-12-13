@@ -488,16 +488,23 @@ def _target_material(live: Dict[str, Any]) -> Optional[str]:
     return type_key(raw.replace("Hotspot", "").replace("hotspot", "").strip()) or None
 
 
+# F9 (5.4): what /api/mining/live learns from your earlier sessions - None,
+# with {"archive": "loading"}, until the journal archive is loaded
+LIVE_ARCHIVE_PARTS = ("ratio", "advice", "room_t", "limpets_for_t", "full_in_min", "collectors", "odds")
+
+
 def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
-               now: Optional[float] = None, db: Any = None) -> Dict[str, Any]:
+               now: Optional[float] = None, db: Any = None, loading: bool = False) -> Dict[str, Any]:
     """What the miner needs right now: the hold (limpets / goods / free), the
     refining rate, the target hotspot, the last prospector reports - and how
-    far cargo space and limpets will go."""
+    far cargo space and limpets will go.
+
+    loading (F9, 5.4): the archive is still read - no forced read of the
+    journals (it would wait for the start-up scan), the parts learnt from
+    earlier sessions (LIVE_ARCHIVE_PARTS) None and ``"archive": "loading"``."""
     now = time.time() if now is None else now
-    try:
-        archive.refresh(force=True)          # mining events are seconds apart
-    except TypeError:
-        archive.refresh()
+    if not loading:
+        _refresh_now(archive)
     evs = archive.events()
     runs = _runs(evs)
     s = _summary(runs[-1], now) if runs else None
@@ -530,7 +537,7 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
     rh = rhino_hold(live, cargo, evs=evs, now=now)
     if rh:
         out["rhino"] = rh
-    if db is not None:
+    if db is not None and not loading:
         out["odds"] = _live_odds(_shared_events(archive), db, live, out["target"] or (s and s["main"]))
     if s:
         recent = [t for t in s["ticks"] if now - t <= RATE_WINDOW_S]
@@ -550,8 +557,28 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
         out["key"] = key
         out["best_share"] = best
         out["session"] = {k: s[k] for k in ("start", "total", "per_hour", "minutes", "drones", "asteroids")}
+    if loading:
+        out.update({k: None for k in LIVE_ARCHIVE_PARTS}, archive="loading")
+        return out
     # how far cargo space and limpets go (limpets per refined tonne from your sessions)
     out["collectors"] = _collectors_now(evs, runs, lo, s, now)
+    _limpet_reach(out, evs, lo, cap, limpets, now)
+    return out
+
+
+def _refresh_now(archive: Any) -> None:
+    """Read the journals now - mining events are seconds apart."""
+    try:
+        archive.refresh(force=True)
+    except TypeError:
+        archive.refresh()
+
+
+def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, Any], cap: int, limpets: int,
+                  now: float) -> None:
+    """How far cargo space and limpets go: the limpets per refined tonne
+    from your sessions (of this ship type, else all), the advised load, the
+    room and when the hold is full at this rate."""
     rat = limpet_ratio(sessions(evs, now))
     typ = (lo.get("Ship") or "").lower()
     basis = rat["by_type"].get(typ) or rat["all"]
@@ -564,7 +591,6 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
         out["room_t"] = room_for(out["free"], ratio)
         if out.get("rate_h"):
             out["full_in_min"] = round(min(out["room_t"], out["limpets_for_t"] or out["room_t"]) / out["rate_h"] * 60)
-    return out
 
 
 def _collectors_now(evs: List[Dict[str, Any]], runs: List[List[Dict[str, Any]]], lo: Dict[str, Any],
