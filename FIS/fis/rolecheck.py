@@ -308,12 +308,14 @@ def _stored_hits(prefixes: Tuple[str, ...], ship: Dict[str, Any], stored: List[D
 def _other_hits(prefixes: Tuple[str, ...], ship: Dict[str, Any], others: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     out = []
     for o in others:
-        if o.get("id") == ship.get("id"):
+        if o.get("id") is not None and o.get("id") == ship.get("id"):
             continue
         for m in (o.get("loadout") or {}).get("Modules") or []:
             item = item_key(m.get("Item"))
             if item.startswith(prefixes):
-                out.append({"name": o.get("name"), "module": fleet.module_name(item), "where": o.get("where") or ""})
+                c = classify(item)
+                out.append({"name": o.get("name"), "module": fleet.module_name(item), "where": o.get("where") or "",
+                            "fits": any(fits_slot(item, c, s) for s in ship.get("slots") or [])})
                 break
     return out
 
@@ -337,6 +339,8 @@ def _seen_hits(prefixes: Tuple[str, ...], sales: Dict[str, List[Dict[str, Any]]]
             p = per.setdefault(place_id(sg), {
                 "station": sg.get("station"), "system": sg.get("system"), "ts": sg.get("ts"),
                 "stale": bool(sg.get("stale")), "ly": _distance(here, sg.get("system"), positions), "items": []})
+            if (sg.get("ts") or 0.0) > (p["ts"] or 0.0):
+                p.update(ts=sg.get("ts"), stale=bool(sg.get("stale")))
             name = fleet.module_name(key)
             if name not in p["items"]:
                 p["items"].append(name)

@@ -253,10 +253,6 @@ class SaleSeen(unittest.TestCase):
         self.assertEqual([g["station"] for g in got], ["A", "B"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class FindMissing(unittest.TestCase):
     NOW = 1_800_000_000.0
 
@@ -355,3 +351,58 @@ class FindMissing(unittest.TestCase):
         before = copy.deepcopy(other)
         self.find("exploration.dss", ship, others=[other])
         self.assertEqual(other, before)
+
+    def test_seen_place_takes_newest_sighting(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        a, b = "int_fuelscoop_size4_class5", "int_fuelscoop_size3_class5"
+
+        def sg(days):
+            return {"market": 1, "station": "P", "system": "S", "ts": self.NOW - days * 86400, "stale": days > 30}
+        for order in ((a, b), (b, a)):
+            sales = {order[0]: [sg(40 if order[0] == a else 1)], order[1]: [sg(1 if order[1] == b else 40)]}
+            got = self.find("exploration.scoop", ship, sales=sales)["seen"]
+            self.assertEqual(len(got), 1)
+            self.assertEqual(got[0]["ts"], self.NOW - 86400)
+            self.assertFalse(got[0]["stale"])
+            self.assertEqual(sorted(got[0]["items"]), sorted(fleet.module_name(k) for k in (a, b)))
+
+    def test_seen_stale_place_after_fresh(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        item = "int_fuelscoop_size4_class5"
+        old = {"market": 1, "station": "Old", "system": "Near", "ts": self.NOW - 50 * 86400, "stale": True}
+        new = {"market": 2, "station": "New", "system": "Far", "ts": self.NOW - 86400, "stale": False}
+        pos = {"Near": [1.0, 0.0, 0.0], "Far": [50.0, 0.0, 0.0]}
+        got = self.find("exploration.scoop", ship, sales={item: [old, new]}, here=[0.0, 0.0, 0.0], positions=pos)
+        self.assertEqual([g["station"] for g in got["seen"]], ["New", "Old"])
+        self.assertTrue(got["seen"][1]["stale"])
+
+    def test_other_ship_fits_flag_not_filter(self):
+        ship = self.ship(("Slot01_Size3", "int_cargorack_size3_class1"))
+        big = self.ship(("Slot01_Size4", "int_fuelscoop_size4_class5"), sid=2, name="Big")
+        small = self.ship(("Slot01_Size3", "int_fuelscoop_size3_class5"), sid=3, name="Small")
+        got = self.find("exploration.scoop", ship, others=[big, small])["ships"]
+        self.assertEqual([(s["name"], s["fits"]) for s in got], [("Big", False), ("Small", True)])
+
+    def test_other_ship_without_id_is_not_skipped(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"), sid=None)
+        other = self.ship(("Slot01_Size1", "int_detailedsurfacescanner_tiny"), sid=None, name="Other")
+        got = self.find("exploration.dss", ship, others=[other])
+        self.assertEqual([s["name"] for s in got["ships"]], ["Other"])
+
+    def test_transit_already_arrived_is_zero(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        got = self.find("exploration.scoop", ship,
+                        [self.stored("int_fuelscoop_size4_class5", transit_until=self.NOW - 5)])
+        self.assertEqual(got["stored"][0]["transit_s"], 0)
+
+    def test_limpet_rule_controller_elsewhere(self):
+        ship = self.ship(("Slot01_Size4", "int_cargorack_size4_class1"))
+        item = "int_multidronecontrol_mining_size3_class3"
+        other = self.ship(("Slot01_Size3", item), sid=2, name="Miner")
+        self.assertEqual([s["name"] for s in self.find("mining.collector", ship, others=[other])["ships"]], ["Miner"])
+        sales = {item: [{"market": 1, "station": "P", "system": "S", "ts": self.NOW, "stale": False}]}
+        self.assertEqual(len(self.find("mining.prospector", ship, sales=sales)["seen"]), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
