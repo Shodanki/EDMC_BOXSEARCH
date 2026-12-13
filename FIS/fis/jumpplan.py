@@ -23,6 +23,7 @@ import os
 import threading
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from . import userfile
 from .live import parse_ts
 
 COOLDOWN_MIN = 5.0          # public value, see the module docstring
@@ -405,25 +406,16 @@ def fuel_rows(legs: Sequence[float], load: float, tank: int, hold: int,
 class PlanStore:
     """FIS/jump_plan.json (personal - never in the repository), per commander
     (FID): the current plan and your "target full" reports. Written
-    atomically (temporary file + os.replace); a broken file is set aside."""
+    atomically (temporary file + os.replace); a broken file is set aside as
+    .bad-<UTC time>, one that cannot be read right now is left alone (S-B5)."""
 
     def __init__(self, path: str) -> None:
         self.path = path
         self._lock = threading.Lock()
 
     def _load(self) -> Dict[str, Any]:
-        try:
-            with open(self.path, encoding="utf-8") as fh:
-                d = json.load(fh)
-            return d if isinstance(d, dict) and isinstance(d.get("cmdrs"), dict) else {"cmdrs": {}}
-        except FileNotFoundError:
-            return {"cmdrs": {}}
-        except (OSError, ValueError):
-            try:
-                os.replace(self.path, self.path + ".bad")
-            except OSError:
-                pass
-            return {"cmdrs": {}}
+        d = userfile.read_json(self.path, lambda x: isinstance(x, dict) and isinstance(x.get("cmdrs"), dict))
+        return d if d is not None else {"cmdrs": {}}
 
     def _save(self, d: Dict[str, Any]) -> None:
         tmp = self.path + ".tmp"

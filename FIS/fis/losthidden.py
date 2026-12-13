@@ -18,7 +18,8 @@ FIS/lost_hidden.json (personal - never in the repository), per commander FID:
            to - a later crash (newer lost_ts) lists the system again
 
 Written atomically (temporary file + os.replace), like favourites.json; a
-broken file is read as empty and kept aside as .bad.
+broken file is read as empty and kept aside as .bad-<UTC time>; one that cannot
+be read right now is left alone (userfile.py, S-B5).
 """
 
 from __future__ import annotations
@@ -30,6 +31,8 @@ import re
 import threading
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+
+from . import userfile
 
 MAX_ENTRIES = 5000
 MAX_SPECIES = 80
@@ -111,25 +114,18 @@ class LostHiddenStore:
     # ------------------------------------------------------------ file
     def _load(self) -> Dict[str, Any]:
         try:
-            mt = os.path.getmtime(self.path)
-        except OSError:
+            mt: Optional[float] = os.path.getmtime(self.path)
+        except FileNotFoundError:
             mt = None
+        except OSError:
+            raise userfile.FileBusy(os.path.basename(self.path)) from None      # S-B5: leave it alone
         if self._data is not None and mt == self._mtime:
             return self._data
         data: Dict[str, Any] = {"version": 1, "commanders": {}}
         if mt is not None:
-            try:
-                with open(self.path, encoding="utf-8") as fh:
-                    got = json.load(fh)
-                if isinstance(got, dict) and isinstance(got.get("commanders"), dict):
-                    data = got
-                else:
-                    raise ValueError("unexpected layout")
-            except (OSError, ValueError):
-                try:
-                    os.replace(self.path, self.path + ".bad")
-                except OSError:
-                    pass
+            got = userfile.read_json(self.path, lambda d: isinstance(d, dict) and isinstance(d.get("commanders"), dict))
+            if got is not None:
+                data = got
         self._data, self._mtime = data, mt
         return data
 

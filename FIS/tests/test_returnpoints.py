@@ -6,6 +6,7 @@
 """5.3 RETURN POINTS: the store, the paused sphere read from the plugin's
 database, the API and its locks, the briefing's hint (invented names)."""
 
+import glob
 import json
 import os
 import sqlite3
@@ -15,12 +16,13 @@ import unittest
 import urllib.error
 import urllib.request
 
-from fis import returnpoints
+from fis import returnpoints, userfile
 from fis.live import LiveTracker
 from fis.returnpoints import MAX_NOTE, ReturnPointStore
 from fis.server import App, make_server
 from tests import fixtures as fx
 from tests.test_api import _Base
+from tests.test_userfile import busy, snapshot
 
 PAUSED = {"sphere_id": 3, "label": fx.SYS, "center": [100.0, -20.0, 50.0], "radius": 50.0,
           "masscodes": [0, 1, 2, 3], "origin": "carrier", "paused_at": 1796500000.0, "anchor": "carrier",
@@ -68,7 +70,22 @@ class TestStore(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8") as fh:
             fh.write("{not json")
         self.assertEqual(ReturnPointStore(self.path).get("F1"), [])
-        self.assertTrue(os.path.exists(self.path + ".bad"))
+        self.assertEqual(len(glob.glob(self.path + ".bad-*")), 1)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_busy_file_untouched_and_nothing_written(self):
+        st = ReturnPointStore(self.path)
+        st.add("F1", "Keep")
+        before = snapshot(self.path)
+        fresh = ReturnPointStore(self.path)
+        with busy(self.path):
+            with self.assertRaises(userfile.FileBusy):
+                fresh.get("F1")
+            with self.assertRaises(userfile.FileBusy):
+                fresh.add("F1", "New")
+        self.assertEqual(snapshot(self.path), before)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["return_points.json"], "no .tmp, no .bad")
+        self.assertEqual([p["name"] for p in fresh.get("F1")], ["Keep"], "nothing was cached as empty")
 
     def test_build_distances(self):
         out = returnpoints.build([{"name": "P", "pos": [3.0, 4.0, 0.0]}, {"name": "Q", "pos": None}],
@@ -137,6 +154,24 @@ class TestEndpoint(_Base):
         code, out = self._post({"action": "remove", "name": fx.SYS, "id64": fx.SYS_ID})
         self.assertEqual((code, out["points"]), (200, []))
         self.assertEqual(self._get("/api/returnpoints")["points"], [])
+
+    def test_busy_file_answers_503_and_stays_untouched(self):
+        self.assertEqual(self._post({"action": "add", "name": fx.SYS})[0], 200)
+        path = self.app.return_points.path
+        try:
+            before = snapshot(path)
+            self.app.return_points._data = None              # as after a restart
+            with busy(path):
+                with self.assertRaises(urllib.error.HTTPError) as got:
+                    self._get("/api/returnpoints")
+                got.exception.close()
+                self.assertEqual(got.exception.code, 503)
+                self.assertEqual(self._post({"action": "add", "name": "Other"})[0], 503)
+            self.assertEqual(snapshot(path), before)
+            self.assertEqual(len(self._get("/api/returnpoints")["points"]), 1)
+        finally:
+            os.remove(path)                                  # the next test starts without a file
+            self.app.return_points._data = None
 
     def test_paused_sphere_and_briefing_hint(self):
         self._pause("")

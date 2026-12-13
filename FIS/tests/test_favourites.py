@@ -5,6 +5,7 @@
 # Copyright (c) 2025-2026 Shodanki
 """K2: carrier favourites - the store, the API and its locks (invented names)."""
 
+import glob
 import json
 import os
 import tempfile
@@ -13,10 +14,12 @@ import unittest
 import urllib.error
 import urllib.request
 
+from fis import userfile
 from fis.favourites import FavouriteStore, MAX_NOTE
 from fis.server import App, Handler, make_server
 from tests.test_api import _Base, fed_tracker
 from tests.test_carriers import EVS
+from tests.test_userfile import busy, snapshot
 
 
 def _journal(d, fid="F7", name="Tester"):
@@ -80,7 +83,21 @@ class TestStore(unittest.TestCase):
             fh.write("{not json")
         st = FavouriteStore(self.path)
         self.assertEqual(st.get("F1")["favourites"], {})
-        self.assertTrue(os.path.exists(self.path + ".bad"))
+        self.assertEqual(len(glob.glob(self.path + ".bad-*")), 1)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_busy_file_untouched_and_nothing_written(self):
+        FavouriteStore(self.path).set_favourite("F1", "Q2W-3ER", True, note="keep")
+        before = snapshot(self.path)
+        fresh = FavouriteStore(self.path)
+        with busy(self.path):
+            with self.assertRaises(userfile.FileBusy):
+                fresh.get("F1")
+            with self.assertRaises(userfile.FileBusy):
+                fresh.set_favourite("F1", "ABC-123", True)
+        self.assertEqual(snapshot(self.path), before)
+        self.assertEqual(os.listdir(self.d), ["favourites.json"], "no .tmp, no .bad")
+        self.assertEqual(list(fresh.get("F1")["favourites"]), ["Q2W-3ER"], "nothing was cached as empty")
 
     def test_online_positions_newest_and_not_older_than_90_days(self):
         st = FavouriteStore(self.path)
@@ -161,6 +178,22 @@ class TestApiLocal(TestApi):
         self.assertEqual(self._code(star, {"X-FIS-Settings": "1", "Host": "evil.example:%d" % self.port,
                                            "Origin": "http://evil.example:%d" % self.port}), 403)
         self.assertEqual(self._code({"callsign": "nope"}, {"X-FIS-Settings": "1"}), 400)
+
+    def test_busy_file_answers_503_and_stays_untouched(self):
+        hdr = {"X-FIS-Settings": "1", "Origin": self.base}
+        self.assertEqual(self._code({"callsign": "Q2W-3ER", "on": True, "note": "keep"}, hdr), 200)
+        path = self.app.favourites.path
+        before = snapshot(path)
+        self.app.favourites._data = None                        # as after a restart
+        with busy(path):
+            self.assertEqual(self._code({"callsign": "ABC-123", "on": True}, hdr), 503)
+            with self.assertRaises(urllib.error.HTTPError) as got:
+                self._known()
+            got.exception.close()
+            self.assertEqual(got.exception.code, 503)
+        self.assertEqual(snapshot(path), before)
+        self.assertEqual([i["callsign"] for i in self._known()["favourites"]], ["Q2W-3ER"])
+        self.assertEqual(self._code({"callsign": "Q2W-3ER", "on": False}, hdr), 200)
 
     def test_star_and_list(self):
         k = self._known()

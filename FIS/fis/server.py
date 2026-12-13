@@ -35,6 +35,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 from . import config as config_mod
 from . import __version__, jsonsafe, setup
 from . import qr as qr_mod
+from . import userfile
 from .config import WEB_DIR, Config
 from .data import Database
 from .fleet import LOADING
@@ -1493,7 +1494,10 @@ class Handler(BaseHTTPRequestHandler):
             wait = self.app.commander_pending()
             if wait is not None:
                 return self._json(wait, 409)
-        return fn(self, raw)
+        try:
+            return fn(self, raw)
+        except userfile.FileBusy:
+            return self._busy()                # S-B5: nothing was written
 
     def _post_settings(self, raw: bytes) -> None:
         """POST /api/settings: only from the game PC, only from the FIS page.
@@ -2133,7 +2137,7 @@ class Handler(BaseHTTPRequestHandler):
                 return (503 if res["error"] != "offline" else 409), res
             try:            # what was shown joins KNOWN CARRIERS (user 19.11.)
                 app.favourites.note_online(fid, (res.get("carriers") or []) + (res.get("rescue") or []))
-            except OSError:
+            except (OSError, userfile.FileBusy):
                 pass
             return 200, res
         return self._job("nearby", work)
@@ -2145,6 +2149,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def _error(self, code: int, msg: str) -> None:
         self._json({"error": msg}, code)
+
+    def _busy(self) -> None:
+        """S-B5: a user file could not be read right now - nothing was written."""
+        try:
+            return self._error(503, "a file is busy - try again in a moment")
+        except OSError:
+            return None
 
     # ------------------------------------------------------------- verbs
     def do_HEAD(self) -> None:
@@ -2174,6 +2185,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._static(path, qs)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return None
+        except userfile.FileBusy:
+            return self._busy()
         except Exception:
             # N10: the details (paths, names, values) stay in the FIS console;
             # the browser - possibly a tablet in the home network - learns

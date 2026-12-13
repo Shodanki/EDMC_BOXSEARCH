@@ -7,6 +7,7 @@
 route over your own systems and EDDiscovery's, tritium per jump, the plan
 file and ticking off by the carrier's position."""
 
+import glob
 import json
 import os
 import tempfile
@@ -15,9 +16,10 @@ import unittest
 import urllib.error
 import urllib.request
 
-from fis import jumpplan
+from fis import jumpplan, userfile
 from fis.server import App, make_server
 from tests.test_api import _Base, fed_tracker
+from tests.test_userfile import busy, snapshot
 
 
 def _req(ts, dep, to):
@@ -191,10 +193,25 @@ class StoreAndTickTest(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("{broken")
             self.assertIsNone(st.get("F1")["plan"])
-            self.assertTrue(os.path.exists(path + ".bad"))
+            self.assertEqual(len(glob.glob(path + ".bad-*")), 1)
             st.set_plan("F1", None)
             with open(path, encoding="utf-8") as fh:
                 self.assertIn("cmdrs", json.load(fh))
+
+    def test_busy_plan_file_untouched_and_nothing_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "jump_plan.json")
+            jumpplan.PlanStore(path).set_plan("F1", {"hops": [1]})
+            before = snapshot(path)
+            st = jumpplan.PlanStore(path)
+            with busy(path):
+                with self.assertRaises(userfile.FileBusy):
+                    st.get("F1")
+                with self.assertRaises(userfile.FileBusy):
+                    st.set_plan("F1", None)
+            self.assertEqual(snapshot(path), before)
+            self.assertEqual(os.listdir(d), ["jump_plan.json"], "no .tmp, no .bad")
+            self.assertEqual(st.get("F1")["plan"], {"hops": [1]})
 
     def test_tick_off_in_order_after_the_plan(self):
         hops = [{"name": "A"}, {"name": "B"}, {"name": "C"}]

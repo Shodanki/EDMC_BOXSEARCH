@@ -16,7 +16,8 @@ Two kinds of entry:
   several commanders: key -> name, id64, position, when, a short note.
 
 Written atomically (temporary file + os.replace); a broken file is read as
-empty and kept aside as .bad (the pattern of favourites.py). Nothing goes
+empty and kept aside as .bad-<UTC time> (userfile.py); a file that cannot be read
+right now is left alone and nothing is written (S-B5). Nothing goes
 online and nothing goes to the game: a carrier jump plan to a point is the
 JUMP PLAN's own planning, the commander enters every jump.
 """
@@ -30,6 +31,8 @@ import re
 import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence
+
+from . import userfile
 
 MAX_POINTS = 100
 MAX_NOTE = 120
@@ -74,24 +77,18 @@ class ReturnPointStore:
 
     def _load(self) -> Dict[str, Any]:
         try:
-            mt = os.path.getmtime(self.path)
-        except OSError:
+            mt: Optional[float] = os.path.getmtime(self.path)
+        except FileNotFoundError:
             mt = None
+        except OSError:
+            raise userfile.FileBusy(os.path.basename(self.path)) from None      # S-B5: leave it alone
         if self._data is not None and mt == self._mtime:
             return self._data
         data: Dict[str, Any] = {"version": 1, "commanders": {}}
         if mt is not None:
-            try:
-                with open(self.path, encoding="utf-8") as fh:
-                    got = json.load(fh)
-                if not (isinstance(got, dict) and isinstance(got.get("commanders"), dict)):
-                    raise ValueError("unexpected layout")
+            got = userfile.read_json(self.path, lambda d: isinstance(d, dict) and isinstance(d.get("commanders"), dict))
+            if got is not None:
                 data = got
-            except (OSError, ValueError):
-                try:
-                    os.replace(self.path, self.path + ".bad")
-                except OSError:
-                    pass
         self._data, self._mtime = data, mt
         return data
 
