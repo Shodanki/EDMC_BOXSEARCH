@@ -66,7 +66,7 @@ export const TEMPLATES = [
   N_("Free flight – no task here · today: {n} systems, {ly} ly"), N_("terraformable"), N_("valuable"),
   N_("bio {n}"), N_("undiscovered"), N_("planet"), N_("{n} selected"), N_("{n} cand."),
   // E2: before the jump
-  N_("Fuel for {n} jumps"), N_("Fuel for the jump"), N_("Fuel for {have} of {n} jumps"), N_("The target star is scoopable"),
+  N_("Fuel for {n} jumps"), N_("Fuel for the jump"), N_("Fuel for {have} of {n} jumps"), N_("Fuel for {have} of {n} jumps · scoop star ahead"), N_("The target star is scoopable"),
   N_("A scoop star on the next {n} jumps"), N_("No scoop star known on the next {n} jumps"),
   N_("Carrier {ly} ly after the jump – in fuel reach"),
   N_("Carrier {ly} ly after the jump – beyond the fuel reach of {r} ly"),

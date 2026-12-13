@@ -1070,6 +1070,42 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual((sf["level"], sf["causes"], sf["title"]), (0, [], {"en": "PLANET CLOSE", "de": "PLANET NAH"}))
         self.assertIn("here", sf)
 
+    def _calm_display(self, hops):
+        """/api/display with a scoop-fitted ship, 4 full jumps of fuel and 5 jumps to go (K11)."""
+        from unittest import mock
+        base = self.app.live_state()
+        here = base["system"]["name"]
+        nav = [{"name": here, "id64": base["system"]["id64"], "pos": base["system"].get("pos"), "star_class": "T"}] + \
+              [{"name": "Qux %d" % i, "id64": 900 + i, "pos": [float(i), 0.0, 0.0], "star_class": c}
+               for i, c in enumerate(hops)]
+        live = dict(base, system=dict(base["system"], star_class="T"), navroute=nav, fuel={"main": 20.0}, jumps=[[50.0, 5.0]] * 5, ship=dict(
+            base.get("ship") or {}, max_jump=50.0, fuel_capacity=32.0), loadout={
+            "event": "Loadout", "Ship": "quxship", "Modules": [{"Slot": "Slot01_Size5", "Item": "int_fuelscoop_size5_class5"}]},
+            target=dict(base.get("target") or {}, name=fx.NEXT, remaining_jumps=5))
+        self.cfg.displays = True
+        try:
+            with mock.patch.object(self.app, "live_state", lambda: live):
+                return flowdisplay.build(self.app, {})
+        finally:
+            self.cfg.displays = False
+
+    def test_calm_fuel_raises_no_display(self):
+        """KOMFORT K11: a tank short for the route but with a scoop star ahead calls up nothing."""
+        d = self._calm_display(["T", "K", "T", "T", "T"])
+        fuel = next(p for p in d["pages"] if p["id"] == "fuel")
+        self.assertIs(fuel["fuel"]["calm"], True)
+        chk = next(c for s in d["tasks"]["steps"] if s["key"] == "jump" for c in s.get("checks") or [] if c["key"] == "fuel")
+        self.assertEqual((chk["state"], chk["warn"]), ("open", False), "short, but quiet")
+        self.assertEqual(fuel["causes"], [])
+        self.assertNotEqual(d["recommended"], "fuel")
+
+    def test_not_calm_fuel_still_raises(self):
+        d = self._calm_display(["T", "T", "T", "T", "T"])
+        fuel = next(p for p in d["pages"] if p["id"] == "fuel")
+        self.assertIs(fuel["fuel"]["calm"], False)
+        self.assertEqual(fuel["level"], 2)
+        self.assertEqual(d["recommended"], "fuel")
+
     def _build_with(self, events, calls):
         """One /api/display answer with the journal `events` and a counting mining.build_live."""
         from unittest import mock

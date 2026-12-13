@@ -2430,6 +2430,9 @@ def _scoop_ahead(live: Dict[str, Any], db: Any, jumps_left: Optional[int]) -> Op
     """KOMFORT: fuelsafety.scoop_ahead; None on any error (the old warning stays)."""
     try:
         from .fuelsafety import scoop_ahead
+        fsm = plugin().fuelsafe
+        if fsm is None or fsm.level_of(jumps_left) != "low":      # only a low tank can be calm: no lookup otherwise
+            return None
         return scoop_ahead(live, db, jumps_left)
     except Exception:
         return None

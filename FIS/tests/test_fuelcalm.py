@@ -125,6 +125,15 @@ class ArrivalStarTest(CalmBase):
                                      {"event": "FSDJump", "StarSystem": "Qux 2", "SystemAddress": 102,
                                       "StarPos": [1.0, 0.0, 0.0]})["system"]["star_class"])
 
+    def test_location_in_the_same_system_keeps_the_class(self):
+        jump = {"event": "StartJump", "JumpType": "Hyperspace", "StarSystem": "Qux 1", "SystemAddress": 101,
+                "StarClass": "K"}
+        arrive = {"event": "FSDJump", "StarSystem": "Qux 1", "SystemAddress": 101, "StarPos": [1.0, 0.0, 0.0]}
+        loc = {"event": "Location", "StarSystem": "Qux 1", "SystemAddress": 101, "StarPos": [1.0, 0.0, 0.0]}
+        self.assertEqual(self._feed(jump, arrive, loc)["system"]["star_class"], "K")
+        other = dict(loc, StarSystem="Qux 9", SystemAddress=109)
+        self.assertIsNone(self._feed(jump, arrive, other)["system"]["star_class"])
+
 
 class CalmWarningTest(CalmBase):
     def ship(self, **kw):
@@ -157,6 +166,20 @@ class CalmWarningTest(CalmBase):
         f = self.ship(level=32.0, nav=route("K", "K", "K", "K", "K"))
         self.assertIsNone(f["warning"])
         self.assertIs(f["calm"], False)
+
+    def test_no_lookup_with_a_full_tank(self):
+        from unittest import mock
+        with mock.patch("fis.fuelsafety.scoop_ahead", side_effect=AssertionError("looked up")):
+            f = self.ship(level=32.0, nav=route("K", "K", "K", "K", "K"))
+            self.assertIs(f["calm"], False)
+            self.assertIs(self.ship(level=9.0, nav=[])["calm"], False)         # critical: none either
+
+    def test_prejump_fuel_facts_carry_calm(self):
+        from fis import flowfacts
+        jmp = {"name": "Qux Far", "remaining": 5, "star_class": "T"}
+        fuel = {"jumps_left": 4, "capacity": 32.0, "pct": 60.0, "calm": True}
+        self.assertIs(flowfacts.prejump(jmp, fuel, [], None, lambda c: False)["fuel"]["calm"], True)
+        self.assertIs(flowfacts.prejump(jmp, dict(fuel, calm=False), [], None, lambda c: False)["fuel"].get("calm"), None)
 
     def test_computed_fresh(self):
         # the same ship, the route cleared: the answer follows at once

@@ -347,6 +347,8 @@ def gather() -> Dict[str, Any]:
     facts["value_low"] = low_kcr() * 1_000
     try:
         facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, list(ST.navroute or []), ST.carrier)
+        if "fuel" in facts["prejump"]:
+            facts["prejump"]["fuel"]["calm"] = fuel_calm()          # KOMFORT: the same answer as the fuel list
     except Exception:
         logger.debug("tasks | checks before the jump failed", exc_info=True)
     return facts

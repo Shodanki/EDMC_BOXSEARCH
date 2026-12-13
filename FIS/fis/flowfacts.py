@@ -153,6 +153,8 @@ def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]
     n = max(1, int(jmp.get("remaining") or 1))
     if fuel.get("jumps_left") is not None:
         out["fuel"] = {"jumps_left": fuel["jumps_left"], "need": n}
+        if fuel.get("calm"):
+            out["fuel"]["calm"] = True            # KOMFORT: a scoop star lies ahead (the plugin's gather sets it too)
     if fuel.get("capacity"):
         sc = jmp.get("star_class")
         ahead = [h.get("star_class") for h in (hops or [])[1:n + 1] if h.get("star_class")]

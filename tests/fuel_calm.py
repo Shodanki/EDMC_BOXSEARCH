@@ -120,6 +120,17 @@ ST.navroute = [("Qux Beta", "H", None)]
 ST.cur_star_class = "N"
 ST.cur_system = "Qux Beta"
 
+# --- K11: gather() puts the calm answer into the pre-jump fuel facts
+ST.cur_system, ST.cur_star_class = "Qux Beta", "N"
+ST.navroute = [("Qux Beta", "N", None), ("Qux B2", "K", None), ("Qux B3", "H", None)]
+g = taskstrip.gather()
+check(g.get("prejump", {}).get("fuel", {}).get("calm") is True, "gather: prejump fuel carries calm (%s)" % g.get("prejump"))
+ST.navroute = [("Qux Beta", "N", None)] + [("Qux H%d" % k, "H", None) for k in range(5)]
+g = taskstrip.gather()
+check(g.get("prejump", {}).get("fuel", {}).get("calm") is False, "gather: not calm without a scoop star (%s)" % g.get("prejump"))
+ST.navroute = [("Qux Beta", "H", None)]
+ST.cur_star_class = "N"
+
 # --- K9a: calm -> not calm starts the onset flicker like a worsening
 fuelguard.WATCH.near = None
 ST.navroute = [("Qux Beta", "N", None), ("Qux B2", "K", None), ("Qux B3", "H", None)]

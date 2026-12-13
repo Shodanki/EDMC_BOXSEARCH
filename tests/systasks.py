@@ -503,6 +503,26 @@ check(systasks.page_level(pc["nn"]) == 3 and systasks.page_level([]) == 0, "a pa
 check(systasks.page_causes(None, None)["tasks"] == [], "no data: no causes")
 check(systasks.page_causes({}, {}, fuel_low=True)["fuel"] == [{"key": "fuel", "level": 2}], "a low tank raises FUEL")
 check(len(systasks.page_causes(res, {}, fuel_low=True)["fuel"]) == 1, "one fuel cause, however it is known")
+
+# KOMFORT: a calm tank (a scoop star ahead) makes the "fuel for n jumps" check quiet - open, never amber
+short = {"fuel": {"jumps_left": 4, "need": 5}}
+c = systasks.pre_checks({"prejump": short})[0]
+check(c["state"] == "open" and c["warn"] and systasks.render(c["text"]) == "Fuel for 4 of 5 jumps",
+      "not calm: the short fuel check is amber as before")
+c = systasks.pre_checks({"prejump": {"fuel": dict(short["fuel"], calm=True)}})[0]
+check(c["state"] == "open" and not c["warn"]
+      and systasks.render(c["text"]) == "Fuel for 4 of 5 jumps \u00b7 scoop star ahead", "calm: open, not amber (%s)" % c)
+c = systasks.pre_checks({"prejump": {"fuel": {"jumps_left": 5, "need": 5, "calm": True}}})[0]
+check(c["state"] == "done", "calm but enough fuel: ticked")
+c = systasks.pre_checks({"prejump": {"fuel": {"jumps_left": 1, "need": 5, "calm": False}}})[0]
+check(c["warn"], "critical is never calm (the caller says calm False): amber stays")
+facts_calm = {"jump": {"name": "B", "source": "route"}, "prejump": {"fuel": dict(short["fuel"], calm=True)}}
+res_c = systasks.build(dict(facts_calm, system={"id64": 7, "name": "A"}, sphere={"active": False}), 3.0)
+check(systasks.page_causes(res_c, facts_calm)["fuel"] == [], "calm short fuel check: no fuel cause")
+facts_amber = {"jump": {"name": "B", "source": "route"}, "prejump": short}
+res_a = systasks.build(dict(facts_amber, system={"id64": 7, "name": "A"}, sphere={"active": False}), 3.0)
+check(systasks.page_causes(res_a, facts_amber)["fuel"] == [{"key": "fuel", "level": 2}],
+      "not calm: the short fuel check still raises FUEL")
 # 5.4.0: LAMPS is a page of its own the commander switches to - nothing calls it up
 check("lamps" in systasks.DISPLAY_PAGES and pc["lamps"] == [], "LAMPS: a page, never raised (%s)" % pc.get("lamps"))
 fx = systasks.Displayer(["lamps"], role="fixed")

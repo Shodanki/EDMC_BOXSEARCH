@@ -522,6 +522,8 @@ class LiveTracker:
         # KOMFORT: only a hyperspace jump's StartJump names the arrival star (same address); the
         # FSDJump, Location and CarrierJump events carry no StarClass
         star_class = jp.get("star_class") if ev == "FSDJump" and jp.get("id64") == new_id else None
+        if not star_class and not changed:
+            star_class = s["system"].get("star_class")          # a Location in the same system keeps it
         s["system"] = {"name": e.get("StarSystem"), "id64": new_id, "star_class": star_class or None,
                        "pos": star_pos(e.get("StarPos")), "ts": ts,
                        "populated": _populated(e),        # FL (5.3.0): the bubble needs no tasks

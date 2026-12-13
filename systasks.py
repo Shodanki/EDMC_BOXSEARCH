@@ -151,6 +151,7 @@ MSG = {
     "pj_fuel_ok": "Fuel for {n} jumps",
     "pj_fuel_one": "Fuel for the jump",
     "pj_fuel_short": "Fuel for {have} of {n} jumps",
+    "pj_fuel_short_scoop": "Fuel for {have} of {n} jumps · scoop star ahead",
     "pj_scoop_target": "The target star is scoopable",
     "pj_scoop_route": "A scoop star on the next {n} jumps",
     "pj_scoop_none": "No scoop star known on the next {n} jumps",
@@ -389,8 +390,9 @@ def pre_checks(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
     have, need = _n(f.get("jumps_left")), max(1, _n(f.get("need")) or 1)
     if have is not None:
         ok_text = msg("pj_fuel_one") if need == 1 else msg("pj_fuel_ok", n=need)
-        out.append(_check("fuel", have >= need, ok_text if have >= need
-                          else msg("pj_fuel_short", have=max(0, have), n=need), warn=True))
+        calm = bool(f.get("calm"))       # KOMFORT: a scoop star lies ahead - short, but nothing to hurry for
+        short = msg("pj_fuel_short_scoop" if calm else "pj_fuel_short", have=max(0, have), n=need)
+        out.append(_check("fuel", have >= need, ok_text if have >= need else short, warn=not calm))
     sc = pj.get("scoop") if isinstance(pj.get("scoop"), dict) else {}
     if sc and not sc.get("full") and sc.get("fitted") is not False:      # NS1: no scoop, no scoop check
         n = max(1, _n(sc.get("n")) or 1)
