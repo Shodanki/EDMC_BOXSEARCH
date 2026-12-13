@@ -667,6 +667,15 @@ body.solo #views { padding-top: var(--solo-top); }
 .cag td.rd.prim { color: var(--cyan); }
 .cag tr.cur td { background: rgba(var(--amber-rgb), .06); }
 .cag tr.away td { opacity: .6; }
+.rc-cell { padding: 8px 10px; border-left: 2px solid rgba(var(--cyan-rgb), .35); background: rgba(0,0,0,.2); }
+.rc-role { margin-bottom: 8px; }
+.rc-role h3 { margin: 4px 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--cyan); }
+.rc-item { margin: 2px 0 2px 4px; }
+.rc-mark { display: inline-block; width: 1.2em; font-weight: bold; }
+.rc-unknown { opacity: .7; }
+.rc-find { margin: 1px 0 3px 26px; }
+.rc-line.rc-stale { opacity: .6; }
+.rc-links, .rc-note { margin-top: 6px; }
 @media (max-width: 900px) { .cag-board { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---------------------------------------------------------------- layouts by screen

@@ -4,10 +4,18 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """Role check rules and the check of one fitting (invented Loadouts)."""
+import glob
+import json
+import os
+import re
 import unittest
 
 from fis import equipment, fleet
 from fis import rolecheck as rc
+from tests import test_i18n
+
+WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+PANEL = os.path.join(WEB, "js", "views", "rolecheck.js")
 
 
 def lo(*items, cargo=0, eng=None):
@@ -702,6 +710,63 @@ class RouteTest(unittest.TestCase):
                 urllib.request.urlopen(base + bad, timeout=5)
             self.assertEqual(ctx.exception.code, 400)
             ctx.exception.close()
+
+
+def _panel():
+    with open(PANEL, encoding="utf-8") as fh:
+        return fh.read()
+
+
+class Panel(unittest.TestCase):
+    """The role check panel (task 6): source checks, like test_targetbuild_page."""
+
+    def test_every_rule_has_a_text(self):
+        js = _panel()
+        block = js[js.index("const RULE_TEXT"):js.index("const MARK")]
+        keys = set(re.findall(r'"([a-z]+\.[a-z_]+)":', block))
+        ids = {r.id for rules in rc.RULES.values() for r in rules}
+        self.assertEqual(ids - keys, set(), "a rule without a text")
+        self.assertEqual(keys - ids, set(), "a text without a rule")
+
+    def test_note_says_without_guarantee(self):
+        js = _panel()
+        self.assertIn("Without guarantee, as a first help.", js)
+        de = test_i18n.german()
+        note = next(k for k in de if k.endswith("Without guarantee, as a first help."))
+        self.assertTrue(de[note].endswith("Ohne Gewähr, als erste Hilfe."))
+        self.assertIn("Rumpf-Sonderregeln und Energie werden nicht geprüft", de[note])
+
+    def test_hidden_until_wired(self):
+        for path in glob.glob(os.path.join(WEB, "js", "**", "*.js"), recursive=True):
+            if path == PANEL:
+                continue
+            with open(path, encoding="utf-8") as fh:
+                self.assertNotIn("rolecheck.js", fh.read(), path)
+
+    def test_links_open_on_click_only(self):
+        js = _panel()
+        self.assertIn('target: "_blank", rel: "noopener noreferrer"', js)
+        self.assertIn("https://edsy.org/", js)
+        self.assertIn("https://coriolis.io/", js)
+        self.assertRegex(js, r"startsWith\(prefix\)", "a link of the answer is checked against its planner")
+        self.assertNotIn("fetch(", js)
+        self.assertNotIn("http://", js)
+
+    def test_answer_goes_into_the_page_as_text(self):
+        js = _panel()
+        self.assertNotIn("innerHTML", js)
+        self.assertNotRegex(js, r"\bhtml:\s")
+
+    def test_german_for_every_text(self):
+        de = test_i18n.german()
+        keys = [json.loads('"%s"' % m.group(1)) for m in test_i18n._CALL.finditer(_panel())]
+        self.assertEqual([k for k in keys if k not in de], [])
+
+    def test_stale_places_marked_and_levels_known(self):
+        js = _panel()
+        self.assertIn("older than 30 days", js)
+        for lv in rc.LEVELS:
+            self.assertRegex(js, r"\b%s: N_\(" % lv)
 
 
 if __name__ == "__main__":
