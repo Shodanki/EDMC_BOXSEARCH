@@ -152,9 +152,9 @@ check(situation.cooldown_lines(100.0, True)[0][1] == situation.COL["dim"], "dim 
 est = situation.CarrierWatch()
 est.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Zeta Pavonis",
           "timestamp": zulu(T0 - 900), "DepartureTime": zulu(T0)})
-check(cool_text(est, T0 + 60 + 120) == ["CARRIER COOLDOWN ~03:00"], "not aboard: estimate with ~: %s"
-      % cool_text(est, T0 + 180))
-check(cool_text(est, T0 + 60 + 300) == [], "the estimate ends at departure + 60 + 300")
+check(cool_text(est, T0 + 55 + 120) == ["CARRIER COOLDOWN ~03:00"], "not aboard: estimate with ~: %s"
+      % cool_text(est, T0 + 175))
+check(cool_text(est, T0 + 55 + 300) == [], "the estimate ends at departure + 55 + 300")
 old = situation.CarrierWatch()
 old.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "X",
           "timestamp": zulu(T0 - 3000), "DepartureTime": zulu(T0 - 2000)})
@@ -168,6 +168,21 @@ unknown = situation.CarrierWatch()
 unknown.feed({"event": "CarrierJump", "MarketID": 3999999, "timestamp": zulu(T0)})
 check(unknown.cooldown_left(T0 + 1) is None, "own carrier not known: no cooldown")
 
+foot = situation.CarrierWatch()
+foot.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Y",
+           "timestamp": zulu(T0 - 900), "DepartureTime": zulu(T0)})
+check(foot.feed({"event": "CarrierJump", "timestamp": zulu(T0 + 51)}) and foot.departure is None,
+      "on foot (no MarketID) 51 s after departure: the own jump, request done")
+check(cool_text(foot, T0 + 51) == ["CARRIER COOLDOWN 05:00"], "on foot: exact 05:00: %s" % cool_text(foot, T0 + 51))
+early = situation.CarrierWatch()
+early.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Y",
+            "timestamp": zulu(T0 - 2000), "DepartureTime": zulu(T0)})
+check(early.feed({"event": "CarrierJump", "timestamp": zulu(T0 - 1200)}) is False
+      and early.departure is not None and not early.cooldown_exact,
+      "a MarketID-less jump 20 min before departure is foreign: request kept, estimate kept")
+none_ = situation.CarrierWatch()
+none_.feed({"event": "CarrierJump", "timestamp": zulu(T0)})
+check(none_.cooldown_left(T0 + 1) is None, "a MarketID-less jump with no request: nothing")
 cd.feed({"event": "CarrierJump", "MarketID": 3700111, "timestamp": zulu(T0)})
 check(cd.feed({"event": "CarrierJumpCancelled"}) is False and cd.cooldown_left(T0 + 1) is None,
       "a cancelled jump clears the cooldown")

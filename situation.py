@@ -43,7 +43,8 @@ PRIORITY = {"journal": 2, "ship": 3, "hazard": 5, "risk": 8, "carrier": 20, "rou
 COL = {"head": "#3EF2E0", "data": "#7CFF6B", "warn": "#FFB23E", "alert": "#FF4D4D",
        "new": "#B57CFF", "dim": "#8FA3A6"}
 COOLDOWN_S = 300         # a carrier jumps again 5 minutes after landing; as FIS/fis/jumpplan.py COOLDOWN_MIN
-LAND_S = 60              # the jump lands about a minute after DepartureTime (journals: ~51 s)
+LAND_S = 55              # the jump lands about a minute after DepartureTime (journals: 51 s on foot, 60 s docked)
+JUMP_BEFORE_S, JUMP_AFTER_S = 30, 180   # a CarrierJump without MarketID this close to the departure is yours
 HIGH_G, VERY_HIGH_G = 2.0, 3.0          # as the FIS's PLANET INFO
 HOT_K, COLD_K = 800.0, 60.0
 G0 = 9.80665
@@ -555,17 +556,25 @@ class CarrierWatch:
             if e.get("CarrierType", "FleetCarrier") == "FleetCarrier":
                 self.own_id = e["CarrierID"]
 
+    def _is_own_jump(self, e: Dict[str, Any], t: Optional[float]) -> bool:
+        """Yours? With a MarketID it must be your carrier's; on foot the
+        journal has none, then it counts when it lands in the window around
+        the departure of your pending request."""
+        mid = e.get("MarketID")
+        if mid:
+            return self.own_id is not None and mid == self.own_id
+        if self.departure is None or t is None:
+            return False
+        return self.departure - JUMP_BEFORE_S <= t <= self.departure + JUMP_AFTER_S
+
     def _jumped(self, e: Dict[str, Any]) -> bool:
         """CarrierJump: yours starts the cooldown; a stranger's carrier
         you ride on does nothing. True when the pending jump is done."""
-        mid = e.get("MarketID")
-        if self.own_id is not None and mid and mid != self.own_id:
-            return False
-        if self.own_id is not None and mid == self.own_id:
-            t = iso_time(e.get("timestamp"))
-            if t is not None:
-                self.cooldown_until, self.cooldown_exact = t + COOLDOWN_S, True
-        if self.departure is None:
+        t = iso_time(e.get("timestamp"))
+        own = self._is_own_jump(e, t)
+        if own and t is not None:
+            self.cooldown_until, self.cooldown_exact = t + COOLDOWN_S, True
+        if self.departure is None or not (own or e.get("MarketID")):
             return False
         self.dest = self.departure = self.requested = None
         return True
