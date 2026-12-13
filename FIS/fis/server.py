@@ -1486,6 +1486,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, UnicodeDecodeError):
             return self._error(400, "bad request")
+        hint = body.get("hint_off")
+        if hint not in (None, "") and _hint_class(hint) is None:
+            return self._error(400, "bad planet class")      # audit 5.4 S-B1: nothing changed
         cfg = self.app.cfg
         if "unsold" in body:
             # 4.11: the commander's own limits for UNSOLD DATA - checked first
@@ -3202,11 +3205,21 @@ _POST_ROUTES = {
 }
 
 
+def _hint_class(cls: Any) -> Optional[str]:
+    """E7: a planet class for the "don't ask again" list, or None. Only
+    printable text (audit 5.4 S-B1: a carriage return wrote new keys into
+    fis.ini); the list separator never gets in."""
+    if not isinstance(cls, str):
+        return None
+    c = cls.strip()[:60].replace("|", "")
+    return c if c and c.isprintable() else None
+
+
 def _hint_off(cfg: Any, cls: Any) -> bool:
     """E7: one planet class more on the "don't ask again" list (fis.ini)."""
-    if not isinstance(cls, str) or not cls.strip():
+    c = _hint_class(cls)
+    if c is None:
         return False
-    c = cls.strip()[:60].replace("|", "")
     cfg.hint_off = sorted(set(cfg.hint_off) | {c})[:40]
     return True
 

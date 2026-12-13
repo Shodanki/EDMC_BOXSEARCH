@@ -75,6 +75,14 @@ def _read_ini(path: str) -> configparser.ConfigParser:
     return cp
 
 
+def _ini_value(v: Any) -> str:
+    """A value for fis.ini without control characters (audit 5.4 S-B1):
+    configparser writes a carriage return raw, and reading it back starts a
+    new line - a new key such as plugin_dir, or a file that no longer
+    parses. Every value is cleaned before it reaches the parser."""
+    return "".join(ch for ch in str(v) if ch.isprintable())
+
+
 def _port(raw: Any, default: int) -> int:
     """The port from fis.ini; the default when it is missing or no port."""
     try:
@@ -283,12 +291,12 @@ class Config:
         vals["hint_off"] = "|".join(self.hint_off)
         vals["edd_archive"] = "true" if self.edd_archive else "false"
         for k, v in vals.items():
-            cp.set("fis", k, v)
+            cp.set("fis", k, _ini_value(v))
         for k, v, d in (("db_path", self.db_path, DEFAULT_DB),
                         ("journal_dir", self.journal_dir, DEFAULT_JOURNAL),
                         ("plugin_dir", self.plugin_dir, DEFAULT_PLUGIN)):
             if os.path.normcase(os.path.normpath(v)) != os.path.normcase(os.path.normpath(d)):
-                cp.set("fis", k, v)
+                cp.set("fis", k, _ini_value(v))
         tmp = "%s.%d.tmp" % (self.ini_path, os.getpid())
         try:
             with open(tmp, "w", encoding="utf-8") as fh:

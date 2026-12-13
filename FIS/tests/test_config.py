@@ -145,6 +145,34 @@ class TestConfig(unittest.TestCase):
             fh.write(b"[fis]\nport = 1\xff\xfe\n")
         self.assertEqual(Config().load(ini).port, port)
 
+    def test_control_characters_never_reach_the_ini(self):
+        """Audit 5.4 S-B1: configparser writes a carriage return raw, and
+        reading it back started a new key (plugin_dir: code loaded from
+        anywhere) or broke the whole file (LAN and token gone)."""
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        c = Config().load(ini)
+        c.lan = True
+        c.ensure_token(save=False)
+        tok = c.token
+        for bad in ("a\rb = c", "Icy body\rplugin_dir = X", "x\ny", "Icy\rport = 1", "t\tab\x00\x1b\x85"):
+            c.hint_off = [bad]
+            c.main_cmdr = bad
+            c.save()
+            with open(ini, encoding="utf-8", newline="") as fh:
+                raw = fh.read()
+            self.assertNotIn("\r", raw.replace("\r\n", "\n"), "no bare carriage return: " + repr(bad))
+            back = Config().load(ini)
+            self.assertEqual((back.lan, back.token, back.port), (True, tok, c.port), "still readable: " + repr(bad))
+            self.assertEqual(back.plugin_dir, Config().plugin_dir, "no new key: " + repr(bad))
+            self.assertEqual(len(back.hint_off), 1, repr(bad))
+            self.assertTrue(back.hint_off[0].isprintable() and back.main_cmdr.isprintable(), repr(bad))
+        import configparser
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read(ini, encoding="utf-8")
+        self.assertNotIn("b", cp["fis"])
+        self.assertNotIn("plugin_dir", cp["fis"])
+
 
 if __name__ == "__main__":
     unittest.main()

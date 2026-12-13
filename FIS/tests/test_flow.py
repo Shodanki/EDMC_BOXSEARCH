@@ -1284,6 +1284,30 @@ class TestDisplayApi(unittest.TestCase):
         self.assertEqual(self.get("/api/settings")["flow"]["profile"], "full")
         self.cfg.hint_off = []
 
+    def test_hint_off_refuses_control_characters(self):
+        """Audit 5.4 S-B1: a carriage return in a planet class wrote new keys into fis.ini
+        (plugin_dir = a share: code loaded at the next start) - refused on both routes."""
+        import configparser
+        from fis.config import Config
+        self.cfg.ini_path = os.path.join(self.tmp, "fis-sb1.ini")
+        self.cfg.hint_off = []
+        page = {"X-FIS-Settings": "1", "Origin": self.base}
+        hdr = {"X-FIS-Settings": "1"}   # settings: no Origin, the test server's port is not cfg.port
+        try:
+            for path, field, h in (("/api/display/hint_off", "cls", page), ("/api/settings", "hint_off", hdr)):
+                for bad in ("a\rplugin_dir = X", "a\nplugin_dir = X", "a\x00b", "a\u2028b"):
+                    code, _ = self.post(path, {field: bad}, h)
+                    self.assertEqual(code, 400, "%s %r" % (path, bad))
+                    self.assertEqual(self.cfg.hint_off, [], "nothing kept: %s %r" % (path, bad))
+            code, d = self.post("/api/settings", {"hint_off": "Icy body"}, hdr)
+            self.assertEqual((code, d["hint_off"]), (200, ["Icy body"]), "a plain class still goes in")
+            cp = configparser.ConfigParser(interpolation=None)
+            cp.read(self.cfg.ini_path, encoding="utf-8")
+            self.assertNotIn("plugin_dir", cp["fis"])
+            self.assertEqual(Config().load(self.cfg.ini_path).hint_off, ["Icy body"])
+        finally:
+            self.cfg.hint_off = []
+
     def test_settings_show_flow(self):
         d = self.get("/api/settings")
         self.assertIs(d["displays"], False)
