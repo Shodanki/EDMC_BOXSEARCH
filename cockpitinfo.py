@@ -366,8 +366,9 @@ def _carrier_item(now: float, fresh: bool = False) -> None:
     """CARRIER item: the countdown; details for 30 s after the request and
     in the last two minutes (caller holds _lock)."""
     c = CARRIER
+    cool = situation.cooldown_lines(c.cooldown_left(now), c.cooldown_exact)
     if not c.pending(now):
-        BOARD.drop("carrier")
+        BOARD.put("carrier", cool, max(10.0, (c.cooldown_left(now) or 0) + 10), now)
         return
     left = c.departure - now
     detail = fresh or (c.requested is not None and now - c.requested < 30) or left < 120
@@ -375,7 +376,7 @@ def _carrier_item(now: float, fresh: bool = False) -> None:
     tri = situation.tritium_t(ly, c.used) if ly else None
     lines = situation.carrier_lines(c.dest or "?", c.departure, now, ly=ly, tritium=tri,
                                     tank=c.fuel if detail else None)
-    BOARD.put("carrier", lines if detail else lines[:1], max(10.0, left + 120), now)
+    BOARD.put("carrier", (lines if detail else lines[:1]) + cool, max(10.0, left + 120), now)
 
 
 def _carrier_ly(dest: Optional[str]) -> Optional[float]:
@@ -555,7 +556,7 @@ def draw(now: Optional[float] = None) -> bool:
         return False
     now = time.time() if now is None else now
     with _lock:
-        if CARRIER.departure is not None:
+        if CARRIER.departure is not None or CARRIER.cooldown_until is not None:
             _carrier_item(now)
         lines = [(t[:situation.LINE_MAX], c) for t, c in BOARD.lines(now, enabled_keys())]
     if not lines:
@@ -595,7 +596,7 @@ def bootstrap() -> None:
             SCANS.body_count.setdefault(k, v)
         if SESSION.jumps == SESSION.scanned == SESSION.earned == 0:
             SESSION = session
-        if CARRIER.departure is None and carrier.pending(time.time()):
+        if CARRIER.departure is None and (carrier.pending(time.time()) or carrier.cooldown_left(time.time())):
             CARRIER = carrier
         elif CARRIER.fuel is None:
             CARRIER.fuel, CARRIER.used = carrier.fuel, carrier.used

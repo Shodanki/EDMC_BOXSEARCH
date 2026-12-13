@@ -126,6 +126,77 @@ cw.feed({"event": "CarrierJumpRequest", "SystemName": "Colonia", "timestamp": "2
 check((cw.fuel, cw.used, cw.departure - cw.requested) == (800, 10_000, 910.0), "carrier: tank, used space, departure")
 check(cw.feed({"event": "CarrierJumpCancelled"}) and cw.departure is None, "a cancelled jump is gone")
 
+print("the carrier's cooldown (5.4)")
+
+
+def zulu(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def cool_text(w, t):
+    return [x for x, _c in situation.cooldown_lines(w.cooldown_left(t), w.cooldown_exact)]
+
+
+T0 = 1_800_000_000.0
+cd = situation.CarrierWatch()
+cd.feed({"event": "CarrierStats", "CarrierID": 3700111, "FuelLevel": 500,
+         "SpaceUsage": {"TotalCapacity": 25000, "FreeSpace": 15000}})
+cd.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Zeta Pavonis",
+         "timestamp": zulu(T0 - 900), "DepartureTime": zulu(T0 - 50)})
+cd.feed({"event": "CarrierJump", "MarketID": 3700111, "timestamp": zulu(T0), "StarSystem": "Zeta Pavonis"})
+check(cool_text(cd, T0) == ["CARRIER COOLDOWN 05:00"], "aboard: 05:00 at the landing: %s" % cool_text(cd, T0))
+check(cool_text(cd, T0 + 150) == ["CARRIER COOLDOWN 02:30"], "02:30 after 150 s")
+check(cool_text(cd, T0 + 300) == [] and cool_text(cd, T0 + 301) == [], "nothing at 300 s")
+check(situation.cooldown_lines(100.0, True)[0][1] == situation.COL["dim"], "dim colour")
+
+est = situation.CarrierWatch()
+est.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Zeta Pavonis",
+          "timestamp": zulu(T0 - 900), "DepartureTime": zulu(T0)})
+check(cool_text(est, T0 + 60 + 120) == ["CARRIER COOLDOWN ~03:00"], "not aboard: estimate with ~: %s"
+      % cool_text(est, T0 + 180))
+check(cool_text(est, T0 + 60 + 300) == [], "the estimate ends at departure + 60 + 300")
+old = situation.CarrierWatch()
+old.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "X",
+          "timestamp": zulu(T0 - 3000), "DepartureTime": zulu(T0 - 2000)})
+check(cool_text(old, T0) == [], "an old request shows nothing")
+
+alien = situation.CarrierWatch()
+alien.feed({"event": "CarrierStats", "CarrierID": 3700111})
+alien.feed({"event": "CarrierJump", "MarketID": 3999999, "timestamp": zulu(T0)})
+check(alien.cooldown_left(T0 + 1) is None, "a foreign carrier's jump starts no cooldown")
+unknown = situation.CarrierWatch()
+unknown.feed({"event": "CarrierJump", "MarketID": 3999999, "timestamp": zulu(T0)})
+check(unknown.cooldown_left(T0 + 1) is None, "own carrier not known: no cooldown")
+
+cd.feed({"event": "CarrierJump", "MarketID": 3700111, "timestamp": zulu(T0)})
+check(cd.feed({"event": "CarrierJumpCancelled"}) is False and cd.cooldown_left(T0 + 1) is None,
+      "a cancelled jump clears the cooldown")
+re_ = situation.CarrierWatch()
+re_.feed({"event": "CarrierStats", "CarrierID": 3700111})
+re_.feed({"event": "CarrierJump", "MarketID": 3700111, "timestamp": zulu(T0)})
+re_.feed({"event": "CarrierJumpRequest", "CarrierID": 3700111, "SystemName": "Y",
+          "timestamp": zulu(T0 + 10), "DepartureTime": zulu(T0 + 1000)})
+check(cool_text(re_, T0 + 20)[0].startswith("CARRIER COOLDOWN ~"), "a new request replaces it by its estimate")
+re_.feed({"event": "LoadGame", "Commander": "Alpha"})
+re_.feed({"event": "LoadGame", "Commander": "Alpha"})
+check(re_.cooldown_until is not None, "the same commander's LoadGame keeps it")
+re_.feed({"event": "LoadGame", "Commander": "Beta"})
+check(re_.cooldown_until is None and re_.own_id is None, "another commander's LoadGame clears it")
+
+saved = cockpitinfo.CARRIER
+try:
+    cockpitinfo.CARRIER = cd2 = situation.CarrierWatch()
+    cd2.feed({"event": "CarrierStats", "CarrierID": 5})
+    cd2.feed({"event": "CarrierJump", "MarketID": 5, "timestamp": zulu(T0)})
+    cockpitinfo._carrier_item(T0 + 10)
+    on = [x for x, _c in cockpitinfo.BOARD.lines(T0 + 10, None)]
+    check(any(x.startswith("CARRIER COOLDOWN 04:50") for x in on), "the board item stays during the cooldown: %s" % on)
+    cockpitinfo._carrier_item(T0 + 400)
+    check(not cockpitinfo.BOARD.has("carrier"), "and goes after it")
+finally:
+    cockpitinfo.CARRIER = saved
+    cockpitinfo.BOARD.drop("carrier")
+
 print("the plugin: journal and Status.json in, the column out")
 
 
