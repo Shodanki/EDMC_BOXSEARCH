@@ -174,10 +174,10 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
 
 
 def _encounters(live: Dict[str, Any], now: float) -> Optional[List[Dict[str, Any]]]:
-    """The closed attacks for the HAZARD LOG (threat warning, in memory); None while the feature is off."""
+    """The closed attacks for the HAZARD LOG (threat warning, in memory); None without the plugin's module."""
     from .model import plugin
     tw = getattr(plugin(), "threatwarn", None)
-    if tw is None or not getattr(tw, "SHOW", False):
+    if tw is None:
         return None
     return tw.history(live.get("threat"), now)
 

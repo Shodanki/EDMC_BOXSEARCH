@@ -243,12 +243,13 @@ on first run and is **your data** - never overwrite it on an update.
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
 | `taskstrip.py` | 517 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
-| `threatlive.py` | 110 | The threat warning in the plugin: feeds `threatwarn` from the journal and Status.json, shows it in the situation column and hands it to the task flow's emergency list (5.4; hidden for now) | the plugin layer, `threatwarn` |
+| `threatwarn.py` | 794 | The threat warning, pure: signs, encounter, danger estimate, texts (5.4.0) | `refuel` |
+| `threatlive.py` | 103 | The threat warning in the plugin: feeds `threatwarn` from the journal and Status.json, shows it in the situation column and hands it to the task flow's emergency list (5.4.0) | `threatwarn`, `cockpitinfo` |
 | `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 873 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 398 | The plugin's page in EDMC's settings | the plugin layer |
+| `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 3881 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
@@ -3284,6 +3285,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 
 ## What changed in 5.4
 
+* **Threat warning:** the plugin and the FIS warn when your journal shows that an attack is coming or under way. Level 2 (amber) comes from pirate messages and a cargo scan or a hostile bounty hunter; level 3 (red) from an interdiction, an attack on you or your shields going down. The warning says NPC or PLAYER with the name; ship and rank follow once you lock the target ("Lock target for details" until then), with your own shields and hull. Help reads as police on the way, the system's security, or "you are alone" in anarchy and criminal systems. A rough danger estimate gives its reasons, always "without guarantee", and uses no weapon or damage numbers. It shows in the overlay's situation column (the overlay is off by default), on the cockpit displays on every device, like other warnings, and in the FIS status bar. It ends 60 s after the last sign or at the next jump. SHIP › HAZARD LOG keeps one line per attack: escaped, damage with the repair cost, or ship destroyed. Read only; nothing is asked online, and old journals replayed never raise a warning.
 * **TARGET BUILD (FIS):** in CARRIER › EQUIPMENT paste a Coriolis export (JSON) as the target of the ship you fly - one per ship, a different ship type is refused. The FIS compares it with your fitting: what fits, what is missing or wrong, what lies in storage, the engineering still open; the materials per roll against your stock (an estimate, without guarantee) and the engineers who did that blueprint for you, from your journals only. A missing module is bought through the export's own Coriolis link in your browser. Kept per ship in `FIS/target_builds.json`; nothing is sent anywhere.
 * **ROLE CHECK** in CARRIER › AIR WING (MY SHIPS without a carrier): per ship and role what is fitted and what is missing - required, recommended, useful - and where a missing module is: in storage, in another of your ships, or last seen for sale (Outfitting, and EDDiscovery's archive when switched on; older than 30 days grey). From your journals only, nothing asked online; hull-specific rules and power are not checked; without guarantee, as a first help.
 * **SEGMENTS** now assigns travel to the activity it serves: jumps with goods in the hold count as trade, with mined rock as mining, with an open mission as missions, and a fight gets its own short time of two minutes.

@@ -381,7 +381,7 @@ def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> 
     if "hull" in out:
         out["hull"].update(_hull_help(app, live))
     tw = getattr(app.model.plugin(), "threatwarn", None)
-    if tw is not None and tw.SHOW:                # 5.4: the threat warning (the live tracker's Watch)
+    if tw is not None:                     # 5.4: the threat warning (the live tracker's Watch)
         t = tw.nn_facts(tw.view(live.get("threat"), now))
         if t:
             out["threat"] = t

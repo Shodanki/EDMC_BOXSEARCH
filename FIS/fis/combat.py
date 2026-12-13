@@ -69,9 +69,9 @@ def note_event(hits: Dict[str, float], e: Dict[str, Any], ts: Optional[float]) -
 
 def threat_view(tw: Any, live: Dict[str, Any], now: float) -> Optional[Dict[str, Any]]:
     """5.4: the open threat warning (threatwarn.view of the live Watch snapshot), None without the plugin's
-    module, while it is switched off (SHOW) or on any error."""
+    module or on any error."""
     try:
-        if tw is None or not tw.SHOW:
+        if tw is None:
             return None
         return tw.view(live.get("threat"), now)
     except Exception:

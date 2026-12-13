@@ -5,8 +5,7 @@
 # Copyright (c) 2025-2026 Shodanki
 """
 5.4 threat warning in the plugin (threatlive.py): journal events in, the
-situation column and the task flow's emergency list out. Hidden while
-threatwarn.SHOW is False. Journal replays must not raise a live warning,
+situation column and the task flow's emergency list out. Journal replays must not raise a live warning,
 and with the overlay off nothing is drawn and no Tk object is touched.
 
     python tests/threat_live.py      (from the plugin folder)
@@ -120,147 +119,138 @@ JUMP = {"event": "FSDJump", "StarSystem": "Test Sys", "SystemAddress": 99, "Star
         "JumpDist": 12.5, "Population": 0}
 
 ev({"event": "LoadGame", "Commander": "Cmdr", "FID": "F42"})
-threatwarn.SHOW = True
+print("check_attack_reaches_column")
+reset()
+ev(ATTACK)
+col = column()
+check(bool(col) and col[0][1] == situation.COL["alert"] and "UNDER ATTACK" in col[0][0],
+      "an interdiction: the red alert line leads the column (%s)" % (col[:1],))
+f = threatlive.facts()
+check(f is not None and f["level"] == "danger", "facts(): the danger list for the task flow")
+ev(JUMP)
+check(not cockpitinfo.BOARD.has("threat"), "FSDJump: the threat item is gone")
+check(threatlive.facts() is None, "and facts() is None")
+
+print("check_overlay_off")
+reset()
+ev(ATTACK)
+off = Overlay(False)
+ST.overlay = off
+del tk_calls[:]
+check(cockpitinfo.draw() is False and not off.shown, "overlay off: draw() False, show_info never called")
+ST.overlay = None
+check(cockpitinfo.draw() is False, "no overlay at all: no error")
+check(not tk_calls, "no Tk object touched (%d hand-overs to uithread)" % len(tk_calls))
+on = Overlay(True)
+ST.overlay = on
+check(cockpitinfo.draw() is True and on.shown, "overlay on: the column is drawn")
+reset()
+on = Overlay(True)
+ST.overlay = on
+ev(ATTACK)
+check(bool(on.shown), "check_draw_at_once: overlay on, show_info called without a tick")
+ST.overlay = overlay.CockpitOverlay(client=Client())
+
+print("check_replay_no_warning")
+reset()
+ev({"event": "UnderAttack", "Target": "You"}, ago=600)
+check(not cockpitinfo.BOARD.has("threat"), "an attack 10 min old: no board item")
+check(threatlive.facts() is None, "and facts() is None")
+
+print("check_expiry_by_dashboard")
+reset()
+ev({"event": "UnderAttack", "Target": "You"}, ago=58)
+check(cockpitinfo.BOARD.has("threat"), "an attack 58 s ago is on the board")
+real = threatlive._clock
+threatlive._clock = lambda: real() + 2.5          # the clock moves on, no sleeping
+check(threatlive.dashboard({"Flags": 0}) is True, "Status.json after 60 s: the change is reported")
+check(not cockpitinfo.BOARD.has("threat") and threatlive.facts() is None, "the item is gone")
+check(threatlive.dashboard({"Flags": 0}) is False, "nothing changes the second time")
+threatlive._clock = real
+
+print("check_tasks_gets_threat")
+reset()
+cfg[state.CFG["flow_panel"]] = True
+taskstrip.settings_changed()
+ev(ATTACK)
+nn = (taskstrip.RESULT or {}).get("nn") or []
+check(bool(nn) and nn[0]["key"] == "threat", "the emergency list leads with the threat (%s)" % [x["key"] for x in nn])
+cfg[state.CFG["flow_panel"]] = False
+taskstrip.settings_changed()
+
+print("check_close_logged_once")
+reset()
+logs = []
+real_info = threatlive.logger.info
+threatlive.logger.info = lambda m, *a: logs.append(m % a)
+base = time.time()
+clock = [base]
+threatlive._clock = lambda: clock[0]
+
+
+def at(e, t):
+    clock[0] = t
+    threatlive.journal(e["event"], dict(e, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))))
+
+
+loc = {"event": "Location", "StarSystem": "Log Sys", "SystemSecurity": "$SYSTEM_SECURITY_low;"}
+at(loc, base)
+at({"event": "UnderAttack", "Target": "You"}, base + 1)                      # encounter A opens
+at({"event": "FSDJump", "StarSystem": "Other"}, base + 5)                      # A closes
+at({"event": "UnderAttack", "Target": "You"}, base + 400)                     # encounter B opens
+at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 470)     # B closes quietly
+at({"event": "UnderAttack", "Target": "You"}, base + 500)                     # B rejoins
+at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 580)     # B closes again
+closes = [m for m in logs if "closed" in m]
+check(len(closes) == 2, "two encounters, one close line each (%s)" % closes)
+threatlive.logger.info = real_info
+threatlive._clock = real
+
+print("check_chat_does_not_rebuild")
+reset()
+cfg[state.CFG["flow_panel"]] = True
+taskstrip.settings_changed()
+asked = []
+real_req = taskstrip.request
+taskstrip.request = lambda: asked.append(1)
+ev({"event": "ReceiveText", "Message": "hello", "Channel": "local", "From": "Bob"})
+ev({"event": "ShipTargeted", "TargetLocked": True, "Ship": "vulture"})
+check(not asked, "chat and a target lock outside an encounter: no rebuild")
+ev(ATTACK)
+check(len(asked) == 1, "an interdiction: one rebuild request (%d)" % len(asked))
+taskstrip.request = real_req
+cfg[state.CFG["flow_panel"]] = False
+taskstrip.settings_changed()
+
+print("check_dashboard_expiry_rebuilds")
+reset()
+cfg[state.CFG["flow_panel"]] = True
+taskstrip.settings_changed()
+ev(ATTACK)
+check([x["key"] for x in (taskstrip.RESULT or {}).get("nn") or []][:1] == ["threat"], "the list leads with the threat")
+built = []
+real_req = taskstrip.request
+taskstrip.request = lambda: built.append(1) or real_req()
+threatlive._clock = lambda: real() + 61
+load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 0})
+check(len(built) == 1, "the quiet close asks for a rebuild (%d)" % len(built))
+check(not [x for x in (taskstrip.RESULT or {}).get("nn") or [] if x["key"] == "threat"], "and the list ends empty")
+taskstrip.request = real_req
+threatlive._clock = real
+cfg[state.CFG["flow_panel"]] = False
+taskstrip.settings_changed()
+
+print("check_journal_never_raises")
+reset()
 try:
-    print("check_attack_reaches_column")
-    reset()
-    ev(ATTACK)
-    col = column()
-    check(bool(col) and col[0][1] == situation.COL["alert"] and "UNDER ATTACK" in col[0][0],
-          "an interdiction: the red alert line leads the column (%s)" % (col[:1],))
-    f = threatlive.facts()
-    check(f is not None and f["level"] == "danger", "facts(): the danger list for the task flow")
-    ev(JUMP)
-    check(not cockpitinfo.BOARD.has("threat"), "FSDJump: the threat item is gone")
-    check(threatlive.facts() is None, "and facts() is None")
-
-    print("check_hidden_while_off")
-    reset()
-    threatwarn.SHOW = False
-    ev(ATTACK)
-    check(not cockpitinfo.BOARD.has("threat"), "SHOW off: no threat item")
-    check(threatlive.facts() is None, "SHOW off: facts() is None")
-    threatwarn.SHOW = True
-
-    print("check_overlay_off")
-    reset()
-    ev(ATTACK)
-    off = Overlay(False)
-    ST.overlay = off
-    del tk_calls[:]
-    check(cockpitinfo.draw() is False and not off.shown, "overlay off: draw() False, show_info never called")
-    ST.overlay = None
-    check(cockpitinfo.draw() is False, "no overlay at all: no error")
-    check(not tk_calls, "no Tk object touched (%d hand-overs to uithread)" % len(tk_calls))
-    on = Overlay(True)
-    ST.overlay = on
-    check(cockpitinfo.draw() is True and on.shown, "overlay on: the column is drawn")
-    reset()
-    on = Overlay(True)
-    ST.overlay = on
-    ev(ATTACK)
-    check(bool(on.shown), "check_draw_at_once: overlay on, show_info called without a tick")
-    ST.overlay = overlay.CockpitOverlay(client=Client())
-
-    print("check_replay_no_warning")
-    reset()
-    ev({"event": "UnderAttack", "Target": "You"}, ago=600)
-    check(not cockpitinfo.BOARD.has("threat"), "an attack 10 min old: no board item")
-    check(threatlive.facts() is None, "and facts() is None")
-
-    print("check_expiry_by_dashboard")
-    reset()
-    ev({"event": "UnderAttack", "Target": "You"}, ago=58)
-    check(cockpitinfo.BOARD.has("threat"), "an attack 58 s ago is on the board")
-    real = threatlive._clock
-    threatlive._clock = lambda: real() + 2.5          # the clock moves on, no sleeping
-    check(threatlive.dashboard({"Flags": 0}) is True, "Status.json after 60 s: the change is reported")
-    check(not cockpitinfo.BOARD.has("threat") and threatlive.facts() is None, "the item is gone")
-    check(threatlive.dashboard({"Flags": 0}) is False, "nothing changes the second time")
-    threatlive._clock = real
-
-    print("check_tasks_gets_threat")
-    reset()
-    cfg[state.CFG["flow_panel"]] = True
-    taskstrip.settings_changed()
-    ev(ATTACK)
-    nn = (taskstrip.RESULT or {}).get("nn") or []
-    check(bool(nn) and nn[0]["key"] == "threat", "the emergency list leads with the threat (%s)" % [x["key"] for x in nn])
-    cfg[state.CFG["flow_panel"]] = False
-    taskstrip.settings_changed()
-
-    print("check_close_logged_once")
-    reset()
-    logs = []
-    real_info = threatlive.logger.info
-    threatlive.logger.info = lambda m, *a: logs.append(m % a)
-    base = time.time()
-    clock = [base]
-    threatlive._clock = lambda: clock[0]
-
-    def at(e, t):
-        clock[0] = t
-        threatlive.journal(e["event"], dict(e, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))))
-    loc = {"event": "Location", "StarSystem": "Log Sys", "SystemSecurity": "$SYSTEM_SECURITY_low;"}
-    at(loc, base)
-    at({"event": "UnderAttack", "Target": "You"}, base + 1)                      # encounter A opens
-    at({"event": "FSDJump", "StarSystem": "Other"}, base + 5)                      # A closes
-    at({"event": "UnderAttack", "Target": "You"}, base + 400)                     # encounter B opens
-    at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 470)     # B closes quietly
-    at({"event": "UnderAttack", "Target": "You"}, base + 500)                     # B rejoins
-    at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 580)     # B closes again
-    closes = [m for m in logs if "closed" in m]
-    check(len(closes) == 2, "two encounters, one close line each (%s)" % closes)
-    threatlive.logger.info = real_info
-    threatlive._clock = real
-
-    print("check_chat_does_not_rebuild")
-    reset()
-    cfg[state.CFG["flow_panel"]] = True
-    taskstrip.settings_changed()
-    asked = []
-    real_req = taskstrip.request
-    taskstrip.request = lambda: asked.append(1)
-    ev({"event": "ReceiveText", "Message": "hello", "Channel": "local", "From": "Bob"})
-    ev({"event": "ShipTargeted", "TargetLocked": True, "Ship": "vulture"})
-    check(not asked, "chat and a target lock outside an encounter: no rebuild")
-    ev(ATTACK)
-    check(len(asked) == 1, "an interdiction: one rebuild request (%d)" % len(asked))
-    taskstrip.request = real_req
-    cfg[state.CFG["flow_panel"]] = False
-    taskstrip.settings_changed()
-
-    print("check_dashboard_expiry_rebuilds")
-    reset()
-    cfg[state.CFG["flow_panel"]] = True
-    taskstrip.settings_changed()
-    ev(ATTACK)
-    check([x["key"] for x in (taskstrip.RESULT or {}).get("nn") or []][:1] == ["threat"], "the list leads with the threat")
-    built = []
-    real_req = taskstrip.request
-    taskstrip.request = lambda: built.append(1) or real_req()
-    threatlive._clock = lambda: real() + 61
-    load.dashboard_entry("Cmdr", False, {"event": "Status", "Flags": 0})
-    check(len(built) == 1, "the quiet close asks for a rebuild (%d)" % len(built))
-    check(not [x for x in (taskstrip.RESULT or {}).get("nn") or [] if x["key"] == "threat"], "and the list ends empty")
-    taskstrip.request = real_req
-    threatlive._clock = real
-    cfg[state.CFG["flow_panel"]] = False
-    taskstrip.settings_changed()
-
-    print("check_journal_never_raises")
-    reset()
-    try:
-        threatlive.journal("ReceiveText", {"Message": 5})
-        threatlive.journal("UnderAttack", {})
-        threatlive.journal("Interdicted", None)
-        ok = True
-    except Exception as exc:
-        ok = False
-        print(exc)
-    check(ok, "malformed events never raise")
-finally:
-    threatwarn.SHOW = False
+    threatlive.journal("ReceiveText", {"Message": 5})
+    threatlive.journal("UnderAttack", {})
+    threatlive.journal("Interdicted", None)
+    ok = True
+except Exception as exc:
+    ok = False
+    print(exc)
+check(ok, "malformed events never raise")
 
 print("fails = %d" % fails)
 sys.exit(1 if fails else 0)

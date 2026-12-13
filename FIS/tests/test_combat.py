@@ -9,7 +9,6 @@ import os
 import time
 import unittest
 from datetime import datetime, timezone
-from unittest import mock
 
 from fis import combat
 from fis.live import LiveTracker, parse_ts
@@ -130,8 +129,7 @@ class TestThreatStatus(unittest.TestCase):
 
     def _state(self, snap, tw="default"):
         tw = self.tw if tw == "default" else tw
-        with mock.patch.object(self.tw, "SHOW", True):
-            return combat.combat_state({"status": {"flags": 0}, "threat": snap}, self.now, tw)
+        return combat.combat_state({"status": {"flags": 0}, "threat": snap}, self.now, tw)
 
     def test_threat_raises_alert(self):
         c = self._state(self.attack)
@@ -153,23 +151,15 @@ class TestThreatStatus(unittest.TestCase):
         self.assertEqual(c, {"level": None, "reasons": [], "until": None, "threat": None})
         self.assertIsNone(combat.threat_view(None, {"threat": self.attack}, self.now))
 
-    def test_hidden_while_off(self):
-        self.assertFalse(self.tw.SHOW)
-        c = combat.combat_state({"status": {"flags": 0}, "threat": self.attack}, self.now, self.tw)
-        self.assertEqual((c["level"], c["threat"]), (None, None))
-
     def test_never_raises(self):
         class Broken:
-            SHOW = True
-
             @staticmethod
             def view(snap, now):
                 raise ValueError("bad")
         self.assertIsNone(combat.threat_view(Broken, {"threat": {}}, self.now))
 
     def test_build_ship_carries_it(self):
-        with mock.patch.object(self.tw, "SHOW", True):
-            ship = build_ship({"status": {"flags": 0}, "threat": self.attack})
+        ship = build_ship({"status": {"flags": 0}, "threat": self.attack})
         self.assertEqual(ship["combat"]["level"], "alert")
         self.assertEqual(ship["combat"]["threat"]["level"], 3)
 

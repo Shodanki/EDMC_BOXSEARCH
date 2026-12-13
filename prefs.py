@@ -196,7 +196,8 @@ def _tab_overlay(r: _Rows) -> None:
     r.check("overlay_rebuy", "overlay_rebuy", False, "credits short of the rebuy of the ship you fly (left)")
     # 4.12: the situation column in the opposite corner (cockpitinfo)
     r.head("Situation column (the opposite corner)")
-    r.check("overlay_info_warn", "overlay_info_warn", True, "warnings: dangerous star ahead, unsold data at stake")
+    r.check("overlay_info_warn", "overlay_info_warn", True,
+            "warnings: dangerous star ahead, unsold data at stake, threats and attacks")
     r.check("overlay_info_place", "overlay_info_place", True,
             "places: landing card, system value, ring, boxel, route fuel, carrier")
     r.check("overlay_info_session", "overlay_info_session", True, "session tally after a sale or on docking")

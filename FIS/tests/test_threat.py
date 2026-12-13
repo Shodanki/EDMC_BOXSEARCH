@@ -204,11 +204,9 @@ class TestThreatDisplay(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
-    def _build(self, snap, show=True):
-        from fis.model import plugin
+    def _build(self, snap):
         base = self.app.live_state()
-        with mock.patch.object(plugin().threatwarn, "SHOW", show), \
-                mock.patch.object(self.app, "live_state", lambda: dict(base, threat=snap)):
+        with mock.patch.object(self.app, "live_state", lambda: dict(base, threat=snap)):
             return flowdisplay.build(self.app, {})
 
     @staticmethod
@@ -240,11 +238,6 @@ class TestThreatDisplay(unittest.TestCase):
             self.assertNotIn("threat", [c["key"] for c in p["causes"]], p["id"])
         self.assertEqual(d["tasks"]["nn"], [])
 
-    def test_hidden_while_off(self):
-        d = self._build(self._attack(time.time()), show=False)
-        for p in d["pages"]:
-            self.assertNotIn("threat", [c["key"] for c in p["causes"]], p["id"])
-
     def test_every_template_marked(self):
         """Each threatwarn.MSG text, the argument words and the reason parts are N_() in display.js."""
         from fis.model import plugin
@@ -258,7 +251,6 @@ class TestThreatDisplay(unittest.TestCase):
 
     def _fuel_build(self, hops, snap):
         """/api/display with the fuel fixture of test_flow's _calm_display (K11) and a threat snapshot."""
-        from fis.model import plugin
         base = self.app.live_state()
         here = base["system"]["name"]
         nav = [{"name": here, "id64": base["system"]["id64"], "pos": base["system"].get("pos"), "star_class": "T"}] + \
@@ -269,7 +261,7 @@ class TestThreatDisplay(unittest.TestCase):
                   loadout={"event": "Loadout", "Ship": "quxship",
                            "Modules": [{"Slot": "Slot01_Size5", "Item": "int_fuelscoop_size5_class5"}]},
                   target=dict(base.get("target") or {}, name=fx.NEXT, remaining_jumps=5), threat=snap)
-        with mock.patch.object(plugin().threatwarn, "SHOW", True), mock.patch.object(self.app, "live_state", lambda: lv):
+        with mock.patch.object(self.app, "live_state", lambda: lv):
             return flowdisplay.build(self.app, {})
 
     def test_threat_with_fuel_cause(self):
@@ -300,12 +292,10 @@ class TestThreatHazards(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def _haz(self, snap, now, show=True):
+    def _haz(self, snap, now):
         from fis import shipview
-        from fis.model import plugin
-        with mock.patch.object(plugin().threatwarn, "SHOW", show):
-            live = {"threat": snap, "loadout": {"event": "Loadout", "Ship": "quxship", "Modules": []}}
-            return shipview.build_shipstatus(live, self.ar, self.tmp.name, now=now)["hazards"]
+        live = {"threat": snap, "loadout": {"event": "Loadout", "Ship": "quxship", "Modules": []}}
+        return shipview.build_shipstatus(live, self.ar, self.tmp.name, now=now)["hazards"]
 
     @staticmethod
     def _lines(h):
@@ -322,10 +312,6 @@ class TestThreatHazards(unittest.TestCase):
         self.assertEqual(lines[0]["level"], "warn")
         self.assertEqual(lines[0]["system"], "Invented Gap")
         self.assertEqual(h["counts"].get("warn", 0), base["counts"].get("warn", 0) + 1)
-
-    def test_hazard_hidden_while_off(self):
-        now = time.time()
-        self.assertEqual(self._lines(self._haz(_snap(_fight(now - 7200), now), now, show=False)), [])
 
     def test_hazard_level2_no_line(self):
         now = time.time()

@@ -19,8 +19,6 @@ view() turns a Watch snapshot into the warning's lines; msg() texts are English
 templates that the FIS translates part by part. view() compares "now" with
 journal timestamps, so callers pass journal time (the last event's time plus the
 time since it was read), never the raw wall clock.
-
-SHOW is the one switch that keeps the feature hidden until it is complete.
 """
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,8 +26,6 @@ if __package__:
     from .refuel import SHIP_PAD
 else:                                      # run on its own / from the FIS
     from refuel import SHIP_PAD  # type: ignore
-
-SHOW = False
 
 QUIET_S = 60.0          # an encounter ends this long after the last hit
 KEEP_CLOSED = 20        # closed encounters that are kept

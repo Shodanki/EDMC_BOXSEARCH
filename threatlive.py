@@ -12,7 +12,6 @@ Main thread only, no worker, no after(), no Tk call, no network: EDMC calls
 journal() and dashboard() on its main thread, and each call is O(1) for an
 event the Watch ignores. The overlay is drawn by cockpitinfo (only when the
 overlay is on); the cockpit displays and the FIS warn without it.
-Hidden while threatwarn.SHOW is False.
 
 Known limit: after an EDMC start the system security stays unknown until the next Location or FSDJump
 (the Watch learns it only from those events), so the help line says "Security unknown" until then.
@@ -57,17 +56,13 @@ def _log(snap: Dict[str, Any]) -> None:
 
 
 def facts(now: Optional[float] = None) -> Optional[Dict[str, Any]]:
-    """facts["alerts"]["threat"] for the task flow, or None (nothing open, or the feature is hidden)."""
-    if not threatwarn.SHOW:
-        return None
+    """facts["alerts"]["threat"] for the task flow, or None (nothing open)."""
     now = _clock() if now is None else now
     return threatwarn.nn_facts(threatwarn.view(WATCH.snapshot(), now))
 
 
 def _show(now: float) -> None:
     """Put the open warning into the situation column, or take it away."""
-    if not threatwarn.SHOW:
-        return
     v = threatwarn.view(WATCH.snapshot(), now)
     lines = [(t, situation.COL[c]) for t, c in threatwarn.overlay_lines(v)]
     if v and lines:
@@ -80,7 +75,7 @@ def _show(now: float) -> None:
 
 def journal(ev: str, entry: Dict[str, Any]) -> bool:
     """A journal event (main thread, after it is stored). True when the warning changed. Never raises."""
-    if not threatwarn.SHOW or ev not in threatwarn.EVENTS:
+    if ev not in threatwarn.EVENTS:
         return False
     try:
         if not WATCH.feed(ev, entry, _event_time(entry)):
@@ -95,8 +90,6 @@ def journal(ev: str, entry: Dict[str, Any]) -> bool:
 
 def dashboard(entry: Dict[str, Any]) -> bool:
     """Status.json (main thread): the shields bit, and a quiet encounter closes. True when the warning changed."""
-    if not threatwarn.SHOW:
-        return False
     try:
         now = _clock()
         changed = WATCH.status((entry or {}).get("Flags"))

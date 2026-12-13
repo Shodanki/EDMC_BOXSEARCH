@@ -136,7 +136,6 @@ def check_danger():
 
 def check_texts_and_consts():
     print("constants")
-    check(tw.SHOW is False, "SHOW is off")
     check(tw.QUIET_S == 60.0 and tw.KEEP_CLOSED == 20 and tw.LINE_MAX == 44, "numbers")
     check(len(tw.RANKS) == 9 and tw.RANKS[6] == "Dangerous", "nine ranks")
 
@@ -780,6 +779,35 @@ def check_anonymous_level2():
     check(tw.overlay_lines(v)[0] == ("\u26a0 Threat: sender unknown", "warn"), "overlay: %s" % (tw.overlay_lines(v)[0],))
 
 
+def check_no_switch_left():
+    print("check_no_switch_left")
+    import glob
+    import re
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    files = [os.path.join(root, "threatwarn.py"), os.path.join(root, "threatlive.py")]
+    files += glob.glob(os.path.join(root, "FIS", "fis", "*.py"))
+    bad = []
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            if re.search(r"\bSHOW\b", fh.read()):
+                bad.append(os.path.basename(path))
+    check(not bad, "no SHOW switch left in the plugin or the FIS (%s)" % ", ".join(bad))
+    check(not hasattr(tw, "SHOW"), "threatwarn has no SHOW")
+
+
+def check_readme():
+    print("check_readme")
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
+        text = fh.read()
+    sec = text.split("## What changed in 5.4", 1)[1].split("\n## ", 1)[0]
+    check("* **Threat warning" in sec, "README 5.4 has the Threat warning bullet")
+    for name in ("threatwarn.py", "threatlive.py"):
+        with open(os.path.join(root, name), encoding="utf-8") as fh:
+            n = len(fh.read().splitlines())
+        check(("| `%s` | %d |" % (name, n)) in text, "Files table: %s with %d lines" % (name, n))
+
+
 for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
@@ -788,7 +816,8 @@ for fn in (check_symbol, check_sign, check_case_insensitive, check_security, che
            check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
            check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits,
            check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
-           check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2):
+           check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2,
+           check_no_switch_left, check_readme):
     fn()
 
 print("\nfails = %d" % fails)
