@@ -28,6 +28,8 @@ SHOW = False
 
 QUIET_S = 60.0          # an encounter ends this long after the last hit
 KEEP_CLOSED = 20        # closed encounters that are kept
+REJOIN_S = 300.0        # a hit this soon after a quiet close belongs to the same encounter
+ATTACKERS_MAX = 12      # attackers kept per encounter (the oldest is dropped)
 LINE_MAX = 44           # width of an overlay line; only the name is cut
 
 # (symbol prefix, message key) of a pirate's threat; matched on the symbol
@@ -213,21 +215,23 @@ def danger(attackers: Optional[List[Dict[str, Any]]], shields_up: Optional[bool]
 EVENTS: Tuple[str, ...] = (
     "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "HullDamage",
     "ShipTargeted", "FSDJump", "Location", "CarrierJump", "Docked", "Died", "LoadGame", "Shutdown",
-    "Repair", "RepairAll", "Loadout",
+    "Repair", "RepairAll", "Loadout", "Undocked",
 )
 
 _STATUS_DOCKED, _STATUS_LANDED, _STATUS_SHIELDS, _STATUS_SRV = 1, 2, 8, 1 << 26
+_STATUS_SHIP = (1 << 24) | (1 << 25)         # InMainShip, InFighter
 
 
 def _name_of(raw: Any, localised: Any = None) -> str:
-    """A pilot's display name: the localised one, else the name inside a $..._decorate key."""
+    """A pilot's name: the one inside a $..._decorate key, else the localised text, else the plain text."""
+    if isinstance(raw, str) and "#name=" in raw:
+        key = raw.split("#name=", 1)[1].split(";", 1)[0].strip()
+        if key:
+            return key
     if isinstance(localised, str) and localised.strip():
         return localised.strip()
-    if isinstance(raw, str):
-        if "#name=" in raw:
-            return raw.split("#name=", 1)[1].split(";", 1)[0].strip()
-        if not raw.startswith("$"):
-            return raw.strip()
+    if isinstance(raw, str) and not raw.startswith("$"):
+        return raw.strip()
     return ""
 
 
@@ -280,7 +284,7 @@ def history(snap: Optional[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
     if isinstance(o, dict) and o.get("level") == 3 and now - o["last"] >= QUIET_S:
         lines.append(_closed_line(o, o["last"] + QUIET_S))
     lines.reverse()
-    return lines
+    return lines[:KEEP_CLOSED]
 
 
 class Watch:
@@ -294,6 +298,9 @@ class Watch:
         self._open: Optional[Dict[str, Any]] = None
         self._closed: List[Dict[str, Any]] = []
         self._await: Optional[Dict[str, Any]] = None     # closed encounter that waits for its repair cost
+        self.docked = False
+        self._rejoin: Optional[Dict[str, Any]] = None     # the encounter a quiet close just ended
+        self._rejoin_end = 0.0
         self._rev = 0
 
     # ---- the encounter
@@ -308,8 +315,21 @@ class Watch:
         self._touch()
         return self._open
 
+    def _reopen(self, t: float) -> Optional[Dict[str, Any]]:
+        enc = self._rejoin
+        if enc is None or enc["system"] != self.system or t - self._rejoin_end > REJOIN_S:
+            return None
+        self._rejoin = None
+        if enc in self._closed:
+            self._closed.remove(enc)
+        self._await = None
+        enc["end"] = None
+        enc["outcome"] = None
+        self._open = enc
+        return enc
+
     def _hit(self, t: float, level: int, pre: Optional[str] = None) -> Dict[str, Any]:
-        enc = self._open or self._begin(t, level, pre)
+        enc = self._open or self._reopen(t) or self._begin(t, level, pre)
         enc["last"] = max(enc["last"], t)
         if level > enc["level"]:
             enc["level"] = level
@@ -318,15 +338,16 @@ class Watch:
         self._touch()
         return enc
 
-    def _close(self, t: float, outcome: Optional[str] = None) -> None:
+    def _close(self, t: float, outcome: Optional[str] = None, quiet: bool = False) -> None:
         enc = self._open
         if enc is None:
             return
         self._open = None
+        self._rejoin, self._rejoin_end = (enc, t) if quiet else (None, 0.0)
         self._touch()
         if enc["level"] < 3:
             return
-        enc["end"] = t
+        enc["end"] = max(t, enc["last"])
         enc["outcome"] = outcome or _outcome(enc)
         self._closed.append(enc)
         del self._closed[:-KEEP_CLOSED]
@@ -335,6 +356,9 @@ class Watch:
     def _attacker(self, enc: Dict[str, Any], name: str, kind: Optional[str], t: float) -> Dict[str, Any]:
         att = enc["attackers"].get(name.casefold())
         if att is None:
+            if len(enc["attackers"]) >= ATTACKERS_MAX:
+                oldest = min(enc["attackers"], key=lambda k: enc["attackers"][k]["t"])
+                del enc["attackers"][oldest]
             att = {"name": name, "kind": kind, "ship": None, "ship_key": None, "rank": None, "t": t, "down": False}
             enc["attackers"][name.casefold()] = att
         att["t"] = max(att["t"], t)
@@ -346,7 +370,7 @@ class Watch:
     def _quiet(self, t: float) -> None:
         enc = self._open
         if enc is not None and t - enc["last"] >= QUIET_S:
-            self._close(enc["last"] + QUIET_S)
+            self._close(enc["last"] + QUIET_S, quiet=True)
 
     # ---- handlers, one per event
     def _on_text(self, e: Dict[str, Any], t: float) -> None:
@@ -408,7 +432,7 @@ class Watch:
         if not isinstance(up, bool):
             return
         self._set_shields(up)
-        if not up:
+        if not up and not self.docked:
             self._hit(t, 3)["damaged"] = True
 
     def _set_shields(self, up: bool) -> None:
@@ -428,9 +452,10 @@ class Watch:
             return
         self._set_hull(e.get("Health"))
         enc = self._open
-        if enc is not None:
+        if enc is not None and not self.docked:
             enc["last"] = max(enc["last"], t)
             enc["damaged"] = True
+            self._touch()
 
     def _on_loadout(self, e: Dict[str, Any], t: float) -> None:
         self._set_hull(e.get("HullHealth"))
@@ -456,6 +481,8 @@ class Watch:
         name = e.get("StarSystem")
         self.system = name if isinstance(name, str) else None
         self.security = security_of(e.get("SystemSecurity"))
+        if isinstance(e.get("Docked"), bool):
+            self.docked = e["Docked"]
         self._touch()
 
     def _on_jump(self, e: Dict[str, Any], t: float) -> None:
@@ -463,8 +490,28 @@ class Watch:
         self._set_system(e, t)
 
     def _on_died(self, e: Dict[str, Any], t: float) -> None:
+        enc = self._rejoin
+        if self._open is None and enc is not None and enc["system"] == self.system and enc in self._closed \
+                and t - self._rejoin_end <= REJOIN_S:
+            enc["outcome"] = "destroyed"
+            self._touch()
         self._close(t, "destroyed")
+        self._rejoin = None
         self._await = None
+
+    def _on_docked(self, e: Dict[str, Any], t: float) -> None:
+        self.docked = True
+        self._close(t)
+
+    def _on_undocked(self, e: Dict[str, Any], t: float) -> None:
+        self.docked = False
+
+    def _on_load(self, e: Dict[str, Any], t: float) -> None:
+        self._close(t)
+        self._await = None
+        self.hull = None
+        self.shields_up = None
+        self.docked = False
 
     def _on_end(self, e: Dict[str, Any], t: float) -> None:
         self._close(t)
@@ -487,7 +534,8 @@ class Watch:
         "ReceiveText": _on_text, "Interdicted": _on_interdicted, "EscapeInterdiction": _on_escape,
         "UnderAttack": _on_under_attack, "ShieldState": _on_shield_state, "HullDamage": _on_hull,
         "ShipTargeted": _on_target, "FSDJump": _on_jump, "CarrierJump": _on_jump, "Location": _set_system,
-        "Docked": _on_end, "Died": _on_died, "LoadGame": _on_restart, "Shutdown": _on_restart,
+        "Docked": _on_docked, "Undocked": _on_undocked, "Died": _on_died, "LoadGame": _on_load,
+        "Shutdown": _on_restart,
         "Repair": _on_repair, "RepairAll": _on_repair, "Loadout": _on_loadout,
     }
 
@@ -503,10 +551,10 @@ class Watch:
         return self._rev != rev
 
     def status(self, flags: Any) -> bool:
-        """Status.json Flags bit 3 (shields up), unless docked, landed or in the SRV."""
+        """Status.json Flags bit 3 (shields up); only in the ship or a fighter, not docked, landed or in the SRV."""
         if isinstance(flags, bool) or not isinstance(flags, int):
             return False
-        if flags & (_STATUS_DOCKED | _STATUS_LANDED | _STATUS_SRV):
+        if not flags & _STATUS_SHIP or flags & (_STATUS_DOCKED | _STATUS_LANDED | _STATUS_SRV):
             return False
         rev = self._rev
         self._set_shields(bool(flags & _STATUS_SHIELDS))

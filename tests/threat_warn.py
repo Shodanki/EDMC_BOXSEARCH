@@ -397,15 +397,16 @@ def check_own_state():
     check(w.snapshot()["hull"] == 0.54, "a fighter's hull is ignored")
     w.feed("Loadout", {"event": "Loadout", "HullHealth": 1.0}, T0 + 6)
     check(w.snapshot()["hull"] == 1.0, "Loadout sets the hull")
-    w.status(1 << 3)
+    ship = 1 << 24
+    w.status(ship | (1 << 3))
     check(w.snapshot()["shields_up"] is True, "status: shields up")
-    w.status(0)
+    w.status(ship)
     check(w.snapshot()["shields_up"] is False, "status: shields down")
-    w.status((1 << 3) | 1)
+    w.status(ship | (1 << 3) | 1)
     check(w.snapshot()["shields_up"] is False, "docked: unchanged")
-    w.status((1 << 3) | (1 << 26))
+    w.status(ship | (1 << 3) | (1 << 26))
     check(w.snapshot()["shields_up"] is False, "in the SRV: unchanged")
-    w.status((1 << 3) | 2)
+    w.status(ship | (1 << 3) | 2)
     check(w.snapshot()["shields_up"] is False, "landed: unchanged")
     w2 = new_watch()
     w2.feed("HullDamage", {"event": "HullDamage", "Health": 0.5, "PlayerPilot": True}, T0)
@@ -448,13 +449,121 @@ def check_end_events():
     check(w.feed("Music", {"event": "Music"}, T0) is False, "unknown event: False")
 
 
+def check_docked():
+    print("Watch: docked (BW6)")
+    w = new_watch()
+    w.feed("Docked", {"event": "Docked"}, T0)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 1)
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.5, "PlayerPilot": True}, T0 + 2)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0 + 3)
+    s = w.snapshot()
+    check(s["open"] is None and s["closed"] == [] and tw.history(s, T0 + 4) == [], "docked shield flicker opens nothing")
+    check(s["shields_up"] is True and s["hull"] == 0.5, "but the state is kept")
+    under_attack(w, T0 + 5)
+    check(w.snapshot()["open"] is not None, "an attack on the pad still counts")
+    w.feed("Undocked", {"event": "Undocked"}, T0 + 6)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 7)
+    check(w.snapshot()["open"]["damaged"] is True, "undocked: shields down count again")
+    w = new_watch()
+    w.feed("Location", {"event": "Location", "StarSystem": "Test System", "Docked": True}, T0)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 1)
+    check(w.snapshot()["open"] is None, "Location.Docked counts as docked")
+    check("Undocked" in tw.EVENTS, "Undocked is read")
+
+
+def check_name_prefers_key():
+    print("Watch: name from the key (BW7)")
+    w = new_watch()
+    interdicted(w, "Foo Bar", T0, player=True)
+    e = {"event": "ShipTargeted", "TargetLocked": True, "ScanStage": 3, "Ship": "asp_scout",
+         "PilotName": "$cmdr_decorate:#name=Foo Bar;", "PilotName_Localised": "CMDR Foo Bar", "PilotRank": "Elite"}
+    w.feed("ShipTargeted", e, T0 + 2)
+    a = w.snapshot()["open"]["attackers"]["foo bar"]
+    check(a["ship"] == "Asp Scout" and a["rank"] == "Elite", "lock enriches the player: %s" % a)
+
+
+def check_rejoin():
+    print("Watch: rejoin (BW8)")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    under_attack(w, T0 + 90)
+    s = w.snapshot()
+    check(s["open"] is not None and s["open"]["start"] == T0 and "pinky nicholson" in s["open"]["attackers"]
+          and s["closed"] == [], "a hit within 300 s reopens the same encounter")
+    w.tick(T0 + 90 + 60)
+    h = tw.history(w.snapshot(), T0 + 400)
+    check(len(h) == 1 and h[0]["who"] == "Pinky Nicholson", "one history line")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.tick(T0 + 60)
+    w.feed("Died", {"event": "Died"}, T0 + 180)
+    c = w.snapshot()["closed"]
+    check(len(c) == 1 and c[0]["outcome"] == "destroyed", "Died after the quiet close: destroyed")
+    w.feed("RepairAll", {"event": "RepairAll", "Cost": 9}, T0 + 200)
+    check(w.snapshot()["closed"][0]["cost"] is None, "no repair attached")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.tick(T0 + 60)
+    w.feed("Died", {"event": "Died"}, T0 + 500)
+    check(w.snapshot()["closed"][0]["outcome"] == "escaped", "Died long after: not rejoined")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    jump(w, "$SYSTEM_SECURITY_low;", T0 + 10, system="Other System")
+    under_attack(w, T0 + 20)
+    s = w.snapshot()
+    check(s["open"]["start"] == T0 + 20 and len(s["closed"]) == 1, "after a jump: a new encounter")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.tick(T0 + 60)
+    w.feed("Location", {"event": "Location", "StarSystem": "Elsewhere"}, T0 + 70)
+    under_attack(w, T0 + 80)
+    check(w.snapshot()["open"]["start"] == T0 + 80, "another system: a new encounter")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.feed("Docked", {"event": "Docked"}, T0 + 5)
+    w.feed("Died", {"event": "Died"}, T0 + 10)
+    check(w.snapshot()["closed"][0]["outcome"] == "escaped", "a Docked close is never rejoined")
+
+
+def check_limits():
+    print("Watch: limits and state")
+    w = new_watch()
+    for i in range(15):
+        pirate(w, "$Pirate_OnStartScanCargo08;", "Pilot %d" % i, T0 + i)
+    at = w.snapshot()["open"]["attackers"]
+    check(len(at) == tw.ATTACKERS_MAX == 12 and "pilot 14" in at and "pilot 0" not in at, "12 attackers, oldest dropped")
+    w = new_watch()
+    for i in range(20):
+        interdicted(w, "Pilot %d" % i, T0 + i * 1000)
+        w.feed("Docked", {"event": "Docked"}, T0 + i * 1000 + 1)
+    interdicted(w, "Last One", T0 + 50000)
+    h = tw.history(w.snapshot(), T0 + 60000)
+    check(len(h) == 20 and h[0]["who"] == "Last One", "history is capped at KEEP_CLOSED")
+    w = new_watch()
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0)
+    check(w.status(1 << 3) is False, "no ship flag: no change reported")
+    w.status(1 << 3)
+    check(w.snapshot()["shields_up"] is True, "no ship flag: shields_up unchanged")
+    w.status(1 << 25)
+    check(w.snapshot()["shields_up"] is False, "InFighter counts")
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.8}, T0 + 1)
+    w.feed("LoadGame", {"event": "LoadGame"}, T0 + 2)
+    s = w.snapshot()
+    check(s["hull"] is None and s["shields_up"] is None, "LoadGame forgets hull and shields")
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    w.feed("Docked", {"event": "Docked"}, T0 - 30)
+    c = w.snapshot()["closed"][0]
+    check(c["end"] >= c["last"], "end is never before the last hit")
+
+
 for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_snapshot_is_plain, check_keep_closed,
-           check_end_events):
+           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_limits):
     fn()
 
 print("\nfails = %d" % fails)
