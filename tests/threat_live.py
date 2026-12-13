@@ -111,6 +111,7 @@ def column():
 
 def reset():
     threatlive.WATCH = threatwarn.Watch()
+    threatlive._logged.update(start=None, level=0, closed=[])
     cockpitinfo.BOARD.drop("threat")
 
 
@@ -154,6 +155,11 @@ try:
     on = Overlay(True)
     ST.overlay = on
     check(cockpitinfo.draw() is True and on.shown, "overlay on: the column is drawn")
+    reset()
+    on = Overlay(True)
+    ST.overlay = on
+    ev(ATTACK)
+    check(bool(on.shown), "check_draw_at_once: overlay on, show_info called without a tick")
     ST.overlay = overlay.CockpitOverlay(client=Client())
 
     print("check_replay_no_warning")
@@ -166,10 +172,12 @@ try:
     reset()
     ev({"event": "UnderAttack", "Target": "You"}, ago=58)
     check(cockpitinfo.BOARD.has("threat"), "an attack 58 s ago is on the board")
-    time.sleep(2.2)
+    real = threatlive._clock
+    threatlive._clock = lambda: real() + 2.5          # the clock moves on, no sleeping
     check(threatlive.dashboard({"Flags": 0}) is True, "Status.json after 60 s: the change is reported")
     check(not cockpitinfo.BOARD.has("threat") and threatlive.facts() is None, "the item is gone")
     check(threatlive.dashboard({"Flags": 0}) is False, "nothing changes the second time")
+    threatlive._clock = real
 
     print("check_tasks_gets_threat")
     reset()
@@ -178,6 +186,45 @@ try:
     ev(ATTACK)
     nn = (taskstrip.RESULT or {}).get("nn") or []
     check(bool(nn) and nn[0]["key"] == "threat", "the emergency list leads with the threat (%s)" % [x["key"] for x in nn])
+    cfg[state.CFG["flow_panel"]] = False
+    taskstrip.settings_changed()
+
+    print("check_close_logged_once")
+    reset()
+    logs = []
+    real_info = threatlive.logger.info
+    threatlive.logger.info = lambda m, *a: logs.append(m % a)
+    base = time.time()
+    clock = [base]
+    threatlive._clock = lambda: clock[0]
+
+    def at(e, t):
+        clock[0] = t
+        threatlive.journal(e["event"], dict(e, timestamp=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))))
+    loc = {"event": "Location", "StarSystem": "Log Sys", "SystemSecurity": "$SYSTEM_SECURITY_low;"}
+    at(loc, base)
+    at(dict(ATTACK), base + 1)
+    at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 70)     # a quiet close
+    at({"event": "UnderAttack", "Target": "You"}, base + 100)                     # the rejoin
+    at({"event": "FSDJump", "StarSystem": "Other"}, base + 110)                   # closes again
+    closes = [m for m in logs if "closed" in m]
+    check(len(closes) == 1, "one real encounter, one close line (%s)" % closes)
+    threatlive.logger.info = real_info
+    threatlive._clock = real
+
+    print("check_chat_does_not_rebuild")
+    reset()
+    cfg[state.CFG["flow_panel"]] = True
+    taskstrip.settings_changed()
+    asked = []
+    real_req = taskstrip.request
+    taskstrip.request = lambda: asked.append(1)
+    ev({"event": "ReceiveText", "Message": "hello", "Channel": "local", "From": "Bob"})
+    ev({"event": "ShipTargeted", "TargetLocked": True, "Ship": "vulture"})
+    check(not asked, "chat and a target lock outside an encounter: no rebuild")
+    ev(ATTACK)
+    check(len(asked) == 1, "an interdiction: one rebuild request (%d)" % len(asked))
+    taskstrip.request = real_req
     cfg[state.CFG["flow_panel"]] = False
     taskstrip.settings_changed()
 

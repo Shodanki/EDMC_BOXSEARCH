@@ -13,12 +13,15 @@ journal() and dashboard() on its main thread, and each call is O(1) for an
 event the Watch ignores. The overlay is drawn by cockpitinfo (only when the
 overlay is on); the cockpit displays and the FIS warn without it.
 Hidden while threatwarn.SHOW is False.
+
+Known limit: after an EDMC start the system security stays unknown until the next Location or FSDJump
+(the Watch learns it only from those events), so the help line says "Security unknown" until then.
 """
 from __future__ import annotations
 
 import calendar
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
 from . import cockpitinfo
 from . import situation
@@ -26,7 +29,8 @@ from . import threatwarn
 from .state import logger
 
 WATCH = threatwarn.Watch()
-_logged = {"start": None, "level": 0, "closed": None}     # what the log has said about the encounters
+_logged: Dict[str, Any] = {"start": None, "level": 0, "closed": []}   # what the log has said already
+_clock = time.time                                         # the tests set the clock
 
 
 def _event_time(entry: Dict[str, Any]) -> float:
@@ -35,7 +39,7 @@ def _event_time(entry: Dict[str, Any]) -> float:
     try:
         return float(calendar.timegm(time.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S")))
     except (TypeError, ValueError, OverflowError):
-        return time.time()
+        return _clock()
 
 
 def _log(snap: Dict[str, Any]) -> None:
@@ -45,17 +49,18 @@ def _log(snap: Dict[str, Any]) -> None:
         what = "rises to level 3" if enc["start"] == _logged["start"] else "opens at level %d" % enc["level"]
         logger.info("threat | encounter %s in %s (%d attackers)", what, enc["system"], len(enc["attackers"]))
         _logged["start"], _logged["level"] = enc["start"], enc["level"]
-    closed: List[Dict[str, Any]] = snap.get("closed") or []
-    if closed and closed[-1]["start"] != _logged["closed"] and (enc is None or enc["start"] != closed[-1]["start"]):
-        _logged["closed"] = closed[-1]["start"]
-        logger.info("threat | encounter closed in %s: %s", closed[-1]["system"], closed[-1]["outcome"])
+    for c in snap.get("closed") or []:
+        if c["start"] not in _logged["closed"]:
+            _logged["closed"].append(c["start"])
+            del _logged["closed"][:-threatwarn.KEEP_CLOSED]
+            logger.info("threat | encounter closed in %s: %s", c["system"], c["outcome"])
 
 
 def facts(now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """facts["alerts"]["threat"] for the task flow, or None (nothing open, or the feature is hidden)."""
     if not threatwarn.SHOW:
         return None
-    now = time.time() if now is None else now
+    now = _clock() if now is None else now
     return threatwarn.nn_facts(threatwarn.view(WATCH.snapshot(), now))
 
 
@@ -70,18 +75,22 @@ def _show(now: float) -> None:
     else:
         with cockpitinfo._lock:
             cockpitinfo.BOARD.drop("threat")
+    cockpitinfo.draw()                       # at once, not on the 5 s tick (returns early with the overlay off)
 
 
-def journal(ev: str, entry: Dict[str, Any]) -> None:
-    """A journal event (main thread, after it is stored). Never raises."""
-    if not threatwarn.SHOW:
-        return
+def journal(ev: str, entry: Dict[str, Any]) -> bool:
+    """A journal event (main thread, after it is stored). True when the warning changed. Never raises."""
+    if not threatwarn.SHOW or ev not in threatwarn.EVENTS:
+        return False
     try:
-        if WATCH.feed(ev, entry, _event_time(entry)):
-            _log(WATCH.snapshot())
-            _show(time.time())
+        if not WATCH.feed(ev, entry, _event_time(entry)):
+            return False
+        _log(WATCH.snapshot())
+        _show(_clock())
+        return True
     except Exception:
         logger.debug("threat | %s failed", ev, exc_info=True)
+        return False
 
 
 def dashboard(entry: Dict[str, Any]) -> bool:
@@ -89,7 +98,7 @@ def dashboard(entry: Dict[str, Any]) -> bool:
     if not threatwarn.SHOW:
         return False
     try:
-        now = time.time()
+        now = _clock()
         changed = WATCH.status((entry or {}).get("Flags"))
         changed = WATCH.tick(now) or changed
         if changed:

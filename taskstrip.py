@@ -51,9 +51,7 @@ EVENTS = frozenset({
     "Cargo", "Loadout", "StartUp", "LoadGame",
     # E1: the emergencies
     "StartJump", "HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died",
-    "Resurrect",
-    # the threat warning
-    "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "ShipTargeted"})
+    "Resurrect"})
 MINING_RECENT_S = 600.0          # prospected within this: mining mode
 MAX_SYSTEM_MIN = 240.0           # E3: a longer stay (AFK, a break) is no measure of a system
 

@@ -110,8 +110,10 @@ def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) 
         if ev == "FSDJump":
             wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
-        threatlive.journal(ev, entry)        # 5.4: the threat warning (its column item, its emergency list)
+        threat = threatlive.journal(ev, entry)   # 5.4: the threat warning (its column item, its emergency list)
         taskstrip.journal(ev, entry)         # 5.3.0 (FL): the task flow add-on lines / block
+        if threat and ev not in taskstrip.EVENTS and (taskstrip.panel_on() or taskstrip.overlay_on()):
+            taskstrip.request()              # 5.4: the threat list only when the warning changed
         spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
         padhint.journal(ev, entry)           # B3: where the granted landing pad lies
         leavecheck.journal(ev, entry)        # PoC A2: open DSS / bio when the FSD starts a jump
