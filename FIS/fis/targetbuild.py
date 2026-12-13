@@ -32,6 +32,7 @@ import threading
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import craftstats, engineers, equipment, favourites, fleet, inventory, userfile
+from . import targetnames as tn
 from .targetnames import (ARMOUR, CORE, GROUPS, MATERIAL_EXCEPTIONS, RATING, SHIPS, VARIANTS,  # noqa: F401
                           families, family_of, norm, ship_symbol)
 
@@ -86,6 +87,14 @@ def _grades(g: Any) -> Dict[int, Dict[str, int]]:
     return out
 
 
+def _shown(own: Any, fdname: str) -> str:
+    """The export's own display name of a blueprint or experimental, else the symbol cleaned into words."""
+    if isinstance(own, str) and own.strip():
+        return own.strip()
+    words = re.sub(r"([a-z])([A-Z])", r"\1 \2", re.sub(r"^special_", "", fdname, flags=re.I))
+    return words.replace("_", " ").strip().title()
+
+
 def _eng(bp: Any) -> Optional[Dict[str, Any]]:
     """The engineering of one module (blueprint, grade, experimental, recipes) or None."""
     if not isinstance(bp, dict):
@@ -95,7 +104,9 @@ def _eng(bp: Any) -> Optional[Dict[str, Any]]:
         return None
     sp = bp.get("special") if isinstance(bp.get("special"), dict) else {}
     exp = sp.get("edname")
-    return {"blueprint": name, "grade": grade, "exp": exp if isinstance(exp, str) and exp else None,
+    exp = exp if isinstance(exp, str) and exp else None
+    return {"blueprint": name, "grade": grade, "exp": exp,
+            "blueprint_name": _shown(bp.get("name"), name), "exp_name": _shown(sp.get("name"), exp) if exp else None,
             "grades": _grades(bp.get("grades")), "exp_components": _comps(sp.get("components"))}
 
 
@@ -135,7 +146,7 @@ def _core(key: str, d: Any) -> Dict[str, Any]:
     if size is None:
         raise ValueError("no class")
     name = d.get("name")
-    return {"group": "core", "slot": slot, "label": _label(key, d),
+    return {"group": "core", "slot": slot, "label": _label(tn.CORE_NAMES.get(key, key), d),
             "family": _family(name, key, base, norm(key)), "size": size, "cls": _rating(d, True),
             "mount": None, "eng": _eng(d.get("blueprint"))}
 
@@ -463,7 +474,8 @@ def _step(w: Dict[str, Any], have_eng: Optional[Dict[str, Any]]) -> Optional[Dic
     level = cur.get("Level") if cur else None
     return {"blueprint": e["blueprint"], "from_grade": level if isinstance(level, int) else 0,
             "quality": cur.get("Quality") if cur and isinstance(level, int) else None,
-            "to_grade": e["grade"], "exp": e["exp"], "missing": eng_state(e, have_eng)[1], "grades": e["grades"],
+            "to_grade": e["grade"], "exp": e["exp"], "blueprint_name": e["blueprint_name"],
+            "exp_name": e["exp_name"], "missing": eng_state(e, have_eng)[1], "grades": e["grades"],
             "exp_components": e["exp_components"], "label": w["label"]}
 
 
@@ -634,7 +646,8 @@ def engineers_for(steps: List[Dict[str, Any]], sc: Any) -> List[Dict[str, Any]]:
                         "unlocked": it["progress"] == "Unlocked",
                         "remote": bool(pinned) and pinned == str(s["blueprint"]).lower()})
         out.append({"label": s["label"], "blueprint": s["blueprint"], "to_grade": s["to_grade"],
-                    "exp": s["exp"], "who": who, "known": bool(who),
+                    "exp": s["exp"], "blueprint_name": s.get("blueprint_name"),
+                    "exp_name": s.get("exp_name"), "who": who, "known": bool(who),
                     "in_person": bool(s["exp"]) or not any(w["remote"] and w["unlocked"] for w in who)})
     return out
 
@@ -946,7 +959,7 @@ def _others(saved: Dict[str, Dict[str, Any]], fl: Dict[str, Any], current: Any) 
         sh = ships.get(sid) or {}
         sym = str(entry.get("ship") or sh.get("type") or "")
         out.append({"id": sid, "name": sh.get("name"), "target_name": entry.get("name") or "",
-                    "type_name": sh.get("type_name") or sym.replace("_", " ").title()})
+                    "type_name": sh.get("type_name") or tn.ship_name(sym)})
     return sorted(out, key=lambda o: o["id"])
 
 
@@ -1009,7 +1022,7 @@ def build(archive: Any, journal_dir: Optional[str], saved: Dict[str, Dict], now:
     sid = lo.get("ShipID")
     sh = next((s for s in fl["ships"] if s["id"] == sid), {})
     ship = {"id": sid, "type": str(lo.get("Ship") or "").lower(), "name": lo.get("ShipName") or sh.get("name"),
-            "type_name": sh.get("type_name") or str(lo.get("Ship") or "?").replace("_", " ").title()}
+            "type_name": sh.get("type_name") or tn.ship_name(lo.get("Ship"))}
     entry = saved.get(str(sid)) if isinstance(saved, dict) else None
     target, unreadable = _stored_target(entry, sid)
     out: Dict[str, Any] = {"ship": ship, "target": None, "rows": [], "counts": {k: 0 for k in STATES},

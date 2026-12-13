@@ -31,13 +31,14 @@ const STATS = [["unladenRange", N_("jump range, unladen"), "MaxJumpRange", " ly"
   ["ladenMass", N_("laden mass"), null, " t"], ["shield", N_("shield"), null, " MJ"],
   ["armour", N_("armour"), null, ""], ["totalDps", N_("damage per second"), null, ""]];
 
-let box = null, data = null, busy = false, pasting = false, draft = "", problem = "";
+let box = null, data = null, busy = false, pasting = false, draft = "", problem = "", lastJSON = "", fetchedAt = 0, failed = false;
+const FRESH_MS = 5000;
 
 /** The section for EQUIPMENT: one element; call refreshTargetBuild() when the page is shown again. */
 export function targetBuildSection() {
   if (!box) box = el("div", { class: "tb" });
-  refreshTargetBuild();
-  draw();
+  if (Date.now() - fetchedAt > FRESH_MS) refreshTargetBuild();    // not on every filter click of EQUIPMENT
+  if (!box.childNodes.length) draw();
   return box;
 }
 
@@ -45,28 +46,45 @@ export function targetBuildSection() {
 export function refreshTargetBuild() {
   if (busy) return;
   busy = true;
-  getJSON("/api/targetbuild").then((d) => { data = d; }, () => { /* keep what was shown */ })
-    .finally(() => { busy = false; draw(); });
+  fetchedAt = Date.now();
+  getJSON("/api/targetbuild").then((d) => {
+    failed = false;
+    if (!pasting) problem = "";                    // an old message of a failed write goes with the next answer
+    const now = JSON.stringify(d), same = now === lastJSON && !!box && box.childNodes.length > 0;
+    lastJSON = now;
+    data = d;
+    return same;                                  // unchanged: keep the paste box, its focus and caret
+  }, () => { failed = true; return !!data; } /* keep what was shown, if anything */).then((same) => { busy = false; if (!same) draw(); });
 }
 
 function draw() {
   if (!box) return;
-  if (!data) { box.replaceChildren(frame(t("TARGET BUILD"), "", el("div", { class: "c-dim", text: t("loading …") }), { appear: false })); return; }
+  if (!data) {
+    const msg = failed ? el("div", { class: "c-amber small", role: "alert", text: t("The target build could not be loaded.") }) : el("div", { class: "c-dim", text: t("loading …") });
+    box.replaceChildren(frame(t("TARGET BUILD"), "", msg, { appear: false }));
+    return;
+  }
   if (archivePending(data)) {            // the journals are still read
     box.replaceChildren(journalsWait(t("TARGET BUILD")));
     archiveRetry("targetbuild", () => { if (box && box.isConnected) refreshTargetBuild(); });
     return;
   }
+  if (data.empty || !data.target) clearTripFlag();
   if (data.empty) {
     box.replaceChildren(frame(t("TARGET BUILD"), "", el("div", { class: "empty", text: t("No ship fitting in the journal yet.") }), { appear: false }));
     return;
   }
   const parts = [head()];
   if (pasting) parts.push(pasteBox());
+  else if (problem) parts.push(el("div", { class: "c-amber small tb-problem", role: "alert", text: problem }));
   if (data.target) parts.push(...targetParts());
   if ((data.others || []).length) parts.push(others());
   parts.push(el("div", { class: "c-dim small tb-note", text: t("Estimate, without guarantee. Only your export and your journals - nothing is sent anywhere.") }));
   box.replaceChildren(frame(t("TARGET BUILD"), data.ship ? (data.ship.type_name || "") : "", parts, { cls: "tb-frame", appear: false }));
+}
+
+function clearTripFlag() {         // without a target ENGINEERS must not keep the TARGET BUILD VISITS frame
+  try { sessionStorage.removeItem("fis.eng.target"); } catch (e) { /* private window */ }
 }
 
 function targetParts() {
@@ -79,6 +97,8 @@ function head() {
   const tg = data.target;
   const row = el("div", { class: "tb-head" });
   if (!tg) {
+    if (data.target_unreadable) row.append(el("span", { class: "c-amber small", text: t("Saved target could not be read - paste it again or remove it") }),
+      el("button", { class: "tb-remove", text: t("remove"), onclick: removeTarget }));
     row.append(el("span", { class: "c-dim small", text: t("No target build for this ship yet. In Coriolis: Export > Detailed export (JSON), then paste it here.") }),
       pasteButton(t("Paste Coriolis export")));
     return row;
@@ -145,7 +165,7 @@ function saveProblem(e, text) {
 async function removeTarget() {
   if (!data || !data.ship || !window.confirm(t("Remove the target build of this ship?"))) return;
   try { data = await postJSON("/api/targetbuild/remove", { ship_id: data.ship.id }); problem = ""; }
-  catch (e) { problem = failText(e, N_("Could not remove the target: {e}")); pasting = true; }
+  catch (e) { problem = failText(e, N_("Could not remove the target: {e}")); }
   draw();
 }
 
@@ -219,8 +239,8 @@ function materialsBlock() {
 
 function matRow(m) {
   const unknown = m.short === null || m.short === undefined;
-  const need = m.need_est === null || m.need_est === undefined ? "–" : "~" + fmt(m.need_est, 0);
-  const why = m.samples ? t("from {n} rolls", { n: m.samples }) : "";
+  const need = unknown || m.need_est === null || m.need_est === undefined ? "–" : "~" + fmt(m.need_est, 0);
+  const why = !unknown && m.samples ? t("from {n} rolls", { n: m.samples }) : "";
   return el("tr", { class: unknown ? "tb-unknown" : m.short ? "tb-short" : "" },
     el("td", {}, el("span", { text: m.name }), unknown ? el("span", { class: "c-amber small", text: " · " + t("not matched") }) : null,
       m.found ? el("div", { class: "c-dim small", text: foundText(m.found) }) : null),
@@ -250,7 +270,8 @@ function engineersBlock() {
 }
 
 function engRow(e) {
-  const what = String(e.blueprint || "").replace(/_/g, " ") + " G" + (e.to_grade || "?") + (e.exp ? " · " + String(e.exp).replace(/_/g, " ") : "");
+  const what = String(e.blueprint_name || e.blueprint || "").replace(/_/g, " ") + " G" + (e.to_grade || "?")
+    + (e.exp ? " · " + String(e.exp_name || e.exp).replace(/_/g, " ") : "");
   const body = e.known ? e.who.map(who) : [el("span", { class: "c-amber small", text: t("not known - look up in Coriolis/EDSY") })];
   return el("div", { class: "tb-eng" },
     el("div", {}, el("b", { text: e.label || what }), el("span", { class: "c-dim small", text: " · " + what }),

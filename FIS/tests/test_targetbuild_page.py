@@ -67,7 +67,9 @@ class TestTargetBuildPage(unittest.TestCase):
         for en, de_text in (("Paste Coriolis export", "Coriolis-Export einfügen"),
                             ("estimate, without guarantee", "Schätzung, ohne Gewähr"),
                             ("not matched", "nicht zugeordnet"),
-                            ("not checkable - compare yourself", "nicht prüfbar - vergleiche selbst")):
+                            ("not checkable - compare yourself", "nicht prüfbar - vergleiche selbst"),
+                            ("Saved target could not be read - paste it again or remove it",
+                             "Gespeichertes Ziel nicht lesbar - füge es neu ein oder entferne es")):
             self.assertIn(en, keys)
             self.assertEqual(de.get(en), de_text)
 
@@ -88,13 +90,47 @@ class TestTargetBuildPage(unittest.TestCase):
         self.assertIn("function legRows(", eng)
         self.assertGreaterEqual(eng.count("legRows(trip"), 2, "tripFrame and the target frame share the legs")
 
-    def test_not_mounted_yet(self):
-        """Deleted in Task 9: no other script imports the section."""
+    def test_mounted_in_equipment(self):
+        """T9 (user ruling): the section lives in CARRIER > EQUIPMENT only, also without a storage list."""
+        eq = _read("js", "views", "equipment.js")
+        self.assertIn('from "./targetbuild.js"', eq)
+        self.assertGreaterEqual(eq.count("targetBuildSection()"), 2, "below the list and below the empty frame")
+        self.assertIsNone(re.search(r"equip", _read("js", "views", "ship.js")), "no SHIP sub-tab")
         for path in glob.glob(os.path.join(WEB, "js", "**", "*.js"), recursive=True):
-            if path.endswith("targetbuild.js"):
+            if path.endswith(("targetbuild.js", "equipment.js")):
                 continue
             with open(path, encoding="utf-8") as fh:
                 self.assertIsNone(re.search(r"targetbuild\.js", fh.read()), path)
+
+    def test_second_review_fixes(self):
+        js = _read(SECTION)
+        self.assertIn("The target build could not be loaded.", _texts(js), "a failed first fetch does not stay on loading")
+        self.assertRegex(js, r"failed = true; return !!data")
+        self.assertIn("FRESH_MS", js, "EQUIPMENT filter clicks do not fetch again within seconds")
+        self.assertIn("if (!box.childNodes.length) draw();", js)
+        self.assertRegex(js, r"if \(!pasting\) problem = \"\"", "a failed write's message goes with the next answer")
+        self.assertIn("e.blueprint_name", js)
+        self.assertIn("e.exp_name", js)
+
+    def test_readme_bullet(self):
+        with open(os.path.join(os.path.dirname(WEB), "..", "README.md"), encoding="utf-8") as fh:
+            md = fh.read()
+        sec = md[md.index("## What changed in 5.4"):]
+        self.assertIn("**TARGET BUILD (FIS):**", sec)
+        self.assertIn("FIS/target_builds.json", sec)
+        self.assertIn("CARRIER \u203a EQUIPMENT", sec)
+
+    def test_review_minors(self):
+        js = _read(SECTION)
+        self.assertIn('sessionStorage.removeItem("fis.eng.target")', js, "no target: ENGINEERS drops the visits frame")
+        self.assertIn("target_unreadable", js)
+        self.assertIn("Saved target could not be read - paste it again or remove it", _texts(js))
+        self.assertIn("lastJSON", js, "an unchanged answer does not rebuild the paste box")
+        rm = js[js.index("async function removeTarget"):js.index("// ---- compare")]
+        self.assertNotIn("pasting = true", rm, "a failed remove does not open the paste box")
+        mat = js[js.index("function matRow"):js.index("function foundText")]
+        self.assertRegex(mat, r"unknown \|\| .*\? \"–\"|unknown \? \"–\"", "an unmatched material shows no need")
+        self.assertIn("!unknown && m.samples", mat, "and no 'from N rolls'")
 
 
 if __name__ == "__main__":

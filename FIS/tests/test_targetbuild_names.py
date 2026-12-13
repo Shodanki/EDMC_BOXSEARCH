@@ -140,5 +140,21 @@ class TargetNamesTest(unittest.TestCase):
                 self.assertIsNone(rx.search(repr((k, v))), (k, v))
 
 
+class TargetNamesShownTest(unittest.TestCase):
+    """T9 review: no raw journal or Coriolis key reaches the page."""
+
+    def test_ship_names_core_names_and_variants(self):
+        self.assertEqual(tn.ship_name("smallcombat01_nx"), "Kestrel Mk II")
+        self.assertEqual(tn.ship_name("some_new_ship"), "Some New Ship")
+        for sym in tn.SHIPS.values():
+            self.assertIn(sym, tn.SHIP_NAMES, sym)
+        self.assertEqual(set(tn.CORE_NAMES), set(tn.CORE))
+        for fam, _n in ((v[0], k) for k, v in tn.VARIANTS.items()):
+            name = fleet.module_name(fam + "_size5_class5")
+            self.assertNotIn("_", name, fam)
+            self.assertNotIn("size5", name, fam)
+        self.assertEqual(fleet.module_name("int_mkiiagileboost_engine_size5_class5"), "Mk II Agile Thrusters 5A")
+
+
 if __name__ == "__main__":
     unittest.main()

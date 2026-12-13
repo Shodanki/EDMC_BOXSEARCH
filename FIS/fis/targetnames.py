@@ -51,6 +51,39 @@ SHIPS: Dict[str, str] = {
     "pantherclippermkii": "panthermkii", "kestrelmkii": "smallcombat01_nx",
 }
 
+# journal ship symbol -> the name shown (the FIS ship type name where the fleet knows it, else this one)
+SHIP_NAMES: Dict[str, str] = {
+    "sidewinder": "Sidewinder", "eagle": "Eagle", "hauler": "Hauler", "adder": "Adder", "viper": "Viper Mk III",
+    "viper_mkiv": "Viper Mk IV", "cobramkiii": "Cobra Mk III", "cobramkiv": "Cobra Mk IV",
+    "cobramkv": "Cobra Mk V", "mediumtransport01": "Lynx Highliner", "type6": "Type-6 Transporter",
+    "type7": "Type-7 Transporter", "type8": "Type-8 Transporter", "type9": "Type-9 Heavy",
+    "type9_military": "Type-10 Defender", "lakonminer": "Type-11 Prospector", "dolphin": "Dolphin",
+    "orca": "Orca", "belugaliner": "Beluga Liner", "independant_trader": "Keelback", "asp": "Asp Explorer",
+    "asp_scout": "Asp Scout", "vulture": "Vulture", "diamondback": "Diamondback Scout",
+    "diamondbackxl": "Diamondback Explorer", "ferdelance": "Fer-de-Lance", "mamba": "Mamba",
+    "python": "Python", "python_nx": "Python Mk II", "anaconda": "Anaconda", "empire_trader": "Imperial Clipper",
+    "empire_courier": "Imperial Courier", "empire_eagle": "Imperial Eagle", "cutter": "Imperial Cutter",
+    "federation_dropship": "Federal Dropship", "federation_dropship_mkii": "Federal Assault Ship",
+    "federation_gunship": "Federal Gunship", "federation_corvette": "Federal Corvette",
+    "typex": "Alliance Chieftain", "typex_2": "Alliance Crusader", "typex_3": "Alliance Challenger",
+    "krait_mkii": "Krait Mk II", "krait_light": "Krait Phantom", "mandalay": "Mandalay", "corsair": "Corsair",
+    "explorer_nx": "Caspian Explorer", "panthermkii": "Panther Clipper Mk II", "smallcombat01_nx": "Kestrel Mk II",
+}
+
+# Coriolis standard key -> the name shown in labels
+CORE_NAMES: Dict[str, str] = {
+    "powerPlant": "Power Plant", "thrusters": "Thrusters", "frameShiftDrive": "Frame Shift Drive",
+    "lifeSupport": "Life Support", "powerDistributor": "Power Distributor", "sensors": "Sensors",
+    "fuelTank": "Fuel Tank",
+}
+
+
+def ship_name(symbol: Any) -> str:
+    """The shown name of a journal ship symbol: our table, else the symbol in words (never a guess of a type)."""
+    sym = str(symbol or "").lower()
+    return SHIP_NAMES.get(sym) or sym.replace("_", " ").strip().title() or "?"
+
+
 # Coriolis rating letters "A".."E" -> journal class number; "I" (heat sink) is kept as it is
 RATING: Dict[str, int] = {"A": 5, "B": 4, "C": 3, "D": 2, "E": 1}
 

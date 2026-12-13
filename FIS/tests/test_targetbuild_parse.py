@@ -209,6 +209,20 @@ class DecodeTest(unittest.TestCase):
             tb.parse("\ud800")
         self.assertEqual(got.exception.code, "not_json")
 
+    def test_labels_and_engineering_names_are_readable(self):
+        """T9 review: core labels in words; the export's own blueprint names, else a cleaned symbol."""
+        t = tb.parse(fx.text())
+        core = {m["slot"]: m for m in _mods(t, "core")}
+        self.assertEqual(core["PowerPlant"]["label"], "Power Plant 5A")
+        self.assertEqual(core["LifeSupport"]["label"].split(" ")[:2], ["Life", "Support"])
+        self.assertEqual(core["Radar"]["label"].split(" ")[0], "Sensors")
+        eng = core["PowerPlant"]["eng"]
+        self.assertNotIn("_", eng["blueprint_name"])
+        self.assertEqual(eng["blueprint_name"], "Power Plant Boosted")
+        self.assertEqual(tb._shown("Long-Range", "Weapon_LongRange"), "Long-Range")
+        self.assertEqual(tb._shown(None, "special_powerplant_highcharge"), "Powerplant Highcharge")
+        self.assertEqual(tb._shown("", "PowerPlant_Boosted"), "Power Plant Boosted")
+
     def test_read_and_target_are_two_steps(self):
         from tests import targetbuild_fixture as tf
         data = tb.read_export(tf.text())

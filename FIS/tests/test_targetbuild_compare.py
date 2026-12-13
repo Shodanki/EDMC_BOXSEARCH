@@ -65,7 +65,7 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(c["eng"], 1)                         # the power plant: G3 of G4 + experimental
         self.assertEqual(c["wrong"], 0)
         self.assertEqual(c["missing"], 0)
-        pp = _rows(res, "core", "powerPlant 5A")[0]
+        pp = _rows(res, "core", "Power Plant 5A")[0]
         self.assertEqual((pp["state"], pp["missing"], pp["grade_now"]), ("eng", ["grade", "experimental"], 3))
 
     def test_wrong_rating_and_size(self):
@@ -109,7 +109,7 @@ class CompareTest(unittest.TestCase):
     def test_engineering_through_compare(self):
         res = tb.compare(TARGET, _lo(PowerPlant=dict(fx._mod("PowerPlant", "int_powerplant_size5_class5"),
                                                      Engineering=_eng())), [])
-        self.assertEqual(_rows(res, "core", "powerPlant 5A")[0]["state"], "fit")
+        self.assertEqual(_rows(res, "core", "Power Plant 5A")[0]["state"], "fit")
 
     def test_unchecked_and_remove(self):
         res = tb.compare(TARGET, _lo(LargeHardpoint3="hpt_multicannon_gimbal_large",
@@ -142,7 +142,7 @@ class CompareTest(unittest.TestCase):
 
     def test_step_ranges(self):
         res = tb.compare(TARGET, fx.LOADOUT, [])
-        step = _rows(res, "core", "powerPlant 5A")[0]["step"]
+        step = _rows(res, "core", "Power Plant 5A")[0]["step"]
         self.assertEqual({k: step[k] for k in ("blueprint", "from_grade", "quality", "to_grade", "exp")},
                          {"blueprint": "PowerPlant_Boosted", "from_grade": 3, "quality": 1.0, "to_grade": 4,
                           "exp": "special_powerplant_highcharge"})
@@ -150,11 +150,11 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(step["exp_components"], {"Grid Resistors": 5, "Vanadium": 3})
         self.assertTrue(step["label"])
         bare = tb.compare(TARGET, _lo(PowerPlant="int_powerplant_size5_class5"), [])
-        self.assertEqual(_rows(bare, "core", "powerPlant 5A")[0]["step"]["from_grade"], 0)
+        self.assertEqual(_rows(bare, "core", "Power Plant 5A")[0]["step"]["from_grade"], 0)
         other = dict(fx._mod("PowerPlant", "int_powerplant_size5_class5"),
                      Engineering=_eng(BlueprintName="PowerPlant_LowEmissions"))
         self.assertEqual(_rows(tb.compare(TARGET, _lo(PowerPlant=other), []), "core",
-                               "powerPlant 5A")[0]["step"]["from_grade"], 0)
+                               "Power Plant 5A")[0]["step"]["from_grade"], 0)
         self.assertIsNone(_rows(res, "core", "MkII Agile Boost Thrusters")[0]["step"])
 
     def test_missing_module_and_family_aliases(self):
@@ -171,10 +171,10 @@ class CompareTest(unittest.TestCase):
 
     def test_core_wrong_and_armour(self):
         res = tb.compare(TARGET, _lo(Radar="int_sensors_size3_class5", Armour="smallcombat01_nx_armour_grade2"), [])
-        self.assertEqual(_rows(res, "core", "sensors 2A")[0]["state"], "wrong")
+        self.assertEqual(_rows(res, "core", "Sensors 2A")[0]["state"], "wrong")
         self.assertEqual(_rows(res, "armour")[0]["state"], "wrong")
         res = tb.compare(TARGET, _lo(Radar=None, Armour=None), [])
-        self.assertEqual(_rows(res, "core", "sensors 2A")[0]["state"], "missing")
+        self.assertEqual(_rows(res, "core", "Sensors 2A")[0]["state"], "missing")
         self.assertEqual(_rows(res, "armour")[0]["state"], "missing")
 
     def test_duplicate_engineered_modules_in_any_order(self):
@@ -250,12 +250,12 @@ class CompareTest(unittest.TestCase):
 
     def test_step_carries_the_open_items(self):
         res = tb.compare(TARGET, fx.LOADOUT, [])
-        self.assertEqual(_rows(res, "core", "powerPlant 5A")[0]["step"]["missing"], ["grade", "experimental"])
+        self.assertEqual(_rows(res, "core", "Power Plant 5A")[0]["step"]["missing"], ["grade", "experimental"])
         eng = dict(fx._mod("PowerPlant", "int_powerplant_size5_class5"), Engineering=_eng(Level=3))
         res = tb.compare(TARGET, _lo(PowerPlant=eng), [])
-        self.assertEqual(_rows(res, "core", "powerPlant 5A")[0]["step"]["missing"], ["grade"])
+        self.assertEqual(_rows(res, "core", "Power Plant 5A")[0]["step"]["missing"], ["grade"])
         bare = tb.compare(TARGET, _lo(PowerPlant=None), [])
-        self.assertEqual(_rows(bare, "core", "powerPlant 5A")[0]["step"]["missing"],
+        self.assertEqual(_rows(bare, "core", "Power Plant 5A")[0]["step"]["missing"],
                          ["blueprint", "grade", "experimental"])
 
 

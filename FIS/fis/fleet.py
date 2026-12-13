@@ -224,7 +224,9 @@ def carrier_range(tritium: int, load_t: float, hop_ly: float = CARRIER_MAX_JUMP,
 _CLASS = {"1": "E", "2": "D", "3": "C", "4": "B", "5": "A"}
 _NAMES = [
     # (pattern on the internal id, English name) - our own short wording
-    ("int_powerplant", "Power Plant"), ("int_engine", "Thrusters"),
+    ("int_powerplant", "Power Plant"), ("int_mkiiagileboost_engine", "Mk II Agile Thrusters"),
+    ("int_engine_gravityoptimised_mkii", "Mk II Gravity Thrusters"), ("int_engine_fast", "Enhanced Thrusters"),
+    ("int_engine", "Thrusters"),
     ("int_hyperdrive_overcharge", "FSD (SCO)"), ("int_hyperdrive", "Frame Shift Drive"),
     ("int_lifesupport", "Life Support"), ("int_powerdistributor", "Power Distributor"),
     ("int_sensors", "Sensors"), ("int_fueltank", "Fuel Tank"),

@@ -2974,5 +2974,7 @@ const DE = /*DE*/{
   "{n} for {s}": "{n} für {s}",
   "Targets of other ships": "Ziele anderer Schiffe",
   "not read ({n})": "nicht gelesen ({n})",
-  "TARGET BUILD VISITS": "ZIELBUILD-BESUCHE"
+  "TARGET BUILD VISITS": "ZIELBUILD-BESUCHE",
+  "The target build could not be loaded.": "Das Zielbuild konnte nicht geladen werden.",
+  "Saved target could not be read - paste it again or remove it": "Gespeichertes Ziel nicht lesbar - füge es neu ein oder entferne es"
 }/*END*/;
