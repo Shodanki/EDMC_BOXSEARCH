@@ -677,6 +677,12 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(dss["status"], "missing")
         self.assertEqual([(s["name"], s["current"]) for s in dss["find"]["ships"]], [("Probe", True)])
 
+    def test_limpets_from_cargo_only_for_the_current_ship(self):
+        self.put("Cargo.json", {"Vessel": "Ship", "Inventory": [{"Name": "drones", "Count": 4}]})
+        for sid, want in ((52, "ok"), (7, "unknown")):
+            mining = next(r for r in self.build(ship=sid)["roles"] if r["role"] == "mining")["checks"]
+            self.assertEqual(next(c for c in mining if c["id"] == "mining.limpets")["status"], want)
+
     def test_sources_edd_only_when_lists_were_read(self):
         from unittest import mock
         with mock.patch.object(rc, "edd_outfitting", return_value=[]):
@@ -855,12 +861,36 @@ class Panel(unittest.TestCase):
         self.assertTrue(de[note].endswith("Ohne Gewähr, als erste Hilfe."))
         self.assertIn("Rumpf-Sonderregeln und Energie werden nicht geprüft", de[note])
 
-    def test_hidden_until_wired(self):
-        for path in glob.glob(os.path.join(WEB, "js", "**", "*.js"), recursive=True):
-            if path == PANEL:
-                continue
-            with open(path, encoding="utf-8") as fh:
-                self.assertNotIn("rolecheck.js", fh.read(), path)
+    def test_wired_in_air_wing(self):
+        with open(os.path.join(WEB, "js", "views", "carrier.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertRegex(js, r'import \{[^}]*\broleCheckRow\b[^}]*\} from "\./rolecheck\.js"')
+        self.assertIn("roleCheckBusy", js)
+        start = js.index("function airWing()")
+        air = js[start:js.index("\nfunction ", start + 10)]
+        self.assertIn("roleCheckRow(", air)
+        self.assertIn("fis.cag.check", js)
+        self.assertIn('"role check"', js)
+        de = test_i18n.german()
+        self.assertEqual(de[next(k for k in de if k.endswith("role check"))], "Rollen-Check")
+        others = []
+        for p in glob.glob(os.path.join(WEB, "js", "**", "*.js"), recursive=True):
+            with open(p, encoding="utf-8") as fh:
+                if "rolecheck.js" in fh.read() and p != PANEL:
+                    others.append(p)
+        self.assertEqual([os.path.basename(p) for p in others], ["carrier.js"])
+
+    def test_readme_bullet(self):
+        root = os.path.dirname(os.path.dirname(WEB))
+        with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
+            text = fh.read()
+        sec = text[text.index("## What changed in 5.4"):]
+        nxt = sec.find("\n## ", 5)
+        sec = sec[:nxt] if nxt > 0 else sec
+        bullet = [ln for ln in sec.splitlines() if ln.startswith("* **ROLE CHECK**")]
+        self.assertEqual(len(bullet), 1)
+        self.assertIn("without guarantee", bullet[0])
+        self.assertIn("AIR WING", bullet[0])
 
     def test_links_open_on_click_only(self):
         js = _panel()

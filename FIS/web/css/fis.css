@@ -667,6 +667,8 @@ body.solo #views { padding-top: var(--solo-top); }
 .cag td.rd.prim { color: var(--cyan); }
 .cag tr.cur td { background: rgba(var(--amber-rgb), .06); }
 .cag tr.away td { opacity: .6; }
+.rc-btn { font: inherit; background: none; border: 1px solid rgba(var(--cyan-rgb), .3); color: var(--cyan); cursor: pointer; padding: 0 6px; }
+.rc-btn.on, .rc-btn:hover { background: rgba(var(--cyan-rgb), .12); }
 .rc-cell { padding: 8px 10px; border-left: 2px solid rgba(var(--cyan-rgb), .35); background: rgba(0,0,0,.2); }
 .rc-role { margin-bottom: 8px; }
 .rc-lvl { color: var(--dim); } .rc-lvl-required { color: var(--caut); border-color: var(--caut); }

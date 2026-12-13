@@ -16,6 +16,7 @@ import { archivePending, archiveRetry, copyText, el, fmt, frame, journalsWait, m
 import { t, N_ } from "../i18n.js";
 import { planView } from "./jumpplan.js";
 import { equipmentView } from "./equipment.js";
+import { roleCheckBusy, roleCheckRow } from "./rolecheck.js";
 
 const ROLES = [["combat", N_("Combat")], ["mining", N_("Mining")], ["transport", N_("Transport")],
   ["exploration", N_("Exploration")], ["passengers", N_("Passengers")], ["sar", N_("SAR")]];
@@ -37,6 +38,7 @@ let root = null, data = null, known = null, knownQuery = "", knownMsg = "", show
 // E4: ship list sortable by every column, with a text filter and "on board only"
 let sortKey = store("fis.cag.sort") || "", sortDir = store("fis.cag.dir") === "asc" ? 1 : -1;
 let shipQuery = "", onBoardOnly = store("fis.cag.here") === "1";
+let checkId = store("fis.cag.check") || "", checkRow = null;   // ROLE CHECK (5.4): the one ship whose detail row is open
 // with a carrier of your own, the known carriers get a tab of their own (11.11.)
 // CT1 (18.11.): the own carrier's trade gets a tab of its own, before the known carriers
 // 5.0 JUMP PLAN: the carrier's jumps to a target, a tab of its own
@@ -722,7 +724,7 @@ function airWing() {
     class: "sort-h" + (extra.class ? " " + extra.class : ""), title: (extra.title ? extra.title + " · " : "") + t("click to sort"),
     onclick: () => sortBy(k) }));
   // role columns: the full name and how the dots are earned on hover
-  const head = el("tr", {}, el("th", { text: "" }), th("ship", t("Ship")), th("where", t("Where")),
+  const head = el("tr", {}, el("th", { text: "" }), el("th", { text: "" }), th("ship", t("Ship")), th("where", t("Where")),
     ...ROLES.map(([k, l]) => th(k, t(l).slice(0, 4), { title: t(ROLE_HELP[k]), class: "role-h" })),
     th("hull", t("Hull")), th("jump", "ly"), th("cargo", "t"),
     th("rebuy", t("Rebuy"), { title: t("insurance: what losing the ship costs - amber when your credits would not pay it") }),
@@ -734,11 +736,21 @@ function airWing() {
     onchange: (e) => { onBoardOnly = e.target.checked; store("fis.cag.here", onBoardOnly ? "1" : "0"); render(); } });
   const tools = el("div", { class: "cag-tools" }, search, el("label", { class: "small" }, here2, " " + t("on board only")),
     el("span", { class: "c-dim small", text: t("{n} of {m} ships", { n: list.length, m: ships.length }) }));
-  const rows = list.map(s => {
+  checkRow = null;
+  const toggleCheck = (s) => {
+    if (checkRow && roleCheckBusy(checkRow)) return;           // one answer at a time
+    checkId = checkId === String(s.id) ? "" : String(s.id);
+    store("fis.cag.check", checkId);
+    render();
+  };
+  const rows = list.flatMap(s => {
     const r = s.rating;
     const where = whereOf(s);
-    return el("tr", { class: (s.current ? "cur " : "") + (s.stored_at === "here" || s.current ? "" : "away") },
+    const open = checkId !== "" && checkId === String(s.id);
+    const tr = el("tr", { class: (s.current ? "cur " : "") + (s.stored_at === "here" || s.current ? "" : "away") },
       el("td", { class: "c-amber", text: s.current ? "▶" : "" }),
+      el("td", {}, el("button", { class: "rc-btn" + (open ? " on" : ""), text: open ? "▾" : "▸", title: t("role check"),
+        "aria-label": t("role check"), "aria-expanded": open ? "true" : "false", onclick: () => toggleCheck(s) })),
       el("td", {}, el("div", { text: s.name || s.type_name }), el("div", { class: "c-dim small", text: s.name ? s.type_name : "" })),
       el("td", { class: "small", text: where }),
       ...ROLES.map(([k]) => el("td", { class: "rd" + (r && r.primary === k ? " prim" : ""), title: r ? r.why[k] : "",
@@ -748,6 +760,9 @@ function airWing() {
       el("td", { class: "num", text: s.cargo !== undefined && s.cargo !== null ? fmt(s.cargo, 0) : "–" }),
       rebuyCell(s.rebuy, data.credits),
       el("td", { class: "c-dim small", text: s.loadout_ts ? day(s.loadout_ts) : t("unknown") }));
+    if (!open) return [tr];
+    checkRow = roleCheckRow(s, roleFilter, head.children.length);
+    return [tr, checkRow];
   });
   const fsdNote = el("div", { class: "c-dim small", text: t("FSD: the grade of the drive's engineering; ↑ an unlocked engineer already took your drive higher (hover). Only a hint from your own engineering.") });
   const note = el("div", { class: "c-dim small", text: t("Ratings 0–5 from the last known fitting (hover for the reasons). Ships without a fitting were not flown since your journals begin – fly or outfit them once.") });

@@ -3004,6 +3004,7 @@ const DE = /*DE*/{
   "fuel transfer or repair limpet controller": "Treibstofftransfer- oder Reparatur-Limpet-Steuerung",
   "decontamination or hatch breaker limpet controller": "Dekontaminations- oder Luken-Aufbrecher-Limpet-Steuerung",
   "collector limpet controller (escape pods)": "Sammler-Limpet-Steuerung (Rettungskapseln)",
+  "role check": "Rollen-Check",
   "The role check could not be loaded: {e}": "Der Rollen-Check konnte nicht geladen werden: {e}",
   "No fitting of this ship is known yet - nothing can be checked.": "Von diesem Schiff ist noch keine Ausrüstung bekannt - es kann nichts geprüft werden.",
   "{n} modules are not rated by any check.": "{n} Module werden von keiner Prüfung bewertet.",
