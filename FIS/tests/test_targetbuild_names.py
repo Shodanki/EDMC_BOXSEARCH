@@ -71,6 +71,54 @@ class TargetNamesTest(unittest.TestCase):
         for row in tn.GROUPS.values():
             self.assertEqual(row["slot"] == "utility", row["family"].startswith(fleet._UTILITY_NOT_WEAPON))
 
+    # synthetic copies of symbols seen in real journals: family_of must land on the group's row
+    REAL = (
+        ("planetaryapproachsuite", "int_planetapproachsuite_advanced"),
+        ("standarddockingcomputer", "int_dockingcomputer_standard"),
+        ("advanceddockingcomputer", "int_dockingcomputer_advanced"),
+        ("shutdownfieldneutraliser", "hpt_antiunknownshutdown_tiny_v2"),
+        ("guardianfsdbooster", "int_guardianfsdbooster_size5"),
+        ("guardianfsdbooster", "int_guardianfsdbooster_size4"),
+        ("railgun", "hpt_railgun_fixed_medium_burst"),
+        ("railgun", "hpt_railgun_fixed_medium"),
+        ("fighterhangar", "int_fighterbaymk2_size5_class1_free"),
+        ("fighterhangar", "int_fighterbay_size5_class1"),
+        ("planetaryvehiclehangar", "int_mkiilargebuggybay_size4_class3_free"),
+        ("planetaryvehiclehangar", "int_buggybay_size2_class1"),
+        ("cargorack", "int_largecargorack_size7_class1"),
+        ("xenoscanner", "hpt_xenoscanner_advanced_tiny"),
+        ("xenoscanner", "hpt_xenoscanner_basic_tiny"),
+        ("axmulticannon", "hpt_atmulticannon_turret_medium_v2"),
+        ("miningmultilimpetcontroller", "int_multidronecontrol_miningv2_size5_class5"),
+        ("miningmultilimpetcontroller", "int_multidronecontrol_mining_size3_class3"),
+        ("operationsmultilimpetcontroller", "int_multidronecontrol_operations_size3_class4"),
+        ("rescuemultilimpetcontroller", "int_multidronecontrol_rescue_size3_class3"),
+        ("universalmultilimpetcontroller", "int_multidronecontrol_universal_size7_class3"),
+        ("economyclasspassengercabin", "int_passengercabin_size4_class1"),
+        ("luxurypassengercabin", "int_passengercabin_size5_class4"),
+        ("guardiannanitetorpedopylon", "hpt_atventdisruptorpylon_fixed_medium"),
+        ("mininglance", "hpt_miningtoolv2_fixed_large"),
+        ("plasmaaccelerator", "hpt_plasmaaccelerator_fixed_large"),
+        ("shieldbooster", "hpt_shieldbooster_size0_class3"),
+        ("hullreinforcementpackage", "int_hullreinforcement_size2_class2"),
+    )
+
+    def test_real_journal_items_land_on_their_group(self):
+        for key, item in self.REAL:
+            self.assertIn(tn.family_of(item), tn.families(tn.GROUPS[key]), (key, item))
+
+    def test_added_groups_ships_and_variants(self):
+        self.assertEqual(tn.SHIPS["cobramkv"], "cobramkv")
+        self.assertEqual(tn.SHIPS["lynxhighliner"], "mediumtransport01")
+        self.assertFalse(tn.GROUPS["economyclasspassengercabin"]["rated"])
+        for k in ("miningmultilimpetcontroller", "miningmultilimpet", "scanjammer", "silentrunningmkii",
+                  "guardianhullreinforcementpackage", "manifestscanneutraliser", "fsddestabiliserminelauncher"):
+            self.assertIn(k, tn.GROUPS)
+        self.assertEqual(tn.GROUPS["fsddestabiliserminelauncher"]["slot"], "hardpoint")
+        self.assertEqual(tn.VARIANTS[("thrusters", "mkiigravityoptimisedthrusters")],
+                         ("int_engine_gravityoptimised_mkii", None))
+        self.assertIn("Mining Lance", fleet.module_name("hpt_miningtoolv2_fixed_large"))
+
     def test_ratings(self):
         self.assertEqual(tn.RATING["A"], 5)
         self.assertEqual(tn.RATING["E"], 1)

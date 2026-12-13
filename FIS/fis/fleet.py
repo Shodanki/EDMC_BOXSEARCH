@@ -256,6 +256,7 @@ _NAMES = [
     ("int_codexscanner", "Codex Scanner"),
     ("hpt_mining_abrblstr", "Abrasion Blaster"), ("hpt_mining_seismchrgwarhd", "Seismic Charge"),
     ("hpt_mining_subsurfdispmisle", "Sub-surface Missile"), ("hpt_mininglaser", "Mining Laser"),
+    ("hpt_miningtoolv2", "Mining Lance"),
     ("hpt_mrascanner", "Pulse Wave Analyser"), ("hpt_cloudscanner", "Wake Scanner"),
     ("hpt_crimescanner", "Kill Warrant Scanner"), ("hpt_cargoscanner", "Manifest Scanner"),
     ("hpt_shieldbooster", "Shield Booster"), ("hpt_heatsinklauncher", "Heat Sink Launcher"),

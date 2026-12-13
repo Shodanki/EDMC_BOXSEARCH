@@ -34,6 +34,7 @@ SHIPS: Dict[str, str] = {
     "sidewinder": "sidewinder", "sidewindermki": "sidewinder", "eagle": "eagle", "eaglemkii": "eagle",
     "hauler": "hauler", "adder": "adder", "viper": "viper", "vipermkiii": "viper",
     "vipermkiv": "viper_mkiv", "cobramkiii": "cobramkiii", "cobramkiv": "cobramkiv",
+    "cobramkv": "cobramkv", "lynxhighliner": "mediumtransport01",
     "type6transporter": "type6", "type7transporter": "type7", "type8transporter": "type8",
     "type9heavy": "type9", "type10defender": "type9_military", "type11prospector": "lakonminer",
     "dolphin": "dolphin", "orca": "orca", "belugaliner": "belugaliner", "keelback": "independant_trader",
@@ -74,11 +75,22 @@ VARIANTS: Dict[Tuple[str, str], Tuple[str, Optional[int]]] = {
     ("thrusters", "enhancedperformancethrusters"): ("int_engine_fast", None),
     ("shieldgenerator", "biweaveshieldgenerator"): ("int_shieldgenerator_fast", None),
     ("shieldgenerator", "prismaticshieldgenerator"): ("int_shieldgenerator_strong", None),
+    ("thrusters", "mkiigravityoptimisedthrusters"): ("int_engine_gravityoptimised_mkii", None),
 }
 
 
-def _g(family: str, slot: str, rated: bool = False) -> Dict[str, Any]:
-    return {"family": family, "slot": slot, "rated": rated}
+def _g(family: str, slot: str, rated: bool = False, *also: str) -> Dict[str, Any]:
+    """A group row. ``also``: more journal families the same group shows up as
+    (what ``family_of`` returns for them), e.g. a "_v2" or a Mk II symbol."""
+    row: Dict[str, Any] = {"family": family, "slot": slot, "rated": rated}
+    if also:
+        row["also"] = tuple(also)
+    return row
+
+
+def families(row: Dict[str, Any]) -> Tuple[str, ...]:
+    """Every journal family (as ``family_of`` gives it) a group row accepts."""
+    return (row["family"],) + tuple(row.get("also") or ())
 
 
 def _hp(family: str) -> Dict[str, Any]:
@@ -90,7 +102,8 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     # hardpoints (no class in the journal name)
     "pulselaser": _hp("hpt_pulselaser"), "burstlaser": _hp("hpt_pulselaserburst"),
     "beamlaser": _hp("hpt_beamlaser"), "multicannon": _hp("hpt_multicannon"), "cannon": _hp("hpt_cannon"),
-    "fragmentcannon": _hp("hpt_slugshot"), "railgun": _hp("hpt_railgun"),
+    "fragmentcannon": _hp("hpt_slugshot"),
+    "railgun": _g("hpt_railgun", "hardpoint", False, "hpt_railgun_fixed_medium_burst"),
     "plasmaaccelerator": _hp("hpt_plasmaaccelerator"), "missilerack": _hp("hpt_dumbfiremissilerack"),
     "seekermissilerack": _hp("hpt_basicmissilerack"), "packhoundmissilerack": _hp("hpt_drunkmissilerack"),
     "torpedopylon": _hp("hpt_advancedtorppylon"), "minelauncher": _hp("hpt_minelauncher"),
@@ -98,7 +111,8 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     "seismicchargelauncher": _hp("hpt_mining_seismchrgwarhd"),
     "subsurfacedisplacementmissile": _hp("hpt_mining_subsurfdispmisle"),
     "enzymemissilerack": _hp("hpt_causticmissile"), "remotereleaseflaklauncher": _hp("hpt_flakmortar"),
-    "flechettelauncher": _hp("hpt_flechettelauncher"), "axmulticannon": _hp("hpt_atmulticannon"),
+    "flechettelauncher": _hp("hpt_flechettelauncher"),
+    "axmulticannon": _g("hpt_atmulticannon", "hardpoint", False, "hpt_atmulticannon_turret_medium_v2"),
     "axmissilerack": _hp("hpt_atdumbfiremissile"), "guardiangausscannon": _hp("hpt_guardian_gausscannon"),
     "guardianplasmacharger": _hp("hpt_guardian_plasmalauncher"),
     "guardianshardcannon": _hp("hpt_guardian_shardcannon"),
@@ -107,11 +121,12 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     "heatsinklauncher": _g("hpt_heatsinklauncher", "utility"), "chafflauncher": _g("hpt_chafflauncher", "utility"),
     "electroniccountermeasure": _g("hpt_electroniccountermeasure", "utility"),
     "pointdefence": _g("hpt_plasmapointdefence", "utility"),
-    "shutdownfieldneutraliser": _g("hpt_antiunknownshutdown", "utility"),
+    "shutdownfieldneutraliser": _g("hpt_antiunknownshutdown", "utility", False, "hpt_antiunknownshutdown_tiny_v2"),
     "killwarrantscanner": _g("hpt_crimescanner", "utility", True),
     "manifestscanner": _g("hpt_cargoscanner", "utility", True),
     "frameshiftwakescanner": _g("hpt_cloudscanner", "utility", True),
-    "pulsewaveanalyser": _g("hpt_mrascanner", "utility", True), "xenoscanner": _g("hpt_xenoscanner", "utility"),
+    "pulsewaveanalyser": _g("hpt_mrascanner", "utility", True),
+    "xenoscanner": _g("hpt_xenoscanner", "utility", False, "hpt_xenoscanner_basic", "hpt_xenoscanner_advanced"),
     # optional internals
     "shieldgenerator": _g("int_shieldgenerator", "optional", True),
     "biweaveshieldgenerator": _g("int_shieldgenerator_fast", "optional", True),
@@ -123,19 +138,35 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     "guardianmodulereinforcement": _g("int_guardianmodulereinforcement", "optional", True),
     "guardianshieldreinforcement": _g("int_guardianshieldreinforcement", "optional", True),
     "metaalloyhullreinforcement": _g("int_metaalloyhullreinforcement", "optional", True),
-    "guardianfsdbooster": _g("int_guardianfsdbooster", "optional"),
-    "cargorack": _g("int_cargorack", "optional", True),
+    "guardianfsdbooster": _g("int_guardianfsdbooster", "optional", False,
+                             *["int_guardianfsdbooster_size%d" % n for n in range(1, 9)]),
+    "cargorack": _g("int_cargorack", "optional", True, "int_largecargorack"),
     "corrosionresistantcargorack": _g("int_corrosionproofcargorack", "optional", True),
     "fuelscoop": _g("int_fuelscoop", "optional", True), "refinery": _g("int_refinery", "optional", True),
     "autofieldmaintenanceunit": _g("int_repairer", "optional", True),
     "frameshiftdriveinterdictor": _g("int_fsdinterdictor", "optional", True),
     "detailedsurfacescanner": _g("int_detailedsurfacescanner", "optional"),
     "advanceddockingcomputer": _g("int_dockingcomputer_advanced", "optional"),
-    "standarddockingcomputer": _g("int_dockingcomputer", "optional"),
+    "standarddockingcomputer": _g("int_dockingcomputer_standard", "optional"),
     "supercruiseassist": _g("int_supercruiseassist", "optional"),
-    "planetaryapproachsuite": _g("int_planetapproachsuite", "optional"),
-    "planetaryvehiclehangar": _g("int_buggybay", "optional", True),
-    "fighterhangar": _g("int_fighterbay", "optional", True),
+    "planetaryapproachsuite": _g("int_planetapproachsuite", "optional", False, "int_planetapproachsuite_advanced"),
+    "planetaryvehiclehangar": _g("int_buggybay", "optional", False, "int_mkiilargebuggybay_free"),
+    "fighterhangar": _g("int_fighterbay", "optional", False, "int_fighterbaymk2_free"),
+    "guardianhullreinforcementpackage": _g("int_guardianhullreinforcement", "optional", True),
+    "guardianmodulereinforcementpackage": _g("int_guardianmodulereinforcement", "optional", True),
+    "guardianshieldreinforcementpackage": _g("int_guardianshieldreinforcement", "optional", True),
+    "guardiannanitetorpedopylon": _hp("hpt_atventdisruptorpylon"),
+    "mininglance": _hp("hpt_miningtoolv2"),
+    "scanjammer": _g("hpt_scanjammer", "utility"), "scannerscrambler": _g("hpt_scanjammer", "utility"),
+    "manifestscanneutraliser": _g("hpt_manifestscanneutraliser", "utility"),
+    "fsddestabiliserminelauncher": _hp("hpt_fsddestabiliserminelauncher"),
+    "silentrunningmkii": _g("int_silentrunning_mkii", "optional"),
+    "emissionssinkstabiliser": _g("int_silentrunning_mkii", "optional"),
+    # passenger cabins: the cabin class is the journal class number, not an A-E rating
+    "economyclasspassengercabin": _g("int_passengercabin", "optional"),
+    "businessclasspassengercabin": _g("int_passengercabin", "optional"),
+    "firstclasspassengercabin": _g("int_passengercabin", "optional"),
+    "luxurypassengercabin": _g("int_passengercabin", "optional"),
     "collectorlimpetcontroller": _g("int_dronecontrol_collection", "optional", True),
     "prospectorlimpetcontroller": _g("int_dronecontrol_prospector", "optional", True),
     "fueltransferlimpetcontroller": _g("int_dronecontrol_fueltransfer", "optional", True),
@@ -145,6 +176,13 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     "repairlimpetcontroller": _g("int_dronecontrol_repair", "optional", True),
     "researchlimpetcontroller": _g("int_dronecontrol_unkvesselresearch", "optional", True),
 }
+
+_MULTI = (("mining", ("int_multidronecontrol_mining", "int_multidronecontrol_miningv2")),
+          ("operations", ("int_multidronecontrol_operations",)), ("rescue", ("int_multidronecontrol_rescue",)),
+          ("xeno", ("int_multidronecontrol_xeno",)), ("universal", ("int_multidronecontrol_universal",)))
+for _kind, _fams in _MULTI:                      # with and without "Controller" in the group name
+    for _tail in ("multilimpetcontroller", "multilimpet"):
+        GROUPS[_kind + _tail] = _g(_fams[0], "optional", True, *_fams[1:])
 
 # norm(display name) -> journal symbol, for encoded materials whose name and symbol differ
 # (the journal symbols were read from the commander's own Materials events)
