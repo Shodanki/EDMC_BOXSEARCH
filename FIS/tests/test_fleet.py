@@ -165,6 +165,10 @@ class FleetTest(unittest.TestCase):
         self.assertIn("SRV Rhino", m["why"]["mining"])
         self.assertEqual(r(base, 50.0, ["SRV Rhino"])["roles"]["mining"], 0)   # no hangar now
 
+    def test_module_name_size_zero_class_zero(self):
+        self.assertEqual(fl.module_name("int_detailedsurfacescanner_size0_class0"), "Detailed Surface Scanner")
+        self.assertEqual(fl.module_name("int_detailedsurfacescanner_size1_class0"), "Detailed Surface Scanner 10")
+
     def test_module_names(self):
         self.assertEqual(fl.module_name("int_shieldgenerator_size6_class2"), "Shield Generator 6D")
         self.assertEqual(fl.module_name("hpt_pulselaser_fixed_small"), "Pulse Laser (F) S")

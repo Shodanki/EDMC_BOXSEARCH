@@ -880,6 +880,28 @@ class Panel(unittest.TestCase):
                     others.append(p)
         self.assertEqual([os.path.basename(p) for p in others], ["carrier.js"])
 
+    def test_phone_layout_hides_the_role_dots_columns(self):
+        """The phone rule hides the six role dots; it must follow the column order of the table head."""
+        with open(os.path.join(WEB, "js", "views", "carrier.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        head = js[js.index("const head = el("):]
+        head = head[:head.index("const search")]
+        order = [m.group(0) for m in re.finditer(r'el\("th"|th\("\w+"|\.\.\.ROLES\.map', head)]
+        self.assertEqual(order[:5], ['el("th"', 'el("th"', 'th("ship"', 'th("where"', "...ROLES.map"],
+                         "head order changed: update the phone rule")
+        first = 5
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        for tag in ("td", "th"):
+            self.assertIn(".lay-phone .cag %s:nth-child(n+%d):nth-child(-n+%d) { display: none; }"
+                          % (tag, first, first + 5), css)
+
+    def test_rerender_keeps_the_open_row(self):
+        with open(os.path.join(WEB, "js", "views", "carrier.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertIn("checkKept", js)
+        self.assertIn('"aria-label": t("role check")', js)
+
     def test_readme_bullet(self):
         root = os.path.dirname(os.path.dirname(WEB))
         with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:

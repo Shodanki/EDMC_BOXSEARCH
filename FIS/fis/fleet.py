@@ -301,7 +301,7 @@ def module_name(item: Optional[str]) -> str:
     if base is None:
         base = it.replace("hpt_", "").replace("int_", "").replace("_", " ").strip() or "?"
     m = re.search(r"size(\d+)_class(\d)", it)
-    if m:
+    if m and (m.group(1), m.group(2)) != ("0", "0"):   # size 0 class 0: no size to show
         base += " %s%s" % (m.group(1), _CLASS.get(m.group(2), m.group(2)))
     mount = {"fixed": "F", "gimbal": "G", "turret": "T"}
     for k, v in mount.items():

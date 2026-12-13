@@ -38,7 +38,7 @@ let root = null, data = null, known = null, knownQuery = "", knownMsg = "", show
 // E4: ship list sortable by every column, with a text filter and "on board only"
 let sortKey = store("fis.cag.sort") || "", sortDir = store("fis.cag.dir") === "asc" ? 1 : -1;
 let shipQuery = "", onBoardOnly = store("fis.cag.here") === "1";
-let checkId = store("fis.cag.check") || "", checkRow = null;   // ROLE CHECK (5.4): the one ship whose detail row is open
+let checkId = store("fis.cag.check") || "", checkRow = null, checkKept = null;   // ROLE CHECK (5.4): the one ship whose detail row is open
 // with a carrier of your own, the known carriers get a tab of their own (11.11.)
 // CT1 (18.11.): the own carrier's trade gets a tab of its own, before the known carriers
 // 5.0 JUMP PLAN: the carrier's jumps to a target, a tab of its own
@@ -724,7 +724,7 @@ function airWing() {
     class: "sort-h" + (extra.class ? " " + extra.class : ""), title: (extra.title ? extra.title + " · " : "") + t("click to sort"),
     onclick: () => sortBy(k) }));
   // role columns: the full name and how the dots are earned on hover
-  const head = el("tr", {}, el("th", { text: "" }), el("th", { text: "" }), th("ship", t("Ship")), th("where", t("Where")),
+  const head = el("tr", {}, el("th", { text: "" }), el("th", { "aria-label": t("role check") }), th("ship", t("Ship")), th("where", t("Where")),
     ...ROLES.map(([k, l]) => th(k, t(l).slice(0, 4), { title: t(ROLE_HELP[k]), class: "role-h" })),
     th("hull", t("Hull")), th("jump", "ly"), th("cargo", "t"),
     th("rebuy", t("Rebuy"), { title: t("insurance: what losing the ship costs - amber when your credits would not pay it") }),
@@ -736,10 +736,11 @@ function airWing() {
     onchange: (e) => { onBoardOnly = e.target.checked; store("fis.cag.here", onBoardOnly ? "1" : "0"); render(); } });
   const tools = el("div", { class: "cag-tools" }, search, el("label", { class: "small" }, here2, " " + t("on board only")),
     el("span", { class: "c-dim small", text: t("{n} of {m} ships", { n: list.length, m: ships.length }) }));
-  checkRow = null;
+  checkRow = null;   // checkKept (id, role, row) lets a re-render keep an answer already fetched
   const toggleCheck = (s) => {
     if (checkRow && roleCheckBusy(checkRow)) return;           // one answer at a time
     checkId = checkId === String(s.id) ? "" : String(s.id);
+    checkKept = null;
     store("fis.cag.check", checkId);
     render();
   };
@@ -761,7 +762,10 @@ function airWing() {
       rebuyCell(s.rebuy, data.credits),
       el("td", { class: "c-dim small", text: s.loadout_ts ? day(s.loadout_ts) : t("unknown") }));
     if (!open) return [tr];
-    checkRow = roleCheckRow(s, roleFilter, head.children.length);
+    if (!checkKept || checkKept.id !== checkId || checkKept.role !== roleFilter || checkKept.cols !== head.children.length) {
+      checkKept = { id: checkId, role: roleFilter, cols: head.children.length, row: roleCheckRow(s, roleFilter, head.children.length) };
+    }
+    checkRow = checkKept.row;
     return [tr, checkRow];
   });
   const fsdNote = el("div", { class: "c-dim small", text: t("FSD: the grade of the drive's engineering; ↑ an unlocked engineer already took your drive higher (hover). Only a hint from your own engineering.") });
