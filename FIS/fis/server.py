@@ -843,17 +843,26 @@ class App:
             hit = self._cache.get(key)
             if hit and hit[0] == sig:
                 return hit[1]
-            lock = self.__dict__.setdefault("_build_locks", {}).setdefault(key, threading.Lock())
+            locks = self.__dict__.setdefault("_build_locks", {})
+            lock = locks.setdefault(key, threading.Lock())
         with lock:
             with self._cache_lock:
                 hit = self._cache.get(key)
                 if hit and hit[0] == sig:
                     return hit[1]
-            val = build()
+            try:
+                val = build()
+            except BaseException:
+                with self._cache_lock:
+                    if key not in self._cache:
+                        locks.pop(key, None)        # audit 5.4 S-B2: no lock left behind
+                raise
             with self._cache_lock:
                 self._cache[key] = (sig, val)
                 if len(self._cache) > 64:
-                    self._cache.pop(next(iter(self._cache)))
+                    old = next(iter(self._cache))
+                    self._cache.pop(old)
+                    locks.pop(old, None)            # the lock leaves with its entry
         return val
 
     def _calls_today(self) -> Dict[str, int]:
@@ -2632,13 +2641,20 @@ class Handler(BaseHTTPRequestHandler):
         app = self.app
         fid = app.archive.commander()[0]                 # reads new journal lines: the revision is current
 
-        def journal() -> Any:
+        def index() -> Any:
             evs = app.archive.events()
             own = dict(carriers.own_carrier_ids(evs), market_ids=carriers.own_market_ids(evs))
-            return carriervisit.journal_part(evs, own, cs)
-        # the journal part only changes with the journal; the market snapshot,
-        # the favourite and the cargo are read fresh every time
-        part = app.cached("carriers_visit:" + cs, (app.archive.rev,), journal)
+            return own, carriervisit.mentioned(evs)
+        # audit 5.4 S-B2: one index per journal revision for every carrier -
+        # a callsign the journal never names costs no pass and no cache entry
+        own, seen = app.cached("carriers_visit", (app.archive.rev,), index)
+        if cs in seen:
+            # the journal part only changes with the journal; the market snapshot,
+            # the favourite and the cargo are read fresh every time
+            part = app.cached("carriers_visit:" + cs, (app.archive.rev,),
+                              lambda: carriervisit.journal_part(app.archive.events(), own, cs))
+        else:
+            part = carriervisit.unmentioned_part(own, cs)
         saved = app.favourites.get(fid) if app.favourites is not None else {}
         out = carriervisit.finish_visit(part, saved, carriervisit.carry_map(app.cfg.journal_dir))
         if out is None:

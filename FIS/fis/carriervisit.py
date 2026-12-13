@@ -27,12 +27,21 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 from . import carriers
 
 MAX_ROWS = 50                   # trades shown, newest first (the totals count all)
 _TRADES = ("MarketSell", "MarketBuy")
+# audit 5.4 S-B2: every text journal_part matches a carrier by - the
+# station a docking, login or market names, an FSS signal, a supercruise
+# drop, your own carrier's callsign
+_MENTION_FIELDS = {"Docked": ("StationName",), "Location": ("StationName",), "Market": ("StationName",),
+                   "FSSSignalDiscovered": ("SignalName",),
+                   "SupercruiseDestinationDrop": ("Type", "Type_Localised"),
+                   "CarrierStats": ("Callsign",), "CarrierBuy": ("Callsign",)}
+_ANY_CALLSIGN = re.compile(r"(?=([A-Z0-9]{3}-[A-Z0-9]{3}))")      # overlapping: every candidate
 
 
 def _cs(s: Any) -> str:
@@ -223,6 +232,32 @@ def journal_part(evs: List[Dict[str, Any]], own_ids: Dict[str, Any], callsign: s
     prof, visits = _profile(evs, cs, mid)
     return {"callsign": cs, "own_ids": own_ids, "known": k, "name": carrier_name(evs, cs),
             "market_id": mid, "profile": prof, "visits": visits, "trade": _trades(evs, cs, mid)}
+
+
+def mentioned(evs: Iterable[Dict[str, Any]]) -> set:
+    """
+    Audit 5.4 S-B2: every callsign the journal could tell journal_part
+    anything about - each XXX-XXX inside the texts it matches carriers by
+    (a superset: one pass instead of journal_part's nine per callsign). A
+    callsign outside it gets unmentioned_part, the same answer for nothing.
+    """
+    out = set()
+    for e in evs:
+        for f in _MENTION_FIELDS.get(e.get("event"), ()):
+            v = e.get(f)
+            if isinstance(v, str) and "-" in v:
+                out.update(_ANY_CALLSIGN.findall(v.upper()))
+    return out
+
+
+def unmentioned_part(own_ids: Dict[str, Any], callsign: str) -> Optional[Dict[str, Any]]:
+    """journal_part of a callsign the journal never names (not in
+    mentioned()): nothing known, without a pass over the journal."""
+    cs = _cs(callsign)
+    if not carriers.is_callsign(cs) or _is_own(cs, None, own_ids):
+        return None
+    return {"callsign": cs, "own_ids": own_ids, "known": None, "name": None, "market_id": None,
+            "profile": {}, "visits": None, "trade": None}
 
 
 def finish_visit(part: Optional[Dict[str, Any]], store_entry: Optional[Dict[str, Any]],

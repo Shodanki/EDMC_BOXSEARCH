@@ -239,6 +239,28 @@ class TestReviewPolish(unittest.TestCase):
             self.assertEqual(v["buys"][0]["carry"], carry, inv)
 
 
+class TestMentioned(unittest.TestCase):
+    """Audit 5.4 S-B2: one index per journal state instead of nine passes per callsign."""
+
+    def test_index_holds_every_carrier_the_journal_knows(self):
+        from fis import carriers
+        evs = EVS + [_e("03T08:00:00", "Docked", StationName="q7x-2lm", StationType="FleetCarrier", MarketID=55)]
+        seen = cv.mentioned(evs)
+        for cs in list(carriers.known_carriers(evs)) + [CS, "M2D-7RA", "OWN-001", "Q7X-2LM"]:
+            self.assertIn(cs, seen)
+        self.assertNotIn("ZZZ-999", seen)
+
+    def test_unmentioned_part_is_journal_parts_answer(self):
+        own = dict(OWN, market_ids={900})
+        for evs in (EVS, EVS[:7], []):
+            seen = cv.mentioned(evs)
+            for cs in ("ZZZ-999", "S5P-0NL", "A1B-2C3", CS, "M2D-7RA", "OWN-001"):
+                if cs not in seen:
+                    self.assertEqual(cv.unmentioned_part(own, cs), cv.journal_part(evs, own, cs), cs)
+        self.assertIsNone(cv.unmentioned_part(own, "OWN-001"))
+        self.assertIsNone(cv.unmentioned_part(own, "nope"))
+
+
 class TestEndpoint(_Base):
     @classmethod
     def setUpClass(cls):
@@ -276,6 +298,47 @@ class TestEndpoint(_Base):
         self.assertEqual(self.get("")[0], 400)
         self.assertEqual(self.get("?cs=OWN-001")[0], 404)    # your own carrier has CARRIER TRADE
         self.assertEqual(self.get("?cs=ZZZ-999")[0], 404)
+
+    def test_unknown_callsigns_cost_no_pass_and_no_cache(self):
+        """Audit 5.4 S-B2: every unknown callsign used to cost a full journal pass, a cache entry that
+        pushed out STATISTICS and GALAXY, and a build lock that was never freed."""
+        app = self.app
+        self.assertEqual(self.get("?cs=" + CS)[0], 200)
+        app.cached("statistics:30", ("sig",), lambda: {"built": True})
+        passes = []
+        real = app.archive.events
+
+        def counting(*a, **kw):
+            passes.append(1)
+            return real(*a, **kw)
+        app.archive.events = counting
+        try:
+            before_locks, before_keys = len(app._build_locks), sorted(app._cache)
+            for i in range(300):
+                self.assertEqual(self.get("?cs=U%02d-%03d" % (i % 100, i))[0], 404)
+            self.assertEqual(len(app._build_locks), before_locks, "no lock per callsign")
+            self.assertEqual(sorted(app._cache), before_keys, "no cache entry per callsign")
+            self.assertIn("statistics:30", app._cache, "the expensive entries stay")
+            self.assertLessEqual(len(passes), 1, "at most one pass per journal state")
+            st, v = self.get("?cs=" + CS)
+            self.assertEqual((st, v["visits"]["n"]), (200, 2), "a known carrier answers as before")
+        finally:
+            del app.archive.events
+            with app._cache_lock:
+                app._cache.pop("statistics:30", None)
+
+    def test_build_locks_leave_with_their_entry(self):
+        app = App.__new__(App)
+        app._cache, app._cache_lock, app._build_locks = {}, threading.Lock(), {}
+        for i in range(200):
+            app.cached("k%d" % i, 1, lambda: i)
+        self.assertEqual((len(app._cache), sorted(app._build_locks) == sorted(app._cache)), (64, True))
+
+        def boom():
+            raise RuntimeError("build failed")
+        with self.assertRaises(RuntimeError):
+            app.cached("broken", 1, boom)
+        self.assertNotIn("broken", app._build_locks, "a failed build leaves no lock")
 
     def test_journal_part_cached_store_and_cargo_fresh(self):
         calls = []
