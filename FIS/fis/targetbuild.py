@@ -30,7 +30,7 @@ import re
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import equipment, favourites, fleet, userfile
+from . import engineers, equipment, favourites, fleet, userfile
 from .targetnames import (ARMOUR, CORE, GROUPS, MATERIAL_EXCEPTIONS, RATING, SHIPS, VARIANTS,  # noqa: F401
                           families, family_of, norm, ship_symbol)
 
@@ -561,3 +561,26 @@ def compare(target: Dict[str, Any], loadout: Dict[str, Any], stored: List[Dict[s
         counts[r["state"]] += 1
         counts["stored"] += 1 if r["stored"] else 0
     return {"rows": rows, "counts": counts}
+
+
+def engineers_for(steps: List[Dict[str, Any]], sc: Any) -> List[Dict[str, Any]]:
+    """Who the journal knows for each open step (``Row.step``): every engineer who ever did
+    the step's blueprint, with the highest grade done (a lower bound). ``remote``: the
+    engineer's pinned blueprint is this one; ``in_person``: an experimental effect, or
+    nobody unlocked has it pinned; ``known`` False: not in the journal at all."""
+    out = []
+    for s in steps:
+        who = []
+        for eid in sorted(sc.eng):
+            it = sc.eng[eid]
+            grade = engineers.grade_of(it, s["blueprint"])
+            if grade is None:
+                continue
+            pinned = str((it["pinned"] or {}).get("blueprint") or "").lower()
+            who.append({"id": eid, "name": it["name"] or "#%d" % eid, "grade": grade,
+                        "unlocked": it["progress"] == "Unlocked",
+                        "remote": bool(pinned) and pinned == str(s["blueprint"]).lower()})
+        out.append({"label": s["label"], "blueprint": s["blueprint"], "to_grade": s["to_grade"],
+                    "exp": s["exp"], "who": who, "known": bool(who),
+                    "in_person": bool(s["exp"]) or not any(w["remote"] and w["unlocked"] for w in who)})
+    return out

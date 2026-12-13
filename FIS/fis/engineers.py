@@ -330,7 +330,8 @@ def plan_visits(needs: List[Set[int]], pos: Dict[int, List[float]], start: Pos,
     return {"stops": list(best[1]), "ly": round(best[2], 1), "open": open_, "exact": exact and best[3]}
 
 
-def _legs(start: Pos, stops: List[int], engineers: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
+def legs(start: Pos, stops: List[int], engineers: Dict[int, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The legs of a trip through the engineers' workshops: distance per leg and running total."""
     out, here, total = [], start, 0.0
     for eid in stops:
         b = engineers[eid]["base"]
@@ -342,13 +343,16 @@ def _legs(start: Pos, stops: List[int], engineers: Dict[int, Dict[str, Any]]) ->
     return out
 
 
+_legs = legs
+
+
 def _trip(mods: List[Dict[str, Any]], engineers: Dict[int, Dict[str, Any]], start: Pos) -> Dict[str, Any]:
     """The visits the ship's open work needs (experimental effects and
     blueprints without a pin): the trip and what is done at each stop."""
     work = [m for m in mods if m["state"] in ("experimental", "visit")]
     pos = {i: e["base"]["pos"] for i, e in engineers.items() if e["base"] and e["base"].get("pos")}
     plan = plan_visits([set(m["engineers"]) for m in work], pos, start)
-    for leg in _legs(start, plan["stops"], engineers):
+    for leg in legs(start, plan["stops"], engineers):
         leg["work"] = [m["name"] for m in work if leg["engineer"] in m["engineers"]]
         plan.setdefault("legs", []).append(leg)
     plan["open"] = [work[i]["name"] for i in plan["open"]]
@@ -356,18 +360,48 @@ def _trip(mods: List[Dict[str, Any]], engineers: Dict[int, Dict[str, Any]], star
     return plan
 
 
+def target_trip(steps: List[Dict[str, Any]], sc: _Scan) -> Dict[str, Any]:
+    """The trip of ``_trip`` for open target-build steps that need a visit: every
+    unlocked engineer who ever did the step's blueprint is a candidate. A step
+    is told by its label in ``legs[].work`` and in ``open`` (nobody located)."""
+    unlocked = [e for e in sc.eng.values() if e["progress"] == "Unlocked"]
+    work = [dict(s, engineers={e["id"] for e in unlocked if grade_of(e, s["blueprint"]) is not None})
+            for s in steps]
+    pos = {i: e["base"]["pos"] for i, e in sc.eng.items() if e["base"] and e["base"].get("pos")}
+    plan = plan_visits([w["engineers"] for w in work], pos, sc.pos)
+    plan["legs"] = []
+    for leg in legs(sc.pos, plan["stops"], sc.eng):
+        leg["work"] = [w["label"] for w in work if leg["engineer"] in w["engineers"]]
+        plan["legs"].append(leg)
+    plan["open"] = [work[i]["label"] for i in plan["open"]]
+    return plan
+
+
+def grade_of(eng: Dict[str, Any], blueprint: Any) -> Optional[int]:
+    """The highest grade this engineer did of a blueprint (case-blind), or None."""
+    want = str(blueprint or "").lower()
+    got = [lv for bp, lv in eng["grades"].items() if bp.lower() == want]
+    return max(got) if got else None
+
+
+def scan(evs: Iterable[Dict[str, Any]]) -> _Scan:
+    """One pass over the journal events: engineers, crafts, workshops, pins."""
+    sc = _Scan()
+    for e in evs:
+        sc.feed(e)
+    _remote_crafts(sc)
+    return sc
+
+
 def build(evs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
     """ENGINEERS for /api/engineers: the engineers, the current ship's
     engineered modules with what is left, and the trip to the workshops."""
-    scan = _Scan()
-    for e in evs:
-        scan.feed(e)
-    _remote_crafts(scan)
-    engineers = scan.eng
-    mods = ship_modules(scan.loadout, engineers, scan.exp_kinds)
-    lo = scan.loadout or {}
+    scan_ = scan(evs)
+    engineers = scan_.eng
+    mods = ship_modules(scan_.loadout, engineers, scan_.exp_kinds)
+    lo = scan_.loadout or {}
     order = sorted(engineers.values(), key=lambda e: (e["progress"] != "Unlocked", e["name"] or ""))
     return {"engineers": [_public(e) for e in order],
             "ship": {"type": lo.get("Ship"), "name": lo.get("ShipName"), "modules": mods} if lo else None,
-            "trip": _trip(mods, engineers, scan.pos),
-            "start": scan.system, "stop_ly": STOP_LY}
+            "trip": _trip(mods, engineers, scan_.pos),
+            "start": scan_.system, "stop_ly": STOP_LY}
