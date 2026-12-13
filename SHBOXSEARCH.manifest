@@ -135,7 +135,7 @@ b7eac1d56997e41c3ba600ff1974230d9cd22414f248b0b62d43ba8de50e5bf6  FIS/web/js/vie
 1731d4a02b3a9264af5cf390a42a225e55763bf86c49b3ca110e3b41f92b744d  FIS/web/js/views/scene.js
 b56e84e12da465a42f62fc9d5531c4d7ecb006b989e1a8db1650ecb9e933588e  FIS/web/js/views/settings.js
 0c3fd36689891c588adc8825c73067140d1ff36e03fbdab3ddff58f5e6d89893  FIS/web/js/views/ship.js
-27c4ed73ec48f51fd50060983078665afcc0f3ceee6a08220d6de1b5d2982ba4  FIS/web/js/views/statistics.js
+2091648dee6fc826b86f90fb2f357e0f8cb61d385a1730199f47ac08d2896af3  FIS/web/js/views/statistics.js
 2236cd64ae8d30175278f81c7a7771f96f6ef88535d9677ee93fb0bcec421c74  FIS/web/js/views/surface.js
 80aa50e0dea631eebdcbabb9c46f7b58644bc2c557512556d1f2d9248843df6c  FIS/web/js/views/tactical.js
 6e79b115fa703bee13cd256a6c0d83be7d5a7280d9a82923060934055b814b08  FIS/web/js/views/trade.js

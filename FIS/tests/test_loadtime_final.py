@@ -135,6 +135,16 @@ await step("field elsewhere, new part", stale("b5"));
 focus(null);
 await step("no focus, same part", stale("b5"));
 await step("show, same part", stale("b5"), "show");
+focus("SELECT");
+await step("list open, part b6", stale("b6"));
+focus(null);
+await step("list closed, b6 again", stale("b6"));
+await step("b6 once more", stale("b6"));
+focus("INPUT");
+await step("field, saved while loading", stale("saved:loading", { saved: true }));
+await step("field, saved", stale("saved", { saved: true }));
+focus(null);
+await step("field left, saved again", stale("saved", { saved: true }));
 console.log(JSON.stringify(out));
 """
 
@@ -176,6 +186,12 @@ class StatisticsViewTest(unittest.TestCase):
             ["field elsewhere, new part", 11, True, True],
             ["no focus, same part", 11, True, True],
             ["show, same part", 12, True, True],           # opening the page always draws
+            ["list open, part b6", 12, True, True],        # fetched, not drawn
+            ["list closed, b6 again", 13, True, True],     # compared with the numbers on screen (b5): drawn
+            ["b6 once more", 13, True, True],
+            ["field, saved while loading", 13, True, True],
+            ["field, saved", 13, True, True],
+            ["field left, saved again", 14, True, True],   # on screen still b6: drawn
         ])
 
 

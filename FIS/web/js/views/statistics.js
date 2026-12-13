@@ -90,6 +90,7 @@ const CARDS = [
 ];
 
 let root = null, data = null, busy = false;
+let drawn = null;           // final review (5.4): the answer on screen (render), not the last one fetched
 let days = Number(localStorage.getItem("fis.stat.days") || "30");
 // 5.0 (night 18.11.): sub-tabs instead of one long page - current state,
 // then the course over time, then rates and times, then what the models
@@ -150,13 +151,12 @@ export async function update(ctx, reason) {
   if (reason !== "show" && reason !== "data" && reason !== "days" && data) return;
   if (reason === "show") forgetColony();          // Z2: read the scans again
   busy = true;
-  const before = data;
   try { data = await getJSON("/api/statistics" + (days ? "?days=" + days : "")); } catch (e) { data = null; }
   busy = false;
   // final review (5.4): asked again while stale ("data") the page is drawn only for new
   // numbers, never under an open list or a field being typed in - the answer is kept,
   // drawn when asked again (sub-tabs draw it too)
-  if (reason === "data" && data && (sameStaleBase(before, data) || editing())) {
+  if (reason === "data" && data && (sameStaleBase(drawn, data) || editing())) {
     archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); });
     return;
   }
@@ -177,6 +177,7 @@ function value(v, kind) {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  drawn = data;
   if (archivePending(data)) {       // F2: the journals are still read
     root.append(journalsWait(t("STATISTICS")));
     archiveRetry("statistics", () => { if (root && root.isConnected) update(null, "data"); });
