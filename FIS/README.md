@@ -345,7 +345,7 @@ standard.
 
 ![LEDGER › DAILY P&L](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_daily_pnl.png)
 
-**ENGINEERS** - per module which engineer can roll it further, the pinned blueprints and the shortest trip to the workshops.
+**ENGINEERS** - per module which engineer can roll it further, the shortest trip to the workshops, and a card per engineer with everything they did for you: each blueprint with its grade and rolls, the pin, the experimental effects.
 
 ![ENGINEERS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_engineers.png)
 
