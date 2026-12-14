@@ -143,18 +143,27 @@ class TestJournal(unittest.TestCase):
         self.assertEqual(by[300260]["effects"], ["Feedback Cascade"])
         self.assertEqual(en.effect_name("special_fsd_heavy"), "Fsd Heavy")
 
-    def test_done_line_in_the_tab(self):
+    def test_cards_in_the_tab(self):
+        """14.12.2026 (user: "not really readable"): one card per engineer with
+        every blueprint, a grade bar and the rolls; ship and visits on top."""
         import os
         web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
         with open(os.path.join(web, "js", "views", "engineers.js"), encoding="utf-8") as fh:
             js = fh.read()
         with open(os.path.join(web, "js", "i18n.js"), encoding="utf-8") as fh:
             de = fh.read()
+        with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
+            css = fh.read()
         frame = js[js.index("function engineersFrame()"):js.index("function howFrame()")]
-        self.assertIn("doneLine(e)", frame)
-        for key in ("done for you: {b}", "experimental: {x}", "last {d}"):
+        self.assertIn("cards.map(card)", frame)
+        self.assertIn('class: "eng-top"', js)
+        self.assertNotIn("doneLine", js)
+        for key in ("rolled {n} times", "seen only on a fitted module", "nothing done for you yet",
+                    "last craft {d}", "Not unlocked yet: {s}", "{n} unlocked", "pinned"):
             self.assertIn('t("%s"' % key, js)
             self.assertIn('"%s": "' % key, de)
+        for rule in (".eng-cards {", ".eng-card {", ".eng-bp {", ".eng-top {"):
+            self.assertIn(rule, css)
 
     def test_broken_values(self):
         evs = [{"event": "EngineerProgress", "Engineers": [{"EngineerID": "x"}, {"Engineer": "No id"}]},

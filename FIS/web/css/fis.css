@@ -2119,7 +2119,24 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
   border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }
 .eng-row .eng-state { text-align: right; }
-.eng-row .eng-done { flex-basis: 100%; color: var(--dim); }   /* 14.12.: what the engineer did in all, own line */
+/* 14.12.: the page - ship and visits on top, one card per engineer below, the help last */
+.eng-page { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.eng-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.eng-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.eng-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 10px; }
+.eng-card { border: 1px solid rgba(var(--cyan-rgb), .18); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.eng-card.is-off { opacity: .7; }
+.eng-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.eng-bps { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.eng-bp { display: grid; grid-template-columns: minmax(0, 1fr) auto 3ch 5ch; gap: 8px; align-items: center; font-size: 12px; }
+.eng-bp.is-pin .eng-bp-name { color: var(--cyan); }
+.eng-bp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-bp-g, .eng-bp-n { text-align: right; }
+.eng-grade i { width: 10px; height: 7px; }
+.eng-fx { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.eng-last { margin-top: auto; }
+.eng-rest { margin-top: 8px; }
+@media (max-width: 900px) { .eng-top { grid-template-columns: minmax(0, 1fr); } }
 
 /* TARGET BUILD (5.4): the section of CARRIER > EQUIPMENT */
 .tb-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }

@@ -94,28 +94,57 @@ function targetFrame() {
   return frame(t("TARGET BUILD VISITS"), trip.legs.length ? fmt(trip.ly, 0) + " ly" : "", body);
 }
 
-// 14.12.2026: what each engineer did for you in all - every blueprint with its highest grade and
-// the rolls, the experimental effects, the last craft (not only the pinned blueprint)
-function doneLine(e) {
-  const bits = (e.done || []).map((d) => bp(d.blueprint) + " G" + d.grade + (d.rolls ? " (" + d.rolls + "×)" : ""));
-  if (!bits.length && !(e.effects || []).length) return null;
-  const tail = (e.effects || []).length ? " · " + t("experimental: {x}", { x: e.effects.join(", ") }) : "";
-  const last = e.last ? " · " + t("last {d}", { d: new Date(e.last).toLocaleDateString() }) : "";
-  return el("div", { class: "eng-done small", text: t("done for you: {b}", { b: bits.join(", ") || "–" }) + tail + last,
-    title: t("From your journals: the highest grade of each blueprint and how often it was rolled (no count: seen only on a fitted module).") });
+// 14.12.2026 (user: "not really readable"): one card per engineer - status, workshop, pin, every
+// blueprint they did for you with a grade bar and the rolls, the experimental effects, the last craft.
+// Unlocked first, the one who worked for you last on top; engineers only known or invited, with
+// nothing done, share one line at the end.
+const SPLIT = { "Light Weight": "Lightweight" };
+/** "FSD_LongRange" -> "FSD Long Range", "Misc_LightWeight" -> "Misc Lightweight". */
+function bpName(s) {
+  let out = String(s || "").replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2");
+  for (const [a, b] of Object.entries(SPLIT)) out = out.replace(a, b);
+  return out;
+}
+
+function gradeBar(g) {
+  return el("span", { class: "pip-bar eng-grade", title: "G" + g },
+    ...[1, 2, 3, 4, 5].map((i) => el("i", { class: i <= g ? "on" : "" })));
+}
+
+function card(e) {
+  const unlocked = e.progress === "Unlocked";
+  const pin = e.pinned && e.pinned.blueprint;
+  const done = (e.done || []).map((d) => el("div", { class: "eng-bp" + (d.blueprint === pin ? " is-pin" : "") },
+    el("span", { class: "eng-bp-name", text: bpName(d.blueprint), title: d.blueprint }),
+    gradeBar(d.grade),
+    el("span", { class: "eng-bp-g", text: "G" + d.grade }),
+    el("span", { class: "eng-bp-n c-dim", text: d.rolls ? d.rolls + "×" : "–",
+      title: d.rolls ? t("rolled {n} times", { n: d.rolls }) : t("seen only on a fitted module") })));
+  const fx = (e.effects || []).length ? el("div", { class: "eng-fx" },
+    el("span", { class: "c-dim small", text: t("experimental") + ":" }), ...e.effects.map((x) => chip(x, "ff"))) : null;
+  return el("div", { class: "eng-card" + (unlocked ? "" : " is-off") },
+    el("div", { class: "eng-card-head" },
+      el("b", { text: e.name }),
+      chip(t(PROGRESS[e.progress] || "-") + (e.rank ? " · " + t("rank {n}", { n: e.rank }) : ""), unlocked ? "mapped" : "off")),
+    el("div", { class: "c-dim small", text: e.base ? e.base.system + " · " + e.base.station : t("workshop not seen") }),
+    pin ? el("div", { class: "small" }, chip(t("pinned"), "val"), " " + bpName(pin)) : null,
+    done.length ? el("div", { class: "eng-bps" }, ...done)
+      : el("div", { class: "c-dim small", text: t("nothing done for you yet") }),
+    fx,
+    e.last ? el("div", { class: "c-dim small eng-last", text: t("last craft {d}", { d: new Date(e.last).toLocaleDateString() }) }) : null);
 }
 
 function engineersFrame() {
-  const list = (data && data.engineers) || [];
-  const rows = list.map((e) => el("div", { class: "eng-row" },
-    el("div", { class: "eng-mod" }, el("b", { text: e.name }),
-      el("span", { class: "c-dim small", text: " · " + t(PROGRESS[e.progress] || "-") + (e.rank ? " · " + t("rank {n}", { n: e.rank }) : "") })),
-    el("div", { class: "eng-state small" },
-      el("span", { text: e.pinned ? t("pinned: {b}", { b: bp(e.pinned.blueprint) }) : "" }),
-      el("span", { class: "c-dim", text: " " + (e.base ? e.base.system + " / " + e.base.station : t("workshop not seen")) })),
-    doneLine(e)));
-  return frame(t("ENGINEERS"), String(list.filter((e) => e.progress === "Unlocked").length), rows.length ? rows
-    : el("div", { class: "empty", text: t("No engineer in the journal yet.") }));
+  const list = ((data && data.engineers) || []).slice();
+  const busy = (e) => e.progress === "Unlocked" || (e.done || []).length || e.pinned;
+  const cards = list.filter(busy).sort((a, b) => (a.progress !== "Unlocked") - (b.progress !== "Unlocked")
+    || String(b.last || "").localeCompare(String(a.last || "")) || String(a.name).localeCompare(String(b.name)));
+  const rest = list.filter((e) => !busy(e));
+  const body = cards.length ? [el("div", { class: "eng-cards" }, ...cards.map(card))]
+    : [el("div", { class: "empty", text: t("No engineer in the journal yet.") })];
+  if (rest.length) body.push(el("div", { class: "c-dim small eng-rest", text: t("Not unlocked yet: {s}", {
+    s: rest.map((e) => e.name + " (" + t(PROGRESS[e.progress] || "-") + ")").join(", ") }) }));
+  return frame(t("ENGINEERS"), t("{n} unlocked", { n: list.filter((e) => e.progress === "Unlocked").length }), body);
 }
 
 function howFrame() {
@@ -132,6 +161,8 @@ function render() {
     archiveRetry("engineers", () => { if (root && root.isConnected) update(null, "data"); });
     return;
   }
-  root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll" },
-    withPopout(shipFrame(), "engineers"), targetTrip() ? targetFrame() : null, tripFrame(), engineersFrame(), howFrame())));
+  root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "eng-page scroll" },
+    el("div", { class: "eng-top" }, withPopout(shipFrame(), "engineers"),
+      el("div", { class: "eng-col" }, targetTrip() ? targetFrame() : null, tripFrame())),
+    engineersFrame(), howFrame())));
 }
