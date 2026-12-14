@@ -1955,7 +1955,7 @@ the "still out" line and the suit warning on/off,
 **landing pad (experimental)** on/off - after docking is granted one line
 says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
 side and row of the deck as the FIS draws it; layouts from LandingPad by
-bgol, GPL; not for outposts and surface ports, the HUD shows the number),
+bgol, GPL; outposts, surface ports and settlements: "Pad 3 · position not known"),
 position (four corners). The preferences show whether an overlay plugin was
 found. Without one nothing happens. The overlay is a separate transparent
 window drawn by the overlay plugin - it only displays, nothing is sent to the

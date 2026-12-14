@@ -61,11 +61,15 @@ check(T(grant(20, "FleetCarrier", "ABCD")) == "Pad 20 · large · squadron carri
       "squadron carrier pad 20")
 check(T(grant(3, "SurfaceStation", "Trailblazer Dream", 129032183)).startswith("Pad 3 · large · colonisation ship"),
       "colonisation ship")
-for bad in (grant(2, "Outpost"), grant(5, "MegaShip"), grant(17, "FleetCarrier", "V2L-07J"), grant("7", "Orbis"),
+# 14.12.2026 (user: no reliable info when docking at an outpost or settlement): where the
+# layout is not known, the number alone and that the position is not known
+for st in ("Outpost", "CraterOutpost", "SurfaceStation", "OnFootSettlement", "MegaShip", None):
+    check(T(grant(3, st, "Demolition Unlimited")) == "Pad 3 · position not known", "number alone at %r" % st)
+for bad in (grant(17, "FleetCarrier", "V2L-07J"), grant("7", "Orbis"),
             grant(True, "Orbis"), grant(None, "Orbis"), {"event": "DockingGranted"}, grant(3, ["x"], 5, "?")):
     if T(bad) is not None:
         check(False, "quiet for %r" % bad)
-check(True, "outposts, megaships, pads that do not exist and damaged lines: no line")
+check(True, "pads that do not exist and damaged lines: no line")
 
 print("overlay and panel")
 ST = state.ST
@@ -80,11 +84,14 @@ lines, secs = ST.overlay.notes[0]
 check(lines == [("SHBOX · Pad 23 · 11 o'clock, back", overlay.COL["data"])] and secs == padhint.NOTICE_S,
       "one line for %d s" % padhint.NOTICE_S)
 padhint.journal("DockingRequested", grant(23, "Orbis"))
-padhint.journal("DockingGranted", grant(2, "Outpost"))
-check(len(ST.overlay.notes) == 1, "other events and outposts: quiet")
+padhint.journal("DockingGranted", grant(17, "FleetCarrier", "V2L-07J"))
+check(len(ST.overlay.notes) == 1, "other events and pads that do not exist: quiet")
+padhint.journal("DockingGranted", grant(2, "CraterOutpost"))
+check(len(ST.overlay.notes) == 2 and ST.overlay.notes[-1][0][0][0] == "SHBOX · Pad 2 · position not known",
+      "an outpost: the number in the overlay")
 cfg[state.CFG["pad_hint"]] = False
 padhint.journal("DockingGranted", grant(23, "Orbis"))
-check(len(ST.overlay.notes) == 1, "switched off: quiet")
+check(len(ST.overlay.notes) == 2, "switched off: quiet")
 cfg[state.CFG["pad_hint"]] = True
 ST.overlay = None
 padhint.journal("DockingGranted", grant(7, "FleetCarrier", "V2L-07J"))

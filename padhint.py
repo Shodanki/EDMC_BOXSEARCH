@@ -17,8 +17,9 @@ panel say once where the pad lies - the moment it helps, in the cockpit:
                                                      FIS draws it (SHIP)
 
 The layouts come from ``landingpad`` (LandingPad by bgol, GPL, see its
-SOURCE.md). Outposts, surface ports and megaships have no known layout: the
-game's own HUD already shows the number, so nothing is said there.
+SOURCE.md). Outposts, surface ports, settlements and megaships have no known
+layout: there the line says the number and that its position is not known
+("Pad 3 · position not known"; user 14.12.2026 - silence looked unreliable).
 
 Switch: ``pad_hint`` (settings, overlay tab; on by default). Runs on EDMC's
 main thread (the journal hook), reads only the journal line.
@@ -66,11 +67,17 @@ def _carrier_text(w: Dict[str, Any]) -> str:
 
 
 def hint_text(entry: Dict[str, Any]) -> Optional[str]:
-    """The line for a DockingGranted entry, or None (layout unknown, bad pad)."""
+    """The line for a DockingGranted entry: where the pad lies, the number alone
+    where the layout is not known, or None (a pad the layout does not have, a bad line)."""
     pad = entry.get("LandingPad")
     if not isinstance(pad, int) or isinstance(pad, bool):
         return None
-    w = landingpad.locate(entry.get("StationType"), entry.get("StationName"), entry.get("MarketID"), pad)
+    st, name, mid = entry.get("StationType"), entry.get("StationName"), entry.get("MarketID")
+    if st is not None and not isinstance(st, str):
+        return None                         # a damaged line says nothing
+    if landingpad.kind_of(st, name, mid) is None:
+        return "Pad %d · position not known" % pad
+    w = landingpad.locate(st, name, mid, pad)
     if w is None:
         return None
     if w["kind"] == "starport":
