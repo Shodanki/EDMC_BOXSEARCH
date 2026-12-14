@@ -213,6 +213,9 @@ function voucherRows(V) {
   if (!V) return [];
   const rows = [];
   for (const k of ["bounty", "bonds", "codex"]) if (V[k]) rows.push(row(t(VKIND[k]), cr(V[k]), "c-amber"));
+  // 14.12.2026: a Powerplay power's share is paid only where that power rules - redeemed elsewhere it stays
+  for (const P of V.power || []) rows.push(el("div", { class: "c-amber small",
+    text: t("Of it {c} for {p} (Powerplay): paid only in a system {p} controls.", { c: cr(P.cr), p: P.power }) }));
   if (V.total) rows.push(el("div", { class: "c-dim small", text: t("Not redeemed since {d}: lost if the ship is destroyed. Bounties and bonds at any Administrative Contact (station or fleet carrier services), codex vouchers at Universal Cartographics.",
     { d: V.since ? new Date(V.since).toLocaleDateString() : "–" }) }));
   else rows.push(row(t("Vouchers"), t("all redeemed"), "c-dim"));

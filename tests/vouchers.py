@@ -80,6 +80,25 @@ check(len(both) == 2 and "vouchers" not in both[-1][0], "no vouchers: the data l
 check(situation.risk_lines({}, "x", None) == [], "nothing at stake: nothing")
 check(all(len(x) <= situation.LINE_MAX for x, _c in lines + both), "every line within 44 characters")
 
+print("a Powerplay power's share (14.12.2026: 1,000 Cr Li Yong-Rui left over)")
+pb = vouchers.VoucherBook().feed_all([
+    e("LoadGame", 50, FID="F7"),
+    e("Bounty", 51, Rewards=[{"Faction": "Li Yong-Rui", "Reward": 1000},
+                             {"Faction": "Steel Wolves Aegis Tactical", "Reward": 272150}], TotalReward=273150),
+    e("FactionKillBond", 52, AwardingFaction="Felicia Winters", Reward=500),
+    e("RedeemVoucher", 53, Type="bounty", Amount=272150,                 # redeemed under another power
+      Factions=[{"Faction": "Steel Wolves Aegis Tactical", "Amount": 272150}])])
+pt = pb.totals()
+check(pt["bounty"] == 1000 and pt["total"] == 1500, "the share still counts as held: %s" % pt)
+check(pt.get("power") == [{"power": "Li Yong-Rui", "cr": 1000}, {"power": "Felicia Winters", "cr": 500}],
+      "the powers' shares named, largest first: %s" % pt.get("power"))
+check([f.get("power") for f in pt["factions"]] == [True, True], "each such faction entry marked as a power")
+check(b.totals("F1").get("power") == [], "ordinary factions only: no power share")
+check(all(p in vouchers.POWERS for p in ("A. Lavigny-Duval", "Aisling Duval", "Archon Delaine", "Denton Patreus",
+                                         "Edmund Mahon", "Felicia Winters", "Jerome Archer", "Li Yong-Rui",
+                                         "Nakato Kaine", "Pranav Antal", "Yuri Grom", "Zemina Torval")),
+      "the twelve powers as the journals write them")
+
 print("fed by the hook")
 state.ST.db = SystemDB(os.path.join(tempfile.mkdtemp(), "t.sqlite"))
 state.ST.db.set_meta(CMDR_READY, "test")

@@ -18,6 +18,11 @@ From the journal alone, per commander:
   redeemed at Interstellar Factors (BrokerPercentage) it clears that kind;
 - Died: everything not redeemed is lost (kept as the last loss).
 
+A Powerplay power can take a share of a bounty or bond ("Li Yong-Rui"
+next to the minor faction). The game pays that share only in a system the
+power controls - redeemed elsewhere it stays held. totals() names these
+shares under "power" so the FIS can say so (14.12.2026).
+
 Plain Python, read only, nothing online.
 """
 
@@ -25,11 +30,15 @@ from __future__ import annotations
 
 from typing import Any, Dict, Iterable, Optional
 
-__all__ = ["VoucherBook", "EVENTS"]
+__all__ = ["VoucherBook", "EVENTS", "POWERS"]
 
 EVENTS = ("Bounty", "FactionKillBond", "CapShipBond", "CodexEntry", "RedeemVoucher", "Died", "LoadGame", "Commander")
 KINDS = {"bounty": "bounty", "combatbond": "bonds", "codex": "codex"}
 EMPTY = ("bounty", "bonds", "codex")
+# the Powerplay powers as the journal writes them (Powers / ControllingPower); Zachary Hudson for older journals
+POWERS = frozenset(("A. Lavigny-Duval", "Aisling Duval", "Archon Delaine", "Denton Patreus", "Edmund Mahon",
+                    "Felicia Winters", "Jerome Archer", "Li Yong-Rui", "Nakato Kaine", "Pranav Antal",
+                    "Yuri Grom", "Zachary Hudson", "Zemina Torval"))
 
 
 def _num(v: Any) -> float:
@@ -136,14 +145,22 @@ class VoucherBook:
         return self
 
     def totals(self, fid: Any = "current") -> Dict[str, Any]:
-        """{"bounty", "bonds", "codex", "total", "factions", "since", "lost"}
-        of a commander (default: the one logged in last)."""
+        """{"bounty", "bonds", "codex", "total", "factions", "power", "since", "lost"}
+        of a commander (default: the one logged in last). "power": the
+        shares a Powerplay power holds, paid only in a system it controls."""
         k = self.fid if fid == "current" else fid
         h = self.held.get(k) or {}
         out: Dict[str, Any] = {kind: round(sum((h.get(kind) or {}).values())) for kind in EMPTY}
         out["total"] = sum(out[kind] for kind in EMPTY)
-        out["factions"] = sorted(({"faction": f, "kind": kind, "cr": round(v)} for kind in EMPTY
-                                  for f, v in (h.get(kind) or {}).items()), key=lambda x: -x["cr"])[:8]
+        rows = [dict({"faction": f, "kind": kind, "cr": round(v)}, **({"power": True} if f in POWERS else {}))
+                for kind in EMPTY for f, v in (h.get(kind) or {}).items()]
+        out["factions"] = sorted(rows, key=lambda x: -x["cr"])[:8]
+        power: Dict[str, float] = {}
+        for kind in ("bounty", "bonds"):
+            for f, v in (h.get(kind) or {}).items():
+                if f in POWERS:
+                    power[f] = power.get(f, 0.0) + v
+        out["power"] = [{"power": f, "cr": round(v)} for f, v in sorted(power.items(), key=lambda x: -x[1])]
         out["since"] = self.since.get(k) if out["total"] else None
         out["lost"] = self.lost.get(k)
         return out

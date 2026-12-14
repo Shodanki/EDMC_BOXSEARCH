@@ -2305,6 +2305,7 @@ const DE = /*DE*/{
   "Vouchers": "Gutscheine",
   "all redeemed": "alle eingelöst",
   "Last lost at a death on {d}: {c}.": "Zuletzt verloren bei einem Tod am {d}: {c}.",
+  "Of it {c} for {p} (Powerplay): paid only in a system {p} controls.": "Davon {c} für {p} (Powerplay): ausgezahlt nur in einem System, das {p} kontrolliert.",
   "Balance moves the journal does not explain, between two balances the game stated (login, carrier transfer): missions, community goals, gifts, or journals missing for a stretch. Compare with the transactions in the game.": "Kontobewegungen, die das Journal nicht erklärt, zwischen zwei Kontoständen, die das Spiel nennt (Login, Carrier-Überweisung): Missionen, Community Goals, Geschenke oder Journale, die eine Zeit lang fehlen. Mit den Transaktionen im Spiel vergleichen.",
   "UNEXPLAINED CREDITS": "UNERKLÄRTE CREDITS",
   "{n} largest": "die {n} größten",
