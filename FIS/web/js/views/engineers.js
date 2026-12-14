@@ -94,6 +94,17 @@ function targetFrame() {
   return frame(t("TARGET BUILD VISITS"), trip.legs.length ? fmt(trip.ly, 0) + " ly" : "", body);
 }
 
+// 14.12.2026: what each engineer did for you in all - every blueprint with its highest grade and
+// the rolls, the experimental effects, the last craft (not only the pinned blueprint)
+function doneLine(e) {
+  const bits = (e.done || []).map((d) => bp(d.blueprint) + " G" + d.grade + (d.rolls ? " (" + d.rolls + "×)" : ""));
+  if (!bits.length && !(e.effects || []).length) return null;
+  const tail = (e.effects || []).length ? " · " + t("experimental: {x}", { x: e.effects.join(", ") }) : "";
+  const last = e.last ? " · " + t("last {d}", { d: new Date(e.last).toLocaleDateString() }) : "";
+  return el("div", { class: "eng-done small", text: t("done for you: {b}", { b: bits.join(", ") || "–" }) + tail + last,
+    title: t("From your journals: the highest grade of each blueprint and how often it was rolled (no count: seen only on a fitted module).") });
+}
+
 function engineersFrame() {
   const list = (data && data.engineers) || [];
   const rows = list.map((e) => el("div", { class: "eng-row" },
@@ -101,7 +112,8 @@ function engineersFrame() {
       el("span", { class: "c-dim small", text: " · " + t(PROGRESS[e.progress] || "-") + (e.rank ? " · " + t("rank {n}", { n: e.rank }) : "") })),
     el("div", { class: "eng-state small" },
       el("span", { text: e.pinned ? t("pinned: {b}", { b: bp(e.pinned.blueprint) }) : "" }),
-      el("span", { class: "c-dim", text: " " + (e.base ? e.base.system + " / " + e.base.station : t("workshop not seen")) }))));
+      el("span", { class: "c-dim", text: " " + (e.base ? e.base.system + " / " + e.base.station : t("workshop not seen")) })),
+    doneLine(e)));
   return frame(t("ENGINEERS"), String(list.filter((e) => e.progress === "Unlocked").length), rows.length ? rows
     : el("div", { class: "empty", text: t("No engineer in the journal yet.") }));
 }

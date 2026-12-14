@@ -24,7 +24,9 @@ What the journal tells, and nothing more is assumed:
     effect, or where the engineer was unlocked (both happen only there);
   * which blueprint was pinned: one crafted away from the workshop (on a
     carrier, at a station where several engineers crafted, or anywhere but
-    the known workshop).
+    the known workshop);
+  * what each engineer did in all (14.12.2026): every blueprint with its
+    highest grade and the rolls, the experimental effects, the last craft.
 An engineer whose workshop was never seen has no position and is never
 routed - there is no table of engineers and nothing is guessed. Nothing is
 sent anywhere.
@@ -86,7 +88,7 @@ class _Scan:
     def _engineer(self, eid: int, name: Any = None) -> Dict[str, Any]:
         it = self.eng.setdefault(eid, {"id": eid, "name": None, "progress": None, "rank": None, "base": None,
                                        "grades": {}, "modules": set(), "crafts": 0, "remote": 0,
-                                       "pinned": None})
+                                       "pinned": None, "rolls": {}, "effects": {}, "last": None})
         if name:
             it["name"] = str(name)
         return it
@@ -151,9 +153,14 @@ class _Scan:
         it = self._engineer(eid, e.get("Engineer"))
         it["crafts"] += 1
         self._grade(it, e.get("BlueprintName"), e.get("Level"), e.get("Module"))
+        if e.get("BlueprintName"):
+            bp = str(e["BlueprintName"])
+            it["rolls"][bp] = it["rolls"].get(bp, 0) + 1
+        it["last"] = max(it["last"] or "", str(e.get("timestamp") or "")) or None
         if e.get("ApplyExperimentalEffect"):
             self._seen_at_base(it)          # experimental effects only at the workshop
             self._exp_kind(e.get("Module"))
+            _effect(it, e.get("ApplyExperimentalEffect"), e.get("ExperimentalEffect_Localised"))
         craft = {"eid": eid, "bp": e.get("BlueprintName"), "ts": e.get("timestamp"),
                  "dock": dict(self.dock) if self.dock else None}
         self.crafts.append(craft)
@@ -186,6 +193,26 @@ class _Scan:
             if g and _is_ship_engineer(g.get("EngineerID")):
                 it = self._engineer(g["EngineerID"], g.get("Engineer"))
                 self._grade(it, g.get("BlueprintName"), g.get("Level"), m.get("Item"))
+                if g.get("ExperimentalEffect"):
+                    _effect(it, g["ExperimentalEffect"], g.get("ExperimentalEffect_Localised"))
+
+
+def effect_name(key: Any, localised: Any = None) -> str:
+    """An experimental effect's name: the game's localised one, else made
+    from its key ("special_feedback_cascade" -> "Feedback Cascade")."""
+    loc = str(localised or "")
+    if loc and not loc.startswith("$"):
+        return loc
+    raw = re.sub(r"^\$|_name;$|;$", "", str(key or loc))
+    return re.sub(r"^special_", "", raw).replace("_", " ").title()
+
+
+def _effect(it: Dict[str, Any], key: Any, localised: Any) -> None:
+    """One effect per key - the newest name wins (an older journal may be in
+    another language)."""
+    k = str(key or localised or "").lower()
+    if k:
+        it["effects"][k] = effect_name(key, localised)
 
 
 def _station_key(d: Dict[str, Any]) -> Tuple[Any, Any]:
@@ -212,8 +239,18 @@ def _remote_crafts(scan: _Scan) -> None:
                 it["pinned"] = {"blueprint": c["bp"], "ts": c["ts"]}
 
 
+def _done(it: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """What an engineer did for you in all: each blueprint with its highest
+    grade and the rolls in the journal (0: seen only on a fitted module),
+    highest grade first."""
+    rows = [{"blueprint": bp, "grade": g, "rolls": it["rolls"].get(bp, 0)} for bp, g in it["grades"].items()]
+    return sorted(rows, key=lambda r: (-r["grade"], -r["rolls"], r["blueprint"]))
+
+
 def _public(it: Dict[str, Any]) -> Dict[str, Any]:
-    out = dict(it, modules=sorted(it["modules"]), name=it["name"] or "#%d" % it["id"])
+    out = dict(it, modules=sorted(it["modules"]), name=it["name"] or "#%d" % it["id"],
+               effects=sorted(set(it["effects"].values())), done=_done(it))
+    out.pop("rolls", None)
     if it["base"]:
         out["base"] = {k: it["base"][k] for k in ("system", "station", "pos")}
     return out

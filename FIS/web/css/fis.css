@@ -2119,6 +2119,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
   border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }
 .eng-row .eng-state { text-align: right; }
+.eng-row .eng-done { flex-basis: 100%; color: var(--dim); }   /* 14.12.: what the engineer did in all, own line */
 
 /* TARGET BUILD (5.4): the section of CARRIER > EQUIPMENT */
 .tb-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }

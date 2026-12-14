@@ -104,6 +104,58 @@ class TestJournal(unittest.TestCase):
         by = {e["id"]: e for e in en.build(evs)["engineers"]}
         self.assertEqual(by[300200]["base"]["station"], "Trader's Rest")
 
+    def test_everything_each_engineer_did(self):
+        """14.12.2026: not only the pin - every blueprint an engineer did, its
+        highest grade and the rolls, the experimental effects, the last craft;
+        a grade seen only on a fitted module counts with no roll."""
+        exp = _craft("09:05:00", 300100, "Felicity Farseer", "Sensor_WideAngle", 2, "int_sensors_size5_class2",
+                     exp="special_sensor_lightweight")
+        exp["ExperimentalEffect_Localised"] = "Lightweight"
+        hera = {"Slot": "PowerPlant", "Item": "int_powerplant_size6_class5",
+                "Engineering": {"Engineer": "Hera Tani", "EngineerID": 300090, "BlueprintName": "PowerPlant_Boosted",
+                                "Level": 5, "ExperimentalEffect": "special_powerplant_lightweight",
+                                "ExperimentalEffect_Localised": "Stripped Down"}}
+        out = en.build(BASE + [exp, _loadout("09:20:00", 5, extra=[hera])])
+        by = {e["id"]: e for e in out["engineers"]}
+        self.assertEqual(by[300100]["done"], [{"blueprint": "FSD_LongRange", "grade": 5, "rolls": 2},
+                                              {"blueprint": "Sensor_WideAngle", "grade": 2, "rolls": 1}])
+        self.assertEqual(by[300100]["effects"], ["Fsd Heavy", "Lightweight"],
+                         "the effects this engineer applied (no localised name: made from the key)")
+        self.assertEqual(by[300100]["last"], "2026-12-10T09:12:00Z")
+        self.assertEqual(by[300160]["done"], [{"blueprint": "ShieldGenerator_Optimised", "grade": 3, "rolls": 1}])
+        self.assertEqual((by[300090]["done"], by[300090]["effects"], by[300090]["last"]),
+                         ([{"blueprint": "PowerPlant_Boosted", "grade": 5, "rolls": 0}], ["Stripped Down"], None),
+                         "seen only on the fitted module: grade and effect, no roll, no date")
+        self.assertNotIn("rolls", by[300100], "the counts are in done, not twice")
+
+    def test_effect_named_once_and_readable(self):
+        """A journal in another language names an effect once; a missing
+        localised name is made from the key."""
+        a = _craft("09:05:00", 300100, "Felicity Farseer", "FSD_LongRange", 5, FSD, exp="special_fsd_heavy")
+        a["ExperimentalEffect_Localised"] = "Tieflader"
+        b = _craft("09:06:00", 300100, "Felicity Farseer", "FSD_LongRange", 5, FSD, exp="special_fsd_heavy")
+        b["ExperimentalEffect_Localised"] = "Mass Manager"
+        c = _craft("09:07:00", 300260, "Tod 'The Blaster' McQuinn", "Weapon_Efficient", 5, "hpt_pulselaser_fixed_small",
+                   exp="special_feedback_cascade")
+        c["ExperimentalEffect_Localised"] = "$special_feedback_cascade_name;"
+        by = {e["id"]: e for e in en.build([PROGRESS, a, b, c])["engineers"]}
+        self.assertEqual(by[300100]["effects"], ["Mass Manager"], "one per key, the newest name")
+        self.assertEqual(by[300260]["effects"], ["Feedback Cascade"])
+        self.assertEqual(en.effect_name("special_fsd_heavy"), "Fsd Heavy")
+
+    def test_done_line_in_the_tab(self):
+        import os
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "engineers.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        with open(os.path.join(web, "js", "i18n.js"), encoding="utf-8") as fh:
+            de = fh.read()
+        frame = js[js.index("function engineersFrame()"):js.index("function howFrame()")]
+        self.assertIn("doneLine(e)", frame)
+        for key in ("done for you: {b}", "experimental: {x}", "last {d}"):
+            self.assertIn('t("%s"' % key, js)
+            self.assertIn('"%s": "' % key, de)
+
     def test_broken_values(self):
         evs = [{"event": "EngineerProgress", "Engineers": [{"EngineerID": "x"}, {"Engineer": "No id"}]},
                {"event": "EngineerCraft", "EngineerID": 300100, "Level": "high", "BlueprintName": "FSD_LongRange"},
