@@ -219,6 +219,12 @@ button {
 button:hover { background: rgba(var(--cyan-rgb), .08); border-color: var(--line); }
 button[aria-pressed="true"], button.on { background: rgba(var(--cyan-rgb), .16); border-color: var(--cyan); }
 button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
+/* (5.5, G1) form fields without a style of their own were the browser's white in the dark cockpit;
+   :where() keeps this at zero specificity, so every class and theme rule below still wins */
+:where(input[type="text"], input[type="search"], input[type="number"], input[type="date"], input:not([type]), select, textarea) {
+  color-scheme: dark; font: inherit; font-size: 12px; background: rgba(0,0,0,.35); color: var(--text);
+  border: 1px solid rgba(var(--cyan-rgb), .25); padding: 3px 6px; }
+:where(select) option { background: var(--bg); color: var(--text); }
 
 /* --- frames with chamfered corners ----------------------------------- */
 .frame {
