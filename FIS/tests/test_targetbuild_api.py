@@ -384,5 +384,33 @@ class TestEngineers(_Case):
         self.assertEqual((trip["legs"], trip["open"]), ([], []))
 
 
+class TestLargeBodyCaller(_Case):
+    """Audit 15.12. I-01: a large body is only read for a caller who may write."""
+
+    def _ask(self, path, header):
+        import socket
+        host, port = self.s.srv.server_address[:2]
+        head = ("POST %s HTTP/1.1\r\nHost: 127.0.0.1:%d\r\nContent-Type: application/json\r\n"
+                "Content-Length: 200000\r\n%s\r\n" % (path, port, header))
+        with socket.create_connection((host, port), timeout=5) as sock:
+            sock.sendall(head.encode() + b"{")                   # the rest of the 200 KB never comes
+            try:
+                return sock.recv(64)
+            except (ConnectionResetError, ConnectionAbortedError):
+                return b"reset"                                  # refused at once, before any read
+
+    def test_refused_before_the_body_is_read(self):
+        for path in ("/api/targetbuild", "/api/jumpplan/import"):
+            with self.subTest(path=path):
+                got = self._ask(path, "")                        # without X-FIS-Settings: a foreign page
+                self.assertTrue(got == b"reset" or got.startswith(b"HTTP/1.0 403")
+                                or got.startswith(b"HTTP/1.1 403"), got)
+
+    def test_page_caller_still_read(self):
+        import socket
+        with self.assertRaises(socket.timeout):                  # the server waits for the body as before
+            self._ask("/api/targetbuild", "X-FIS-Settings: 1\r\n")
+
+
 if __name__ == "__main__":
     unittest.main()

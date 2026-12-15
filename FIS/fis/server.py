@@ -1457,6 +1457,13 @@ class Handler(BaseHTTPRequestHandler):
                 # 5.0: the EDDiscovery archive - switch, file, what it added
                 "edd_archive": cfg.edd_archive, "edd": self.app.archive.edd_state}
 
+    def _content_length(self) -> int:
+        """The body's announced length; -1 when it is not a number."""
+        try:
+            return int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return -1
+
     def do_POST(self) -> None:
         """The few writing calls (carrier favourites and lookups, lost and
         hidden ships, settings, the jump plan): a body of at most 4 KiB (a
@@ -1475,10 +1482,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(411, "length required")
         # read the (small) body first: answering before it was read makes
         # Windows reset the connection instead of delivering the answer
-        try:
-            n = int(self.headers.get("Content-Length") or 0)
-        except ValueError:
-            n = -1
+        n = self._content_length()
+        if n > 4096 and not self._page_write_ok():
+            # audit 15.12. I-01: a body over 4 KiB (a Spansh route, a Coriolis export)
+            # is only read for the FIS page itself - a foreign page gets its 403 at once
+            self.close_connection = True
+            self._note_fail()
+            return self._error(403, "only from the FIS page")
         raw = self.rfile.read(n) if 0 < n <= limit else b""
         if n > limit or n < 0:
             self.close_connection = True
