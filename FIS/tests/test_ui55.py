@@ -75,3 +75,14 @@ class DailyPnlTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MiningPlacesTest(unittest.TestCase):
+    """M1: PLACES fills both columns - without a hotspot ranking the ships move to the right."""
+
+    def test_ships_take_the_empty_column(self):
+        with open(os.path.join(WEB, "js", "views", "mining.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        block = js[js.index('tab === "places"'):js.index("} else {", js.index('tab === "places"'))]
+        self.assertIn("const rank = hotspotRank()", block)
+        self.assertIn("rank || ships()", block)

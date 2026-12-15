@@ -78,8 +78,9 @@ function render() {
     root.append(el("div", { class: "mine-grid" }, el("div", { class: "mine-col" }, history()),
       el("div", { class: "mine-col" }, fields(), methods(), goods())));          // TRITIUM only under LIVE (user 24.11.)
   } else if (tab === "places") {
-    root.append(el("div", { class: "mine-grid" }, el("div", { class: "mine-col" }, hotspots(), ships()),
-      el("div", { class: "mine-col" }, hotspotRank())));
+    const rank = hotspotRank();       // 5.5 M1: without a ranking the ships fill the right column
+    root.append(el("div", { class: "mine-grid" }, el("div", { class: "mine-col" }, hotspots(), rank ? ships() : null),
+      el("div", { class: "mine-col" }, rank || ships())));
   } else {
     root.append(el("div", { class: "mine-grid" },
       el("div", { class: "mine-col" }, withPopout(liveBox = liveStatus(), "mining"), session()),
