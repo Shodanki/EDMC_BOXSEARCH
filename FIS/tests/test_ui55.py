@@ -62,5 +62,16 @@ class StatisticsTest(unittest.TestCase):
         self.assertIn("padding-left", body)
 
 
+class DailyPnlTest(unittest.TestCase):
+    """L2: in the calendar the estimate mark comes before the sign - "~−3.8 M", never "−~3.8 M" (reads as "--")."""
+
+    def test_short_figure_puts_the_mark_first(self):
+        with open(os.path.join(WEB, "js", "dailypnl.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        body = js[js.index("const short = "):js.index("function dur(")]
+        self.assertIn('return (est ? "~" : "") + s + ', body)
+        self.assertNotIn('s + (est ? "~" : "")', body)
+
+
 if __name__ == "__main__":
     unittest.main()
