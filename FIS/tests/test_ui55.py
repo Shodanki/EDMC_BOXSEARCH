@@ -39,5 +39,28 @@ class FormFieldsTest(unittest.TestCase):
         self.assertLess(start, css.index(".at-pick, .at-search"))
 
 
+def _rule(css, selector):
+    """The body of the first rule whose selector list is exactly `selector`."""
+    m = re.search(r"(?:^|\n)" + re.escape(selector) + r"\s*\{([^}]*)\}", css)
+    return m.group(1) if m else ""
+
+
+class StatisticsTest(unittest.TestCase):
+    """ST1: growth on the baseline of its value; RECORDS names in their own case, the date never touches them."""
+
+    def test_growth_sits_on_the_value_baseline(self):
+        self.assertIn("align-items: baseline", _rule(_css(), ".st-row"))
+
+    def test_record_links_keep_their_case(self):
+        body = _rule(_css(), ".linkish, :root[data-theme] button.linkish")
+        self.assertIn("text-transform: none", body)
+        self.assertIn("letter-spacing: normal", body)
+
+    def test_record_date_never_runs_into_the_name(self):
+        body = _rule(_css(), ".st-records td:nth-child(4)")
+        self.assertIn("white-space: nowrap", body)
+        self.assertIn("padding-left", body)
+
+
 if __name__ == "__main__":
     unittest.main()
