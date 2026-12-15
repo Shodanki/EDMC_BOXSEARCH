@@ -86,3 +86,14 @@ class MiningPlacesTest(unittest.TestCase):
         block = js[js.index('tab === "places"'):js.index("} else {", js.index('tab === "places"'))]
         self.assertIn("const rank = hotspotRank()", block)
         self.assertIn("rank || ships()", block)
+
+
+class VehicleEmptyCardsTest(unittest.TestCase):
+    """V1: TANK, POSITION and SWITCHES only as cards when they have something to show."""
+
+    def test_empty_cards_are_left_out(self):
+        with open(os.path.join(WEB, "js", "views", "vehicle.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertIn('where.length ? frame(t("POSITION")', js)
+        self.assertIn('switches.length || (live && v.on_foot) ? frame(t("SWITCHES")', js)
+        self.assertIn('v.fuel !== null && v.fuel !== undefined || base\n      ? frame(t("TANK")', js)
