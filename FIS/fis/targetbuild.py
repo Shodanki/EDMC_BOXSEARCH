@@ -571,10 +571,32 @@ def _match_core(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]], ctx: A
     return rows
 
 
+_SLOT_SIZES = (("tiny", 0), ("small", 1), ("medium", 2), ("large", 3), ("huge", 4))
+
+
+def _room(w: Dict[str, Any], h: Dict[str, Any]) -> Optional[int]:
+    """How much larger the hardpoint or utility slot of a fitted module is than the target (0: its own
+    size), None when the target does not fit in it. Optional slots and unknown sizes: 0."""
+    s = h["slot"].lower()
+    size = next((n for pre, n in _SLOT_SIZES if s.startswith(pre)), None) if "hardpoint" in s else None
+    if w["group"] not in ("hardpoint", "utility") or size is None or w["size"] is None:
+        return 0
+    return size - w["size"] if size >= w["size"] else None
+
+
+def _pick(w: Dict[str, Any], haves: List[Dict[str, Any]], used: set, same_kind: bool) -> Optional[int]:
+    """The free fitted module in the slot closest to the target's size (same kind only, or any)."""
+    cand = [(room, h["slot"], j) for j, h in enumerate(haves)
+            if j not in used and (not same_kind or _kin(w, h)) and (room := _room(w, h)) is not None]
+    return min(cand)[2] if cand else None
+
+
 def _assign(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]]) -> Dict[int, Tuple[int, bool]]:
     """Wanted index -> (fitted index, exact). Exact pairs first, the best engineering match first (a plain target
     prefers a plain module), so that equal modules with different engineering find each other in any
-    order; then the same family as wrong."""
+    order; then the same family as wrong; then, for weapons and utilities, whatever sits in a slot that
+    takes the target as wrong (its replacement). Wrong pairs stay in a slot the target fits, the closest
+    size first, the largest target first, so a row never pairs a large target with a medium slot."""
     pairs = sorted((len(eng_state(w.get("eng"), h["eng"])[1]), bool(h["eng"]) and not w.get("eng"), i, j)
                    for i, w in enumerate(wants) if w["family"] is not None
                    for j, h in enumerate(haves) if _exact(w, h))
@@ -584,13 +606,16 @@ def _assign(wants: List[Dict[str, Any]], haves: List[Dict[str, Any]]) -> Dict[in
         if i not in got and j not in used:
             got[i] = (j, True)
             used.add(j)
-    for i, w in enumerate(wants):
-        if i in got or w["family"] is None:
-            continue
-        j = next((j for j, h in enumerate(haves) if j not in used and _kin(w, h)), None)
-        if j is not None:
-            got[i] = (j, False)
-            used.add(j)
+    order = sorted((i for i, w in enumerate(wants) if w["family"] is not None),
+                   key=lambda i: (-(wants[i]["size"] or 0), i))
+    for same_kind in (True, False):
+        for i in order:
+            if i in got or (not same_kind and wants[i]["group"] not in ("hardpoint", "utility")):
+                continue
+            j = _pick(wants[i], haves, used, same_kind)
+            if j is not None:
+                got[i] = (j, False)
+                used.add(j)
     return got
 
 

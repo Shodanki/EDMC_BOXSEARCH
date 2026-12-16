@@ -185,6 +185,7 @@ GROUPS: Dict[str, Dict[str, Any]] = {
     "planetaryapproachsuite": _g("int_planetapproachsuite", "optional", False, "int_planetapproachsuite_advanced"),
     "planetaryvehiclehangar": _g("int_buggybay", "optional", False, "int_mkiilargebuggybay_free"),
     "fighterhangar": _g("int_fighterbay", "optional", False, "int_fighterbaymk2_free"),
+    "vesselhangar": _g("int_fighterbay", "optional", False, "int_fighterbaymk2_free"),     # newer Coriolis name
     "guardianhullreinforcementpackage": _g("int_guardianhullreinforcement", "optional", True),
     "guardianmodulereinforcementpackage": _g("int_guardianmodulereinforcement", "optional", True),
     "guardianshieldreinforcementpackage": _g("int_guardianshieldreinforcement", "optional", True),
