@@ -362,6 +362,8 @@ const DE = /*DE*/{
   "REFUEL": "BETANKEN",
   "corridor": "Korridor",
   "none now": "gerade keiner",
+  "last scan {a} · a DSS map, the nav beacon or an FSS rescan checks the orbits over that time": "letzter Scan {a} · DSS-Kartierung, Nav-Bake oder FSS-Neuscan prüfen die Bahnen über diese Zeit",
+  "Each new scan records the body's distance at that moment; the FIS compares it with the orbit from your first scan (STATISTICS > LEARNING STATUS, orbit model hits). The nav beacon covers every body at once.": "Jeder neue Scan hält die Entfernung des Körpers in diesem Moment fest; die FIS vergleicht sie mit der Bahn aus deinem ersten Scan (STATISTICS > LERNSTAND, „Bahnmodell trifft“). Die Nav-Bake erfasst alle Körper auf einmal.",
   "{n} more without figures in the game's data": "{n} weitere ohne Zahlen in den Spieldaten",
   "The plugin suggests a plot target through unprobed boxels while a survey sphere is active; the corridor shows that suggestion for 24 hours.": "Das Plugin schlägt bei aktiver Suchkugel ein Plot-Ziel durch ungeprüfte Boxel vor; der Korridor zeigt diesen Vorschlag 24 Stunden lang.",
   "plot to {n} · {b} boxels never probed · ~{j} jumps": "plotten nach {n} · {b} nie geprüfte Boxel · ~{j} Sprünge",

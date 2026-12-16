@@ -40,6 +40,7 @@ const SYS_REPORT = {
   sys_next_done: N_("Nothing left to do here - jump on."),
 };
 const SYS_LEVEL = { good: "c-green", warn: "c-amber", danger: "c-red", info: "" };
+const REVISIT_DAYS = 7;      // 5.5: older own scans - a new one checks the orbit model over that time
 import { buildScene, drawOverlay, groupBounds, pick } from "./scene.js";
 import { create2D } from "./render2d.js";
 import { handOver } from "./jumpplan.js";
@@ -346,6 +347,11 @@ function renderSide() {
     title: t("Each scan says how far the body is from the arrival star. Within 1 % of its own orbit counts as confirmed; more than 5 % off, the body is placed at the game's distance."),
     text: t("positions checked {n}/{m}", { n: kw.ok, m: kw.checked })
       + (kw.trusted ? " · " + t("{k} placed by the game's distance", { k: kw.trusted }) : "") }));
+  // 5.5 (user 16.12.): on a revisit a new scan checks the orbits over the time since - your journals show
+  // the game writes a new Scan with the distance after a DSS map, a nav beacon scan or an FSS rescan
+  if (sys.scanned_ts && Date.now() / 1000 - sys.scanned_ts > REVISIT_DAYS * 86400) head.push(el("div", { class: "c-cyan small",
+    title: t("Each new scan records the body's distance at that moment; the FIS compares it with the orbit from your first scan (STATISTICS > LEARNING STATUS, orbit model hits). The nav beacon covers every body at once."),
+    text: t("last scan {a} · a DSS map, the nav beacon or an FSS rescan checks the orbits over that time", { a: ageText(t, sys.scanned_ts) }) }));
   // F9 (5.4): time here, your carrier, the nav beacon and the places follow once the journals are read
   if (archiveLoading(sys)) head.push(journalsLine("◌ "));
   // own-4: the time spent here so far against the route's first estimate after the FSS

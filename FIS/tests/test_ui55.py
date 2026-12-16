@@ -281,3 +281,17 @@ class ShipTasksTest(unittest.TestCase):
             i18n = f.read()
         self.assertIn('"FLIGHT ENGINEER": "MASCHINIST"', i18n)
         self.assertIn('"RISK": "RISIKO"', i18n)
+
+
+class RevisitHintTest(unittest.TestCase):
+    """5.5 (user 16.12.): your journals show that on a revisit the game writes a new Scan with the distance after
+    a DSS map (152 of 311 sightings a day or more later), a nav beacon scan or an FSS rescan - SYSTEM says so when
+    your own scans of the system are older than a week."""
+
+    def test_hint(self):
+        with open(os.path.join(WEB, "js", "views", "tactical.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn("const REVISIT_DAYS = 7;", js)
+        self.assertIn("Date.now() / 1000 - sys.scanned_ts > REVISIT_DAYS * 86400", js)
+        with open(os.path.join(WEB, "js", "i18n.js"), encoding="utf-8") as f:
+            self.assertIn("DSS-Kartierung, Nav-Bake oder FSS-Neuscan prüfen die Bahnen über diese Zeit", f.read())
