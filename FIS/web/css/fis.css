@@ -278,6 +278,10 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
    the page wider than a 1024 px tablet; the phone keeps one scrolling row */
 #tabs { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 4px; min-width: 0; }
 #tabs button[aria-selected="true"] { background: rgba(var(--cyan-rgb), .18); border-color: var(--cyan); text-shadow: var(--glow); }
+/* 5.5 navigation: five groups in the order of a flight, a thin line between them */
+.tab-grp { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 4px; align-items: center; padding-left: 8px; border-left: 1px solid var(--line-dim); }
+.tab-grp:first-child { border-left: 0; padding-left: 0; }
+.tg-l { font: 600 8px var(--font-display); letter-spacing: .18em; color: var(--dim); writing-mode: vertical-rl; transform: rotate(180deg); line-height: 1; }
 .shipbar { display: flex; gap: 18px; justify-content: flex-end; align-items: center; min-width: 0; }
 .sb-cell { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 .sb-cell[hidden] { display: none; }       /* WF3: hidden header cells take no room */
@@ -751,6 +755,8 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .lg-row { grid-template-columns: 70px 1fr 100px; }
 .lay-phone #top { flex-wrap: wrap; }
 .lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
+.lay-phone .tab-grp { flex-wrap: nowrap; }
+.lay-phone .tg-l { display: none; }
 
 /* desktop: narrow browser window still stacks */
 @media (max-width: 1100px) { .lay-desktop .sh-grid, .lay-desktop .ns-grid { grid-template-columns: 1fr; } }

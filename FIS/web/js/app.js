@@ -235,8 +235,8 @@ window.addEventListener("keydown", (e) => {
   if (e.target && e.target.matches && e.target.matches("input, textarea, select")) return;
   if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) { fullscreen.toggle(); return; }
   if (SOLO) return;
-  // keys follow the tab order: briefing, planet, system, galaxy, planet info ...
-  const map = { "1": "briefing", "2": "surface", "3": "tactical", "4": "galaxy", "5": "planet",
+  // keys follow the tab order (5.5): briefing, system, planet info, planet, galaxy ...
+  const map = { "1": "briefing", "2": "tactical", "3": "planet", "4": "surface", "5": "galaxy",
     "6": "atlas", "7": "ship", "8": "carrier", "9": "mining", "0": "statistics" };
   if (map[e.key]) show(map[e.key]);
 });

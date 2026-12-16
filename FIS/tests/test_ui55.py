@@ -97,3 +97,22 @@ class VehicleEmptyCardsTest(unittest.TestCase):
         self.assertIn('where.length ? frame(t("POSITION")', js)
         self.assertIn('switches.length || (live && v.on_foot) ? frame(t("SWITCHES")', js)
         self.assertIn('v.fuel !== null && v.fuel !== undefined || base\n      ? frame(t("TANK")', js)
+
+
+class NavGroupsTest(unittest.TestCase):
+    """5.5 navigation A: the tabs in five groups, the number keys follow the new order."""
+
+    def test_groups_and_keys(self):
+        with open(os.path.join(WEB, "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        nav = html[html.index('<nav id="tabs"'):html.index("</nav>")]
+        groups = [re.findall(r'data-view="([a-z]+)"', g) for g in nav.split('class="tab-grp"')[1:]]
+        self.assertEqual(groups, [["briefing", "tactical", "planet", "surface", "galaxy", "atlas"],
+                                  ["ship", "engineers", "vehicle"], ["carrier", "mining"],
+                                  ["ledger", "trade", "cg"], ["statistics"]])
+        titles = dict(re.findall(r'data-view="([a-z]+)"[^>]*title="(\d)"', nav))
+        with open(os.path.join(WEB, "js", "app.js"), encoding="utf-8") as f:
+            js = f.read()
+        keys = dict((v, k) for k, v in re.findall(r'"(\d)": "([a-z]+)"', js[js.index("const map = {"):]))
+        self.assertEqual(titles, keys)
+        self.assertEqual(titles["tactical"], "2")

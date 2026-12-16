@@ -36,21 +36,27 @@
 <header id="top">
   <div class="brand"><span class="brand-mark">◢</span> SHBOX <b>FIS</b></div>
   <nav id="tabs" role="tablist">
-    <button role="tab" data-view="briefing" title="1">BRIEFING</button>
-    <button role="tab" data-view="surface" title="2">PLANET</button>
-    <button role="tab" data-view="tactical" title="3">SYSTEM</button>
-    <button role="tab" data-view="galaxy" data-i18n="GALAXY" title="4">GALAXY</button>
-    <button role="tab" data-view="planet" data-i18n="PLANET INFO" title="5">PLANET INFO</button>
-    <button role="tab" data-view="atlas" title="6">ATLAS</button>
-    <button role="tab" data-view="ship" data-i18n="SHIP" title="7">SHIP</button>
-    <button role="tab" data-view="vehicle" data-i18n="VEHICLE">VEHICLE</button>
-    <button role="tab" data-view="carrier" data-i18n="CARRIER" title="8">CARRIER</button>
-    <button role="tab" data-view="mining" data-i18n="MINING" title="9">MINING</button>
-    <button role="tab" data-view="statistics" data-i18n="STATISTICS" title="0">STATISTICS</button>
-    <button role="tab" data-view="ledger" data-i18n="LEDGER">LEDGER</button>
-    <button role="tab" data-view="trade" data-i18n="TRADE">TRADE</button>
-    <button role="tab" data-view="cg" data-i18n="CG">CG</button>
-    <button role="tab" data-view="engineers" data-i18n="ENGINEERS">ENGINEERS</button>
+    <!-- 5.5: the tabs in the order of a flight, in five groups -->
+    <div class="tab-grp" role="presentation"><span class="tg-l" data-i18n="FLIGHT" aria-hidden="true">FLIGHT</span>
+      <button role="tab" data-view="briefing" title="1">BRIEFING</button>
+      <button role="tab" data-view="tactical" title="2">SYSTEM</button>
+      <button role="tab" data-view="planet" data-i18n="PLANET INFO" title="3">PLANET INFO</button>
+      <button role="tab" data-view="surface" title="4">PLANET</button>
+      <button role="tab" data-view="galaxy" data-i18n="GALAXY" title="5">GALAXY</button>
+      <button role="tab" data-view="atlas" title="6">ATLAS</button></div>
+    <div class="tab-grp" role="presentation"><span class="tg-l" data-i18n="SHIP" aria-hidden="true">SHIP</span>
+      <button role="tab" data-view="ship" data-i18n="SHIP" title="7">SHIP</button>
+      <button role="tab" data-view="engineers" data-i18n="ENGINEERS">ENGINEERS</button>
+      <button role="tab" data-view="vehicle" data-i18n="VEHICLE">VEHICLE</button></div>
+    <div class="tab-grp" role="presentation"><span class="tg-l" data-i18n="WORK" aria-hidden="true">WORK</span>
+      <button role="tab" data-view="carrier" data-i18n="CARRIER" title="8">CARRIER</button>
+      <button role="tab" data-view="mining" data-i18n="MINING" title="9">MINING</button></div>
+    <div class="tab-grp" role="presentation"><span class="tg-l" data-i18n="MONEY" aria-hidden="true">MONEY</span>
+      <button role="tab" data-view="ledger" data-i18n="LEDGER">LEDGER</button>
+      <button role="tab" data-view="trade" data-i18n="TRADE">TRADE</button>
+      <button role="tab" data-view="cg" data-i18n="CG">CG</button></div>
+    <div class="tab-grp" role="presentation"><span class="tg-l" data-i18n="LOG" aria-hidden="true">LOG</span>
+      <button role="tab" data-view="statistics" data-i18n="STATISTICS" title="0">STATISTICS</button></div>
   </nav>
   <div id="shipbar" class="shipbar" aria-live="polite">
     <div class="sb-cell sb-system"><span class="k">SYS</span><span class="v" id="sb-system">–</span></div>
