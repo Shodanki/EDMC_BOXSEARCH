@@ -748,6 +748,7 @@ const DE = /*DE*/{
   "Where": "Wo",
   "Hull": "Hülle",
   "ONE LINE": "EINE ZEILE",
+  "explanation": "Erklärung",
   "ALL {n} LAMPS": "ALLE {n} LAMPEN",
   "no lamp lit": "keine Lampe an",
   "Fitting": "Ausrüstung",

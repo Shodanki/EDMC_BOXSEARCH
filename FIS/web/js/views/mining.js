@@ -9,7 +9,7 @@
 // mining ships. Right: ring hotspots nearby, goods and income, all sessions.
 
 import { getJSON } from "../api.js";
-import { archiveLoading, archivePending, archiveRetry, el, frame, fmt, journalsLine, journalsWait, withPopout, C } from "../ui.js";
+import { archiveLoading, archivePending, archiveRetry, el, frame, fmt, journalsLine, journalsWait, withPopout, C, helpText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 
@@ -233,8 +233,8 @@ function limpets() {
     el("div", { class: "c-dim small", text: basis }),
     ...learning(P),
     ...collectorLife(P),
-    el("div", { class: "c-dim small", text: t("Limpets = r × cargo + reserve ({lo}-{hi} %, the spread of your sessions): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. r counts recent sessions most. * no session with this hull - your average.",
-      { lo: Math.round((P.reserve_min || P.reserve) * 100), hi: Math.round(P.reserve * 100) }) }),
+    helpText(t("Limpets = r × cargo + reserve ({lo}-{hi} %, the spread of your sessions): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. r counts recent sessions most. * no session with this hull - your average.",
+      { lo: Math.round((P.reserve_min || P.reserve) * 100), hi: Math.round(P.reserve * 100) })),
   ], { appear: false });
 }
 
@@ -337,7 +337,7 @@ function hotspotRank() {
         + (h.rate.runs > 1 ? " (" + fmt(h.rate.lo, 0) + "–" + fmt(h.rate.hi, 0) + ")" : "") }),
       oddsSpan(h.odds),
       el("span", { class: "num", text: h.ly === null ? "?" : h.ly < 0.1 ? t("here") : fmt(h.ly, 1) + " ly" })))),
-    el("div", { class: "c-dim small", text: t("From your own mining runs (all commanders): the main refined material per hour - in that ring, else rings of its class, else any ring. Dim: fewer than 3 runs.") }),
+    helpText(t("From your own mining runs (all commanders): the main refined material per hour - in that ring, else rings of its class, else any ring. Dim: fewer than 3 runs.")),
   ], { appear: false });
 }
 
@@ -378,7 +378,7 @@ function methods() {
   return frame(t("METHODS"), t("{n} sessions", { n: M.reduce((s, m) => s + m.sessions, 0) }), [
     el("table", { class: "mine-table" },
       el("tr", {}, ...[t("Method"), t("Sessions"), "h", "t/h", t("t/rock"), t("limpets/t"), t("Cr/h"), t("mostly")].map(h => el("th", { text: h }))), ...rows),
-    el("div", { class: "c-dim small", text: t("From your own sessions: Core = a core was cracked in the session (it mines with lasers too), Ground = from the SRV, Laser = the rest. Cr/h at your own average sale price, only where it is known for most of the tonnes. The journal does not say which tool brought which tonne - the tools aboard show on hover.") }),
+    helpText(t("From your own sessions: Core = a core was cracked in the session (it mines with lasers too), Ground = from the SRV, Laser = the rest. Cr/h at your own average sale price, only where it is known for most of the tonnes. The journal does not say which tool brought which tonne - the tools aboard show on hover.")),
   ], { appear: false });
 }
 
@@ -403,7 +403,7 @@ function fields() {
     el("table", { class: "mine-table" }, el("tr", {}, ...[t("Field"), t("Sessions"), t("purity"), t("prosp./good"), t("by-catch"), ""].map(h => el("th", { text: h }))), ...rows),
     F.length > 6 ? el("button", { class: "linkish small", text: showAllFields ? t("fewer") : t("show {n} more", { n: F.length - 6 }),
       onclick: () => { showAllFields = !showAllFields; render(); } }) : null,
-    el("div", { class: "c-dim small", text: t("Per ring and the material you mostly refined there: purity = rocks that held it; prosp./good = prospectors per rock with at least your typical share of it; by-catch = the other tonnes. Rated against your own average for that material.") }),
+    helpText(t("Per ring and the material you mostly refined there: purity = rocks that held it; prosp./good = prospectors per rock with at least your typical share of it; by-catch = the other tonnes. Rated against your own average for that material.")),
   ], { appear: false });
 }
 

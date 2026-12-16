@@ -38,6 +38,16 @@ export function alpha(token, a) {
 }
 export function themeChanged() { tokenCache = null; }
 
+// 5.5 G3: a long explanation folds behind "?" - the readings stay in view, the help is one click
+// away; once opened it stays open across re-renders until closed again (per text, this page load)
+const HELP_OPEN = new Set();
+export function helpText(text) {
+  return el("details", { class: "help-d", open: HELP_OPEN.has(text) ? true : null,
+    ontoggle: (e) => { if (e.target.open) HELP_OPEN.add(text); else HELP_OPEN.delete(text); } },
+  el("summary", { title: t("explanation"), "aria-label": t("explanation"), text: "?" }),
+  el("div", { class: "c-dim small", text }));
+}
+
 export function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs || {})) {

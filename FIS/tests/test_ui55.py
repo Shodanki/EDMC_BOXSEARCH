@@ -157,3 +157,22 @@ class ShipLineTest(unittest.TestCase):
         self.assertIn("hullWire(add, cx, data.ship.size);", js)
         for size in ("S:", "M:", "L:"):
             self.assertIn("  " + size + " [[0, ", js)
+
+
+class HelpFoldTest(unittest.TestCase):
+    """5.5 G3 + GALAXY A: long explanations behind "?", NEXT HOP at the top of the GALAXY column."""
+
+    def read(self, *p):
+        with open(os.path.join(WEB, *p), encoding="utf-8") as f:
+            return f.read()
+
+    def test_folded(self):
+        self.assertIn("export function helpText(text)", self.read("js", "ui.js"))
+        for view, n in (("galaxy.js", 3), ("ledger.js", 3), ("mining.js", 4)):
+            self.assertEqual(self.read("js", "views", view).count("helpText(t("), n, view)
+        self.assertIn(".help-d > summary {", self.read("css", "fis.css"))
+
+    def test_next_hop_first(self):
+        js = self.read("js", "views", "galaxy.js")
+        side = js[js.index("function renderSide()"):]
+        self.assertLess(side.index("side.append(hopFrame())"), side.index("side.append(focusFrame())"))

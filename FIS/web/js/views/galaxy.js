@@ -15,7 +15,7 @@
 // jump by jump, in both modes.
 
 import { failText, getJSON, postJSON } from "../api.js";
-import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine } from "../ui.js";
+import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
@@ -652,7 +652,7 @@ function wayFrame() {
     parts.push(el("div", { class: "row-btns" }, ...btns, msg));
     if (!f) parts.push(el("div", { class: "c-dim small", text: t("Goal: click a system on the map, or choose the carrier or the way out of the region.") }));
   }
-  parts.push(el("div", { class: "c-dim small", text: t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.") }));
+  parts.push(helpText(t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.")));
   parts.push(...permitParts(msg));                           // WF4
   const fr = frame(t("WAYFINDER (experimental)"), way.active ? t("on") : t("off"), parts);
   fr.title = t(WAY_TIP);                                     // user 05.12.: experimental
@@ -713,7 +713,7 @@ function hopFrame() {
     ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
     ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
-    el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.") }),
+    helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.")),
   ]);
 }
 
@@ -753,7 +753,7 @@ function bioTargetFrame() {
     }
     if (!R.systems.length) body.push(el("div", { class: "empty", text: t("no known planet fits - fly to the conditions above") }));
   }
-  body.push(el("div", { class: "c-dim small", text: t("From every landable planet scanned on this PC: how often the species was found by planet class and atmosphere, and by the main star. ~ = learnt chance with its 95 % range; ⧉ copies the system.") }));
+  body.push(helpText(t("From every landable planet scanned on this PC: how often the species was found by planet class and atmosphere, and by the main star. ~ = learnt chance with its 95 % range; ⧉ copies the system.")));
   return frame(t("BIO TARGET"), R ? t("{n} candidates", { n: R.candidates }) : "", body, { appear: false });
 }
 
@@ -761,6 +761,7 @@ function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats || {};
+  if (hop && on.nexthop) side.append(hopFrame());             // 5.5 GALAXY A: the next step first
   if (focus) side.append(focusFrame());
   if (way) side.append(wayFrame());                           // WF3 (5.2.0)
   side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
@@ -768,7 +769,6 @@ function renderSide() {
     focus: focus && !focusMe && focus.name ? { name: focus.name, id: focus.id } : null,
     onShow: (p) => setFocus(Object.assign({ kind: "system", id: null }, p), false, { zoom: true }),
     redraw: () => { loadReturnPoints().then(renderSide); } }));
-  if (hop && on.nexthop) side.append(hopFrame());
   side.append(bioTargetFrame());                             // BZ1 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";
   const daySel = el("select", { class: "lay-pick", onchange: (e) => { days = Number(e.target.value); localStorage.setItem("fis.gal.days", String(days)); view.scale = null; update(null, "data"); } },
