@@ -590,6 +590,8 @@ const DE = /*DE*/{
   "estimated from your sales of this genus": "geschätzt aus deinen Verkäufen dieser Gattung",
   "paid in your own sales": "aus deinen eigenen Verkäufen",
   "LIVE": "LIVE",
+  "FLIGHT ENGINEER": "MASCHINIST",
+  "RISK": "RISIKO",
   "PLACES": "ORTE",
   "next hop": "nächster Sprung",
   "{s} analysed": "{s} analysiert",

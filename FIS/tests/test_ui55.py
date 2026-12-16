@@ -259,3 +259,25 @@ class CmdrStatusLayoutTest(unittest.TestCase):
         self.assertIn('el("details", { class: "st-blank small c-dim" }', js)
         with open(os.path.join(WEB, "js", "i18n.js"), encoding="utf-8") as f:
             self.assertIn("weitere ohne Zahlen in den Spieldaten", f.read())
+
+
+class ShipTasksTest(unittest.TestCase):
+    """5.5 (user 16.12., option "by task"): SHIP split into LIVE | FLIGHT ENGINEER | RISK | SYNTHESIS |
+    MATERIALS | QRH; damage next to power and modules, the risk verdict next to its data, JUMPONIUM in
+    SYNTHESIS, LOST DATA inside RISK; a sub-tab that needs a look is marked."""
+
+    def test_tabs_and_sections(self):
+        with open(os.path.join(WEB, "js", "views", "ship.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn('tb("ship", t("LIVE")), markTab(tb("eng", t("FLIGHT ENGINEER")), engMark())', js)
+        self.assertIn('markTab(tb("risk", t("RISK")), riskMark())', js)
+        self.assertIn('let tab = store("fis.ship.tab") === "lost" ? "risk"', js)
+        self.assertIn('el("div", { class: "sh-col sh-left" }, report()),\n      el("div", { class: "sh-col sh-right" }, engineer())', js)
+        self.assertIn("many ? lostData() : hazards()", js)
+        self.assertIn('el("div", { class: "sh-col sh-right" }, padFrame(), target(), logistics())', js)
+        self.assertEqual(js.count('el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS")'), 2)
+        self.assertNotIn('tb("lost"', js)
+        with open(os.path.join(WEB, "js", "i18n.js"), encoding="utf-8") as f:
+            i18n = f.read()
+        self.assertIn('"FLIGHT ENGINEER": "MASCHINIST"', i18n)
+        self.assertIn('"RISK": "RISIKO"', i18n)

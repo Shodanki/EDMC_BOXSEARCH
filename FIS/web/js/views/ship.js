@@ -90,7 +90,10 @@ const store = (k, v) => { try { if (v === undefined) return localStorage.getItem
 // more lost systems than this: a summary line in UNSOLD DATA, the list in its own tab
 const LOST_INLINE = 10;
 let annAll = store("fis.ship.ann") === "all";      // 5.5: the annunciator as one line, all lamps on click
-let tab = ["lost", "synth", "mats", "qrh"].includes(store("fis.ship.tab")) ? store("fis.ship.tab") : "ship";
+// 5.5 (user 16.12.): SHIP by task - LIVE ("ship") | FLIGHT ENGINEER | RISK | SYNTHESIS | MATERIALS | QRH;
+// LOST DATA moved into RISK, a remembered "lost" opens RISK
+let tab = store("fis.ship.tab") === "lost" ? "risk"
+  : ["eng", "risk", "synth", "mats", "qrh"].includes(store("fis.ship.tab")) ? store("fis.ship.tab") : "ship";
 const lostMany = () => !!(data && data.unsold && (data.unsold.lost_systems || []).length > LOST_INLINE);
 
 export function mount(r) {
@@ -163,7 +166,7 @@ function stamp(ts) {
 function shipSynthesis() {
   const S = data.synthesis;
   // F9 (5.4): your recipes come from your journals - "reading" until they are read
-  if (!S && archiveLoading(data)) return el("div", { class: "sh-grid" }, frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" }));
+  if (!S && archiveLoading(data)) return el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" }));
   const rows = [];
   for (const r of (S && S.recipes) || []) {
     const byKey = Object.fromEntries(r.materials.map((m) => [m.key, m]));
@@ -182,7 +185,7 @@ function shipSynthesis() {
     ? t("Learnt from your own synthesis in the ship - a recipe appears once you have made it. Per row: material need/on board. Stock as of {d}.",
       { d: S && S.base_ts ? new Date(S.base_ts).toLocaleString() : "–" })
     : t("No synthesis in the ship yet - make limpets, a heat sink or an FSD injection once; its recipe and how often you can make it again follow here.") }));
-  return el("div", { class: "sh-grid" }, frame(t("SYNTHESIS"), t("your own recipes"), rows, { appear: false, cls: "vh-synth" }));
+  return el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS"), t("your own recipes"), rows, { appear: false, cls: "vh-synth" }));   // 5.5: JUMPONIUM first
 }
 
 function render() {
@@ -199,22 +202,42 @@ function render() {
   // 5.5 G2: like on every page the first row, the status panel under them
   const tb = (k, label) => el("button", { class: tab === k ? "on" : "", "aria-pressed": tab === k ? "true" : "false", text: label,
     onclick: () => { tab = k; store("fis.ship.tab", k); render(); } });
-  if (tab === "lost" && !lostMany()) tab = "ship";
-  root.append(el("div", { class: "kc-tabs" }, tb("ship", t("SHIP")), tb("synth", t("SYNTHESIS")), tb("mats", t("MATERIALS")),
-    qrhTab(tb), lostMany() ? tb("lost", t("LOST DATA") + " · " + data.unsold.lost_systems.length) : null));
+  root.append(el("div", { class: "kc-tabs" }, tb("ship", t("LIVE")), markTab(tb("eng", t("FLIGHT ENGINEER")), engMark()),
+    markTab(tb("risk", t("RISK")), riskMark()), tb("synth", t("SYNTHESIS")), tb("mats", t("MATERIALS")), qrhTab(tb)));
   root.append(annunciator());
-  if (tab === "lost") { root.append(lostData()); return; }
   if (tab === "qrh") { root.append(qrhView()); return; }
   const rc = ratsCard(false);             // SG3: only when truly stranded
   if (rc) root.append(rc);
   if (tab === "synth") { root.append(shipSynthesis()); return; }
   if (tab === "mats") { root.append(inventoryView()); return; }       // user 24.11.: everything collected
-  // left: the picture, the hold and - when switched on - the key bindings (there is room
-  // under the hold, user 18.11.); right (the wide side): report and the engineer's module
-  // list, which needs the room (user, 05.11.2026)
+  if (tab === "eng") {                     // the flight engineer: what is damaged or off next to power and modules
+    root.append(el("div", { class: "sh-grid" }, el("div", { class: "sh-col sh-left" }, report()),
+      el("div", { class: "sh-col sh-right" }, engineer())));
+    return;
+  }
+  if (tab === "risk") {                    // what is at stake (the verdict and its data) and what threatened you
+    const many = lostMany();               // without LOST DATA the hazard log takes the right side
+    root.append(el("div", { class: "sh-grid" }, el("div", { class: "sh-col sh-left" }, unsold(), many ? hazards() : null),
+      el("div", { class: "sh-col sh-right" }, many ? lostData() : hazards())));
+    return;
+  }
+  // LIVE - left: the picture and - when switched on - the key bindings (they stay on the
+  // left, user 18.11.); right: the landing pad, the target and the hold (5.5: both filled)
   root.append(el("div", { class: "sh-grid" },
-    el("div", { class: "sh-col sh-left" }, cutaway(), logistics(), jumponium(), controlsFrame()),
-    el("div", { class: "sh-col sh-right" }, padFrame(), target(), unsold(), report(), hazards(), engineer())));
+    el("div", { class: "sh-col sh-left" }, cutaway(), controlsFrame()),
+    el("div", { class: "sh-col sh-right" }, padFrame(), target(), logistics())));
+}
+
+/** 5.5: a sub-tab that needs a look gets a coloured edge and a dot ("amber" / "red" / ""). */
+function markTab(b, level) {
+  if (level) { b.classList.add("tab-" + level); b.append(" ●"); }
+  return b;
+}
+const engMark = () => (data.report && data.report.length ? "amber" : "");
+function riskMark() {
+  const U = data.unsold || {}, c = (data.hazards && data.hazards.counts) || {};
+  if (U.risk === "high" || c.danger || lostMany()) return "red";
+  return U.risk === "moderate" || c.warn ? "amber" : "";
 }
 
 // ------------------------------------------------------------ QRH (SG4, 5.2.0)
@@ -494,7 +517,7 @@ async function markSold(body) {
 function lostRows(U) {
   const L = U.lost_systems || [];
   if (L.length > LOST_INLINE) return [el("button", { class: "sh-lost-sum c-red", text: "✖ " + t("{n} systems lost in crashes - see LOST DATA", { n: L.length }),
-    onclick: () => { tab = "lost"; store("fis.ship.tab", "lost"); render(); } })];
+    onclick: () => { tab = "risk"; store("fis.ship.tab", "risk"); render(); } })];
   const out = [];
   if (L.length) out.push(el("div", { class: "c-red pl-line", text: "✖ " + t("Lost in a crash, to redo:") }));
   for (const s of L) {
