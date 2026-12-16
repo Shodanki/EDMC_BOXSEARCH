@@ -258,6 +258,65 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(_rows(bare, "core", "Power Plant 5A")[0]["step"]["missing"],
                          ["blueprint", "grade", "experimental"])
 
+    def _weapons(self):
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["hardpoints"] = [fx._hp("Multi-cannon", 3, "C", "Gimballed"),
+                                         fx._hp("Multi-cannon", 3, "C", "Gimballed"),
+                                         fx._hp("Multi-cannon", 2, "F", "Gimballed"),
+                                         fx._hp("Multi-cannon", 1, "G", "Gimballed")]
+        t["components"]["utility"] = [fx._item("Shield Booster", 0, "A"), fx._item("Kill Warrant Scanner", 0, "A")]
+        lo = _lo(SmallHardpoint1="hpt_slugshot_gimbal_small", LargeHardpoint1="hpt_multicannon_gimbal_large",
+                 LargeHardpoint2="hpt_beamlaser_turret_large", MediumHardpoint1="hpt_multicannon_turret_medium",
+                 TinyHardpoint1="hpt_shieldbooster_size0_class5", TinyHardpoint2="hpt_plasmapointdefence_turret_tiny",
+                 TinyHardpoint4=None)
+        return tb.parse(fx.text(t)), lo
+
+    def test_replacement_stays_in_its_slot_size(self):
+        # a large target is never paired with a weapon in a medium slot; what sits in a slot of the
+        # target's size is its replacement ("wrong"), not a "missing" row plus a "remove" row
+        tgt, lo = self._weapons()
+        for seed in (None, 1, 2, 3):
+            if seed is not None:
+                random.Random(seed).shuffle(lo["Modules"])
+            res = tb.compare(tgt, lo, [])
+            hp = [(r["target"], r["now"], r["state"]) for r in _rows(res, "hardpoint")]
+            self.assertEqual(hp, [("Multi-cannon 3C Gimballed", "Multi-cannon (G) L", "fit"),
+                                  ("Multi-cannon 3C Gimballed", "Beam Laser (T) L", "wrong"),
+                                  ("Multi-cannon 2F Gimballed", "Multi-cannon (T) M", "wrong"),
+                                  ("Multi-cannon 1G Gimballed", "Fragment Cannon (G) S", "wrong")], seed)
+            ut = [(r["target"], r["now"], r["state"]) for r in _rows(res, "utility")]
+            self.assertEqual(ut, [("Shield Booster 0A", "Shield Booster 0A", "fit"),
+                                  ("Kill Warrant Scanner 0A", "Point Defence (T)", "wrong")], seed)
+            self.assertEqual((res["counts"]["missing"], res["counts"]["remove"]), (0, 0), seed)
+
+    def test_a_too_small_slot_is_no_replacement(self):
+        tgt, lo = self._weapons()
+        lo = _lo(SmallHardpoint1=None, LargeHardpoint1=None, LargeHardpoint2=None,
+                 MediumHardpoint1="hpt_multicannon_turret_medium")
+        res = tb.compare(tgt, lo, [])
+        hp = [(r["target"], r["now"], r["state"]) for r in _rows(res, "hardpoint")]
+        self.assertEqual(hp, [("Multi-cannon 3C Gimballed", None, "missing"),
+                              ("Multi-cannon 3C Gimballed", None, "missing"),
+                              ("Multi-cannon 2F Gimballed", "Multi-cannon (T) M", "wrong"),
+                              ("Multi-cannon 1G Gimballed", None, "missing")])
+        # one free large slot: the largest target gets it first, the smaller ones stay missing
+        res = tb.compare(tgt, _lo(SmallHardpoint1=None, LargeHardpoint2=None,
+                                  LargeHardpoint1="hpt_beamlaser_turret_large"), [])
+        self.assertEqual([(r["target"], r["now"]) for r in _rows(res, "hardpoint")],
+                         [("Multi-cannon 3C Gimballed", "Beam Laser (T) L"), ("Multi-cannon 3C Gimballed", None),
+                          ("Multi-cannon 2F Gimballed", None), ("Multi-cannon 1G Gimballed", None)])
+
+    def test_vessel_hangar_is_the_fighter_hangar(self):
+        # newer Coriolis exports call the fighter hangar "Vessel Hangar"; unknown, it would hide every
+        # optional module that the target no longer has
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["internal"].append(fx._item("Vessel Hangar", 5, "D"))
+        res = tb.compare(tb.parse(fx.text(t)), _lo(Slot04_Size5="int_fighterbay_size5_class1",
+                                                   Slot05_Size4="int_repairer_size4_class5"), [])
+        self.assertEqual(_rows(res, "optional", "Vessel Hangar 5D")[0]["state"], "fit")
+        self.assertEqual(res["counts"]["unchecked"], 1)                    # only the Mk II plasma
+        self.assertEqual([r["state"] for r in _rows(res, "optional") if r["target"] is None], ["remove"])
+
 
 if __name__ == "__main__":
     unittest.main()
