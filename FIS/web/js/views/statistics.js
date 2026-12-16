@@ -112,7 +112,7 @@ const PANES = [
   // ST14 (5.1.0, user 25.11.): a span you pick, on one printable page
   ["trip", N_("TRIP REPORT"), [[["trip"]]]],
   // CMDR STATUS (5.3.0): the own crime record after game 4.5 (cmdrstatus.js)
-  ["cmdrstatus", N_("CMDR STATUS"), [[["cmdrNow", "crimeRecord", "smuggling"], ["onFoot", "crimeLog", "lawNotes"]]]],
+  ["cmdrstatus", N_("CMDR STATUS"), [[["cmdrNow", "crimeLog", "onFoot"], ["crimeRecord", "lawNotes"], ["smuggling"]]]],   // 5.5: now and events | record and its rules | smuggling
   // Z2 (5.3): scanned systems that would make good colonies (colony.js)
   ["colony", N_("COLONISATION"), [[["colony"]]]],
 ];

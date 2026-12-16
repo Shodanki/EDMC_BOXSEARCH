@@ -244,3 +244,18 @@ class GalaxyLayersTest(unittest.TestCase):
         self.assertIn('t("REGION") + " · " + here', gal)
         self.assertIn('k === "corridor" && !data.corridor', gal)
         self.assertIn('"none now": "gerade keiner"', self._read("js", "i18n.js"))
+
+
+class CmdrStatusLayoutTest(unittest.TestCase):
+    """5.5 (user 16.12.): CMDR STATUS was left-heavy with rows of "–" - three columns by subject,
+    rows without any figure folded into one line."""
+
+    def test_columns_and_folded_rows(self):
+        with open(os.path.join(WEB, "js", "views", "statistics.js"), encoding="utf-8") as f:
+            self.assertIn('[[["cmdrNow", "crimeLog", "onFoot"], ["crimeRecord", "lawNotes"], ["smuggling"]]]', f.read())
+        with open(os.path.join(WEB, "js", "views", "cmdrstatus.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn("none((F[k] || {}).total) && none((F[k] || {}).period)", js)
+        self.assertIn('el("details", { class: "st-blank small c-dim" }', js)
+        with open(os.path.join(WEB, "js", "i18n.js"), encoding="utf-8") as f:
+            self.assertIn("weitere ohne Zahlen in den Spieldaten", f.read())

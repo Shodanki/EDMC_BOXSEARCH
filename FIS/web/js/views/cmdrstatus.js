@@ -89,14 +89,22 @@ function cellText(F, keys, part) {
  * event lacks them; only the older smuggling rows are left out when the
  * game no longer writes them. A row of zeros is dimmed. */
 function figTable(F, rows) {
-  const trs = rows.filter(([, keys]) => keys.some(([k]) => F[k])).map(([label, keys]) => {
+  // 5.5 (user 16.12.): a row the game wrote nothing for ("–" in both columns) folds into one line
+  const blank = (keys) => keys.every(([k]) => none((F[k] || {}).total) && none((F[k] || {}).period));
+  const shown = rows.filter(([, keys]) => keys.some(([k]) => F[k]));
+  const empty = shown.filter(([, keys]) => blank(keys)).map(([label]) => t(label));
+  const trs = shown.filter(([, keys]) => !blank(keys)).map(([label, keys]) => {
     const quiet = keys.every(([k]) => !(F[k] || {}).total);
     return el("tr", { class: quiet ? "c-dim" : "" }, el("td", { text: t(label) }),
       el("td", { class: "num", text: cellText(F, keys, "period") }),
       el("td", { class: "num", text: cellText(F, keys, "total") }));
   });
-  return el("table", { class: "mine-table st-crime" },
+  const table = el("table", { class: "mine-table st-crime" },
     el("tr", {}, el("th", { text: "" }), el("th", { text: t("in the period") }), el("th", { text: t("total") })), ...trs);
+  if (!empty.length) return table;
+  return el("div", {}, table, el("details", { class: "st-blank small c-dim" },
+    el("summary", { text: t("{n} more without figures in the game's data", { n: empty.length }) }),
+    el("div", { text: empty.join(" · ") })));
 }
 
 const since = (C) => C.since_ts ? t("since {d}", { d: day(C.since_ts) }) : "";

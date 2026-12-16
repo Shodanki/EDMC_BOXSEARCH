@@ -1005,6 +1005,8 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .st-cols { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 10px; align-items: start; }
 .st-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.st-blank { margin-top: 6px; }   /* 5.5: the folded rows without figures */
+.st-blank summary { cursor: pointer; }
 /* 5.0 GV1: the books of GAIN / LOSS - statement tables and charts drawn with the theme's colours, nothing moves */
 .gv-tab td, .gv-tab th { padding: 1px 6px; }
 .gv-tab .gv-line td { color: var(--text); padding-top: 5px; }
