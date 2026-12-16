@@ -1947,6 +1947,8 @@ const DE = /*DE*/{
   "Credit balance where the game states it (login, carrier transfers); carrier bank from its readings (CarrierStats).": "Kontostand, wo das Spiel ihn nennt (Anmeldung, Träger-Überweisungen); Träger-Bank aus ihren Ständen (CarrierStats).",
   "BALANCE SHEET": "BILANZ",
   "FIND": "FUND",
+  "WHAT YOU CAN FIND": "WAS DU FINDEN KANNST",
+  "ROUTE & PLACE": "ROUTE & ORT",
   "~{p} % chance of an undiscovered body": "~{p} % Chance auf einen unentdeckten Körper",
   "{r} · learnt from {n} visits (range {a}–{b} %)": "{r} · gelernt aus {n} Besuchen (Spanne {a}–{b} %)",
   "find ~{p} % ({n})": "Fund ~{p} % ({n})",

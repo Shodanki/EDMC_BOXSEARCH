@@ -116,3 +116,20 @@ class NavGroupsTest(unittest.TestCase):
         keys = dict((v, k) for k, v in re.findall(r'"(\d)": "([a-z]+)"', js[js.index("const map = {"):]))
         self.assertEqual(titles, keys)
         self.assertEqual(titles["tactical"], "2")
+
+
+class BriefingWideTest(unittest.TestCase):
+    """5.5 BRIEFING A: target line over the full width, find and route cards, a narrow side column."""
+
+    def test_layout(self):
+        with open(os.path.join(WEB, "js", "views", "briefing.js"), encoding="utf-8") as f:
+            js = f.read()
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as f:
+            css = f.read()
+        self.assertIn('card(t("WHAT YOU CAN FIND")', js)
+        self.assertIn('card(t("ROUTE & PLACE"), rows.filter(r => has(r, "br-rt")).sort(', js)
+        self.assertIn('mark(row(t("FUEL"), ...parts), "br-rt br-rt1")', js)
+        self.assertIn('el("div", { class: "br-side" }, ...side)', js)
+        self.assertNotIn("root.append(ap)", js)
+        self.assertIn(".br-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);", css)
+        self.assertIn(".lay-phone .br-pair { grid-template-columns: 1fr; }", css)

@@ -425,7 +425,17 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
 /* =====================================================================
    BRIEFING
    ===================================================================== */
-.briefing-view { display: grid; grid-template-columns: minmax(0, 760px) minmax(260px, 420px); gap: var(--gap); justify-content: center; align-content: start; overflow: auto; }
+.briefing-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: var(--gap); max-width: 1640px; margin: 0 auto; width: 100%;
+  align-content: start; align-items: start; overflow: auto; }
+/* 5.5 BRIEFING A: target line over the full width, two cards under it, approach & co. as a narrow column */
+.br-area, .br-side { display: grid; gap: var(--gap); align-content: start; min-width: 0; }
+.br-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.br-rows.br-headrow { display: flex; flex-wrap: wrap; gap: 6px 30px; align-items: flex-start; }
+.br-headrow .br-row { display: block; border-bottom: 0; padding-bottom: 0; }
+.br-headrow .br-k { font-size: 11px; margin-bottom: 3px; }
+.br-headrow .br-row:last-child { flex: 1 1 260px; }
+@media (max-width: 760px) { .br-pair { grid-template-columns: 1fr; } }
+.lay-phone .br-pair { grid-template-columns: 1fr; }
 .br-main { --cut: 18px; }
 .br-main .frame-title h2 { font-size: 18px; letter-spacing: .3em; }
 .br-rows { display: grid; gap: 10px; padding: 6px 4px 4px; }
@@ -449,8 +459,6 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 /* 13.12.: "lost" / "fuel out" / "scoop at the latest" come after the five cells - under the name, not in the 3ch number column */
 .navlist li > .chip:nth-child(n+6) { grid-column: 2 / -1; justify-self: start; }
 .br-nav .scroll { max-height: 70vh; }
-.br-survey { grid-column: 2; }
-.br-carriers { grid-column: 2; }
 .br-car { font-size: 12px; padding: 2px 4px; }
 .sv-body { display: grid; gap: 6px; padding: 2px 4px; font-size: 12px; }
 .sv-head { margin-bottom: 2px; }
@@ -472,7 +480,6 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 @media (max-width: 1100px) {
   .tac-view { grid-template-columns: 1fr; grid-template-rows: 62vh auto; overflow: auto; }
   .briefing-view, .pl-grid { grid-template-columns: 1fr; }
-  .br-survey, .br-carriers { grid-column: auto; }
   .shipbar .sb-focus { display: none; }
   /* tablets: ship bar gets its own row instead of being cut off */
   #top { grid-template-columns: auto 1fr; row-gap: 6px; }
