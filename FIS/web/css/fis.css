@@ -921,7 +921,8 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .mine-table td.num { text-align: right; }
 .lay-phone .mine-grid, .lay-tablet.orient-portrait .mine-grid { grid-template-columns: 1fr; }
 /* STATISTICS */
-.stat-view { height: 100%; min-height: 0; }
+.stat-view { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.stat-view > .stat-wrap { flex: 1 1 auto; height: auto; }   /* 5.5 G2: under the sub-tab row */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px;
   align-content: start; height: 100%; overflow-y: auto; }
 /* 5.0 (18.11.): STATISTICS - a head with the sub-tabs, then one pane of fixed columns that
@@ -930,8 +931,6 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-headrow { flex-wrap: wrap; }
 /* 5.5 STATISTICS A: the head is one line - title, sub-tabs, growth, "?" */
 .st-head .frame-title { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; align-items: center; }
-.st-head .frame-title .st-tabs { margin: 0 0 0 10px; gap: 4px; }
-.st-head .frame-title .st-tabs button { padding-left: 7px; padding-right: 7px; }
 .st-head .frame-title .st-headrow { margin: 0 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
 .st-head .help-d { margin-top: 0; position: relative; }
 .st-head .help-d > div { position: absolute; right: 0; top: 24px; width: min(420px, 80vw); z-index: 5; padding: 8px 10px;

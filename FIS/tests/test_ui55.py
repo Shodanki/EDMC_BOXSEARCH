@@ -184,6 +184,22 @@ class StatsHeadTest(unittest.TestCase):
     def test_one_line(self):
         with open(os.path.join(WEB, "js", "views", "statistics.js"), encoding="utf-8") as f:
             js = f.read()
-        self.assertIn('fr.querySelector(".frame-title").append(tabs,', js)
+        self.assertIn('fr.querySelector(".frame-title").append(', js)
         self.assertIn('helpText(t("The game' + "'s own numbers", js)
         self.assertNotIn('class: "c-dim small", text: t("The game' + "'s own numbers", js)
+
+
+class SubTabsFirstTest(unittest.TestCase):
+    """5.5 G2: on every page with sub-tabs they are the first row, top left."""
+
+    def read(self, view):
+        with open(os.path.join(WEB, "js", "views", view), encoding="utf-8") as f:
+            return f.read()
+
+    def test_first_row(self):
+        ship = self.read("ship.js")
+        self.assertLess(ship.index('root.append(el("div", { class: "kc-tabs" }, tb("ship"'), ship.index("root.append(annunciator());"))
+        self.assertIn('root.append(tabs, el("div", { class: "stat-wrap solo" }', self.read("statistics.js"))
+        ledger = self.read("ledger.js")
+        self.assertIn("root.append(tabs());", ledger)
+        self.assertNotIn("sub === \"overview\" ? sel : null, tabs())", ledger)

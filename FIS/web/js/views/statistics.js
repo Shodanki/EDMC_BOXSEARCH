@@ -208,13 +208,13 @@ function render() {
     onclick: () => { sub = k; localStorage.setItem("fis.stat.sub", k); render(); } })));
   // 5.5 STATISTICS A: one line - title, sub-tabs, growth; the explanation behind "?"
   const fr = frame(t("STATISTICS"), t("as of {d}", { d: new Date(data.ts * 1000).toLocaleString() }), null, { cls: "st-head", appear: false });
-  fr.querySelector(".frame-title").append(tabs,
+  fr.querySelector(".frame-title").append(
     el("div", { class: "gal-row st-headrow" }, el("span", { class: "c-dim", text: t("Growth over") }), sel,
       el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), staleMark(data)),
     helpText(t("The game's own numbers, written at every login; the journals reach back to {d}.",
       { d: new Date(data.first_ts * 1000).toLocaleDateString() })));
   const head = withPopout(fr, "statistics");
-  root.append(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, head, pane(sub))));
+  root.append(tabs, el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, head, pane(sub))));   // 5.5 G2: tabs first
 }
 
 const BUILD = { ranks: () => ranks(), overTime: () => overTime(), firstFinds: () => firstFinds(), surfaceMaps: () => surfaceMaps(),

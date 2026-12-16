@@ -108,9 +108,10 @@ function render() {
   if (!SUBS.some(([k]) => k === sub)) sub = "overview";
   const head = withPopout(frame(t("GAIN / LOSS"), data && data.first ? t("journals since {d}", { d: new Date(data.first * 1000).toLocaleDateString() }) : "", [
     el("div", { class: "gal-row st-headrow" }, sub === "overview" ? el("span", { class: "c-dim", text: t("Period") }) : null,
-      sub === "overview" ? sel : null, tabs()),
+      sub === "overview" ? sel : null),
     helpText(t("Only the active commander. Booked from the journal to the ship flown at the time; what belongs to no ship is the commander's. \"From the balance\" is what the booked events do not explain - missions, or journals missing for a stretch.")),
   ], { appear: false }), "ledger");
+  root.append(tabs());                // 5.5 G2: the sub-tabs are the first row, as on every page
   if (sub !== "overview") {
     root.append(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, head, bookPane())));
     return;

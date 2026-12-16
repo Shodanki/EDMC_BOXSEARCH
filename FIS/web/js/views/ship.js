@@ -195,13 +195,14 @@ function render() {
       el("span", { class: "c-dim", text: t("Log in to the game – the fitting is written at start, docking and outfitting.") }))));
     return;
   }
-  root.append(annunciator());
-  // sub-tabs as in CARRIER: SHIP | SYNTHESIS (V2) | LOST DATA (many crash losses)
+  // sub-tabs as in CARRIER: SHIP | SYNTHESIS (V2) | LOST DATA (many crash losses);
+  // 5.5 G2: like on every page the first row, the status panel under them
   const tb = (k, label) => el("button", { class: tab === k ? "on" : "", "aria-pressed": tab === k ? "true" : "false", text: label,
     onclick: () => { tab = k; store("fis.ship.tab", k); render(); } });
   if (tab === "lost" && !lostMany()) tab = "ship";
   root.append(el("div", { class: "kc-tabs" }, tb("ship", t("SHIP")), tb("synth", t("SYNTHESIS")), tb("mats", t("MATERIALS")),
     qrhTab(tb), lostMany() ? tb("lost", t("LOST DATA") + " · " + data.unsold.lost_systems.length) : null));
+  root.append(annunciator());
   if (tab === "lost") { root.append(lostData()); return; }
   if (tab === "qrh") { root.append(qrhView()); return; }
   const rc = ratsCard(false);             // SG3: only when truly stranded
