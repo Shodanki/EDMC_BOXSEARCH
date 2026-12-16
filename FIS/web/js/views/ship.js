@@ -89,6 +89,7 @@ let controls = null;          // FG1: key bindings, asked when the view is shown
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { /* private window */ } return null; };
 // more lost systems than this: a summary line in UNSOLD DATA, the list in its own tab
 const LOST_INLINE = 10;
+let annAll = store("fis.ship.ann") === "all";      // 5.5: the annunciator as one line, all lamps on click
 let tab = ["lost", "synth", "mats", "qrh"].includes(store("fis.ship.tab")) ? store("fis.ship.tab") : "ship";
 const lostMany = () => !!(data && data.unsold && (data.unsold.lost_systems || []).length > LOST_INLINE);
 
@@ -645,11 +646,19 @@ function annunciator() {
   const master = el("div", { class: "ann-master " + data.master + (blink ? " blinking" : ""), style: blink || null },
     el("div", { class: "am-k", text: data.master === "normal" ? t("ALL SYSTEMS") : t(LEVEL[data.master]) }),
     el("div", { class: "am-v", text: data.master === "normal" ? t("NORMAL") : t("CHECK") }));
-  const bands = ["warning", "caution", "advisory"].map(lv => el("div", { class: "ann-band " + lv },
-    el("div", { class: "ab-k", text: t(LEVEL[lv]) }),
-    el("div", { class: "ab-lamps" }, ...data.panel.filter(p => p.level === lv).map(p =>
-      el("div", { class: "lamp " + lv + (p.on ? " on" : ""), text: lampWord(p) + (p.probable ? "?" : ""),
-        title: lampWord(p) + (p.why ? " – " + t(DANGER_WHY[p.why] || p.why) : "") })))));
+  const lamp = p => el("div", { class: "lamp " + p.level + (p.on ? " on" : ""), text: lampWord(p) + (p.probable ? "?" : ""),
+    title: lampWord(p) + (p.why ? " – " + t(DANGER_WHY[p.why] || p.why) : "") });
+  const more = el("button", { class: "ann-more", "aria-expanded": annAll ? "true" : "false",
+    text: annAll ? t("ONE LINE") + " ▴" : t("ALL {n} LAMPS", { n: data.panel.length }) + " ▾",
+    onclick: () => { annAll = !annAll; store("fis.ship.ann", annAll ? "all" : "line"); render(); } });
+  const LV = ["warning", "caution", "advisory"];
+  const lit = data.panel.filter(p => p.on).sort((a, b) => LV.indexOf(a.level) - LV.indexOf(b.level));
+  const bands = annAll
+    ? el("div", { class: "ann-bands" }, ...LV.map(lv => el("div", { class: "ann-band " + lv },
+      el("div", { class: "ab-k", text: t(LEVEL[lv]) }),
+      el("div", { class: "ab-lamps" }, ...data.panel.filter(p => p.level === lv).map(lamp)))), more)
+    : el("div", { class: "ann-lit" }, el("span", { class: "ab-k c-dim", text: t("ACTIVE") }),
+      ...(lit.length ? lit.map(lamp) : [el("span", { class: "c-dim", text: t("no lamp lit") })]), more);
   const id = el("div", { class: "ann-id" },
     el("div", { class: "c-cyan sh-name", text: (s.name || s.type || "?") }),
     el("div", { class: "c-dim", text: [s.type, s.ident].filter(Boolean).join(" · ") }),
@@ -663,15 +672,44 @@ function annunciator() {
     el("span", { class: "c-dim", text: label }), meter(v || 0, max, cls), el("span", { class: "num", text }));
   const fuelPct = f.capacity ? 100 * (f.main || 0) / f.capacity : 0;
   const readings = el("div", { class: "ann-read" },
-    f.capacity ? reading(t("Fuel"), f.main, f.capacity, fmt(f.main, 1) + " t", fuelPct < 25 ? "warn" : "") : null,
+    reading(t("Hull"), pct(s.hull) ?? 0, 100, (pct(s.hull) ?? "–") + " %", "ann-r-hull " + (hcls(s.hull) === "ok" ? "" : "warn")),
+    f.capacity ? reading(t("Fuel"), f.main, f.capacity, fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t", fuelPct < 25 ? "warn" : "") : null,
     L.capacity ? reading(t("Cargo"), L.used, L.capacity, fmt(L.used, 0) + " / " + fmt(L.capacity, 0) + " t", "") : null,
     integ.min !== null && integ.min !== undefined ? reading(t("Modules"), pct(integ.min) ?? 0, 100, t("min {v} %", { v: pct(integ.min) ?? "–" }),
       hcls(integ.min) === "ok" ? "" : "warn") : null);
-  return withPopout(frame(t("STATUS"), "", el("div", { class: "ann" }, master,
-    el("div", { class: "ann-bands" }, ...bands), el("div", { class: "ann-side" }, id, readings)), { cls: "sh-ann", appear: false }), "ship");
+  return withPopout(frame(t("STATUS"), "", el("div", { class: "ann" + (annAll ? "" : " ann-line") }, master,
+    bands, el("div", { class: "ann-side" }, id, readings)), { cls: "sh-ann", appear: false }), "ship");
 }
 
 // ------------------------------------------------------------ cutaway
+// 5.5: one hull form per size class, drawn as an old-style vector wireframe -
+// our own drawing (no game model): outline, panel lines across, edges from the
+// nose, the spine, a canopy, engine glow at the stern. The module boxes sit on top, as before.
+// Points are the right half [dx, y]; the left half is the mirror.
+const HULLS = {
+  S: [[0, 26], [30, 70], [90, 130], [132, 210], [204, 372], [200, 404], [150, 408], [122, 446], [44, 440]],   // delta with wings
+  M: [[0, 18], [52, 64], [122, 108], [152, 232], [166, 300], [206, 394], [200, 428], [148, 426], [120, 452], [52, 452]],
+  L: [[0, 12], [40, 40], [78, 62], [150, 98], [168, 186], [168, 248], [198, 268], [202, 424], [170, 444], [150, 462], [64, 466]],
+};
+
+function hullWire(add, cx, size) {
+  const half = HULLS[size] || HULLS.M;
+  const R = half.map(([dx, y]) => [cx + dx, y]), Lf = half.map(([dx, y]) => [cx - dx, y]);
+  const pts = [...R, ...Lf.slice().reverse()].filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+  const line = (a, b, cls) => add("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: cls });
+  for (let i = 1; i < half.length - 1; i++) {
+    line(R[i], Lf[i], "hull-facet");                       // panel line across the hull
+    line(R[0], R[i], "hull-facet");                        // edge from the nose
+    line(Lf[0], Lf[i], "hull-facet");
+  }
+  const stern = half[half.length - 1][1], top = half[0][1], sw = { S: 22, M: 30, L: 40 }[size] || 30;
+  for (const sd of [-1, 1]) add("polyline", { points: `${cx} ${top + 30} ${cx + sd * sw} ${top + 90} ${cx + sd * sw} ${stern - 10}`, class: "hull-spine" });
+  add("polygon", { points: pts.map(p => p.join(",")).join(" "), class: "hull-line" });
+  add("polygon", { points: `${cx},${top + 22} ${cx + 14},${top + 48} ${cx + 10},${top + 64} ${cx - 10},${top + 64} ${cx - 14},${top + 48}`, class: "hull-canopy" });
+  const ew = { S: 26, M: 34, L: 40 }[size] || 34;
+  for (const dx of size === "L" ? [-2 * ew, -ew / 2, ew] : [-ew - 6, 6]) add("rect", { x: cx + dx, y: stern - 6, width: ew, height: 7, rx: 2, class: "hull-engine" });
+}
+
 // Schematic top view: nose up. Hardpoints along the nose by size, utility on
 // the spine, core modules on the centre line front to back, optional
 // internals on both flanks by size. Colour = integrity, dashed = switched off.
@@ -687,8 +725,7 @@ function cutaway() {
     if (text !== undefined) n.textContent = text;
     svg.append(n); return n;
   };
-  // hull outline (stylised, our own)
-  add("path", { d: `M${cx} 18 L${cx + 60} 70 L${cx + 128} 112 L${cx + 160} 300 L${cx + 178} 420 L${cx + 60} 450 L${cx - 60} 450 L${cx - 178} 420 L${cx - 160} 300 L${cx - 128} 112 L${cx - 60} 70 Z`, class: "hull-line" });
+  hullWire(add, cx, data.ship.size);
   add("path", { d: `M${cx} 40 L${cx} 440`, class: "hull-axis" });
   const box = (x, y, w, h, m, label) => {
     const g = document.createElementNS(NS, "g");

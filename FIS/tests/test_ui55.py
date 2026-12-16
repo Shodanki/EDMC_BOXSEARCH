@@ -137,3 +137,23 @@ class BriefingWideTest(unittest.TestCase):
         self.assertNotIn("root.append(ap)", js)
         self.assertIn(".br-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);", css)
         self.assertIn(".lay-phone .br-pair { grid-template-columns: 1fr; }", css)
+
+
+class ShipLineTest(unittest.TestCase):
+    """5.5 SHIP: annunciator as one line, hull/fuel/cargo as bars with numbers, a wireframe hull per size."""
+
+    def test_size_class(self):
+        from fis.shipview import ship_size
+        self.assertEqual([ship_size(k) for k in ("Sidewinder", "krait_mkii", "Anaconda", "explorer_nx", None, "new_ship")],
+                         ["S", "M", "L", "L", "M", "M"])
+
+    def test_view(self):
+        with open(os.path.join(WEB, "js", "views", "ship.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn('let annAll = store("fis.ship.ann") === "all";', js)
+        self.assertIn('el("div", { class: "ann-lit" }', js)
+        self.assertIn('reading(t("Hull"), pct(s.hull) ?? 0, 100', js)
+        self.assertIn('fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t"', js)
+        self.assertIn("hullWire(add, cx, data.ship.size);", js)
+        for size in ("S:", "M:", "L:"):
+            self.assertIn("  " + size + " [[0, ", js)
