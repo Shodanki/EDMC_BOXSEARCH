@@ -550,6 +550,12 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .at-copy:hover { color: var(--cyan); }
 .at-map { width: 100%; flex: 1; min-height: 260px; }
 @media (max-width: 900px) { .atlas-view .at-grid { grid-template-columns: 1fr; } }
+/* 5.5 AT1: on tablet and phone the map AROUND YOU is flatter, the list gets the room
+   (a column instead of two evenly stretched grid rows; beats the themes' 280 px map) */
+.lay-tablet .atlas-view .at-grid, .lay-phone .atlas-view .at-grid { display: flex; flex-direction: column; }
+.lay-tablet .atlas-view .at-grid > .at-side, .lay-phone .atlas-view .at-grid > .at-side { flex: none; }
+.lay-tablet .atlas-view .at-grid > .at-main, .lay-phone .atlas-view .at-grid > .at-main { flex: 1 1 auto; min-height: 0; }
+.lay-tablet .atlas-view .at-side .frame-in .at-map, .lay-phone .atlas-view .at-side .frame-in .at-map { flex: none; min-height: 140px; height: 26vh; }
 
 /* ---------------------------------------------------------------- solo window */
 body.solo #top, body.solo #foot { display: none; }

@@ -213,3 +213,9 @@ class PhoneSystemTest(unittest.TestCase):
             css = f.read()
         self.assertIn(".tac-view .tac-side { overflow: visible; min-height: auto; }", css)
         self.assertIn(".lay-phone .tac-view { grid-template-rows: 42vh auto; }", css)
+
+    def test_atlas_map_flatter(self):
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as f:
+            css = f.read()
+        self.assertIn(".lay-tablet .atlas-view .at-grid, .lay-phone .atlas-view .at-grid { display: flex; flex-direction: column; }", css)
+        self.assertIn(".lay-phone .atlas-view .at-side .frame-in .at-map { flex: none; min-height: 140px; height: 26vh; }", css)
