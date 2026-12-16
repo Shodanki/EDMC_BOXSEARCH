@@ -100,7 +100,7 @@ failure that actually hurts.
   - a surface compass to your samples, SRV and ship;
   - warnings for gear or hardpoints still out, life support off, suit temperature, and a ship that has flown off.
 - **Task flow (off until you switch it on):** what is left to do in this system, in the order it pays - FSS, DSS, bodies, jump - with what each step is worth and an emergency list in front when fuel, heat or hull call for it. As extra lines in the EDMC panel, an overlay block and cockpit pages.
-- **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › HAZARD LOG keeps one line per attack.
+- **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › RISK › HAZARD LOG keeps one line per attack.
 - **Fuel you can trust:** every jump priced from the ship's own drive, laden or empty; *calibrating* until the first jumps confirm it. A plotted route says where to scoop at the latest; a calm, dimmed warning while a scoop star is ahead. A ship without a fuel scoop is sent to a station or carrier with a pad it fits, never to a star.
 - **Biology and mining:** bio predictions and the signals still open; tonnes per rock and limpet use; mining fields rated from your own runs.
 - **Pause a sphere** for a trip to the bubble and resume it exactly there; **return points** to come back to.
