@@ -442,6 +442,7 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
 .br-row { display: grid; grid-template-columns: 11ch 1fr; gap: 14px; align-items: baseline; border-bottom: 1px dotted var(--faint); padding-bottom: 8px; }
 .br-row:last-child { border-bottom: 0; }
 .br-k { font: 600 13px var(--font-display); letter-spacing: .2em; color: var(--cyan); }
+.br-k-note { display: block; font-size: 10px; letter-spacing: .05em; color: var(--dim); font-weight: 400; }   /* 5.5 */
 .br-v { font-size: 15px; }
 .br-name { font: 600 24px var(--font-display); letter-spacing: .05em; color: var(--text); text-shadow: 0 0 10px rgba(var(--text-rgb), .25); margin-right: 16px; }
 .br-dist .num { font-size: 22px; }

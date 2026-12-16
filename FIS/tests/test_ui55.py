@@ -295,3 +295,14 @@ class RevisitHintTest(unittest.TestCase):
         self.assertIn("Date.now() / 1000 - sys.scanned_ts > REVISIT_DAYS * 86400", js)
         with open(os.path.join(WEB, "js", "i18n.js"), encoding="utf-8") as f:
             self.assertIn("DSS-Kartierung, Nav-Bake oder FSS-Neuscan prüfen die Bahnen über diese Zeit", f.read())
+
+
+class BriefingLabelNoteTest(unittest.TestCase):
+    """5.5: "WAYFINDER (experimental)" ran into the value next to it - the bracket goes small under the label."""
+
+    def test_note_under_label(self):
+        with open(os.path.join(WEB, "js", "views", "briefing.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn('el("span", { class: "br-k-note", text: k.slice(i + 1) })', js)
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as f:
+            self.assertIn(".br-k-note { display: block;", f.read())

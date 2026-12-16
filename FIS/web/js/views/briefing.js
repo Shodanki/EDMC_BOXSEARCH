@@ -18,7 +18,10 @@ export function mount(r) {
 }
 
 function row(k, ...v) {
-  return el("div", { class: "br-row" }, el("div", { class: "br-k", text: k }), el("div", { class: "br-v" }, ...v));
+  // 5.5: a note in brackets ("WAYFINDER (experimental)") goes small under the label - it ran into the value
+  const i = k.indexOf(" (");
+  const key = i > 0 ? el("div", { class: "br-k" }, k.slice(0, i), el("span", { class: "br-k-note", text: k.slice(i + 1) })) : el("div", { class: "br-k", text: k });
+  return el("div", { class: "br-row" }, key, el("div", { class: "br-v" }, ...v));
 }
 
 // 5.5 BRIEFING A: the target line on top, what you can find on the left, route and place on the right
