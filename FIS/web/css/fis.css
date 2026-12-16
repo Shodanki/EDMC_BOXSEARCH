@@ -486,6 +486,7 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 
 @media (max-width: 1100px) {
   .tac-view { grid-template-columns: 1fr; grid-template-rows: 62vh auto; overflow: auto; }
+  .tac-view .tac-side { overflow: visible; min-height: auto; }   /* 5.5: the report under the map grows, the page scrolls (was 0 px high) */
   .briefing-view, .pl-grid { grid-template-columns: 1fr; }
   .shipbar .sb-focus { display: none; }
   /* tablets: ship bar gets its own row instead of being cut off */
@@ -790,6 +791,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
 .lay-phone .tab-grp { flex-wrap: nowrap; }
 .lay-phone .tg-l { display: none; }
+.lay-phone .tac-view { grid-template-rows: 42vh auto; }   /* 5.5 phone A: the map smaller, the report in the first screen */
 .lay-phone #tabs button { flex: none; white-space: nowrap; }   /* "PLANET INFO" stays one line in the swipe bar */
 
 /* desktop: narrow browser window still stacks */

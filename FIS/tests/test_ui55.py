@@ -203,3 +203,13 @@ class SubTabsFirstTest(unittest.TestCase):
         ledger = self.read("ledger.js")
         self.assertIn("root.append(tabs());", ledger)
         self.assertNotIn("sub === \"overview\" ? sel : null, tabs())", ledger)
+
+
+class PhoneSystemTest(unittest.TestCase):
+    """5.5 phone A: SYSTEM's report under the map is reachable (it was 0 px high) and starts in the first screen."""
+
+    def test_rules(self):
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as f:
+            css = f.read()
+        self.assertIn(".tac-view .tac-side { overflow: visible; min-height: auto; }", css)
+        self.assertIn(".lay-phone .tac-view { grid-template-rows: 42vh auto; }", css)
