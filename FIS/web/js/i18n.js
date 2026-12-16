@@ -361,6 +361,8 @@ const DE = /*DE*/{
   "No vehicle out.": "Kein Fahrzeug draußen.",
   "REFUEL": "BETANKEN",
   "corridor": "Korridor",
+  "none now": "gerade keiner",
+  "The plugin suggests a plot target through unprobed boxels while a survey sphere is active; the corridor shows that suggestion for 24 hours.": "Das Plugin schlägt bei aktiver Suchkugel ein Plot-Ziel durch ungeprüfte Boxel vor; der Korridor zeigt diesen Vorschlag 24 Stunden lang.",
   "plot to {n} · {b} boxels never probed · ~{j} jumps": "plotten nach {n} · {b} nie geprüfte Boxel · ~{j} Sprünge",
   "near {b}": "bei {b}",
   "here per Spansh {d}": "hier laut Spansh {d}",

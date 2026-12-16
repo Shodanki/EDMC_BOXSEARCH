@@ -37,6 +37,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
   const root = new THREE.Group(); scene.add(root);
   const layer = {};                // name -> THREE.Object3D
   let data = null, on = {}, W = 1, H = 1, dirty = true, tween = null, picks = [], hover = null;
+  let regionsData = null;          // 5.5: the codex regions' borders, from the 2D map's one fetch
   let segEnd = [], replay = 1, running = true, mark = null;   // mark: the focus (when it is not you)      // segEnd[i]: path index where segment i ends
 
   function dispose(o) { o.traverse((n) => { if (n.geometry) n.geometry.dispose(); if (n.material) n.material.dispose(); }); }
@@ -146,6 +147,18 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
         i ? 0.45 : 0.9, true, Math.max(1, extent / 250))));
       root.add(grp); layer.corridor = grp;
     }
+    // 5.5: the codex regions' borders on the galactic plane (the switch did nothing in 3D)
+    if (regionsData) {
+      const sg = regionsData.segs, pos = new Float32Array(sg.length / 4 * 6);
+      for (let k = 0, j = 0; k < sg.length; k += 4, j += 6) {
+        pos[j] = sg[k]; pos[j + 1] = 0; pos[j + 2] = -sg[k + 1];
+        pos[j + 3] = sg[k + 2]; pos[j + 4] = 0; pos[j + 5] = -sg[k + 3];
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      const rl = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: COL.violet, transparent: true, opacity: 0.3 }));
+      root.add(rl); layer.regions = rl;
+    }
     // plotted route
     if (data.navroute.length > 1) {
       const l = lineObj(data.navroute.map(P), COL.amber, 1, true, Math.max(1, extent / 300));
@@ -183,7 +196,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
 
   function applyLayers() {
     if (layer.carriernow) layer.carriernow.visible = on.carrier !== false;
-    for (const k of ["path", "carrier", "systems", "boxels", "spheres", "finds", "navroute", "corridor"]) {
+    for (const k of ["path", "carrier", "systems", "boxels", "spheres", "finds", "navroute", "corridor", "regions"]) {
       if (layer[k]) layer[k].visible = on[k] !== false;
     }
     dirty = true;
@@ -222,6 +235,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
   const api = {
     setData(d, layers) { const first = !data; data = d; on = layers || on; build(); if (first) api.view("all", true); },
     setLayers(layers) { on = layers; applyLayers(); },
+    setRegions(segs, labels, names) { regionsData = { segs, labels, names }; build(); },
     setReplay(k) { replay = Math.max(0, Math.min(1, k)); applyReplay(); },
     replayHead() {
       if (!data || !data.path.length) return null;
@@ -282,6 +296,8 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     label({ x: 0, y: 0, z: 0 }, "Sol", "#FFF4E8");
     { const [x, y, ok] = project(0, 0, 0); if (ok) { g.fillStyle = "#FFF4E8"; g.beginPath(); g.arc(x, y, 3, 0, Math.PI * 2); g.fill(); } }
     if (on.navroute !== false) data.navroute.forEach((h, i) => { if (i) label(h, String(i), C.amber); });
+    if (on.regions !== false && regionsData)
+      for (const [id, x, z] of regionsData.labels) label({ x, y: 0, z }, regionsData.names[String(id)] || "", alpha("violet", .6));
     if (on.corridor !== false && data.corridor && hooks.corridorText)
       data.corridor.targets.forEach((tg) => label(tg, hooks.corridorText(tg), C.violet));
     if (on.carrier !== false && data.carrier_now && hooks.carrierTexts) {

@@ -219,3 +219,28 @@ class PhoneSystemTest(unittest.TestCase):
             css = f.read()
         self.assertIn(".lay-tablet .atlas-view .at-grid, .lay-phone .atlas-view .at-grid { display: flex; flex-direction: column; }", css)
         self.assertIn(".lay-phone .atlas-view .at-side .frame-in .at-map { flex: none; min-height: 140px; height: 26vh; }", css)
+
+
+class GalaxyLayersTest(unittest.TestCase):
+    """5.5 (user 16.12.): the REGIONS switch drew nothing in 3D and nothing when zoomed in inside one region;
+    CORRIDOR looked dead while the plugin had no suggestion."""
+
+    def _read(self, *parts):
+        with open(os.path.join(WEB, *parts), encoding="utf-8") as f:
+            return f.read()
+
+    def test_regions_in_3d(self):
+        g3 = self._read("js", "views", "galaxy3d.js")
+        self.assertIn("setRegions(segs, labels, names)", g3)
+        self.assertIn('"navroute", "corridor", "regions"]', g3)
+        self.assertIn("layer.regions = rl", g3)
+        gal = self._read("js", "views", "galaxy.js")
+        self.assertIn("if (g3) g3.setRegions(regionSegs, regions.labels, regions.names);", gal)
+        self.assertIn('if (k === "regions" && v) loadRegions();', gal)
+
+    def test_region_name_and_corridor_hint(self):
+        gal = self._read("js", "views", "galaxy.js")
+        self.assertIn("function regionAt(x, z)", gal)
+        self.assertIn('t("REGION") + " · " + here', gal)
+        self.assertIn('k === "corridor" && !data.corridor', gal)
+        self.assertIn('"none now": "gerade keiner"', self._read("js", "i18n.js"))

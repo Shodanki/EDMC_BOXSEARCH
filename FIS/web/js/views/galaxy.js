@@ -192,7 +192,11 @@ async function setMode(m) {
       g3load = g3load || Promise.race([import("./galaxy3d.js"),
         new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 30000))]);   // a tablet on Wi-Fi
       const mod = await g3load;
-      if (!g3) g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id) });
+      if (!g3) {
+        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id) });
+        if (regionSegs) g3.setRegions(regionSegs, regions.labels, regions.names);
+        else if (on.regions) loadRegions();
+      }
       g3.setReplay(replay);
       if (data) { g3.setData(data, on); if (focus) g3.focusOn(focus, { me: focusMe, instant: true, dist: g3.meDistance() }); }
       ui.eng.textContent = "";
@@ -537,6 +541,8 @@ function label(p) {
 // and goes off by hand or by itself at the goal. Picks without a route only
 // give a hint here. Nothing goes to the game.
 let way = null, gctx = null;
+// 5.5: why the CORRIDOR switch shows nothing most of the time
+const CORRIDOR_TIP = N_("The plugin suggests a plot target through unprobed boxels while a survey sphere is active; the corridor shows that suggestion for 24 hours.");
 const WAY_TIP = N_("experimental - relies on the cockpit NAV panel; galaxy map blocked regions");
 async function setWayfinder(body, btn, msg) {
   btn.disabled = true;
@@ -783,7 +789,8 @@ function renderSide() {
   // layers
   side.append(frame(t("LAYERS"), "", el("div", { class: "gal-layers" }, ...LAYERS.map(([k, l]) => el("label", { class: "gal-lay" },
     el("input", { type: "checkbox", checked: on[k] ? true : null, onchange: (e) => setLayer(k, e.target.checked) }),
-    " " + t(l)))), { appear: false }));
+    " " + t(l), k === "corridor" && !data.corridor
+      ? el("span", { class: "c-dim small", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null))), { appear: false }));
   // survey sphere
   if (data.active) {
     const n = { closed: 0, open: 0, unchecked: 0 };
@@ -822,7 +829,7 @@ function renderSide() {
 
 // SC3 (5.1.0, StellarCartography idea): the 42 codex regions as outlines on
 // the galactic plane - fetched once, the borders found once, drawn per frame
-let regions = null, regionSegs = null, regionsAsked = false;
+let regions = null, regionSegs = null, regionsAsked = false, regionGrid = null;
 async function loadRegions() {
   if (regionsAsked) return;
   regionsAsked = true;
@@ -836,6 +843,8 @@ async function loadRegions() {
     if (j + 1 < h && grid[(j + 1) * w + i] !== a && (a || grid[(j + 1) * w + i])) segs.push(x - step, z, x, z);
   }
   regionSegs = new Float32Array(segs);
+  regionGrid = grid;
+  if (g3) g3.setRegions(regionSegs, regions.labels, regions.names);
   draw();
 }
 function drawRegions(W, H) {
@@ -853,6 +862,18 @@ function drawRegions(W, H) {
     if (sx > 0 && sx < W && sy > 0 && sy < H) g.fillText(regions.names[String(id)] || "", sx, sy);
   }
   g.textAlign = "start";
+  // 5.5: zoomed in, no border is in sight - name the region in the middle of the map
+  const [cx, cz] = toWorld(W / 2, H / 2), here = regionAt(cx, cz);
+  if (here) { g.fillStyle = alpha("violet", .8); g.fillText(t("REGION") + " · " + here, 10, 16); }
+}
+
+/** 5.5: the codex region's name at a point of the galactic plane, "" outside the map. */
+function regionAt(x, z) {
+  if (!regionGrid) return "";
+  const i = Math.floor((x - regions.x0) / regions.step), j = Math.floor((z - regions.z0) / regions.step);
+  if (i < 0 || j < 0 || i >= regions.w || j >= regions.h) return "";
+  const id = regionGrid[j * regions.w + i];
+  return id ? (regions.names[String(id)] || "") : "";
 }
 
 /** SC2: switch a layer from the LAYERS list or a legend entry - remembered,
@@ -860,6 +881,7 @@ function drawRegions(W, H) {
 function setLayer(k, v) {
   on[k] = v;
   try { localStorage.setItem("fis.gal.layers", JSON.stringify(on)); } catch (e) { /* private window */ }
+  if (k === "regions" && v) loadRegions();      // 5.5: the 3D map needs them too
   if (g3) g3.setLayers(on);
   renderSide();
   draw();
