@@ -928,7 +928,14 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
    stack their frames - no frame stretches to a taller neighbour any more */
 .stat-main { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; min-width: 0; }
 .st-headrow { flex-wrap: wrap; }
-.st-tabs { margin: 0 0 0 auto; }
+/* 5.5 STATISTICS A: the head is one line - title, sub-tabs, growth, "?" */
+.st-head .frame-title { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; align-items: center; }
+.st-head .frame-title .st-tabs { margin: 0 0 0 10px; gap: 4px; }
+.st-head .frame-title .st-tabs button { padding-left: 7px; padding-right: 7px; }
+.st-head .frame-title .st-headrow { margin: 0 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
+.st-head .help-d { margin-top: 0; position: relative; }
+.st-head .help-d > div { position: absolute; right: 0; top: 24px; width: min(420px, 80vw); z-index: 5; padding: 8px 10px;
+  background: var(--bg-1); border: 1px solid var(--line-dim); }
 /* 5.4 DAILY P&L: day lists, month calendar, year table - theme variables only */
 .pnl-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 12px;
   border-bottom: 1px solid var(--line-dim); padding-bottom: 6px; margin-bottom: 8px; }

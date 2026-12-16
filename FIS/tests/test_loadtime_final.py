@@ -87,7 +87,7 @@ import fs from "fs";
 const stubs = `
 const getJSON = async () => globalThis.NEXT.shift(), postJSON = async () => ({});
 const archivePending = (d) => !!(d && d.pending === true), archiveRetry = (k, fn) => globalThis.RETRIES.push(k);
-const el = () => ({}), frame = () => ({}), fmt = String, hbar = () => ({}), journalsWait = () => ({}), meter = () => ({});
+const el = () => ({}), frame = () => ({ querySelector: () => ({ append() {} }) }), helpText = () => ({}), fmt = String, hbar = () => ({}), journalsWait = () => ({}), meter = () => ({});
 const staleMark = () => null, withPopout = (x) => x;
 const staleWaits = (d) => !!(d && d.stale === true && d.rebuild_failed !== true);
 const staleRetryMs = (d) => (staleWaits(d) ? 4000 : d && d.stale === true && d.rebuild_failed === true ? 30000 : 0);

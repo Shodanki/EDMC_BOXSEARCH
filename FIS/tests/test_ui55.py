@@ -176,3 +176,14 @@ class HelpFoldTest(unittest.TestCase):
         js = self.read("js", "views", "galaxy.js")
         side = js[js.index("function renderSide()"):]
         self.assertLess(side.index("side.append(hopFrame())"), side.index("side.append(focusFrame())"))
+
+
+class StatsHeadTest(unittest.TestCase):
+    """5.5 STATISTICS A: title, sub-tabs and growth in the frame's title line, the explanation behind "?"."""
+
+    def test_one_line(self):
+        with open(os.path.join(WEB, "js", "views", "statistics.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn('fr.querySelector(".frame-title").append(tabs,', js)
+        self.assertIn('helpText(t("The game' + "'s own numbers", js)
+        self.assertNotIn('class: "c-dim small", text: t("The game' + "'s own numbers", js)

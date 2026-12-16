@@ -9,7 +9,7 @@
 // period (the Statistics event from back then against the latest one).
 
 import { getJSON, postJSON } from "../api.js";
-import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, staleRetryMs, staleWaits, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, staleRetryMs, staleWaits, withPopout, helpText } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { colonyFrame, forget as forgetColony } from "./colony.js";
@@ -206,12 +206,14 @@ function render() {
   const tabs = el("div", { class: "kc-tabs st-tabs" }, ...PANES.map(([k, label]) => el("button", { class: sub === k ? "on" : "",
     "aria-pressed": sub === k ? "true" : "false", "data-sub": k, text: t(label),
     onclick: () => { sub = k; localStorage.setItem("fis.stat.sub", k); render(); } })));
-  const head = withPopout(frame(t("STATISTICS"), t("as of {d}", { d: new Date(data.ts * 1000).toLocaleString() }), [
+  // 5.5 STATISTICS A: one line - title, sub-tabs, growth; the explanation behind "?"
+  const fr = frame(t("STATISTICS"), t("as of {d}", { d: new Date(data.ts * 1000).toLocaleString() }), null, { cls: "st-head", appear: false });
+  fr.querySelector(".frame-title").append(tabs,
     el("div", { class: "gal-row st-headrow" }, el("span", { class: "c-dim", text: t("Growth over") }), sel,
-      el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), staleMark(data), tabs),
-    el("div", { class: "c-dim small", text: t("The game's own numbers, written at every login; the journals reach back to {d}.",
-      { d: new Date(data.first_ts * 1000).toLocaleDateString() }) }),
-  ], { cls: "st-head", appear: false }), "statistics");
+      el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), staleMark(data)),
+    helpText(t("The game's own numbers, written at every login; the journals reach back to {d}.",
+      { d: new Date(data.first_ts * 1000).toLocaleDateString() })));
+  const head = withPopout(fr, "statistics");
   root.append(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, head, pane(sub))));
 }
 
