@@ -117,6 +117,10 @@ class NavGroupsTest(unittest.TestCase):
         self.assertEqual(titles, keys)
         self.assertEqual(titles["tactical"], "2")
 
+    def test_phone_tabs_one_line(self):
+        with open(os.path.join(WEB, "css", "fis.css"), encoding="utf-8") as f:
+            self.assertIn(".lay-phone #tabs button { flex: none; white-space: nowrap; }", f.read())
+
 
 class BriefingWideTest(unittest.TestCase):
     """5.5 BRIEFING A: target line over the full width, find and route cards, a narrow side column."""

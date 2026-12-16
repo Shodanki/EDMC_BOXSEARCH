@@ -764,6 +764,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
 .lay-phone .tab-grp { flex-wrap: nowrap; }
 .lay-phone .tg-l { display: none; }
+.lay-phone #tabs button { flex: none; white-space: nowrap; }   /* "PLANET INFO" stays one line in the swipe bar */
 
 /* desktop: narrow browser window still stacks */
 @media (max-width: 1100px) { .lay-desktop .sh-grid, .lay-desktop .ns-grid { grid-template-columns: 1fr; } }
