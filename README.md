@@ -278,7 +278,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 152 | Glide path to the targeted settlement: distance, course, asked altitude, high / low / final (overlay and FIS) | `surfacenav` |
+| `approach.py` | 166 | Glide path to the targeted settlement, coarse then fine: distance, course, asked altitude, high / low / final (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -2175,9 +2175,9 @@ rigs are out the game does not say - this is room, not a rig count.
 ### Approach to a known settlement
 
 Target a settlement in the game whose place the plugin already knows (you
-approached it once before - `ApproachSettlement` records where it lies) and,
-from 200 km out, three lines on top of the surface compass fly you down like
-an instrument approach on a 6-degree glide path:
+approached it once before - `ApproachSettlement` records where it lies) and
+three lines on top of the surface compass fly you down like
+an instrument approach on a 6-degree glide path, coarse first, then fine:
 
 ```
 APPROACH Demolition Unlimited
@@ -2185,7 +2185,10 @@ GLIDE 6 DEG  12.4 km brg 284 < 12
 ALT ~4.1 km / 1.3 km  HIGH - DESCEND +2.8 km
 ```
 
-The altitude the path asks for at your distance, your own (approximate: the
+Farther out - as soon as the game reports your position near the body - a
+coarse stage comes first: course and distance, and a pale line where the path
+begins ("PATH FROM 200 km AT ~21.0 km"). Then, from 200 km, the fine stage:
+the altitude the path asks for at your distance, your own (approximate: the
 game measures it from the ground below you, high up from the mean radius,
 and the settlement's own height is not known), and ON GLIDE PATH, HIGH -
 DESCEND or LOW - CLIMB; under 2 km FINAL - PADS AHEAD. A settlement on the

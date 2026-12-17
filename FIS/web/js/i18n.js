@@ -538,6 +538,7 @@ const DE = /*DE*/{
   "last visit – not live": "letzter Besuch – nicht live",
   "Altitude {a} m · heading {h}°": "Höhe {a} m · Kurs {h}°",
   "ON GLIDE PATH": "AUF DEM GLEITPFAD",
+  "COARSE – the glide path begins at 200 km, ~{a} up": "GROB – der Gleitpfad beginnt bei 200 km in ~{a} Höhe",
   "HIGH – DESCEND": "ZU HOCH – SINKEN",
   "LOW – CLIMB": "ZU TIEF – STEIGEN",
   "FINAL – PADS AHEAD": "ENDANFLUG – PADS VORAUS",

@@ -38,6 +38,7 @@ R = 4363548.5                       # Makalu, Eurybia
 SET = {"kind": "settlement", "label": "Demolition Unlimited", "lat": 9.09208, "lon": -148.890732,
        "ts": "2026-12-14T19:59:00Z"}
 M_PER_DEG = math.radians(1) * R     # metres per degree of latitude
+COL = overlay.COL
 
 
 def south(m, alt, heading=0.0, **kw):
@@ -71,7 +72,14 @@ check(approach.solve(south(1500, 900), t, R)["state"] == "final", "under 2 km: f
 check(approach.solve(south(50000, None), t, R)["state"] == "unknown", "no altitude: not known")
 west = approach.solve(south(20000, 2000, heading=270.0), t, R)
 check(abs(west["turn"] - 90) < 1, "flying west to a settlement in the north: turn right 90")
-for pos, what in ((south(250000, 30000), "farther than 200 km"), (south(5000, 0, landed=True), "landed"),
+far = approach.solve(south(640000, 90000, heading=20.0), t, R)
+check(far is not None and far["state"] == "coarse" and far["dev_m"] is None, "640 km out: coarse, no judgement")
+check(abs(far["target_alt_m"] - 21021) < 5 and abs(far["turn"] + 20) < 1, "the path begins at 200 km, ~21 km up; turn left 20")
+cl = approach.lines(far, 20.0, COL)
+check(cl[2] == ("PATH FROM 200 km AT ~21.0 km", COL["dim"]) and "640 km" in cl[1][0], "coarse lines: %r" % cl)
+check(approach.solve(south(201000, 21000), t, R)["state"] == "coarse"
+      and approach.solve(south(199000, 21000), t, R)["state"] == "on", "coarse beyond 200 km, fine within")
+for pos, what in ((south(5100000, 300000), "farther than 5000 km"), (south(5000, 0, landed=True), "landed"),
                   (south(5000, 0, docked=True), "docked"), (south(500, 2, mode="srv"), "in the SRV"),
                   (south(5000, 500, lat=None), "no position")):
     check(approach.solve(pos, t, R) is None, "quiet: %s" % what)
@@ -79,7 +87,6 @@ check(approach.solve(south(5000, 500), None, R) is None and approach.solve(south
       "quiet without target or radius")
 
 print("the overlay lines")
-COL = overlay.COL
 ls = approach.lines(high, 300.0, COL)
 check(len(ls) == 3 and all(len(text) <= approach.LINE_MAX for text, _c in ls), "three lines, 44 wide: %r" % ls)
 check(ls[0] == ("APPROACH Demolition Unlimited", COL["head"]), "the name")
@@ -150,6 +157,7 @@ def status(m, alt, flags=IN_SHIP, dest=DEST):
 
 shown = status(30000, 9000)
 check(shown[:1] == ["APPROACH Demolition Unlimited"] and "HIGH - DESCEND" in shown[2], "on the way down: %r" % shown[:3])
+check(any(s == "PATH FROM 200 km AT ~21.0 km" for s in status(640000, 90000)), "640 km out: the coarse line")
 shown = status(10000, 1050)
 check("ON GLIDE PATH" in shown[2], "10 km at 1 km: on the path")
 BODY = {"System": EURYBIA, "Body": 6, "Name": "Makalu"}

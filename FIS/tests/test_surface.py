@@ -91,6 +91,10 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(a["state"], "high")
         self.assertAlmostEqual(a["y"], 10000, delta=5)       # north of you on the local map
         self.assertAlmostEqual(a["x"], 0, delta=1)
+        far = dict(st, lat=0.1 - 50 * km10)                    # 500 km south: coarse
+        c = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": far})["approach"]
+        self.assertEqual(c["state"], "coarse")
+        self.assertIsNone(c["dev_m"])
         for change in ({"destination": None}, {"destination": {"name": "Somewhere Else"}},
                        {"flags": (1 << 24) | 1}, {"flags": (1 << 24) | 2}):
             s = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": dict(st, **change)})
