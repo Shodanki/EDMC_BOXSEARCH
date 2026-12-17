@@ -4,7 +4,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """
-B3, phase 2 (experimental) - where the granted landing pad lies, once, in the overlay and
+B3, phase 2 (experimental) - where the granted landing pad lies, in the overlay (on top of
+the "still out" lines until you are down, 17.12.2026) and
 the panel: starports by clock and row, carriers by size, side and row;
 outposts and damaged lines stay quiet, and so does the switch when off. A
 docking approach is also played through the EDMC hook (journal_replay).
@@ -32,13 +33,22 @@ def check(ok, what):
 
 
 class FakeOverlay:
-    """Records show_notice calls."""
+    """Records the lead line of the state block (set_lead) - since 17.12.2026 the pad
+    stays on screen until you are down; notices are recorded to show none is used."""
     def __init__(self):
+        self.leads = []
         self.notes = []
+
+    def set_lead(self, line, seconds=0):
+        self.leads.append((line, seconds))
 
     def show_notice(self, lines, seconds=20):
         self.notes.append((lines, seconds))
         return True
+
+    @property
+    def lead(self):
+        return self.leads[-1][0] if self.leads else None
 
     def __getattr__(self, name):          # every other overlay call: nothing
         return lambda *a, **k: None
@@ -79,19 +89,25 @@ status = []
 panel._set_status = status.append
 ST.overlay = FakeOverlay()
 padhint.journal("DockingGranted", grant(23, "Orbis"))
-check(len(ST.overlay.notes) == 1 and status == ["Pad 23 · 11 o'clock, back"], "once, in overlay and panel")
-lines, secs = ST.overlay.notes[0]
-check(lines == [("SHBOX · Pad 23 · 11 o'clock, back", overlay.COL["data"])] and secs == padhint.NOTICE_S,
-      "one line for %d s" % padhint.NOTICE_S)
+check(len(ST.overlay.leads) == 1 and status == ["Pad 23 · 11 o'clock, back"], "once, in overlay and panel")
+line, secs = ST.overlay.leads[0]
+check(line == ("SHBOX · Pad 23 · 11 o'clock, back", overlay.COL["data"]) and secs == padhint.HOLD_S,
+      "the first line of the state block, held up to %d s" % padhint.HOLD_S)
+check(ST.overlay.notes == [], "no short notice any more (17.12.2026: it was gone 15 s before touchdown)")
 padhint.journal("DockingRequested", grant(23, "Orbis"))
 padhint.journal("DockingGranted", grant(17, "FleetCarrier", "V2L-07J"))
-check(len(ST.overlay.notes) == 1, "other events and pads that do not exist: quiet")
+check(len(ST.overlay.leads) == 1, "other events and pads that do not exist: quiet")
 padhint.journal("DockingGranted", grant(2, "CraterOutpost"))
-check(len(ST.overlay.notes) == 2 and ST.overlay.notes[-1][0][0][0] == "SHBOX · Pad 2 · position not known",
+check(ST.overlay.lead == ("SHBOX · Pad 2 · position not known", overlay.COL["data"]),
       "an outpost: the number in the overlay")
+for ev in padhint.END_EVENTS:
+    padhint.journal("DockingGranted", grant(23, "Orbis"))
+    padhint.journal(ev, {"event": ev})
+    check(ST.overlay.lead is None, "%s takes the pad line away" % ev)
+n = len(ST.overlay.leads)
 cfg[state.CFG["pad_hint"]] = False
 padhint.journal("DockingGranted", grant(23, "Orbis"))
-check(len(ST.overlay.notes) == 2, "switched off: quiet")
+check(len(ST.overlay.leads) == n, "switched off: quiet")
 cfg[state.CFG["pad_hint"]] = True
 ST.overlay = None
 padhint.journal("DockingGranted", grant(7, "FleetCarrier", "V2L-07J"))
@@ -117,7 +133,52 @@ with jr.Trouble() as trouble:
     jr.play(APPROACH)
 check(not trouble.found, "nothing went wrong on the way %s" % (trouble.found[:3] or ""))
 check("Pad 23 · 11 o'clock, back" in status, "the pad, said through the hook")
-check(sum(1 for n in ST.overlay.notes if "Pad 23" in n[0][0][0]) == 1, "once")
+check(sum(1 for ln, _s in ST.overlay.leads if ln and "Pad 23" in ln[0]) == 1, "once")
+check(ST.overlay.lead is None, "docked: the pad line is gone")
+
+print("the real overlay: the pad line heads the state block until it is taken away")
+
+
+class Client:
+    def __init__(self):
+        self.sent = []
+
+    def send_message(self, mid, text, colour, x, y, ttl=0, size="small"):
+        self.sent.append((mid, text, y))
+
+    def shown(self, group):
+        last = {}
+        for mid, text, y in self.sent:
+            if mid.startswith("shbox-%s-" % group):
+                last[mid] = (text, y)
+        return [v for _k, v in sorted(last.items()) if v[0]]
+
+
+c = Client()
+ov = overlay.CockpitOverlay(client=c)
+ov.enabled = True
+FUEL = ("FUEL LOW ~5 JUMPS - REFUEL HERE", overlay.COL["warn"])
+PAD = ("SHBOX · Pad 2 · position not known", overlay.COL["data"])
+ov.show_state([FUEL], now=1000.0)
+ov.set_lead(PAD, seconds=300, now=1001.0)
+shown = c.shown("state")
+check([t for t, _y in shown] == [PAD[0], FUEL[0]], "drawn at once: the pad first, the fuel line below")
+check(shown[0][1] < shown[1][1], "the pad line above the fuel line")
+check(c.shown("notice") == [], "nothing in the notice place")
+ov.show_state([FUEL], now=1010.0)
+check([t for t, _y in c.shown("state")] == [PAD[0], FUEL[0]], "the next Status keeps the pad on top")
+ov.show_state([], now=1020.0)
+check([t for t, _y in c.shown("state")] == [PAD[0]], "nothing else to say: the pad alone")
+ov.show_state([FUEL], now=1302.0)
+check([t for t, _y in c.shown("state")] == [FUEL[0]], "after its time the pad line goes by itself")
+ov.set_lead(PAD, seconds=300, now=2000.0)
+ov.set_lead(None, now=2010.0)
+check([t for t, _y in c.shown("state")] == [FUEL[0]], "taken away: the fuel line alone again")
+ov.set_lead(PAD, seconds=300, now=3000.0)
+ov.set_focus(6)
+ov.set_focus(0)
+ov.show_state([FUEL], now=3005.0)
+check([t for t, _y in c.shown("state")][:1] == [PAD[0]], "back from a game screen: the pad is still on top")
 
 print("marked experimental (user 09.12.2026)")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

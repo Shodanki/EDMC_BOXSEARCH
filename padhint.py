@@ -9,7 +9,8 @@ on approach. Experimental until it is tried in the game (user 09.12.2026):
 said in the settings, the FIS and the log.
 
 When the game grants docking (``DockingGranted``), the overlay and the
-panel say once where the pad lies - the moment it helps, in the cockpit:
+panel say where the pad lies - the moment it helps, in the cockpit; in the
+overlay on top of the "still out" lines until you are down (17.12.2026):
 
     "Pad 23 · 11 o'clock, back"                      a starport, seen from the
                                                      mail slot, green lights right
@@ -34,7 +35,9 @@ from . import landingpad
 from . import overlay
 from . import panel
 
-NOTICE_S = 30              # the approach from the grant to the pad
+HOLD_S = 300               # s; the longest approach from the grant to the pad
+END_EVENTS = ("Docked", "DockingCancelled", "DockingTimeout", "DockingDenied",
+              "SupercruiseEntry", "FSDJump", "Died", "Shutdown")   # the pad line goes
 SIZE = {"L": "large", "M": "medium", "S": "small"}
 PER_DECK = 16              # pads on one carrier deck
 CARRIER = {"fleet": "fleet carrier", "squadron": "squadron carrier", "colonisation": "colonisation ship"}
@@ -88,6 +91,9 @@ def hint_text(entry: Dict[str, Any]) -> Optional[str]:
 def journal(ev: str, entry: Dict[str, Any]) -> None:
     """EDMC journal event (main thread, after the plugin's own handlers).
     Never raises."""
+    if ev in END_EVENTS:
+        _lead(None)
+        return
     if ev != "DockingGranted":
         return
     try:
@@ -98,8 +104,22 @@ def journal(ev: str, entry: Dict[str, Any]) -> None:
             return
         logger.info("pad (experimental) | %s", text)
         panel._set_status(text)
-        ov = getattr(ST, "overlay", None)
-        if ov is not None:
-            ov.show_notice([("SHBOX · " + text, overlay.COL["data"])], seconds=NOTICE_S)
+        _lead(("SHBOX · " + text, overlay.COL["data"]))
     except Exception:
         logger.exception("pad | %s failed", ev)
+
+
+def _lead(line: Optional[Any]) -> None:
+    """The pad line on top of the overlay's state block (17.12.2026: kept
+    until you are down, not a 30-second notice), or taken away (None)."""
+    ov = getattr(ST, "overlay", None)
+    set_lead = getattr(ov, "set_lead", None)
+    if set_lead is None:
+        return
+    try:
+        if line is None:
+            set_lead(None)
+        else:
+            set_lead(line, seconds=HOLD_S)
+    except Exception:
+        logger.exception("pad | overlay line failed")

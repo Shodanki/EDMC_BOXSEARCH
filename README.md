@@ -274,7 +274,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
-| `overlay.py` | 609 | Cockpit overlay through EDMCModernOverlay (optional) | — |
+| `overlay.py` | 630 | Cockpit overlay through EDMCModernOverlay (optional) | — |
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
@@ -284,7 +284,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
 | `bodyvalue.py` | 157 | What a body's exploration data is worth - an estimate from the community formula | — |
 | `situation.py` | 621 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
-| `padhint.py` | 98 | **Experimental:** where the granted landing pad lies - one overlay line after DockingGranted (setting *landing pad*) | `landingpad` |
+| `padhint.py` | 125 | **Experimental:** where the granted landing pad lies - one overlay line from DockingGranted until docked (setting *landing pad*) | `landingpad` |
 | `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
 | `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
@@ -1953,7 +1953,7 @@ on). Each on/off in the settings.
 the situation column's warnings, places and session tally each on/off,
 the "still out" line and the suit warning on/off,
 **landing pad (experimental)** on/off - after docking is granted one line
-says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
+(on top of the "still out" lines, until you are down) says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
 side and row of the deck as the FIS draws it; layouts from LandingPad by
 bgol, GPL; outposts, surface ports and settlements: "Pad 3 · position not known"),
 position (four corners). The preferences show whether an overlay plugin was
