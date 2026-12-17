@@ -251,6 +251,8 @@ def _copy_enc(enc: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _outcome(enc: Dict[str, Any]) -> str:
+    if enc.get("kills"):
+        return "won"
     return "damaged" if enc.get("damaged") else "escaped"
 
 
@@ -313,7 +315,7 @@ class Watch:
         self._await = None
         self._open = {"start": t, "last": t, "level": level, "system": self.system, "security": self.security,
                       "police": False, "attackers": {}, "anon": False, "damaged": False, "escaped": False,
-                      "outcome": None, "end": None, "cost": None, "pre": pre}
+                      "outcome": None, "end": None, "cost": None, "pre": pre, "kills": 0}
         self._touch()
         return self._open
 
@@ -364,7 +366,8 @@ class Watch:
             if len(enc["attackers"]) >= ATTACKERS_MAX:
                 oldest = min(enc["attackers"], key=lambda k: enc["attackers"][k]["t"])
                 del enc["attackers"][oldest]
-            att = {"name": name, "kind": kind, "ship": None, "ship_key": None, "rank": None, "t": t, "down": False}
+            att = {"name": name, "kind": kind, "ship": None, "ship_key": None, "rank": None, "t": t, "down": False,
+                   "killed": False}
             enc["attackers"][name.casefold()] = att
         att["t"] = max(att["t"], t)
         att["down"] = False
@@ -512,6 +515,40 @@ class Watch:
         self._rejoin = None
         self._await = None
 
+    def _kill_enc(self, t: float) -> Optional[Dict[str, Any]]:
+        """The level-3 encounter a kill belongs to: the open one, or the one a quiet close just ended here."""
+        enc = self._open
+        if enc is None:
+            enc = self._rejoin
+            if enc is None or enc["system"] != self.system or enc not in self._closed \
+                    or t - self._rejoin_end > REJOIN_S:
+                return None
+        return enc if enc["level"] >= 3 and enc["outcome"] != "destroyed" else None
+
+    def _on_kill(self, e: Dict[str, Any], t: float) -> None:
+        """Bounty, FactionKillBond, PVPKill: the commander destroyed a ship. It is the encounter's kill when it
+        names one of its attackers, names no one, or the encounter has no living named attacker."""
+        enc = self._kill_enc(t)
+        if enc is None:
+            return
+        pvp = "Victim" in e
+        name = _name_of(e.get("Victim") if pvp else e.get("PilotName"), None if pvp else e.get("PilotName_Localised"))
+        att = enc["attackers"].get(name.casefold()) if name else None
+        if att is None and name:
+            if any(not a.get("killed") for a in enc["attackers"].values()):
+                return                          # a bystander, not the named attacker
+            att = self._attacker(enc, name, "player" if pvp else kind_of(e.get("PilotName")) or "npc", t)
+            key = e.get("Target")
+            if isinstance(key, str) and key:
+                att["ship_key"] = key.lower()
+                att["ship"] = _ship_name({"Ship": key, "Ship_Localised": e.get("Target_Localised")})
+        if att is not None:
+            att["killed"] = True
+        enc["kills"] = enc.get("kills", 0) + 1
+        if enc["outcome"] is not None:          # closed quietly before the reward came
+            enc["outcome"] = "won"
+        self._touch()
+
     def _on_docked(self, e: Dict[str, Any], t: float) -> None:
         self.docked = True
         self._close(t)
@@ -539,7 +576,8 @@ class Watch:
         if enc is None or isinstance(cost, bool) or not isinstance(cost, int) or cost <= 0:
             return
         enc["cost"] = cost
-        enc["outcome"] = "damaged"
+        if enc["outcome"] != "won":
+            enc["outcome"] = "damaged"
         self._await = None
         self._touch()
 
@@ -550,6 +588,7 @@ class Watch:
         "Docked": _on_docked, "Undocked": _on_undocked, "Died": _on_died, "LoadGame": _on_load,
         "Shutdown": _on_restart,
         "Repair": _on_repair, "RepairAll": _on_repair, "Loadout": _on_loadout,
+        "Bounty": _on_kill, "FactionKillBond": _on_kill, "PVPKill": _on_kill,
     }
 
     # ---- public
@@ -634,6 +673,8 @@ MSG: Dict[str, str] = {
     "out_damaged": "Attack by {who} ({kind}): damage",
     "out_repaired": "Attack by {who} ({kind}): damage \u00b7 repair {cr} cr",
     "out_destroyed": "Attack by {who} ({kind}): ship destroyed",
+    "out_won": "Attack by {who} ({kind}): attacker destroyed",
+    "out_won_repaired": "Attack by {who} ({kind}): attacker destroyed \u00b7 repair {cr} cr",
 }
 _SEP = " \u00b7 "
 _WARN_SIGN = "\u26a0 "
@@ -729,7 +770,7 @@ def view(snap: Optional[Dict[str, Any]], now: float) -> Optional[Dict[str, Any]]
     enc = snap.get("open") if isinstance(snap, dict) else None
     if not isinstance(enc, dict) or now - enc["last"] >= QUIET_S:
         return None
-    atts = sorted(enc["attackers"].values(), key=lambda a: a["t"], reverse=True)
+    atts = sorted((a for a in enc["attackers"].values() if not a.get("killed")), key=lambda a: a["t"], reverse=True)
     help_key = "police" if enc["police"] else enc["security"]
     level = 3 if enc["level"] >= 3 else 2
     d = danger(atts, snap.get("shields_up"), snap.get("hull")) if level == 3 else None

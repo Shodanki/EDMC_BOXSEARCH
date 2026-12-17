@@ -3071,6 +3071,8 @@ const DE = /*DE*/{
   "Attack by {who} ({kind}): damage": "Angriff von {who} ({kind}): Schaden",
   "Attack by {who} ({kind}): damage · repair {cr} cr": "Angriff von {who} ({kind}): Schaden · Reparatur {cr} Cr",
   "Attack by {who} ({kind}): ship destroyed": "Angriff von {who} ({kind}): Schiff zerstört",
+  "Attack by {who} ({kind}): attacker destroyed": "Angriff von {who} ({kind}): Angreifer zerstört",
+  "Attack by {who} ({kind}): attacker destroyed · repair {cr} cr": "Angriff von {who} ({kind}): Angreifer zerstört · Reparatur {cr} Cr",
   "{ship} · {rank}": "{ship} · {rank}",
   "{kind}: {name}": "{kind}: {name}"
 }/*END*/;

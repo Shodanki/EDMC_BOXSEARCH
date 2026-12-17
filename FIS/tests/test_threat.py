@@ -339,6 +339,20 @@ class TestThreatHazards(unittest.TestCase):
         self.assertEqual(lines[0]["v"]["outcome"], "destroyed")
         self.assertIsNone(lines[0]["v"]["cost"])
 
+    def test_hazard_won(self):
+        """Log 16.12.: an attack without a name, closed quietly, then the bounty for the attacker - won, by its pilot."""
+        now = time.time()
+        t0 = now - 7200
+        ev = [{"timestamp": _iso(t0), "event": "UnderAttack", "Target": "You"},
+              {"timestamp": _iso(t0 + 86), "event": "Bounty", "PilotName": "$npc_name_decorate:#name=Errolyn;",
+               "PilotName_Localised": "Errolyn", "Target": "empire_courier", "Target_Localised": "Imperial Courier",
+               "TotalReward": 166550}]
+        lines = self._lines(self._haz(_snap(ev, now), now))
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["level"], "info")
+        self.assertEqual((lines[0]["v"]["outcome"], lines[0]["v"]["by"]), ("won", "Errolyn"))
+        self.assertEqual(lines[0]["v"]["attackers"], [{"name": "Errolyn", "kind": "npc"}])
+
     def test_hazard_line_kind_per_attacker(self):
         """F1: an NPC pirate and a player in one attack - each attacker with its own kind."""
         now = time.time()
@@ -369,6 +383,10 @@ class TestThreatHazards(unittest.TestCase):
                                         "attackers": [{"name": "Peter Fernow", "kind": "npc"}]}},
             {"kind": "Encounter", "v": {"by": "?", "player": False, "outcome": "escaped", "cost": None,
                                         "attackers": []}},
+            {"kind": "Encounter", "v": {"by": "Errolyn", "player": False, "outcome": "won", "cost": None,
+                                        "attackers": [{"name": "Errolyn", "kind": "npc"}]}},
+            {"kind": "Encounter", "v": {"by": "Errolyn", "player": False, "outcome": "won", "cost": 5000,
+                                        "attackers": [{"name": "Errolyn", "kind": "npc"}]}},
             {"kind": "Interdicted", "v": {"by": "Cmdr Foo", "player": True, "submitted": False}},
         ]
         out = json.loads(_node([web / "padmap.js", web / "ship.js"],
@@ -379,6 +397,8 @@ class TestThreatHazards(unittest.TestCase):
                                "Attack by Cmdr Foo (PLAYER), Lise Yarrow (NPC): ship destroyed",
                                "Attack by Peter Fernow (NPC): damage · repair 46350 cr",
                                "Attack by ? (NPC): escaped",
+                               "Attack by Errolyn (NPC): attacker destroyed",
+                               "Attack by Errolyn (NPC): attacker destroyed · repair 5000 cr",
                                "interdicted by Cmdr Foo"])
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
@@ -407,7 +427,8 @@ class TestThreatHazards(unittest.TestCase):
             if k.startswith("out_"):
                 self.assertIn("N_(%s)" % json.dumps(text, ensure_ascii=False), js, k)
                 self.assertIn(json.dumps(text, ensure_ascii=False) + ":", i18n, k)
-        for key in ("EncounterEscaped", "EncounterDamaged", "EncounterRepaired", "EncounterDestroyed"):
+        for key in ("EncounterEscaped", "EncounterDamaged", "EncounterRepaired", "EncounterDestroyed", "EncounterWon",
+                    "EncounterWonRepaired"):
             self.assertIn(key, js)
 
 

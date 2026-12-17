@@ -313,7 +313,7 @@ standard.
 
 ![Threat warning (cockpit display)](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_threat_display.png)
 
-**SHIP › HAZARD LOG** - the warning in the status bar and one line per attack: escaped, damage with the repair cost, or ship destroyed.
+**SHIP › HAZARD LOG** - the warning in the status bar and one line per attack: escaped, damage with the repair cost, attacker destroyed, or ship destroyed.
 
 ![SHIP › HAZARD LOG](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_threat_ship.png)
 
