@@ -63,7 +63,7 @@ def _entry(e: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     return {"kind": ev, "level": LEVEL.get(ev, "warn"), "t": parse_ts(e.get("timestamp")), "v": v, "n": 1}
 
 
-ENCOUNTER_LEVEL = {"destroyed": "danger", "damaged": "warn", "escaped": "info"}
+ENCOUNTER_LEVEL = {"destroyed": "danger", "damaged": "warn", "escaped": "info", "won": "info"}
 
 
 def _encounter_item(enc: Dict[str, Any]) -> Dict[str, Any]:

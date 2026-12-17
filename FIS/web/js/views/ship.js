@@ -56,12 +56,15 @@ const HAZ = {
   EncounterEscaped: N_("Attack by {who} ({kind}): escaped"), EncounterDamaged: N_("Attack by {who} ({kind}): damage"),
   EncounterRepaired: N_("Attack by {who} ({kind}): damage · repair {cr} cr"),
   EncounterDestroyed: N_("Attack by {who} ({kind}): ship destroyed"),
+  EncounterWon: N_("Attack by {who} ({kind}): attacker destroyed"), EncounterWonRepaired: N_("Attack by {who} ({kind}): attacker destroyed · repair {cr} cr"),
 };
-const OUTCOME = { escaped: "EncounterEscaped", damaged: "EncounterDamaged", destroyed: "EncounterDestroyed" };
-// the HAZ key of a row: an attack line by its outcome (damage with a known cost is "repaired"), else the event
+const OUTCOME = { escaped: "EncounterEscaped", damaged: "EncounterDamaged", destroyed: "EncounterDestroyed",
+  won: "EncounterWon" };
+const REPAIRED = { damaged: "EncounterRepaired", won: "EncounterWonRepaired" };
+// the HAZ key of a row: an attack line by its outcome (with a known repair cost the "repaired" text), else the event
 function hazKey(it) {
   if (it.kind !== "Encounter") return it.kind;
-  return it.v.outcome === "damaged" && it.v.cost ? "EncounterRepaired" : OUTCOME[it.v.outcome] || "EncounterEscaped";
+  return (it.v.cost && REPAIRED[it.v.outcome]) || OUTCOME[it.v.outcome] || "EncounterEscaped";
 }
 // F1: an attack's attackers, each with its own kind - "A (NPC), B" plus the template's "({kind})" for the last
 function encWho(v) {

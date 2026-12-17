@@ -576,6 +576,70 @@ def check_rejoin():
     check(w.snapshot()["closed"][0]["outcome"] == "escaped", "a Docked close is never rejoined")
 
 
+def bounty(w, name, t, ship="empire_courier", ship_loc="Imperial Courier"):
+    e = {"event": "Bounty", "PilotName": "$npc_name_decorate:#name=%s;" % name, "PilotName_Localised": name,
+         "Target": ship, "Target_Localised": ship_loc, "TotalReward": 166550}
+    return w.feed("Bounty", e, t)
+
+
+def check_kill_is_won():
+    print("Watch: the attacker destroyed (log 16.12.)")
+    # 16.12. 20:15:32 UnderAttack without a name, quiet close at +60 s, Bounty for Errolyn at +86 s
+    w = new_watch()
+    under_attack(w, T0)
+    w.tick(T0 + 60)
+    check(w.snapshot()["closed"][0]["outcome"] == "escaped", "first the quiet close: escaped")
+    check(bounty(w, "Errolyn", T0 + 86) is True, "the Bounty changes the history")
+    h = tw.history(w.snapshot(), T0 + 100)[0]
+    check(h["outcome"] == "won" and h["who"] == "Errolyn" and h["kind"] == "npc" and h["ship"] == "Imperial Courier",
+          "won, by Errolyn (npc) in an Imperial Courier: %s" % {k: h.get(k) for k in ("outcome", "who", "kind", "ship")})
+    check(tw.render(tw.msg("out_won", who="Errolyn", kind="NPC")) == "Attack by Errolyn (NPC): attacker destroyed",
+          "the history text")
+    w.feed("RepairAll", {"event": "RepairAll", "Cost": 5000}, T0 + 200)
+    c = w.snapshot()["closed"][0]
+    check(c["outcome"] == "won" and c["cost"] == 5000, "a later repair keeps won and attaches the cost")
+    # a kill inside the open encounter: its attacker is no longer shown live, the close says won
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    check(bounty(w, "Pinky Nicholson", T0 + 30, "viper", "Viper Mk III") is True, "the kill of the attacker counts")
+    v = tw.view(w.snapshot(), T0 + 31)
+    check(v is not None and v["attackers"] == [], "the destroyed attacker leaves the live warning")
+    w.tick(T0 + 30 + 60)
+    check(w.snapshot()["closed"][0]["outcome"] == "won", "closed as won")
+    # another pilot than the named attacker: not this encounter's kill
+    w = new_watch()
+    interdicted(w, "Pinky Nicholson", T0)
+    check(bounty(w, "Someone Else", T0 + 30) is False, "a kill of a bystander changes nothing")
+    w.tick(T0 + 60)
+    check(w.snapshot()["closed"][0]["outcome"] == "escaped", "still escaped")
+    # FactionKillBond carries no name; PVPKill names the player
+    w = new_watch()
+    under_attack(w, T0)
+    w.feed("FactionKillBond", {"event": "FactionKillBond", "Reward": 80000, "VictimFaction": "X"}, T0 + 20)
+    w.tick(T0 + 80)
+    check(w.snapshot()["closed"][0]["outcome"] == "won", "a combat bond counts")
+    w = new_watch()
+    interdicted(w, "$cmdr_decorate:#name=Rogue;", T0, player=True)
+    check(w.feed("PVPKill", {"event": "PVPKill", "Victim": "Rogue", "CombatRank": 5}, T0 + 40) is True, "PVPKill counts")
+    w.tick(T0 + 100)
+    check(w.snapshot()["closed"][0]["outcome"] == "won", "won against a player")
+    # the ship lost afterwards: destroyed wins; too late, another system or no encounter: nothing
+    w = new_watch()
+    under_attack(w, T0)
+    bounty(w, "Errolyn", T0 + 10)
+    w.feed("Died", {"event": "Died"}, T0 + 20)
+    check(w.snapshot()["closed"][0]["outcome"] == "destroyed", "Died after a kill: destroyed")
+    w = new_watch()
+    under_attack(w, T0)
+    w.tick(T0 + 60)
+    check(bounty(w, "Errolyn", T0 + 60 + tw.REJOIN_S + 1) is False, "a kill long after the close changes nothing")
+    w = new_watch()
+    under_attack(w, T0)
+    jump(w, "$SYSTEM_SECURITY_low;", T0 + 10, system="Other System")
+    check(bounty(w, "Errolyn", T0 + 20) is False, "a kill after a jump changes nothing")
+    check(bounty(new_watch(), "Errolyn", T0) is False, "a kill without an encounter changes nothing")
+
+
 def check_limits():
     print("Watch: limits and state")
     w = new_watch()
@@ -866,7 +930,7 @@ for fn in (check_symbol, check_sign, check_case_insensitive, check_security, che
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_lone_shield_drop, check_snapshot_is_plain, check_keep_closed,
-           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_limits,
+           check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_kill_is_won, check_limits,
            check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
            check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2,
            check_no_switch_left, check_readme):

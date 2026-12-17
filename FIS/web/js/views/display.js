@@ -134,7 +134,8 @@ export const LINE_TEMPLATES = [
   N_("small ship"), N_("medium ship"), N_("large ship"), N_("shields down"), N_("hull {hullpct} %"),
   N_("{n} attackers"), N_("rank unknown"), N_("ship unknown"), N_("Attack by {who} ({kind}): escaped"),
   N_("Attack by {who} ({kind}): damage"), N_("Attack by {who} ({kind}): damage · repair {cr} cr"),
-  N_("Attack by {who} ({kind}): ship destroyed"),
+  N_("Attack by {who} ({kind}): ship destroyed"), N_("Attack by {who} ({kind}): attacker destroyed"),
+  N_("Attack by {who} ({kind}): attacker destroyed · repair {cr} cr"),
 ];
 
 // a template in the display language: whole, or - joined by " · " and without an entry of its own - part by part
