@@ -148,6 +148,28 @@ function draw() {
   drawMap(g, data, view, W, H);
 }
 
+// 17.12.2026: the glide path to the targeted settlement (plugin approach.py)
+const SAY = { on: N_("ON GLIDE PATH"), high: N_("HIGH – DESCEND"), low: N_("LOW – CLIMB"),
+  final: N_("FINAL – PADS AHEAD"), unknown: N_("ALTITUDE NOT KNOWN") };
+
+function approachCard(a) {
+  const km = (m) => (m >= 1000 ? fmt(m / 1000, 1) + " km" : fmt(m, 0) + " m");
+  const tone = a.state === "high" || a.state === "low" ? "c-amber" : a.state === "final" ? "c-cyan" : "c-green";
+  const turn = a.turn === null || a.turn === undefined ? ""
+    : " · " + (Math.abs(a.turn) <= 8 ? t("ahead")
+      : t(a.turn < 0 ? "turn left {n}°" : "turn right {n}°", { n: fmt(Math.abs(a.turn), 0) }));
+  const rows = [el("div", { class: "sf-park c-cyan", text: "➘ " + t("APPROACH") + " " + a.name }),
+    el("div", { class: "small", text: t("glide path {s}° · {d} · course {b}°",
+      { s: fmt(a.slope_deg, 0), d: km(a.dist_m), b: fmt(a.bearing, 0) }) + turn })];
+  if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final")
+    rows.push(el("div", { class: "small", text: t("altitude ~{a} · path asks {p} · angle now {n}°",
+      { a: km(Math.max(0, a.alt_m)), p: km(a.target_alt_m), n: fmt(a.angle_now_deg, 1) }) }));
+  const dev = (a.state === "high" || a.state === "low") && a.dev_m !== null ? " " + (a.dev_m > 0 ? "+" : "−") + km(Math.abs(a.dev_m)) : "";
+  rows.push(el("div", { class: "sf-park " + tone, text: t(SAY[a.state] || SAY.on) + dev }));
+  rows.push(el("div", { class: "small c-dim", text: t("altitude approximate – the settlement's own height is not known") }));
+  return el("div", { class: "sf-approach" }, ...rows);
+}
+
 // B5: suit oxygen, health and temperature while on foot (Status.json)
 function lifeSupport(L) {
   const bar = (v, warn) => el("span", { class: "lbar " + (warn ? "warn" : "") },
@@ -311,6 +333,7 @@ function render() {
     info.append(compass(data));
   if (data.me && data.me.alt !== null && data.me.alt !== undefined)
     info.append(el("div", { class: "small", text: t("Altitude {a} m · heading {h}°", { a: fmt(data.me.alt, 0), h: fmt(data.me.heading, 0) }) }));
+  if (data.here && data.approach) info.append(approachCard(data.approach));
   for (const [key, colr] of [["parked", "c-amber"], ["ship", "c-cyan"]]) {
     const v = data[key];
     if (!v) continue;

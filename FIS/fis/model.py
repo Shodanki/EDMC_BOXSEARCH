@@ -88,6 +88,7 @@ def plugin():
         p.systasks = _optional("systasks")         # plugin 5.3+: the task flow (FL)
         p.refuel = _optional("refuel")             # plugin 5.4+: fuel without a fuel scoop (NS6)
         p.threatwarn = _optional("threatwarn")     # plugin 5.4+: the threat warning's Watch
+        p.approach = _optional("approach")         # plugin 5.4+: glide path to a known settlement
         _plugin = p
     return _plugin
 
@@ -1743,6 +1744,31 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
                               "srv" if (st.get("flags") or 0) & (1 << 26) else "ship")}
         if out["me"]["mode"] == "srv":
             out["me"]["vehicle"] = live.get("vehicle")      # "SRV Rhino", "Nomad" (M2)
+        out["approach"] = _surface_approach(p, st, marks, radius, xy)
+    return out
+
+
+def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any) -> Optional[Dict[str, Any]]:
+    """17.12.2026: the glide path to the targeted settlement on this body
+    (plugin approach.py), with the settlement's place on the local map;
+    None without a target whose place is known, or when down."""
+    ap = getattr(p, "approach", None)
+    dest = st.get("destination") or {}
+    if ap is None or not dest.get("name"):
+        return None
+    target = ap.find_target([dict(m) for m in marks], dest["name"])
+    if target is None:
+        return None
+    flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
+    pos = {"lat": st.get("lat"), "lon": st.get("lon"), "alt": st.get("alt"), "heading": st.get("heading"),
+           "landed": bool(flags & 2), "docked": bool(flags & 1),
+           "mode": "foot" if flags2 & 1 else "srv" if flags & (1 << 26) else "ship"}
+    res = ap.solve(pos, target, radius)
+    if res is None:
+        return None
+    x, y = xy(target["lat"], target["lon"])
+    out = {k: (_r(v, 1) if isinstance(v, float) and k not in ("lat", "lon") else v) for k, v in res.items()}
+    out.update(x=_r(x, 1), y=_r(y, 1))
     return out
 
 

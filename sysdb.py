@@ -2419,7 +2419,7 @@ class SystemDB:
         self._pos = {"body": body, "lat": float(lat), "lon": float(lon),
                      "alt": st.get("Altitude"), "heading": st.get("Heading"),
                      "radius": st.get("PlanetRadius"), "mode": mode,
-                     "landed": bool(flags & 2), "t": now if now is not None else time.time(),
+                     "landed": bool(flags & 2), "docked": bool(flags & 1), "t": now if now is not None else time.time(),
                      "gt": _epoch(st.get("timestamp"))}     # game time of the fix
         return self._pos
 

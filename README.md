@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 327 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 328 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 953 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 972 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -274,17 +274,18 @@ on first run and is **your data** - never overwrite it on an update.
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
-| `overlay.py` | 609 | Cockpit overlay through EDMCModernOverlay (optional) | — |
+| `overlay.py` | 630 | Cockpit overlay through EDMCModernOverlay (optional) | — |
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
+| `approach.py` | 152 | Glide path to the targeted settlement: distance, course, asked altitude, high / low / final (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
 | `bodyvalue.py` | 157 | What a body's exploration data is worth - an estimate from the community formula | — |
 | `situation.py` | 621 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
-| `padhint.py` | 98 | **Experimental:** where the granted landing pad lies - one overlay line after DockingGranted (setting *landing pad*) | `landingpad` |
+| `padhint.py` | 125 | **Experimental:** where the granted landing pad lies - one overlay line from DockingGranted until docked (setting *landing pad*) | `landingpad` |
 | `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
 | `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
@@ -1953,7 +1954,7 @@ on). Each on/off in the settings.
 the situation column's warnings, places and session tally each on/off,
 the "still out" line and the suit warning on/off,
 **landing pad (experimental)** on/off - after docking is granted one line
-says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
+(on top of the "still out" lines, until you are down) says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
 side and row of the deck as the FIS draws it; layouts from LandingPad by
 bgol, GPL; outposts, surface ports and settlements: "Pad 3 · position not known"),
 position (four corners). The preferences show whether an overlay plugin was
@@ -2170,6 +2171,28 @@ version are read once more after the update, so earlier rigs appear too.
 many full rigs (12 t each) still fit. A rig only goes in whole, so with less
 than 12 t free the line turns amber: make room before you collect. Which
 rigs are out the game does not say - this is room, not a rig count.
+
+### Approach to a known settlement
+
+Target a settlement in the game whose place the plugin already knows (you
+approached it once before - `ApproachSettlement` records where it lies) and,
+from 200 km out, three lines on top of the surface compass fly you down like
+an instrument approach on a 6-degree glide path:
+
+```
+APPROACH Demolition Unlimited
+GLIDE 6 DEG  12.4 km brg 284 < 12
+ALT ~4.1 km / 1.3 km  HIGH - DESCEND +2.8 km
+```
+
+The altitude the path asks for at your distance, your own (approximate: the
+game measures it from the ground below you, high up from the mean radius,
+and the settlement's own height is not known), and ON GLIDE PATH, HIGH -
+DESCEND or LOW - CLIMB; under 2 km FINAL - PADS AHEAD. A settlement on the
+body you approach for the first time gets one pale line, "not known yet".
+FIS PLANET shows the same as an APPROACH card and a dashed course line to the
+settlement. Read and display only: it flies nothing. Switched with the
+surface compass.
 
 ### The Nomad
 

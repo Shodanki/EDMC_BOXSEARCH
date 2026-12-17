@@ -183,8 +183,10 @@ jobs:
         run: python tests/overlay_scene.py
       - name: B3 - landing pad layouts from LandingPad (GPL) - clock and row, carrier decks, station kinds
         run: python tests/landingpad_check.py
-      - name: B3 phase 2 - the granted pad once in the overlay and the panel, through the hook
+      - name: B3 phase 2 - the granted pad in the overlay (on top until docked) and the panel, through the hook
         run: python tests/pad_hint.py
+      - name: Approach aid - 6-degree glide path to the targeted settlement, overlay lines and hook
+        run: python tests/approach_aid.py
       - name: PoC A2 - open DSS / bio when a hyperspace jump starts, once per visit
         run: python tests/leave_check.py
       - name: PoC A4 - the habitable zones of the arrival star

@@ -257,6 +257,8 @@ class CockpitOverlay:
         self._targets_t = 0.0                # when the targets block was last sent
         self._last_state: List[Line] = []    # 5.0 (own-3): gear, lights, hardpoints
         self._state_t = 0.0
+        self._state_raw: List[Line] = []     # the lines without the lead line, for its redraw
+        self._lead: Optional[Tuple[Line, float]] = None   # 17.12.2026: the pad line and its end
         self._state_logged: Dict[str, float] = {}   # line -> when it was last logged
         self._last_tasks: List[Line] = []    # 5.3.0 (FL): the add-on TASKS block
         self._tasks_t = 0.0
@@ -501,21 +503,40 @@ class CockpitOverlay:
         front. True while it is on screen. Logged when it changes, but the
         same line at most once per STATE_LOG_REPEAT: while mining, hardpoints
         and the cargo scoop flip it up to 171 times an hour (re-audit 01.12.)."""
-        lines = list(lines)
+        raw = list(lines)
+        now = time.time() if now is None else now
+        self._state_raw = raw
+        lines = self._with_lead(raw, now)
         if self.hidden or not lines:
             if self._drawn.get("state"):
                 self.clear("state")
             self._last_state = []
             return False
-        now = time.time() if now is None else now
         if lines == self._last_state and self._drawn.get("state") and now - self._state_t < self.STATE_TTL / 2:
             return True
         if not self.draw("state", lines, ttl=self.STATE_TTL):
             return False
-        if lines != self._last_state:
-            self._log_state(lines[0][0], now)
+        if raw and raw[0] not in self._last_state:
+            self._log_state(raw[0][0], now)
         self._last_state, self._state_t = lines, now
         return True
+
+    def _with_lead(self, lines: List[Line], now: float) -> List[Line]:
+        """The state lines with the lead line on top while it is due."""
+        if self._lead and now >= self._lead[1]:
+            self._lead = None
+        return [self._lead[0]] + lines if self._lead else lines
+
+    def set_lead(self, line: Optional[Line], seconds: int = 0, now: Optional[float] = None) -> None:
+        """17.12.2026 (pad hint): one line on top of the state block, kept for
+        `seconds` or until taken away (None) - the pad until you are down. A
+        30-second notice was gone 15 s before the docking computer set down at
+        a crater outpost, beside a FUEL LOW line nobody misses."""
+        if line is None and self._lead is None:
+            return
+        now = time.time() if now is None else now
+        self._lead = (line, now + seconds) if line else None
+        self.show_state(self._state_raw, now=now)
 
     def _log_state(self, text: str, now: float) -> None:
         """One 'still out' log line, unless the same text was logged within

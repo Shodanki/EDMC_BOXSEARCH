@@ -73,6 +73,29 @@ class SurfaceTest(unittest.TestCase):
         self.assertAlmostEqual(codex["dist_m"], 0.0137 * math.pi / 180 * 1e6, delta=3)
         self.assertEqual(s["me"]["mode"], "srv")
 
+    def test_approach_to_targeted_settlement(self):
+        """17.12.2026: the glide path to the targeted settlement, its place on the map."""
+        cx = sqlite3.connect(self.path)
+        cx.execute("INSERT INTO surface_marks VALUES ('2026-12-14T19:59:00Z',1,'Sys 1 a','settlement',"
+                   "'Demolition Unlimited','',0.1,0)")
+        cx.commit()
+        cx.close()
+        km10 = 10000 / (math.pi / 180 * 1e6)          # 10 km of latitude on R = 1000 km
+        st = {"body_name": "Sys 1 a", "lat": 0.1 - km10, "lon": 0.0, "radius": 1000000.0,
+              "heading": 0, "alt": 3000, "flags": 1 << 24, "flags2": 0,
+              "destination": {"system": 1, "body": 5, "name": "Demolition Unlimited"}}
+        a = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": st})["approach"]
+        self.assertEqual(a["name"], "Demolition Unlimited")
+        self.assertAlmostEqual(a["dist_m"], 10000, delta=5)
+        self.assertAlmostEqual(a["target_alt_m"], 1051, delta=2)
+        self.assertEqual(a["state"], "high")
+        self.assertAlmostEqual(a["y"], 10000, delta=5)       # north of you on the local map
+        self.assertAlmostEqual(a["x"], 0, delta=1)
+        for change in ({"destination": None}, {"destination": {"name": "Somewhere Else"}},
+                       {"flags": (1 << 24) | 1}, {"flags": (1 << 24) | 2}):
+            s = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": dict(st, **change)})
+            self.assertIsNone(s.get("approach"), change)
+
     def test_rhino_from_hovering_ship(self):
         # the Rhino is dropped by a ship hovering just above the ground: no
         # Touchdown; the ship waits there until the SRV is too far (4.12)

@@ -53,6 +53,7 @@ from . import planning
 from . import routewin
 from . import spherepause
 from . import padhint
+from . import approach
 from . import leavecheck
 from . import habzone
 from . import survey
@@ -522,6 +523,7 @@ def _surface_status(entry: Dict[str, Any]) -> None:
         return
     with ST.lock:
         pos = ST.db.note_status(entry)
+    ST.status_dest = entry.get("Destination") or None     # the approach aid's target
     if not pos or not ST.cur_id64:
         ST.last_track = None
         _surface_left()
@@ -634,7 +636,7 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
                                  "sys_id64=? AND name=?", (ST.cur_id64, pos["body"])).fetchone()
             lost = _nav_lost(ST.cur_id64, r["body_id"] if r else None)
         genera = [g for g in ((r["genuses"] if r else None) or "").split(",") if g]
-        c = ST._nav_cache = (key, marks, r["sig_bio"] if r else None, genera, lost)
+        c = ST._nav_cache = (key, marks, r["sig_bio"] if r else None, genera, lost, r["body_id"] if r else None)
         _bio_resume(pos["body"], marks)
     if surfacenav.hover_gone(c[1], pos, radius):
         # 4.12: the SRV went too far - the hovering ship has flown off now
@@ -648,8 +650,25 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
     lines = surfacenav.compass_lines(pos, c[1], radius, sig_bio=c[2], genera=c[3],
                                      colours=overlay.COL, orbit=not low, lost=c[4], now=now,
                                      hide_done=cfg_bool(CFG["overlay_bio_hide_done"], False))
+    lines = _approach_lines(pos, radius, c[1], c[5]) + lines
     if lines:
         ov.show_nav(lines, seconds=4)
+
+
+def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_id: Any) -> List[Any]:
+    """17.12.2026: the glide path to the targeted settlement on this body
+    (approach.py) - three lines on top of the compass; one pale line when
+    the target is a settlement here whose place is not known yet."""
+    dest = ST.status_dest or {}
+    name = dest.get("Name_Localised") or dest.get("Name")
+    if not name or str(name).startswith("$") or name == pos.get("body"):
+        return []
+    target = approach.find_target(marks, name)
+    if target is None:
+        here = body_id is not None and dest.get("Body") == body_id and dest.get("System") == ST.cur_id64
+        down = pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"
+        return approach.unknown_line(name, overlay.COL) if here and not down else []
+    return approach.lines(approach.solve(pos, target, radius), pos.get("heading"), overlay.COL)
 
 
 MINE_EVERY_S = 5.0
