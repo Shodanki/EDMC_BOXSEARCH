@@ -216,7 +216,8 @@ class State:
         self._mine_shown = 0.0
         self._mine_drawn = False
         self._mine_cap_asked = 0.0                       # 5.1.0: last read of the hold from the journal
-        self._nav_cache: Optional[Tuple[Any, ...]] = None   # (key, marks, sig_bio, genera, lost)
+        self._nav_cache: Optional[Tuple[Any, ...]] = None   # (key, marks, sig_bio, genera, lost, body_id)
+        self.status_dest: Optional[Dict[str, Any]] = None   # 17.12.2026: Status.json Destination (approach aid)
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last
         self.last_dest_id64: Optional[int] = None
 

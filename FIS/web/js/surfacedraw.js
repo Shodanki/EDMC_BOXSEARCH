@@ -171,6 +171,18 @@ export function drawMap(g, data, view, W, H, opt = {}) {
     g.fillStyle = colr; g.font = "bold 13px monospace";
     g.fillText((key === "parked" ? "◆ " : "▼ ") + vehicleLabel(key, v), px + 20, py + 4);
   }
+  // 17.12.2026: the targeted settlement - dashed course line and a diamond
+  const ap = data.approach;
+  if (ap && data.me && ap.x !== null && ap.x !== undefined) {
+    const [mx, my] = P(0, 0), [px, py] = P(ap.x, ap.y);
+    const colr = ap.state === "high" || ap.state === "low" ? C.amber : COL.ship;
+    g.setLineDash([10, 6]); g.strokeStyle = colr; g.globalAlpha = 0.8; g.lineWidth = 1.5;
+    g.beginPath(); g.moveTo(mx, my); g.lineTo(px, py); g.stroke();
+    g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(px, py - 12); g.lineTo(px + 12, py); g.lineTo(px, py + 12); g.lineTo(px - 12, py); g.closePath(); g.stroke();
+    g.fillStyle = colr; g.font = "bold 13px monospace";
+    g.fillText(t("APPROACH") + " " + ap.name, px + 14, py - 14);   // above: vehicle labels sit at the right
+  }
   // you
   if (data.me) {
     const [px, py] = P(0, 0);

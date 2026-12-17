@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 327 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 328 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 953 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 972 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -278,6 +278,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
+| `approach.py` | 152 | Glide path to the targeted settlement: distance, course, asked altitude, high / low / final (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -2170,6 +2171,28 @@ version are read once more after the update, so earlier rigs appear too.
 many full rigs (12 t each) still fit. A rig only goes in whole, so with less
 than 12 t free the line turns amber: make room before you collect. Which
 rigs are out the game does not say - this is room, not a rig count.
+
+### Approach to a known settlement
+
+Target a settlement in the game whose place the plugin already knows (you
+approached it once before - `ApproachSettlement` records where it lies) and,
+from 200 km out, three lines on top of the surface compass fly you down like
+an instrument approach on a 6-degree glide path:
+
+```
+APPROACH Demolition Unlimited
+GLIDE 6 DEG  12.4 km brg 284 < 12
+ALT ~4.1 km / 1.3 km  HIGH - DESCEND +2.8 km
+```
+
+The altitude the path asks for at your distance, your own (approximate: the
+game measures it from the ground below you, high up from the mean radius,
+and the settlement's own height is not known), and ON GLIDE PATH, HIGH -
+DESCEND or LOW - CLIMB; under 2 km FINAL - PADS AHEAD. A settlement on the
+body you approach for the first time gets one pale line, "not known yet".
+FIS PLANET shows the same as an APPROACH card and a dashed course line to the
+settlement. Read and display only: it flies nothing. Switched with the
+surface compass.
 
 ### The Nomad
 
