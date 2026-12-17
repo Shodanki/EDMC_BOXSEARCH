@@ -273,7 +273,8 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
     The game writes a Loadout with the thrusters off when the SRV docks on
     the ground, and none after Liftoff; while the ship flies its thrusters
     are on, whatever that older Loadout says."""
-    power = {m.get("Slot"): m for m in info.get("Modules") or []}
+    # by slot and module: ModulesInfo.json can still be the previous ship's after a swap
+    power = {(m.get("Slot"), str(m.get("Item") or "").lower()): m for m in info.get("Modules") or []}
     ammo_full = _ammo_full(archive)
     groups: Dict[str, List[Dict[str, Any]]] = {"hardpoints": [], "utility": [], "core": [], "optional": []}
     capacity = None
@@ -285,7 +286,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
         mods = {x.get("Label"): x.get("Value") for x in eng.get("Modifiers") or []}
         if m.get("Slot") == "PowerPlant" and mods.get("PowerCapacity"):
             capacity = float(mods["PowerCapacity"])
-        pw = power.get(m.get("Slot")) or {}
+        pw = power.get((m.get("Slot"), str(m.get("Item") or "").lower())) or {}
         on = m.get("On", True)
         if flying and m.get("Slot") == "MainEngines":
             on = True

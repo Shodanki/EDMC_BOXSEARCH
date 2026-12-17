@@ -419,6 +419,22 @@ class FleetTest(unittest.TestCase):
             self.assertIs(g["optional"][0]["on"], False)
         self.assertFalse(shipview._flying({}, ship))
 
+    def test_modulesinfo_of_another_ship_is_ignored(self):
+        # 17.12.2026: ModulesInfo.json still held the previous ship (8A plant, 7B thrusters) after a swap
+        # to an Eagle - its power must not land on the Eagle's slots
+        lo = {"Modules": [{"Slot": "PowerPlant", "Item": "int_powerplant_size2_class5"},
+                          {"Slot": "MainEngines", "Item": "int_engine_size3_class5"},
+                          {"Slot": "Radar", "Item": "Int_Sensors_Size2_Class1"}]}
+        info = {"Modules": [{"Slot": "PowerPlant", "Item": "int_powerplant_size8_class5", "Power": 0.0},
+                            {"Slot": "MainEngines", "Item": "int_engine_size7_class4", "Power": 9.196},
+                            {"Slot": "Radar", "Item": "int_sensors_size2_class1", "Power": 0.18, "Priority": 2}]}
+        g, _ = shipview._ship_modules(lo, info, self.ar)
+        core = {m["slot"]: m for m in g["core"]}
+        self.assertIsNone(core["MainEngines"]["power"])
+        self.assertIsNone(core["PowerPlant"]["power"])
+        self.assertEqual(core["Radar"]["power"], 0.18, "same module (any case): its power counts")
+        self.assertEqual(core["Radar"]["priority"], 3)
+
     def test_overheat_is_warning(self):
         live = {"status": {"ts": time.time(), "flags": (1 << 24) | (1 << 20) | (1 << 3), "flags2": 0},
                 "ship": {"hull": 1.0}, "alerts": []}
