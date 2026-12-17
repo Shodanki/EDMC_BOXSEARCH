@@ -206,6 +206,15 @@ class CompareTest(unittest.TestCase):
             res = tb.compare(tgt, _lo(Slot04_Size3=item), [])
             self.assertEqual([r["state"] for r in res["rows"] if r["group"] == "optional" and r["target"]], [state])
 
+    def test_mkii_passenger_cabin_fits_target(self):
+        t = copy.deepcopy(fx.EXPORT)
+        t["components"]["internal"] = [fx._item("Business Class Passenger Cabin", 3, "E")]
+        tgt = tb.parse(fx.text(t))
+        for item, state in (("int_mkii_passengercabin_size3_class2", "fit"),
+                            ("int_mkii_passengercabin_size3_class1", "wrong")):
+            res = tb.compare(tgt, _lo(Slot04_Size3=item), [])
+            self.assertEqual([r["state"] for r in res["rows"] if r["group"] == "optional" and r["target"]], [state])
+
     def test_stored_prefers_plain_for_plain_target_and_counts_once(self):
         plain = {"item": "int_cargorack_size2_class1", "eng": None, "market": 1, "system": "A"}
         engd = dict(plain, eng="CargoRack_Whatever", level=1, market=2, system="B")

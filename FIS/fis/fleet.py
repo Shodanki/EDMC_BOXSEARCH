@@ -222,6 +222,7 @@ def carrier_range(tritium: int, load_t: float, hop_ly: float = CARRIER_MAX_JUMP,
 # --------------------------------------------------------------- names
 
 _CLASS = {"1": "E", "2": "D", "3": "C", "4": "B", "5": "A"}
+CABINS = ("int_passengercabin", "int_mkii_passengercabin")   # every passenger cabin symbol
 _NAMES = [
     # (pattern on the internal id, English name) - our own short wording
     ("int_powerplant", "Power Plant"), ("int_mkiiagileboost_engine", "Mk II Agile Thrusters"),
@@ -246,6 +247,7 @@ _NAMES = [
     ("int_dockingcomputer_advanced", "Adv. Docking Computer"), ("int_dockingcomputer", "Docking Computer"),
     ("int_buggybay", "Planetary Vehicle Hangar"), ("int_mkiilargebuggybay", "Vehicle Hangar (Nomad)"),
     ("int_fighterbay", "Fighter Hangar"), ("int_passengercabin", "Passenger Cabin"),
+    ("int_mkii_passengercabin", "Mk II Passenger Cabin"),   # FDevIDs outfitting.csv 12.12.2026
     ("int_dronecontrol_prospector", "Prospector Limpets"), ("int_dronecontrol_collection", "Collector Limpets"),
     ("int_dronecontrol_fueltransfer", "Fuel Transfer Limpets"), ("int_dronecontrol_repair", "Repair Limpets"),
     ("int_dronecontrol_resourcesiphon", "Hatch Breaker Limpets"),
@@ -455,7 +457,7 @@ def rate_loadout(lo: Dict[str, Any], vehicles: Optional[Iterable[str]] = None) -
     cargo = int(lo.get("CargoCapacity") or 0)
     jump = float(lo.get("MaxJumpRange") or 0.0)
     has = lambda p: any(i.startswith(p) for _s, i in items)   # noqa: E731
-    cabins = sum(1 for _s, i in items if i.startswith("int_passengercabin"))
+    cabins = sum(1 for _s, i in items if i.startswith(CABINS))
 
     # a large ship full of medium guns and a big A shield reaches 5; a few
     # small guns on an explorer stay at 1-2

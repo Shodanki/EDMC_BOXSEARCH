@@ -314,6 +314,16 @@ class FleetTest(unittest.TestCase):
                  "Modules": [{"Slot": "Slot01_Size5", "Item": "int_dronecontrol_collection_size5_class5"}]}
         self.assertEqual(fl.rate_loadout(miner)["roles"]["sar"], 0)
 
+    def test_mkii_passenger_cabins(self):
+        # FDevIDs outfitting.csv 12.12.2026: Int_MkII_PassengerCabin_Size2..6_Class1/2
+        self.assertEqual(fl.module_name("int_mkii_passengercabin_size6_class2"), "Mk II Passenger Cabin 6D")
+        lo = {"Ship": "dolphin", "CargoCapacity": 0, "FuelCapacity": {"Main": 16.0},
+              "Modules": [{"Slot": "Slot01_Size5", "Item": "int_mkii_passengercabin_size5_class1"},
+                          {"Slot": "Slot02_Size4", "Item": "int_passengercabin_size4_class2"}]}
+        r = fl.rate_loadout(lo)
+        self.assertEqual(r["why"]["passengers"], "2 cabins")
+        self.assertEqual(r["roles"]["passengers"], 3)
+
     def test_limpet_functions_per_controller(self):
         # Elite Dangerous Wiki, read 05.12.2026 (the user asked for the combinations)
         f = fl.limpet_functions
