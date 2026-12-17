@@ -115,6 +115,10 @@ class RoleCheck(unittest.TestCase):
         self.assertEqual(status(rc.check_ship(lo("int_fuelscoop_size1_class1"), None), "passengers",
                                 "passengers.cabin")["status"], "missing")
 
+    def test_mkii_cabin_counts(self):
+        res = rc.check_ship(lo("int_mkii_passengercabin_size4_class1"), None)
+        self.assertEqual(status(res, "passengers", "passengers.cabin")["status"], "ok")
+
     def test_cargo_boundary(self):
         for cargo, want in ((7, "missing"), (8, "ok")):
             res = rc.check_ship(lo("int_fuelscoop_size1_class1", cargo=cargo), None)

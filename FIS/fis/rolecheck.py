@@ -94,7 +94,7 @@ RULES: Dict[str, Tuple[Rule, ...]] = {
         _r("combat.heatsink", "useful", "module", "hpt_heatsinklauncher"),
     ),
     "passengers": (
-        _r("passengers.cabin", "required", "module", "int_passengercabin"),
+        _r("passengers.cabin", "required", "module", *fleet.CABINS),
         _r("passengers.scoop", "useful", "module", "int_fuelscoop"),
     ),
     "sar": (
