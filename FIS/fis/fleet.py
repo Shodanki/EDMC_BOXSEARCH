@@ -225,7 +225,8 @@ _CLASS = {"1": "E", "2": "D", "3": "C", "4": "B", "5": "A"}
 CABINS = ("int_passengercabin", "int_mkii_passengercabin")   # every passenger cabin symbol
 _NAMES = [
     # (pattern on the internal id, English name) - our own short wording
-    ("int_powerplant", "Power Plant"), ("int_mkiiagileboost_engine", "Mk II Agile Thrusters"),
+    ("int_powerplant", "Power Plant"), ("int_guardianpowerplant", "Guardian Hybrid Power Plant"),
+    ("int_mkiiagileboost_engine", "Mk II Agile Thrusters"),
     ("int_engine_gravityoptimised_mkii", "Mk II Gravity Thrusters"), ("int_engine_fast", "Enhanced Thrusters"),
     ("int_engine", "Thrusters"),
     ("int_hyperdrive_overcharge", "FSD (SCO)"), ("int_hyperdrive", "Frame Shift Drive"),
