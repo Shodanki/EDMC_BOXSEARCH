@@ -154,18 +154,22 @@ const SAY = { on: N_("ON GLIDE PATH"), high: N_("HIGH – DESCEND"), low: N_("LO
 
 function approachCard(a) {
   const km = (m) => (m >= 1000 ? fmt(m / 1000, 1) + " km" : fmt(m, 0) + " m");
-  const tone = a.state === "high" || a.state === "low" ? "c-amber" : a.state === "final" ? "c-cyan" : "c-green";
+  const tone = a.state === "high" || a.state === "low" ? "c-amber" : a.state === "final" ? "c-cyan"
+    : a.state === "coarse" ? "c-dim" : "c-green";
   const turn = a.turn === null || a.turn === undefined ? ""
     : " · " + (Math.abs(a.turn) <= 8 ? t("ahead")
       : t(a.turn < 0 ? "turn left {n}°" : "turn right {n}°", { n: fmt(Math.abs(a.turn), 0) }));
   const rows = [el("div", { class: "sf-park c-cyan", text: "➘ " + t("APPROACH") + " " + a.name }),
     el("div", { class: "small", text: t("glide path {s}° · {d} · course {b}°",
       { s: fmt(a.slope_deg, 0), d: km(a.dist_m), b: fmt(a.bearing, 0) }) + turn })];
-  if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final")
+  if (a.state === "coarse")      // far out: course first, the path begins at 200 km
+    rows.push(el("div", { class: "sf-park " + tone, text: t("COARSE – the glide path begins at 200 km, ~{a} up",
+      { a: km(a.target_alt_m) }) }));
+  else if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final")
     rows.push(el("div", { class: "small", text: t("altitude ~{a} · path asks {p} · angle now {n}°",
       { a: km(Math.max(0, a.alt_m)), p: km(a.target_alt_m), n: fmt(a.angle_now_deg, 1) }) }));
   const dev = (a.state === "high" || a.state === "low") && a.dev_m !== null ? " " + (a.dev_m > 0 ? "+" : "−") + km(Math.abs(a.dev_m)) : "";
-  rows.push(el("div", { class: "sf-park " + tone, text: t(SAY[a.state] || SAY.on) + dev }));
+  if (a.state !== "coarse") rows.push(el("div", { class: "sf-park " + tone, text: t(SAY[a.state] || SAY.on) + dev }));
   rows.push(el("div", { class: "small c-dim", text: t("altitude approximate – the settlement's own height is not known") }));
   return el("div", { class: "sf-approach" }, ...rows);
 }
