@@ -33,6 +33,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import fleet as fl
+from . import powerplant
 from .live import parse_ts
 
 # Status.json Flags / Flags2 bits used by the panel
@@ -270,8 +271,9 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
             continue
         eng = m.get("Engineering") or {}
         mods = {x.get("Label"): x.get("Value") for x in eng.get("Modifiers") or []}
-        if m.get("Slot") == "PowerPlant" and mods.get("PowerCapacity"):
-            capacity = float(mods["PowerCapacity"])
+        if m.get("Slot") == "PowerPlant":   # engineered value, else the stock one
+            capacity = float(mods["PowerCapacity"]) if mods.get("PowerCapacity") else powerplant.stock_capacity(
+                m.get("Item"))
         pw = power.get((m.get("Slot"), str(m.get("Item") or "").lower())) or {}
         on = m.get("On", True)
         if flying and m.get("Slot") == "MainEngines":
