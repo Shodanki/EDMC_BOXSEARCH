@@ -74,7 +74,7 @@ class SurfaceTest(unittest.TestCase):
         self.assertEqual(s["me"]["mode"], "srv")
 
     def test_approach_to_targeted_settlement(self):
-        """17.12.2026: the glide path to the targeted settlement, its place on the map."""
+        """17.12.2026: the approach to the targeted settlement, its place on the map (profile 18.12.)."""
         cx = sqlite3.connect(self.path)
         cx.execute("INSERT INTO surface_marks VALUES ('2026-12-14T19:59:00Z',1,'Sys 1 a','settlement',"
                    "'Demolition Unlimited','',0.1,0)")
@@ -87,8 +87,10 @@ class SurfaceTest(unittest.TestCase):
         a = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": st})["approach"]
         self.assertEqual(a["name"], "Demolition Unlimited")
         self.assertAlmostEqual(a["dist_m"], 10000, delta=5)
-        self.assertAlmostEqual(a["target_alt_m"], 1051, delta=2)
-        self.assertEqual(a["state"], "high")
+        self.assertAlmostEqual(a["target_alt_m"], 4066, delta=2)     # 18.12.: 30 degrees past the fix at 8 km
+        self.assertEqual(a["state"], "low")
+        self.assertEqual((a["phase"], a["gate"]), ("glide", "faf"))
+        self.assertIsNone(a["sink_ask_ms"])                         # the FIS has no ground speed
         self.assertAlmostEqual(a["y"], 10000, delta=5)       # north of you on the local map
         self.assertAlmostEqual(a["x"], 0, delta=1)
         far = dict(st, lat=0.1 - 50 * km10)                    # 500 km south: coarse

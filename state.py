@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 # EDMC API
 from config import appname, config
 
+from . import approach as _approach_mod
 from . import deepspace as _deepspace_mod
 from . import groundmine
 from . import journalscan
@@ -218,6 +219,9 @@ class State:
         self._mine_cap_asked = 0.0                       # 5.1.0: last read of the hold from the journal
         self._nav_cache: Optional[Tuple[Any, ...]] = None   # (key, marks, sig_bio, genera, lost, body_id)
         self.status_dest: Optional[Dict[str, Any]] = None   # 17.12.2026: Status.json Destination (approach aid)
+        self.approach_track = _approach_mod.Track()          # 18.12.2026: ground speed and sink rate
+        self._approach_target: Optional[Dict[str, Any]] = None  # the settlement approached (glide log)
+        self._glide = False                                   # Status.json Flags2 glide bit, last seen
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last
         self.last_dest_id64: Optional[int] = None
 
