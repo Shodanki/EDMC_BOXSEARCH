@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.3.0
+# SHBOXSEARCH v5.4.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -1658,6 +1658,7 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
+| 5.4.0 | approach to a known settlement like an instrument approach (one path through the game's glide, glide slope and localizer scales, the speed after the glide from the sink rate learnt per ship type and gravity band, the pad block, pads learnt from your own dockings); threat warning and HAZARD LOG; TARGET BUILD from a Coriolis export; ROLE CHECK; DAILY P&L; fuel without a fuel scoop (own refuel points, one capped Spansh lookup, route check); a calmer low-fuel warning at scoop stars; CARRIER TRADE of someone else's carrier; carrier cooldown in the overlay; cockpit displays as an MFD (overview, situation pages, MINING, APPROACH, LANDING PAD, SYSTEM); the modules of Law & Disorder; load time; two compliance and security audits; fixes |
 | 5.3.0 | fuel management from the drive's own formula (modules and engineering, laden or empty, calibrating/calibrated, ships without a scoop, Loadouts EDMC did not pass on); the game's 4.5 Law & Disorder update (target bounty, CMDR STATUS); the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices; pause and return points; CG tab; colonisation candidates; the overlay follows the scene; planets where they are now |
 | 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
 
@@ -3545,6 +3546,8 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
   * **Names:** EQUIPMENT and the other fleet lists say Enhanced, Mk II Agile and Mk II Gravity Thrusters and Large Cargo Rack, no longer plain "Thrusters" and "Cargo Rack".
 
 **New user files** (never in the download, keep them when updating): `FIS/target_builds.json` (the target build per ship) and `FIS/stats_last.json` (the last STATISTICS answer, for a quick start).
+
+**Updating to 5.4.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. On the first start the plugin replays your journals once in the background, to find the stations and carriers where you could refuel (fuel without a fuel scoop); the new tables are added by themselves. On devices over the home network advisories no longer switch the cockpit display's page; switch them on again in the device's ⚙ or in FIS › SETTINGS › COCKPIT DISPLAYS.
 
 ## What changed in 5.5
 
