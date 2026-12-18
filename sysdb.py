@@ -249,7 +249,8 @@ CREATE TABLE IF NOT EXISTS surface_marks (
     kind      TEXT NOT NULL,     -- touchdown, liftoff, srv_out, srv_in, disembark,
                                  -- srv_parked, embark, bio_log, bio_sample, bio_analyse,
                                  -- material, codex, settlement, screenshot,
-                                 -- refined (one tonne from a Rhino rig)
+                                 -- refined (one tonne from a Rhino rig),
+                                 -- pad (18.12.2026: docked at a ground station, "Pad 3")
     label     TEXT,
     detail    TEXT,              -- genus for bio marks, category for materials
     lat REAL, lon REAL,          -- NULL when the position is unknown
@@ -2560,6 +2561,34 @@ class SystemDB:
             self._mark(e, "screenshot", e.get("Body"), e.get("Filename") or "",
                        lat=e.get("Latitude"), lon=e.get("Longitude"))
 
+    # 18.12.2026: stations on the ground - where their pads lie is learnt from own dockings
+    SURFACE_PORTS = ("CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
+                     "PlanetaryConstructionDepot")
+    PAD_END = ("Undocked", "DockingCancelled", "DockingTimeout", "DockingDenied", "FSDJump",
+               "SupercruiseEntry", "Died", "LoadGame", "Shutdown")
+
+    def _pad_event(self, ev: str, e: dict) -> None:
+        """18.12.2026: a docking at a station on the ground leaves a "pad"
+        mark (label "Pad 3", detail the station) where the ship stands - the
+        pad number from the DockingGranted before it, the place from the live
+        Status.json fix or, in a replay, the stored track (_pos_at). The FIS
+        map shows the pads learnt, the approach aid's pad block the way."""
+        if ev == "DockingGranted":
+            self._pad_grant = (e.get("MarketID"), e.get("StationName"), e.get("LandingPad"))
+            return
+        if ev in self.PAD_END:
+            self._pad_grant = None
+            return
+        grant = getattr(self, "_pad_grant", None)
+        if ev != "Docked" or not grant or e.get("StationType") not in self.SURFACE_PORTS:
+            return
+        self._pad_grant = None
+        mid, name, pad = grant
+        same = (mid == e.get("MarketID")) if mid is not None else name == e.get("StationName")
+        if same and isinstance(pad, int) and not isinstance(pad, bool):
+            self._mark(e, "pad", None, "Pad %d" % pad,
+                       detail=e.get("StationName_Localised") or e.get("StationName"))
+
     def _mark_landing(self, ev: str, e: dict) -> None:
         """Touchdown or Liftoff, and who landed: ship, SRV or an automatic flight."""
         # who landed: the flying Nomad writes Touchdown/Liftoff too, and a
@@ -2659,6 +2688,10 @@ class SystemDB:
             self._surface_event(ev, entry)
         except Exception:
             logger.debug("surface mark failed for %s", ev, exc_info=True)
+        try:
+            self._pad_event(ev, entry)
+        except Exception:
+            logger.debug("pad mark failed for %s", ev, exc_info=True)
         if inhabited_event(entry):
             n += self.mark_inhabited(entry.get("StarSystem"), entry.get("SystemAddress"))
         handler = _INGEST.get(ev)

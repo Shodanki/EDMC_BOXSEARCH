@@ -102,6 +102,24 @@ class SurfaceTest(unittest.TestCase):
             s = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": dict(st, **change)})
             self.assertIsNone(s.get("approach"), change)
 
+    def test_learnt_pads_on_the_map(self):
+        """18.12.2026: pads learnt from own dockings - one per pad, the mean of its dockings."""
+        cx = sqlite3.connect(self.path)
+        for ts, label, lat in (("2026-12-18T07:00:00Z", "Pad 3", 0.0010), ("2026-12-18T08:00:00Z", "Pad 3", 0.0012),
+                               ("2026-12-18T09:00:00Z", "Pad 5", 0.0020)):
+            cx.execute("INSERT INTO surface_marks VALUES (?,1,'Sys 1 a','pad',?,'Demolition Unlimited',?,0)",
+                       (ts, label, lat))
+        cx.commit()
+        cx.close()
+        st = {"body_name": "Sys 1 a", "lat": 0.0, "lon": 0.0, "radius": 1000000.0, "heading": 0, "alt": 0,
+              "flags": (1 << 24) | 2, "flags2": 0}
+        s = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": st})
+        pads = [m for m in s["marks"] if m["kind"] == "pad"]
+        self.assertEqual([(m["label"], m["n"], m["detail"]) for m in pads],
+                         [("Pad 3", 2, "Demolition Unlimited"), ("Pad 5", 1, "Demolition Unlimited")])
+        self.assertAlmostEqual(pads[0]["y"], 0.0011 * math.pi / 180 * 1e6, delta=1)
+        self.assertAlmostEqual(pads[0]["dist_m"], 0.0011 * math.pi / 180 * 1e6, delta=1)
+
     def test_rhino_from_hovering_ship(self):
         # the Rhino is dropped by a ship hovering just above the ground: no
         # Touchdown; the ship waits there until the SRV is too far (4.12)

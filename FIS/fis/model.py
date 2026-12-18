@@ -1731,6 +1731,7 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
     _surface_track(out, track, xy)
     me_xy = (0.0, 0.0) if is_here else None
     _surface_marks(out, marks, xy, me_xy)
+    _surface_pads(p, out, marks, xy, me_xy)
     # where the SRV / the ship stand - the points to get back to
     nav = p.surfacenav.body_state([dict(m) for m in marks], radius) if p.surfacenav else None
     _surface_rigs(out, nav, xy, me_xy)
@@ -1808,8 +1809,8 @@ def _surface_track(out: Dict[str, Any], track: Any, xy: Any) -> None:
 def _surface_marks(out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None:
     """The marks on the map (refined tonnes are shown as rigs)."""
     for m in marks:
-        if m["kind"] == "refined":
-            continue                 # one per tonne - shown as rigs below
+        if m["kind"] in ("refined", "pad"):
+            continue                 # one per tonne - shown as rigs below; pads one per pad (_surface_pads)
         item = {"kind": m["kind"],
                 "label": m["label"], "detail": m["detail"], "ts": m["ts"], "x": None, "y": None}
         if m["lat"] is not None:
@@ -1817,6 +1818,21 @@ def _surface_marks(out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None
             item["x"], item["y"] = round(x, 1), round(y, 1)
             if me_xy is not None:
                 _dist_bearing(item, x, y)
+        out["marks"].append(item)
+
+
+def _surface_pads(p: Any, out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None:
+    """18.12.2026: the landing pads learnt from own dockings at ground
+    stations (plugin approach.pads) - one per pad, the mean of its dockings."""
+    ap = getattr(p, "approach", None)
+    if ap is None or not hasattr(ap, "pads"):
+        return
+    for pad in ap.pads([dict(m) for m in marks]):
+        x, y = xy(pad["lat"], pad["lon"])
+        item = {"kind": "pad", "label": pad["label"], "detail": pad["station"], "n": pad["n"], "ts": pad["ts"],
+                "x": round(x, 1), "y": round(y, 1)}
+        if me_xy is not None:
+            _dist_bearing(item, x, y)
         out["marks"].append(item)
 
 

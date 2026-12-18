@@ -57,8 +57,9 @@ else:                                      # run on its own / from the FIS
     from surfacenav import bearing_deg, course_text, fmt_dist, relative_deg, surface_distance_m  # type: ignore
 
 __all__ = ["SLOPE_DEG", "FINAL_SLOPE_DEG", "GATE_ALT_M", "GATE_M", "FAF_M", "FAF_ALT_M", "SHOW_M", "COARSE_M",
-           "FINAL_M", "MAX_DIVE_DEG", "GLIDE_BIT", "profile_alt", "find_target", "solve", "lines",
-           "unknown_line", "Track", "glide_note"]
+           "FINAL_M", "MAX_DIVE_DEG", "GLIDE_BIT", "AREA_M", "REARM_M", "CALL_M", "CALL_S", "profile_alt",
+           "find_target", "solve", "lines", "unknown_line", "Track", "glide_note", "Arming", "pads",
+           "pad_place", "call_line", "pad_lines"]
 
 Line = Tuple[str, str]
 
@@ -77,6 +78,10 @@ TOL_FRAC = 0.2            # "on the path" within this share of the asked altitud
 TOL_MIN_M = 100.0         # ... and never closer than this
 LINE_MAX = 44             # like the other overlay blocks
 GLIDE_BIT = 1 << 12       # Status.json Flags2: glide mode
+AREA_M = 10000.0          # the station's area: down in it, or out of it again, ends the approach
+REARM_M = 30000.0         # the same target again only after this far away or this high once
+CALL_M = 7500.0           # the game takes a docking request from here on
+CALL_S = 15.0             # s: how long the call to ask for docking stays
 
 
 def _num(v: Any) -> Optional[float]:
@@ -256,6 +261,11 @@ def lines(res: Optional[Dict[str, Any]], heading: Any = None,
     return out
 
 
+def call_line(colours: Optional[Dict[str, str]] = None) -> Line:
+    """The short call at CALL_M: docking can be asked for now."""
+    return ("IN RANGE - REQUEST DOCKING", (colours or {}).get("head", "#3EF2E0"))
+
+
 def unknown_line(name: Optional[str], colours: Optional[Dict[str, str]] = None) -> List[Line]:
     """The target is a settlement on this body whose place is not known yet:
     one pale line - the first ApproachSettlement records it."""
@@ -328,3 +338,137 @@ def glide_note(on: bool, alt: Any, res: Optional[Dict[str, Any]]) -> str:
             fmt_dist(res["dist_m"]), res["name"], fmt_dist(GATE_ALT_M), fmt_dist(GATE_M),
             fmt_dist(FAF_ALT_M), fmt_dist(FAF_M))
     return text
+
+
+def _key(name: Any) -> str:
+    return " ".join(str(name or "").split()).casefold()
+
+
+class Arming:
+    """When the approach is shown (18.12.2026, user): once down at the
+    target (within AREA_M) it is done; flying out of the AREA_M around the
+    target ends it too, whatever the height (an approach given up). The
+    same target counts again only after the ship was REARM_M away or REARM_M
+    high once; another target - or the target chosen anew - at once. From
+    the docking grant (a pad, with or without the docking computer) the pad
+    block takes over until docked or the grant ends. At CALL_M a short call:
+    docking can be asked for now."""
+
+    def __init__(self) -> None:
+        self.key: Optional[str] = None
+        self.armed = True
+        self.inside = False
+        self.called = False
+        self.call_until = 0.0
+        self.grant: Optional[Dict[str, Any]] = None
+
+    def target(self, name: Any) -> None:
+        """The game's target now (None without one): another one arms."""
+        k = _key(name) or None
+        if k != self.key:
+            self.key, self.armed, self.inside, self.called = k, True, False, False
+
+    def update(self, d: float, alt: Any, down: bool, now: float) -> bool:
+        """One fix `d` metres from the target: whether the approach shows.
+        A new call (CALL_M reached) starts here; calling() tells."""
+        a = _num(alt) or 0.0
+        if down:
+            if d <= AREA_M:
+                self.armed = self.inside = False
+            return False
+        if not self.armed:
+            if d >= REARM_M or a >= REARM_M:
+                self.armed, self.inside, self.called = True, False, False
+            else:
+                return False
+        if d <= AREA_M:
+            self.inside = True
+        elif self.inside:
+            self.armed = self.inside = False          # left the area: given up
+            return False
+        if d <= CALL_M and not self.called and self.grant is None:
+            self.called, self.call_until = True, now + CALL_S
+        return self.grant is None
+
+    def calling(self, now: float) -> bool:
+        """The call to ask for docking is on."""
+        return self.grant is None and now < self.call_until
+
+    def granted(self, pad: Any, station: Any) -> None:
+        """DockingGranted: the pad block from now on."""
+        self.grant = {"pad": pad, "station": station}
+        self.call_until = 0.0
+
+    def ended(self) -> None:
+        """Docked, cancelled, timed out, denied, gone: the grant is over."""
+        self.grant = None
+
+
+def pads(marks: Iterable[Any], station: Any = None) -> List[Dict[str, Any]]:
+    """The landing pads learnt from own dockings ("pad" marks: label
+    "Pad 3", detail the station), one per station and pad, the mean of its
+    dockings (ships set down a little apart); only `station` when given."""
+    want = _key(station) if station else None
+    acc: Dict[Tuple[str, str], List[Any]] = {}
+    for m in marks:
+        m = dict(m)
+        lat, lon = _num(m.get("lat")), _num(m.get("lon"))
+        if m.get("kind") != "pad" or lat is None or lon is None:
+            continue
+        st = str(m.get("detail") or "")
+        if want is not None and _key(st) != want:
+            continue
+        a = acc.setdefault((st, str(m.get("label") or "")), [0.0, 0.0, 0, ""])
+        a[0] += lat
+        a[1] += lon
+        a[2] += 1
+        a[3] = max(a[3], str(m.get("ts") or ""))
+    out = []
+    for (st, label), (la, lo, n, ts) in acc.items():
+        num = label.rsplit(" ", 1)[-1]
+        out.append({"station": st, "label": label, "pad": int(num) if num.isdigit() else None,
+                    "lat": la / n, "lon": lo / n, "n": n, "ts": ts})
+    out.sort(key=lambda p: (p["station"], p["pad"] if p["pad"] is not None else 999, p["label"]))
+    return out
+
+
+def pad_place(marks: Iterable[Any], station: Any, pad: Any) -> Optional[Dict[str, Any]]:
+    """Where pad `pad` of `station` lies, when an own docking taught it."""
+    for p in pads(marks, station):
+        if p["pad"] == pad:
+            return p
+    return None
+
+
+def pad_lines(grant: Dict[str, Any], pos: Dict[str, Any], radius: Any, place: Optional[Dict[str, Any]],
+              target: Optional[Dict[str, Any]], speed: Optional[Dict[str, float]] = None,
+              colours: Optional[Dict[str, str]] = None) -> List[Line]:
+    """The pad block from the docking grant until down, in place of the
+    approach:
+
+        PAD 3 - Demolition Unlimited
+        ALT ~420 m  SINK 5 m/s
+        PAD 340 m brg 040 30 >           (learnt from an own docking)
+        SETTLEMENT 1.2 km brg 040 30 >   (else the settlement's point ...)
+        pad position not known yet       (... and this, pale)"""
+    col = colours or {}
+    c_head, c_data, c_dim = col.get("head", "#3EF2E0"), col.get("data", "#7CFF6B"), col.get("dim", "#8FA3A6")
+    pad = grant.get("pad")
+    head = ("PAD %s - %s" % (pad if pad is not None else "?", grant.get("station") or "")).rstrip(" -")
+    out = [(head[:LINE_MAX], c_head)]
+    alt = _num(pos.get("alt"))
+    if alt is not None:
+        text = "ALT ~%s" % fmt_dist(max(alt, 0.0))
+        if speed and speed.get("sink") is not None:
+            text += "  SINK %s" % _speed_text(speed["sink"])
+        out.append((text, c_data))
+    r, lat, lon = _num(radius), _num(pos.get("lat")), _num(pos.get("lon"))
+    to, what = (place, "PAD") if place else (target, "SETTLEMENT") if target else (None, "")
+    if to and r and lat is not None and lon is not None:
+        d = surface_distance_m(lat, lon, to["lat"], to["lon"], r)
+        text = "%s %s %s" % (what, fmt_dist(d), course_text(bearing_deg(lat, lon, to["lat"], to["lon"]),
+                                                            _num(pos.get("heading"))))
+        out.append((text[:LINE_MAX], c_data))
+    if not place:
+        out.append(("pad position not known yet", c_dim))
+    return out
