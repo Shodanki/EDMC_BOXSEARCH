@@ -74,6 +74,60 @@ function northMark(g, W, rot) {
 }
 
 /** Draw the surface map: grid and scale, colony circles, track, marks, the vehicles, you. */
+// 18.12.2026: the landing pads learnt from own dockings - over the flight
+// paths, a dark square that hides the lines beneath, its number inside and
+// "Pad N" beside it at every zoom, on the first side free of the vehicles,
+// the approach label and the other pads; a pad grows with the zoom (~40 m)
+const PAD_M = 40;
+function padAvoid(g, data, P) {
+  const out = [];
+  g.font = "bold 13px monospace";
+  for (const key of ["parked", "ship"]) {
+    const v = data[key];
+    if (!v) continue;
+    const [px, py] = P(v.x, v.y);
+    out.push({ x: px - 18, y: py - 18, w: 36, h: 36 });
+    out.push({ x: px + 20, y: py - 8, w: g.measureText("▼ " + vehicleLabel(key, v)).width, h: 14 });
+  }
+  const ap = data.approach;
+  if (ap && data.me && ap.x !== null && ap.x !== undefined) {
+    const [px, py] = P(ap.x, ap.y);
+    out.push({ x: px + 14, y: py - 26, w: g.measureText(t("APPROACH") + " " + ap.name).width, h: 14 });
+  }
+  return out;
+}
+function drawPads(g, data, P, view, placed) {
+  const pads = data.marks.filter((m) => m.kind === "pad" && m.x !== null);
+  if (!pads.length) return;
+  const h = Math.max(9, Math.min(28, PAD_M * view.zoom / 2));
+  const avoid = placed.concat(padAvoid(g, data, P));
+  const hit = (r) => avoid.some((q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
+  const at = pads.map((m) => P(m.x, m.y));
+  at.forEach(([px, py]) => avoid.push({ x: px - h - 2, y: py - h - 2, w: 2 * h + 4, h: 2 * h + 4 }));
+  pads.forEach((m, i) => {
+    const [px, py] = at[i];
+    g.fillStyle = C.bg; g.globalAlpha = 0.9;
+    g.fillRect(px - h - 2, py - h - 2, 2 * h + 4, 2 * h + 4);
+    g.globalAlpha = 1; g.strokeStyle = TONE.pad; g.lineWidth = 2;
+    g.strokeRect(px - h, py - h, 2 * h, 2 * h);
+    const num = (m.label || "").replace(/^Pad\s*/i, "");
+    g.font = "bold " + Math.max(10, Math.round(h * 1.1)) + "px monospace";
+    g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = TONE.pad;
+    if (num) g.fillText(num, px, py + 1);
+    g.textAlign = "left"; g.textBaseline = "alphabetic"; g.font = "bold 12px monospace";
+    const txt = t("Pad {n}", { n: num || "?" }), w = g.measureText(txt).width;
+    const spots = [[h + 6, 4], [-w - h - 6, 4], [-w / 2, h + 15], [-w / 2, -h - 6]];
+    let [dx, dy] = spots[0];
+    for (const [sx, sy] of spots) {
+      if (!hit({ x: px + sx, y: py + sy - 11, w, h: 13 })) { [dx, dy] = [sx, sy]; break; }
+    }
+    avoid.push({ x: px + dx, y: py + dy - 11, w, h: 13 });
+    g.lineWidth = 4; g.strokeStyle = C.bg; g.strokeText(txt, px + dx, py + dy);
+    g.fillStyle = TONE.pad; g.fillText(txt, px + dx, py + dy);
+    g.lineWidth = 1;
+  });
+}
+
 export function drawMap(g, data, view, W, H, opt = {}) {
   const turned = !!opt.headingUp, rot = turned ? (opt.rot || 0) : 0, cs = Math.cos(rot), sn = Math.sin(rot);
   const P = turned ? (x, y) => {
@@ -124,7 +178,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   const placed = [], seen = new Set();
   const hit = (r) => placed.some((q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
   for (const m of data.marks) {
-    if (m.x === null) continue;
+    if (m.x === null || m.kind === "pad") continue;      // pads: drawn on top, below (drawPads)
     const [px, py] = P(m.x, m.y);
     const hi = markActive(m, act);
     g.globalAlpha = hi === false ? 0.3 : 1;
@@ -136,7 +190,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   }
   if (view.zoom > 0.05) {
     for (const m of [...data.marks].reverse()) {
-      if (m.x === null || !["bio_log", "bio_sample", "codex", "settlement", "material", "rig", "pad"].includes(m.kind)) continue;
+      if (m.x === null || !["bio_log", "bio_sample", "codex", "settlement", "material", "rig"].includes(m.kind)) continue;
       const txt = (m.label || "").slice(0, 26);
       const [px, py] = P(m.x, m.y);
       const key = txt + "@" + Math.round(px / 24) + "," + Math.round(py / 24);
@@ -154,6 +208,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
       }
     }
   }
+  drawPads(g, data, P, view, placed);
   // the vehicles to get back to: ring, label, dashed line from you
   for (const [key, colr] of [["parked", COL.srv], ["ship", COL.ship]]) {
     const v = data[key];
