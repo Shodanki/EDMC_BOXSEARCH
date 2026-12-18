@@ -503,7 +503,9 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 
 /* SURFACE */
 .surface-view .sf-frame { height: calc(100vh - 140px); }
-.sf-wrap { display: grid; grid-template-columns: 1fr 340px; gap: 10px; height: 100%; min-height: 360px; }
+/* 5.6: the map takes what the frame's title leaves - height 100% let it run out of the frame's bottom */
+.surface-view .sf-frame > .frame-in { display: flex; flex-direction: column; }
+.sf-wrap { display: grid; grid-template-columns: 1fr 340px; gap: 10px; flex: 1 1 auto; min-height: 360px; }
 .sf-mapbox { position: relative; min-height: 0; }
 .sf-bar { position: absolute; top: 6px; left: 6px; display: flex; gap: 4px; }
 .sf-bar button { font-size: 11px; padding: 2px 8px; background: rgba(var(--bg-rgb), .8); }

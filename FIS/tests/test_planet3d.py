@@ -225,3 +225,15 @@ class TestGlobeScript(unittest.TestCase):
         self.assertEqual(got["places"], ["settlement", "srv"], "unpositioned, hidden and unknown kinds stay off")
         self.assertEqual(got["groups"], [["settlement", 3], ["codex", 1]], "a crowd shows its most telling mark")
         self.assertTrue(math.isfinite(sum(got["north"])))
+
+
+class TestPlanetLayout(unittest.TestCase):
+    """18.12.2026: the map box took 100 % of the frame and the frame's title on top, so its bottom ran out
+    of the frame - the layer chips of the globe and the 2D scale sat below it, cut off."""
+
+    def test_map_stays_in_its_frame(self):
+        css = (pathlib.Path(__file__).resolve().parent.parent / "web" / "css" / "fis.css").read_text(encoding="utf-8")
+        self.assertIn(".surface-view .sf-frame > .frame-in { display: flex; flex-direction: column; }", css)
+        wrap = next(line for line in css.splitlines() if line.startswith(".sf-wrap {"))
+        self.assertIn("flex: 1 1 auto", wrap)
+        self.assertNotIn("height: 100%", wrap)
