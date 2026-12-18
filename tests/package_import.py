@@ -167,5 +167,15 @@ with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
 titled = title == "# SHBOXSEARCH v%s" % plugin_v
 fails += 0 if titled else 1
 print("  [%s] README title '%s' names v%s" % ("OK" if titled else "FAIL", title, plugin_v))
+# "Version numbers so far" runs oldest first and ends at this version (5.2.0 to
+# 5.5.0 stood newest first at the bottom of the table until 18.12.2026)
+with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as fh:
+    table = fh.read().split("## Version numbers so far", 1)[1].split("\n## ", 1)[0]
+rows = re.findall(r"^\| (\d+\.\d+\.\d+) \|", table, re.M)
+ordered = bool(rows) and rows == sorted(rows, key=lambda v: tuple(int(x) for x in v.split("."))) \
+    and rows[-1] == plugin_v
+fails += 0 if ordered else 1
+print("  [%s] version table oldest first, ending at %s (%s)" % ("OK" if ordered else "FAIL", plugin_v,
+                                                                ", ".join(rows[-4:])))
 print("package import: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
