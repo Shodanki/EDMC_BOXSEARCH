@@ -41,6 +41,8 @@ check(refuel.pad_for("mandalay") == "M" and refuel.pad_for("type8") == "M", "man
 check(refuel.pad_for("dolphin") == "S" and refuel.pad_for("smallcombat01_nx") == "S", "dolphin, kestrel mk ii: S")
 check(refuel.pad_for("explorer_nx") == "L", "explorer_nx: L")
 check(refuel.pad_for("mediumtransport01") == "M", "mediumtransport01 (Lynx Highliner): M")
+check(refuel.pad_for("lakonminer") == "M" and refuel.pad_for("explorer_nx") == "L"
+      and "explorer_nx" in refuel.SHIP_PAD, "Type-11 Prospector: M; Caspian Explorer: L, named - not by the fallback")
 check(refuel.pad_for(None) == "L" and refuel.pad_for("brand_new_ship") == "L", "unknown ship: L")
 
 print("max_pad")
