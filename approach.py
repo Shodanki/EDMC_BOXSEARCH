@@ -82,6 +82,15 @@ AREA_M = 10000.0          # the station's area: down in it, or out of it again, 
 REARM_M = 30000.0         # the same target again only after this far away or this high once
 CALL_M = 7500.0           # the game takes a docking request from here on
 CALL_S = 15.0             # s: how long the call to ask for docking stays
+# 18.12.2026: stations on the ground - no fixed pad layout; from the docking
+# grant the approach's pad block leads (the overlay pad line and the FIS page
+# LANDING PAD stay out of it, so the two never say different things)
+SURFACE_PORTS = ("CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation", "PlanetaryConstructionDepot")
+
+
+def surface_port(station_type: Any) -> bool:
+    """A station on the ground (journal StationType, any case)."""
+    return isinstance(station_type, str) and station_type.lower() in {s.lower() for s in SURFACE_PORTS}
 
 
 def _num(v: Any) -> Optional[float]:

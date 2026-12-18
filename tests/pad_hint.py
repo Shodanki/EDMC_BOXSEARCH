@@ -73,8 +73,15 @@ check(T(grant(3, "SurfaceStation", "Trailblazer Dream", 129032183)).startswith("
       "colonisation ship")
 # 14.12.2026 (user: no reliable info when docking at an outpost or settlement): where the
 # layout is not known, the number alone and that the position is not known
-for st in ("Outpost", "CraterOutpost", "SurfaceStation", "OnFootSettlement", "MegaShip", None):
+for st in ("Outpost", "MegaShip", None):
     check(T(grant(3, st, "Demolition Unlimited")) == "Pad 3 · position not known", "number alone at %r" % st)
+# 18.12.2026 (user): on the ground the approach leads - no "not known" line there
+for st in ("CraterOutpost", "CraterPort", "SurfaceStation", "OnFootSettlement", "PlanetaryConstructionDepot"):
+    check(T(grant(3, st, "Demolition Unlimited")) is None
+          and padhint.surface_note(grant(3, st, "Demolition Unlimited")) == "Pad 3 · no fixed layout - the approach leads",
+          "on the ground at %r: no overlay line, the panel says the approach leads" % st)
+check(padhint.surface_note(grant(3, "SurfaceStation", "Trailblazer Dream", 129032183)) is None
+      and padhint.surface_note(grant(3, "Outpost")) is None, "a colonisation ship's deck and an outpost: no note")
 for bad in (grant(17, "FleetCarrier", "V2L-07J"), grant("7", "Orbis"),
             grant(True, "Orbis"), grant(None, "Orbis"), {"event": "DockingGranted"}, grant(3, ["x"], 5, "?")):
     if T(bad) is not None:
@@ -97,9 +104,16 @@ check(ST.overlay.notes == [], "no short notice any more (17.12.2026: it was gone
 padhint.journal("DockingRequested", grant(23, "Orbis"))
 padhint.journal("DockingGranted", grant(17, "FleetCarrier", "V2L-07J"))
 check(len(ST.overlay.leads) == 1, "other events and pads that do not exist: quiet")
-padhint.journal("DockingGranted", grant(2, "CraterOutpost"))
+padhint.journal("DockingGranted", grant(2, "Outpost"))
 check(ST.overlay.lead == ("SHBOX · Pad 2 · position not known", overlay.COL["data"]),
       "an outpost: the number in the overlay")
+padhint.journal("DockingGranted", grant(23, "Orbis"))
+padhint.journal("Docked", {"event": "Docked"})
+n = len(ST.overlay.leads)
+padhint.journal("DockingGranted", grant(2, "CraterOutpost"))
+check(len(ST.overlay.leads) == n and ST.overlay.lead is None
+      and status[-1] == "Pad 2 · no fixed layout - the approach leads",
+      "18.12.: a crater outpost - no overlay line (the approach's pad block leads), the panel says so")
 for ev in padhint.END_EVENTS:
     padhint.journal("DockingGranted", grant(23, "Orbis"))
     padhint.journal(ev, {"event": ev})
