@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 339 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 340 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 1122 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 1140 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -2227,7 +2227,9 @@ The speed that fits is the sink rate you hold times distance over height:
 at it the height is gone when the distance is, and you arrive over the pads,
 not above them. It is never more than the target in 15 s and 250 m/s. The
 sink rate starts at 100 m/s and is then learnt per ship type from your own
-approaches ("approach | sink rate learnt ..." in the EDMC log). More than 20 %
+approaches ("approach | sink rate learnt ..." in the EDMC log): from where the
+glide ends until you are over the station, the last kilometre and a hop to
+another pad left out. More than 20 %
 too fast is amber: `SLOW TO`. Far too slow is pale: `SPEED UP TO`. The pad
 block carries the same line, to the pad once an own docking taught where it
 lies.

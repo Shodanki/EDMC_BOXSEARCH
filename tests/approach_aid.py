@@ -520,9 +520,12 @@ class Grab(logging.Handler):
 journal.logger.addHandler(Grab())
 journal.logger.setLevel(logging.DEBUG)
 ST._glide = False
+ST.sink_open = True
 status(40000, 24000, flags=IN_SHIP | (1 << 4), flags2=approach.GLIDE_BIT)
+check(not ST.sink_open, "the glide begins: no sink rates during the glide")
 status(39000, 23000, flags2=approach.GLIDE_BIT)
 status(9000, 3100)
+check(ST.sink_open, "the glide ends: the sink rates from here on teach")
 glides = [m for m in seen if m.startswith(("approach | glide began", "approach | glide ended"))]
 check(len(glides) == 2 and glides[0].startswith("approach | glide began at 24.0 km altitude")
       and glides[1].startswith("approach | glide ended at 3.1 km altitude, 9.0 km from Demolition Unlimited"),
@@ -565,6 +568,20 @@ check(json.loads(ST.db.get_meta(approach.SINK_KEY)) == {"?": {"low": [80.0]}} an
       "down: the approach's median sink rate learnt for the ship and the gravity band, logged")
 ST.sink_book = None
 check(journal._sink_plan()["sink"] == 80.0, "read back from the database (the next EDMC start)")
+ST.approach_track.reset()
+ST.approach_track.feed(south(5800, 2600), R, time.time() - 2.0)
+status(5000, 2500)
+check(ST.sink_samples == [] and not ST.sink_open,
+      "18.12. (Eagle and Lakon Miner at Trophy Camp): after touching down a hop to another pad, no glide, teaches"
+      " nothing %r" % ST.sink_samples)
+fix = {"phase": "approach", "state": "on", "sink_ms": 160.0, "alt_m": 3000.0}
+ST.sink_open, ST.sink_samples = True, []
+journal._sink_note(fix)
+journal._sink_note(dict(fix, state="final"))
+journal._sink_note(fix)
+check(ST.sink_samples == [160.0] and not ST.sink_open,
+      "over the station (the last km): the sink rates end there, the climb or the way down after teach nothing")
+ST.sink_samples = []
 journal._approach_docking("Docked", {"event": "Docked"})
 status(300, 0, flags=IN_SHIP | 1)
 check(not any(x.startswith(("APPROACH", "PAD ")) for x in status(800, 400)), "after docking and the start: quiet")

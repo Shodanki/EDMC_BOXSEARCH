@@ -561,14 +561,16 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
     """18.12.2026: log where the game's glide begins and ends (Status.json
     Flags2), with the distance to the approach target; keep both ends as the
     approach's leg (the localizer's course, whether the glide is over) and
-    learn the glide end from those near the target (approach.learn_glide_end)."""
+    learn the glide end from those near the target (approach.learn_glide_end).
+    The glide's end opens the window for the sink rates (_sink_note)."""
     glide = bool(int(entry.get("Flags2") or 0) & approach.GLIDE_BIT)
     if glide == ST._glide:
         return
     ST._glide = glide
     ST.approach_leg = approach.leg_edge(ST.approach_leg, glide, pos, time.time())
+    ST.sink_open = not glide                       # the sink rates count from the glide's end on ...
     if glide:
-        ST.sink_samples = []                       # a new approach: its sink rates from the glide's end on
+        ST.sink_samples = []                       # ... of a new approach
     target = ST._approach_target
     res = approach.solve(pos, target, pos.get("radius"), end_alt=_glide_end_alt()) if pos and target else None
     logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
@@ -611,7 +613,15 @@ def _sink_plan() -> Dict[str, Any]:
 
 
 def _sink_note(res: Optional[Dict[str, Any]]) -> None:
-    """One more sink rate of this approach when the fix teaches (approach.sink_samples)."""
+    """One more sink rate of this approach when the fix teaches (approach.sink_samples):
+    only from the glide's end until over the station (the final, the last km) -
+    18.12.2026: the way down there and a hop to another pad without a glide
+    made the learnt rate too low."""
+    if not ST.sink_open:
+        return
+    if res and res.get("state") == "final":
+        ST.sink_open = False
+        return
     v = approach.sink_samples(res)
     if v is not None:
         ST.sink_samples.append(v)
@@ -631,6 +641,15 @@ def _learn_sink() -> None:
     logger.info("approach | sink rate learnt: %.0f m/s for %s, gravity band %s (%s here, %d approaches)",
                 plan["sink"], _ship_type() or "?", plan["band"],
                 "?" if ST.approach_g is None else "%.2f g" % ST.approach_g, plan["n"])
+
+
+def _sink_down(pos: Dict[str, Any]) -> None:
+    """Down: the window for sink rates closes until the next glide's end, and
+    the approach's sink rates teach (_learn_sink)."""
+    if pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship":
+        ST.sink_open = False
+        if ST.sink_samples:
+            _learn_sink()
 
 
 def _learn_glide_end(alt: Any, dist: float) -> None:
@@ -763,8 +782,7 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
     dest = ST.status_dest or {}
     name = dest.get("Name_Localised") or dest.get("Name")
     ST._approach_target = ST._approach_res = None
-    if ST.sink_samples and (pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"):
-        _learn_sink()                              # down: the approach's sink rates teach
+    _sink_down(pos)
     if arm.grant is not None:
         return _pad_block(pos, radius, marks, name)
     if not name or str(name).startswith("$") or name == pos.get("body"):

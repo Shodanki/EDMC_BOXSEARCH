@@ -228,6 +228,7 @@ class State:
         self.glide_ends: Optional[List[float]] = None         # 18.12.: learnt glide ends (meta), read once
         self.sink_book: Optional[Dict[str, Any]] = None       # 18.12.: learnt sink rates per ship and gravity (meta)
         self.sink_samples: List[float] = []                   # 18.12.: this approach's sink rates after the glide
+        self.sink_open = False                                # 18.12.: sink rates count from glide end to the final
         self.approach_g: Optional[float] = None               # 18.12.: the body's gravity in g (scan, else size)
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last
         self.last_dest_id64: Optional[int] = None
