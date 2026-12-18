@@ -236,6 +236,7 @@ CREATE TABLE IF NOT EXISTS surface_track (
     ts        REAL NOT NULL,
     lat REAL NOT NULL, lon REAL NOT NULL, alt REAL, heading REAL,
     mode      TEXT,              -- 'ship', 'srv', 'foot'
+    alt_mean  INTEGER,           -- 5.6: 1 = alt above the mean radius (Status.json flag 29), 0 = above ground
     PRIMARY KEY (sys_id64, body_name, ts)
 );
 -- R1 (5.1.0): every MiningRefined looks for a Rhino fix within 15 s by
@@ -399,6 +400,19 @@ CREATE TABLE IF NOT EXISTS panel_sweeps (
 -- whose fuel use is calibrated on its own jumps, with the journal time of
 -- the jump that did it - kept so a restart or a refit back says nothing
 -- new; the FIS reads it
+-- 5.6 (PLANET 3D): the settlements a mission sends you to (MissionAccepted's
+-- DestinationSettlement) and how the mission ended - the FIS marks them on
+-- the globe once ApproachSettlement has told where they are
+CREATE TABLE IF NOT EXISTS missions (
+    mission_id  INTEGER PRIMARY KEY,
+    name        TEXT,
+    settlement  TEXT NOT NULL,
+    system      TEXT,
+    accepted_ts TEXT,
+    state       TEXT NOT NULL DEFAULT 'open',   -- open, done, failed, abandoned
+    end_ts      TEXT
+);
+
 CREATE TABLE IF NOT EXISTS fuel_calibrations (
     cal_key  TEXT PRIMARY KEY,
     ts       REAL                      -- Unix time, NULL when unknown
@@ -797,6 +811,9 @@ class SystemDB:
                          ("open_ts", "TEXT")):
             if col not in bchave:
                 self.cx.execute("ALTER TABLE cmdr_bodies ADD COLUMN %s %s" % (col, typ))
+        thave = {r[1] for r in self.cx.execute("PRAGMA table_info(surface_track)")}
+        if "alt_mean" not in thave:                                       # 5.6, B8
+            self.cx.execute("ALTER TABLE surface_track ADD COLUMN alt_mean INTEGER")
         nhave = {r[1] for r in self.cx.execute("PRAGMA table_info(edsm_names)")}
         for col, typ in (("asked_at", "REAL"), ("result", "TEXT")):       # EN1 (5.2.0)
             if col not in nhave:
@@ -2420,9 +2437,14 @@ class SystemDB:
         self._pos = {"body": body, "lat": float(lat), "lon": float(lon),
                      "alt": st.get("Altitude"), "heading": st.get("Heading"),
                      "radius": st.get("PlanetRadius"), "mode": mode,
+                     "alt_mean": bool(flags & self.FLAG_ALT_MEAN),
                      "landed": bool(flags & 2), "docked": bool(flags & 1), "t": now if now is not None else time.time(),
                      "gt": _epoch(st.get("timestamp"))}     # game time of the fix
         return self._pos
+
+    # 5.6 (B8): Status.json Flags bit 29 - Altitude is measured from the average
+    # radius, not from the ground below
+    FLAG_ALT_MEAN = 1 << 29
 
     # Status.json Flags2: on foot in a station, its hangar or social space
     STATION_FOOT = (1 << 3) | (1 << 13) | (1 << 14)
@@ -2480,9 +2502,10 @@ class SystemDB:
         mode); the same time twice is ignored."""
         self.cx.execute(
             "INSERT OR IGNORE INTO surface_track(sys_id64,body_name,ts,lat,lon,alt,"
-            "heading,mode) VALUES (?,?,?,?,?,?,?,?)",
+            "heading,mode,alt_mean) VALUES (?,?,?,?,?,?,?,?,?)",
             (sys_id64, pos["body"], ts, pos["lat"], pos["lon"], pos.get("alt"),
-             pos.get("heading"), pos.get("mode")))
+             pos.get("heading"), pos.get("mode"),
+             None if pos.get("alt_mean") is None else int(bool(pos["alt_mean"]))))
         self.cx.commit()
 
     def _mark(self, entry: dict, kind: str, body: Optional[str], label: str = "",
@@ -2935,6 +2958,37 @@ class SystemDB:
 
     def _ing_fss_signal(self, ev: str, entry: dict) -> int:
         return 1 if self._store_fss_signal(entry) else 0
+
+    MISSION_END = {"MissionCompleted": "done", "MissionFailed": "failed", "MissionAbandoned": "abandoned"}
+
+    def _ing_mission(self, ev: str, entry: dict) -> int:
+        """
+        5.6 (PLANET 3D): a mission that sends you to a settlement on a body
+        (DestinationSettlement, Odyssey ground missions) and how it ended.
+        Missions without a settlement are not kept. Replaying a journal
+        changes nothing twice: an accepted mission is stored once, an end
+        only closes a mission still open.
+        """
+        mid = entry.get("MissionID")
+        if not isinstance(mid, int) or isinstance(mid, bool):
+            return 0
+        if ev == "MissionAccepted":
+            place = entry.get("DestinationSettlement_Localised") or entry.get("DestinationSettlement")
+            if not place:
+                return 0
+            cur = self.cx.execute(
+                "INSERT INTO missions(mission_id,name,settlement,system,accepted_ts,state) "
+                "VALUES (?,?,?,?,?,'open') ON CONFLICT(mission_id) DO NOTHING",
+                (mid, entry.get("LocalisedName") or entry.get("Name"), str(place),
+                 entry.get("DestinationSystem"), entry.get("timestamp")))
+        else:
+            cur = self.cx.execute("UPDATE missions SET state=?, end_ts=? WHERE mission_id=? AND state='open'",
+                                  (self.MISSION_END.get(ev, "done"), entry.get("timestamp"), mid))
+        if cur.rowcount <= 0:
+            return 0
+        self.cx.commit()
+        self.marks_rev += 1
+        return 1
 
     def _ing_material(self, ev: str, entry: dict) -> int:
         return 1 if self._store_material(entry) else 0
@@ -3911,4 +3965,8 @@ _INGEST = {
     "CodexEntry": SystemDB._ing_codex,
     "FSSSignalDiscovered": SystemDB._ing_fss_signal,
     "MaterialCollected": SystemDB._ing_material,
+    "MissionAccepted": SystemDB._ing_mission,
+    "MissionCompleted": SystemDB._ing_mission,
+    "MissionFailed": SystemDB._ing_mission,
+    "MissionAbandoned": SystemDB._ing_mission,
 }
