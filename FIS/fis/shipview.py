@@ -66,6 +66,20 @@ PANEL = [
 ]
 
 
+# 5.5: landing pad size per Loadout ship key - only the look of the SHIP cutaway
+# (one hull form per size class); an unknown or new ship is drawn medium
+_SMALL = {"sidewinder", "eagle", "hauler", "adder", "viper", "viper_mkiv", "cobramkiii", "cobramkiv", "cobramkv",
+          "dolphin", "empire_courier", "empire_eagle", "diamondback", "diamondbackxl", "vulture", "smallcombat01_nx"}
+_LARGE = {"type7", "type9", "type9_military", "orca", "belugaliner", "anaconda", "cutter", "federation_corvette",
+          "empire_trader", "explorer_nx", "panthermkii"}
+
+
+def ship_size(key: Any) -> str:
+    """S, M or L for a Loadout ship key; M when the key is unknown."""
+    k = str(key or "").lower()
+    return "S" if k in _SMALL else "L" if k in _LARGE else "M"
+
+
 def _bit(v: int, n: int) -> bool:
     return bool((v or 0) >> n & 1)
 
@@ -116,7 +130,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     hull = _hull(ship, lo)
     out["ship"] = {"type": names.get((lo.get("Ship") or "").lower(),
                                      (lo.get("Ship") or "").replace("_", " ").title()),
-                   "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"),
+                   "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"), "size": ship_size(lo.get("Ship")),
                    "hull": hull, "rebuy": lo.get("Rebuy"),
                    "value": (lo.get("HullValue") or 0) + (lo.get("ModulesValue") or 0),
                    "max_jump": lo.get("MaxJumpRange"), "mass": lo.get("UnladenMass"),

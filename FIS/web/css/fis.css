@@ -219,6 +219,12 @@ button {
 button:hover { background: rgba(var(--cyan-rgb), .08); border-color: var(--line); }
 button[aria-pressed="true"], button.on { background: rgba(var(--cyan-rgb), .16); border-color: var(--cyan); }
 button:focus-visible { outline: 1px solid var(--amber); outline-offset: 2px; }
+/* (5.5, G1) form fields without a style of their own were the browser's white in the dark cockpit;
+   :where() keeps this at zero specificity, so every class and theme rule below still wins */
+:where(input[type="text"], input[type="search"], input[type="number"], input[type="date"], input:not([type]), select, textarea) {
+  color-scheme: dark; font: inherit; font-size: 12px; background: rgba(0,0,0,.35); color: var(--text);
+  border: 1px solid rgba(var(--cyan-rgb), .25); padding: 3px 6px; }
+:where(select) option { background: var(--bg); color: var(--text); }
 
 /* --- frames with chamfered corners ----------------------------------- */
 .frame {
@@ -272,6 +278,10 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
    the page wider than a 1024 px tablet; the phone keeps one scrolling row */
 #tabs { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 4px; min-width: 0; }
 #tabs button[aria-selected="true"] { background: rgba(var(--cyan-rgb), .18); border-color: var(--cyan); text-shadow: var(--glow); }
+/* 5.5 navigation: five groups in the order of a flight, a thin line between them */
+.tab-grp { display: flex; flex-wrap: wrap; gap: 6px; row-gap: 4px; align-items: center; padding-left: 8px; border-left: 1px solid var(--line-dim); }
+.tab-grp:first-child { border-left: 0; padding-left: 0; }
+.tg-l { font: 600 8px var(--font-display); letter-spacing: .18em; color: var(--dim); writing-mode: vertical-rl; transform: rotate(180deg); line-height: 1; }
 .shipbar { display: flex; gap: 18px; justify-content: flex-end; align-items: center; min-width: 0; }
 .sb-cell { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
 .sb-cell[hidden] { display: none; }       /* WF3: hidden header cells take no room */
@@ -415,13 +425,24 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
 /* =====================================================================
    BRIEFING
    ===================================================================== */
-.briefing-view { display: grid; grid-template-columns: minmax(0, 760px) minmax(260px, 420px); gap: var(--gap); justify-content: center; align-content: start; overflow: auto; }
+.briefing-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 380px); gap: var(--gap); max-width: 1640px; margin: 0 auto; width: 100%;
+  align-content: start; align-items: start; overflow: auto; }
+/* 5.5 BRIEFING A: target line over the full width, two cards under it, approach & co. as a narrow column */
+.br-area, .br-side { display: grid; gap: var(--gap); align-content: start; min-width: 0; }
+.br-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--gap); align-items: start; }
+.br-rows.br-headrow { display: flex; flex-wrap: wrap; gap: 6px 30px; align-items: flex-start; }
+.br-headrow .br-row { display: block; border-bottom: 0; padding-bottom: 0; }
+.br-headrow .br-k { font-size: 11px; margin-bottom: 3px; }
+.br-headrow .br-row:last-child { flex: 1 1 260px; }
+@media (max-width: 760px) { .br-pair { grid-template-columns: 1fr; } }
+.lay-phone .br-pair { grid-template-columns: 1fr; }
 .br-main { --cut: 18px; }
 .br-main .frame-title h2 { font-size: 18px; letter-spacing: .3em; }
 .br-rows { display: grid; gap: 10px; padding: 6px 4px 4px; }
 .br-row { display: grid; grid-template-columns: 11ch 1fr; gap: 14px; align-items: baseline; border-bottom: 1px dotted var(--faint); padding-bottom: 8px; }
 .br-row:last-child { border-bottom: 0; }
 .br-k { font: 600 13px var(--font-display); letter-spacing: .2em; color: var(--cyan); }
+.br-k-note { display: block; font-size: 10px; letter-spacing: .05em; color: var(--dim); font-weight: 400; }   /* 5.5 */
 .br-v { font-size: 15px; }
 .br-name { font: 600 24px var(--font-display); letter-spacing: .05em; color: var(--text); text-shadow: 0 0 10px rgba(var(--text-rgb), .25); margin-right: 16px; }
 .br-dist .num { font-size: 22px; }
@@ -439,8 +460,6 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 /* 13.12.: "lost" / "fuel out" / "scoop at the latest" come after the five cells - under the name, not in the 3ch number column */
 .navlist li > .chip:nth-child(n+6) { grid-column: 2 / -1; justify-self: start; }
 .br-nav .scroll { max-height: 70vh; }
-.br-survey { grid-column: 2; }
-.br-carriers { grid-column: 2; }
 .br-car { font-size: 12px; padding: 2px 4px; }
 .sv-body { display: grid; gap: 6px; padding: 2px 4px; font-size: 12px; }
 .sv-head { margin-bottom: 2px; }
@@ -458,11 +477,18 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .pl-line { margin: 3px 0; }
 .pl-sub { margin: 0 0 5px 14px; }
 .small { font-size: 11px; margin-top: 6px; }
+/* 5.5 G3: explanations behind "?" */
+.help-d { margin-top: 6px; }
+.help-d > summary { list-style: none; display: inline-grid; place-items: center; width: 18px; height: 18px; border: 1px solid var(--faint);
+  border-radius: 50%; font-size: 11px; color: var(--dim); cursor: pointer; user-select: none; }
+.help-d > summary::-webkit-details-marker { display: none; }
+.help-d > summary:hover, .help-d > summary:focus-visible, .help-d[open] > summary { color: var(--cyan); border-color: var(--cyan); }
+.help-d > div { margin-top: 4px; }
 
 @media (max-width: 1100px) {
   .tac-view { grid-template-columns: 1fr; grid-template-rows: 62vh auto; overflow: auto; }
+  .tac-view .tac-side { overflow: visible; min-height: auto; }   /* 5.5: the report under the map grows, the page scrolls (was 0 px high) */
   .briefing-view, .pl-grid { grid-template-columns: 1fr; }
-  .br-survey, .br-carriers { grid-column: auto; }
   .shipbar .sb-focus { display: none; }
   /* tablets: ship bar gets its own row instead of being cut off */
   #top { grid-template-columns: auto 1fr; row-gap: 6px; }
@@ -525,6 +551,12 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .at-copy:hover { color: var(--cyan); }
 .at-map { width: 100%; flex: 1; min-height: 260px; }
 @media (max-width: 900px) { .atlas-view .at-grid { grid-template-columns: 1fr; } }
+/* 5.5 AT1: on tablet and phone the map AROUND YOU is flatter, the list gets the room
+   (a column instead of two evenly stretched grid rows; beats the themes' 280 px map) */
+.lay-tablet .atlas-view .at-grid, .lay-phone .atlas-view .at-grid { display: flex; flex-direction: column; }
+.lay-tablet .atlas-view .at-grid > .at-side, .lay-phone .atlas-view .at-grid > .at-side { flex: none; }
+.lay-tablet .atlas-view .at-grid > .at-main, .lay-phone .atlas-view .at-grid > .at-main { flex: 1 1 auto; min-height: 0; }
+.lay-tablet .atlas-view .at-side .frame-in .at-map, .lay-phone .atlas-view .at-side .frame-in .at-map { flex: none; min-height: 140px; height: 26vh; }
 
 /* ---------------------------------------------------------------- solo window */
 body.solo #top, body.solo #foot { display: none; }
@@ -573,6 +605,18 @@ body.solo #views { padding-top: var(--solo-top); }
 .ann-id { display: flex; flex-direction: column; gap: 2px; justify-content: center; }
 .sh-name { font-size: 18px; letter-spacing: .06em; }
 .sh-hull { font-size: 15px; } .sh-hull.ok { color: var(--green); } .sh-hull.warn { color: var(--caut); } .sh-hull.bad { color: var(--warn); }
+/* 5.5 SHIP: the annunciator as one line - only the lit lamps, all of them on click */
+.ann.ann-line { grid-template-columns: 130px minmax(0, 1fr) minmax(260px, 420px); align-items: center; }
+.ann-lit { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 0; }
+.ann-lit .lamp { width: 124px; }
+.ann-lit .ab-k { padding-top: 0; margin-right: 6px; }
+.ann-more { font-size: 10px; letter-spacing: .1em; padding: 3px 8px; margin-left: 4px; }
+.ann-bands .ann-more { align-self: flex-start; margin: 2px 0 0 88px; }
+.ann-line .ann-id { flex-direction: row; flex-wrap: wrap; gap: 2px 12px; align-items: baseline; }
+/* the hull is a bar with its number beside fuel and cargo; the themes with their own hull gauge keep theirs */
+.sh-ann .sh-hull { display: none; }
+:root:is([data-theme="console"], [data-theme="bridge"], [data-theme="industrial"]) .sh-ann .sh-hull { display: block; }
+:root:is([data-theme="console"], [data-theme="bridge"], [data-theme="industrial"]) .ann-r:has(.ann-r-hull) { display: none; }
 .sh-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; }
 .sh-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sh-cut { width: 100%; max-height: 470px; }
@@ -594,6 +638,12 @@ body.solo #views { padding-top: var(--solo-top); }
 .sh-pad .pad-deck .no.on { fill: var(--ink); }
 .sh-cut .hull-line { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .45); stroke-width: 1.2; }
 .sh-cut .hull-axis { stroke: rgba(var(--cyan-rgb), .12); stroke-dasharray: 3 5; }
+/* 5.5: the wireframe hull - panel lines and edges faint, the outline glowing, engines at the stern */
+.sh-cut .hull-facet { stroke: rgba(var(--cyan-rgb), .16); stroke-width: .8; }
+.sh-cut .hull-spine { fill: none; stroke: rgba(var(--cyan-rgb), .22); stroke-width: .9; }
+.sh-cut .hull-canopy { fill: rgba(var(--cyan-rgb), .14); stroke: rgba(var(--cyan-rgb), .6); stroke-width: 1; }
+.sh-cut .hull-line { filter: drop-shadow(0 0 3px rgba(var(--cyan-rgb), .45)); }
+.sh-cut .hull-engine { fill: rgba(var(--cyan-rgb), .28); stroke: rgba(var(--cyan-rgb), .7); filter: drop-shadow(0 0 5px rgba(var(--cyan-rgb), .8)); }
 .sh-cut .mod rect { fill: rgba(var(--green-rgb), .18); stroke: var(--green); stroke-width: 1; }
 .sh-cut .mod.warn rect { fill: rgba(var(--amber-rgb), .25); stroke: var(--caut); }
 .sh-cut .mod.bad rect { fill: rgba(var(--red-rgb), .35); stroke: var(--warn); }
@@ -705,6 +755,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-tablet .frame-in { padding: 8px 10px; }
 .lay-tablet .ann { grid-template-columns: 110px 1fr; }
 .lay-tablet .ann-id { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; }
+.lay-tablet .ann-side { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 24px; }   /* 5.5: name and bars under the lamps, side by side */
 .lay-tablet .ann-master .am-v { font-size: 16px; }
 .lay-tablet .ann-band { grid-template-columns: 64px 1fr; }
 .lay-tablet .ab-lamps { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); gap: 3px; }
@@ -745,6 +796,10 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .lg-row { grid-template-columns: 70px 1fr 100px; }
 .lay-phone #top { flex-wrap: wrap; }
 .lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
+.lay-phone .tab-grp { flex-wrap: nowrap; }
+.lay-phone .tg-l { display: none; }
+.lay-phone .tac-view { grid-template-rows: 42vh auto; }   /* 5.5 phone A: the map smaller, the report in the first screen */
+.lay-phone #tabs button { flex: none; white-space: nowrap; }   /* "PLANET INFO" stays one line in the swipe bar */
 
 /* desktop: narrow browser window still stacks */
 @media (max-width: 1100px) { .lay-desktop .sh-grid, .lay-desktop .ns-grid { grid-template-columns: 1fr; } }
@@ -816,6 +871,8 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .hop-copy { padding: 0 6px; margin-right: 2px; }
 /* SG4 (5.2.0): QRH emergency checklists - marked only while the emergency lasts */
 .kc-tabs button.qrh-on { color: var(--red); border-color: var(--red); }
+.kc-tabs button.tab-amber { border-color: var(--amber); }   /* 5.5: SHIP sub-tab needs a look */
+.kc-tabs button.tab-red { border-color: var(--red); }
 .qrh-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; align-items: start; }
 .qrh-view > .small { grid-column: 1 / -1; }
 .qrh-idle { opacity: .6; }
@@ -875,14 +932,20 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .mine-table td.num { text-align: right; }
 .lay-phone .mine-grid, .lay-tablet.orient-portrait .mine-grid { grid-template-columns: 1fr; }
 /* STATISTICS */
-.stat-view { height: 100%; min-height: 0; }
+.stat-view { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.stat-view > .stat-wrap { flex: 1 1 auto; height: auto; }   /* 5.5 G2: under the sub-tab row */
 .stat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 10px;
   align-content: start; height: 100%; overflow-y: auto; }
 /* 5.0 (18.11.): STATISTICS - a head with the sub-tabs, then one pane of fixed columns that
    stack their frames - no frame stretches to a taller neighbour any more */
 .stat-main { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; min-width: 0; }
 .st-headrow { flex-wrap: wrap; }
-.st-tabs { margin: 0 0 0 auto; }
+/* 5.5 STATISTICS A: the head is one line - title, sub-tabs, growth, "?" */
+.st-head .frame-title { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; align-items: center; }
+.st-head .frame-title .st-headrow { margin: 0 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
+.st-head .help-d { margin-top: 0; position: relative; }
+.st-head .help-d > div { position: absolute; right: 0; top: 24px; width: min(420px, 80vw); z-index: 5; padding: 8px 10px;
+  background: var(--bg-1); border: 1px solid var(--line-dim); }
 /* 5.4 DAILY P&L: day lists, month calendar, year table - theme variables only */
 .pnl-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 12px;
   border-bottom: 1px solid var(--line-dim); padding-bottom: 6px; margin-bottom: 8px; }
@@ -945,6 +1008,8 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .st-cols { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 10px; align-items: start; }
 .st-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.st-blank { margin-top: 6px; }   /* 5.5: the folded rows without figures */
+.st-blank summary { cursor: pointer; }
 /* 5.0 GV1: the books of GAIN / LOSS - statement tables and charts drawn with the theme's colours, nothing moves */
 .gv-tab td, .gv-tab th { padding: 1px 6px; }
 .gv-tab .gv-line td { color: var(--text); padding-top: 5px; }
@@ -967,7 +1032,7 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-pane-rates .st-systime { grid-template-columns: minmax(0, 1fr) 64px 84px 44px; }
 .st-pane-rates .st-systime > span:first-child { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px; align-items: baseline; }
 .st-rank { display: grid; grid-template-columns: 96px 1fr 90px 44px; gap: 8px; align-items: center; font-size: 12px; margin: 3px 0; }
-.st-row { display: grid; grid-template-columns: 1fr auto 86px; gap: 8px; font-size: 12px; margin: 2px 0;
+.st-row { display: grid; grid-template-columns: 1fr auto 86px; gap: 8px; font-size: 12px; margin: 2px 0; align-items: baseline;
   border-bottom: 1px solid rgba(var(--cyan-rgb), .06); padding-bottom: 2px; }
 .st-row .num, .st-rank .num { text-align: right; }
 /* ST1: trends and months */
@@ -1816,10 +1881,13 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 @media (max-width: 800px) { .inv-grid { grid-template-columns: 1fr; } }
 
 /* -- RECORDS & ATLAS (5.1.0): system names as links, the journey line wide */
-.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--cyan); cursor: pointer; text-align: left; }
+/* (5.5, ST1) a link reads as text in every theme: own case, no button letter-spacing or padding */
+.linkish, :root[data-theme] button.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--cyan); cursor: pointer;
+  text-align: left; text-transform: none; letter-spacing: normal; clip-path: none; border-radius: 0; }
 .linkish:hover { text-decoration: underline; }
 .st-spark-wide svg { width: 100%; height: 90px; }
 .st-records td:nth-child(3) { max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-records td:nth-child(4) { white-space: nowrap; padding-left: 10px; }
 
 /* -- ST3/ST4/ST5 (5.1.0): travel bars, bio catalogue rows */
 .st-tbar { position: relative; min-width: 80px; height: 14px; }

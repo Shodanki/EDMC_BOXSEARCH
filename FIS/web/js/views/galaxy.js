@@ -15,7 +15,7 @@
 // jump by jump, in both modes.
 
 import { failText, getJSON, postJSON } from "../api.js";
-import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine } from "../ui.js";
+import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
@@ -192,7 +192,11 @@ async function setMode(m) {
       g3load = g3load || Promise.race([import("./galaxy3d.js"),
         new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 30000))]);   // a tablet on Wi-Fi
       const mod = await g3load;
-      if (!g3) g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id) });
+      if (!g3) {
+        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id) });
+        if (regionSegs) g3.setRegions(regionSegs, regions.labels, regions.names);
+        else if (on.regions) loadRegions();
+      }
       g3.setReplay(replay);
       if (data) { g3.setData(data, on); if (focus) g3.focusOn(focus, { me: focusMe, instant: true, dist: g3.meDistance() }); }
       ui.eng.textContent = "";
@@ -537,6 +541,8 @@ function label(p) {
 // and goes off by hand or by itself at the goal. Picks without a route only
 // give a hint here. Nothing goes to the game.
 let way = null, gctx = null;
+// 5.5: why the CORRIDOR switch shows nothing most of the time
+const CORRIDOR_TIP = N_("The plugin suggests a plot target through unprobed boxels while a survey sphere is active; the corridor shows that suggestion for 24 hours.");
 const WAY_TIP = N_("experimental - relies on the cockpit NAV panel; galaxy map blocked regions");
 async function setWayfinder(body, btn, msg) {
   btn.disabled = true;
@@ -652,7 +658,7 @@ function wayFrame() {
     parts.push(el("div", { class: "row-btns" }, ...btns, msg));
     if (!f) parts.push(el("div", { class: "c-dim small", text: t("Goal: click a system on the map, or choose the carrier or the way out of the region.") }));
   }
-  parts.push(el("div", { class: "c-dim small", text: t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.") }));
+  parts.push(helpText(t("Where the galaxy map selects nothing, systems are picked in the cockpit's NAV panel. On: the overlay's WAYFINDER lines, NEXT HOP and the fuel stop within the panel range, the panel sweep. Off by itself at the goal.")));
   parts.push(...permitParts(msg));                           // WF4
   const fr = frame(t("WAYFINDER (experimental)"), way.active ? t("on") : t("off"), parts);
   fr.title = t(WAY_TIP);                                     // user 05.12.: experimental
@@ -713,7 +719,7 @@ function hopFrame() {
     ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
     ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
-    el("div", { class: "c-dim small", text: t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.") }),
+    helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.")),
   ]);
 }
 
@@ -753,7 +759,7 @@ function bioTargetFrame() {
     }
     if (!R.systems.length) body.push(el("div", { class: "empty", text: t("no known planet fits - fly to the conditions above") }));
   }
-  body.push(el("div", { class: "c-dim small", text: t("From every landable planet scanned on this PC: how often the species was found by planet class and atmosphere, and by the main star. ~ = learnt chance with its 95 % range; ⧉ copies the system.") }));
+  body.push(helpText(t("From every landable planet scanned on this PC: how often the species was found by planet class and atmosphere, and by the main star. ~ = learnt chance with its 95 % range; ⧉ copies the system.")));
   return frame(t("BIO TARGET"), R ? t("{n} candidates", { n: R.candidates }) : "", body, { appear: false });
 }
 
@@ -761,6 +767,7 @@ function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats || {};
+  if (hop && on.nexthop) side.append(hopFrame());             // 5.5 GALAXY A: the next step first
   if (focus) side.append(focusFrame());
   if (way) side.append(wayFrame());                           // WF3 (5.2.0)
   side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
@@ -768,7 +775,6 @@ function renderSide() {
     focus: focus && !focusMe && focus.name ? { name: focus.name, id: focus.id } : null,
     onShow: (p) => setFocus(Object.assign({ kind: "system", id: null }, p), false, { zoom: true }),
     redraw: () => { loadReturnPoints().then(renderSide); } }));
-  if (hop && on.nexthop) side.append(hopFrame());
   side.append(bioTargetFrame());                             // BZ1 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";
   const daySel = el("select", { class: "lay-pick", onchange: (e) => { days = Number(e.target.value); localStorage.setItem("fis.gal.days", String(days)); view.scale = null; update(null, "data"); } },
@@ -783,7 +789,8 @@ function renderSide() {
   // layers
   side.append(frame(t("LAYERS"), "", el("div", { class: "gal-layers" }, ...LAYERS.map(([k, l]) => el("label", { class: "gal-lay" },
     el("input", { type: "checkbox", checked: on[k] ? true : null, onchange: (e) => setLayer(k, e.target.checked) }),
-    " " + t(l)))), { appear: false }));
+    " " + t(l), k === "corridor" && !data.corridor
+      ? el("span", { class: "c-dim small", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null))), { appear: false }));
   // survey sphere
   if (data.active) {
     const n = { closed: 0, open: 0, unchecked: 0 };
@@ -822,7 +829,7 @@ function renderSide() {
 
 // SC3 (5.1.0, StellarCartography idea): the 42 codex regions as outlines on
 // the galactic plane - fetched once, the borders found once, drawn per frame
-let regions = null, regionSegs = null, regionsAsked = false;
+let regions = null, regionSegs = null, regionsAsked = false, regionGrid = null;
 async function loadRegions() {
   if (regionsAsked) return;
   regionsAsked = true;
@@ -836,6 +843,8 @@ async function loadRegions() {
     if (j + 1 < h && grid[(j + 1) * w + i] !== a && (a || grid[(j + 1) * w + i])) segs.push(x - step, z, x, z);
   }
   regionSegs = new Float32Array(segs);
+  regionGrid = grid;
+  if (g3) g3.setRegions(regionSegs, regions.labels, regions.names);
   draw();
 }
 function drawRegions(W, H) {
@@ -853,6 +862,18 @@ function drawRegions(W, H) {
     if (sx > 0 && sx < W && sy > 0 && sy < H) g.fillText(regions.names[String(id)] || "", sx, sy);
   }
   g.textAlign = "start";
+  // 5.5: zoomed in, no border is in sight - name the region in the middle of the map
+  const [cx, cz] = toWorld(W / 2, H / 2), here = regionAt(cx, cz);
+  if (here) { g.fillStyle = alpha("violet", .8); g.fillText(t("REGION") + " · " + here, 10, 16); }
+}
+
+/** 5.5: the codex region's name at a point of the galactic plane, "" outside the map. */
+function regionAt(x, z) {
+  if (!regionGrid) return "";
+  const i = Math.floor((x - regions.x0) / regions.step), j = Math.floor((z - regions.z0) / regions.step);
+  if (i < 0 || j < 0 || i >= regions.w || j >= regions.h) return "";
+  const id = regionGrid[j * regions.w + i];
+  return id ? (regions.names[String(id)] || "") : "";
 }
 
 /** SC2: switch a layer from the LAYERS list or a legend entry - remembered,
@@ -860,6 +881,7 @@ function drawRegions(W, H) {
 function setLayer(k, v) {
   on[k] = v;
   try { localStorage.setItem("fis.gal.layers", JSON.stringify(on)); } catch (e) { /* private window */ }
+  if (k === "regions" && v) loadRegions();      // 5.5: the 3D map needs them too
   if (g3) g3.setLayers(on);
   renderSide();
   draw();

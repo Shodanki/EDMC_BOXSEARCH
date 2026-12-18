@@ -319,7 +319,8 @@ class StatsLayoutTest(unittest.TestCase):
         """User 18.11.2026: the key bindings (CONTROLS, when switched on) sit in the left column
         under the hold, where there is room - not at the end of the long right column."""
         js = self._read("js", "views", "ship.js")
-        self.assertIn('el("div", { class: "sh-col sh-left" }, cutaway(), logistics(), jumponium(), controlsFrame())', js)
+        # 5.5 (user 16.12.): SHIP split by task - the hold moved right, CONTROLS stays left under the picture
+        self.assertIn('el("div", { class: "sh-col sh-left" }, cutaway(), controlsFrame())', js)
         right = js[js.index('el("div", { class: "sh-col sh-right" }'):]
         self.assertNotIn("controlsFrame()", right[:right.index(chr(10))])
 

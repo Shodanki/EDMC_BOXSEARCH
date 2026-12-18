@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.4.0
+# SHBOXSEARCH v5.5.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -58,6 +58,9 @@ per ship type and gravity - and the pad. Besides: a threat warning, a target bui
 Coriolis export, a role check per ship, a daily P&L and fuel stops for ships without a fuel
 scoop. See [What changed in 5.4](#what-changed-in-54).
 
+**5.5** lays the FIS out by when you need it: the tabs in the order of a flight, the sub-tabs
+in one place, SHIP by task. See [What changed in 5.5](#what-changed-in-55).
+
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
 file open under the same licence (files of your own next to it are yours).
@@ -106,7 +109,8 @@ failure that actually hurts.
   - a surface compass to your samples, SRV and ship;
   - warnings for gear or hardpoints still out, life support off, suit temperature, and a ship that has flown off.
 - **Task flow (off until you switch it on):** what is left to do in this system, in the order it pays - FSS, DSS, bodies, jump - with what each step is worth and an emergency list in front when fuel, heat or hull call for it. As extra lines in the EDMC panel, an overlay block and cockpit pages.
-- **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › HAZARD LOG keeps one line per attack.
+- **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › RISK › HAZARD LOG keeps one line per attack.
+- **Approach to a known settlement:** target a settlement whose place you know and it guides you down like an instrument approach - one 30-degree path through the game's glide, glide slope and localizer scales, after the glide the speed that fits (`SLOW TO ~129`), learnt per ship type and gravity band, then the pad, with pads learnt from your own dockings. In the overlay, on FIS PLANET and on the cockpit displays; read and display only.
 - **Fuel you can trust:** every jump priced from the ship's own drive, laden or empty; *calibrating* until the first jumps confirm it. A plotted route says where to scoop at the latest; a calm, dimmed warning while a scoop star is ahead. A ship without a fuel scoop is sent to a station or carrier with a pad it fits, never to a star.
 - **Biology and mining:** bio predictions and the signals still open; tonnes per rock and limpet use; mining fields rated from your own runs.
 - **Pause a sphere** for a trip to the bubble and resume it exactly there; **return points** to come back to.
@@ -117,14 +121,14 @@ failure that actually hurts.
 
 - **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds; the plotted route with its fuel and refuel stops, the target system's security.
 - **SYSTEM and GALAXY:** the system in 3D with real orbits, bodies where they are now; the survey sphere in 3D, codex regions, WAYFINDER and return points.
-- **PLANET, PLANET INFO and ATLAS:** surface with bio finds and each species' colony range, datasheets, biology, rings and signals.
+- **PLANET, PLANET INFO and ATLAS:** surface with bio finds and each species' colony range; the approach to a settlement with glide slope and localizer, a speed tape and the path from the side, learnt landing pads as numbered boxes; datasheets, biology, rings and signals.
 - **SHIP and VEHICLE:** annunciator, damage and modules, materials, synthesis, the target you lock, the landing pad you were given, the hazard log; SRV, Nomad and Scarab.
 - **CARRIER:** tritium and range, a jump plan with the time per jump, carrier trade, carriers near you and every carrier you met; EQUIPMENT with a TARGET BUILD from a Coriolis export; AIR WING with a role check per ship.
 - **MINING:** live rocks and hold, history with every field rated, places with the chance of a good field.
 - **STATISTICS:** trends, rates, forecasts, records and the codex atlas, play patterns, engineering, a trip report, CMDR STATUS (your crime record), colonisation candidates, and a reality check of every learnt model.
 - **LEDGER and TRADE:** gain and loss like a company's books, a DAILY P&L with a month calendar; your prices against the galactic mean.
 - **CG and ENGINEERS:** the community goals you joined; per module of your ship which engineer can roll it further (Remote Workshop or only at the workshop), the pinned blueprints and the shortest trip to the workshops.
-- **Cockpit displays:** MFD pages for a tablet or a phone that come up by themselves when the situation calls for them - landing pad, lamps, planet, mining, target, next jump, fuel, emergency.
+- **Cockpit displays:** MFD pages for a tablet or a phone that come up by themselves when the situation calls for them - approach, landing pad, lamps, planet, mining, target, next jump, fuel, emergency.
 - Six themes, English and German, an OBS source, and it installs as an app.
 
 ## Works well with
@@ -1654,9 +1658,10 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
-| 5.4.0 | approach to a known settlement like an instrument approach (one path through the game's glide, glide slope and localizer scales, the speed after the glide from the sink rate learnt per ship type and gravity band, the pad block, pads learnt from your own dockings); threat warning and HAZARD LOG; TARGET BUILD from a Coriolis export; ROLE CHECK; DAILY P&L; fuel without a fuel scoop (own refuel points, one capped Spansh lookup, route check); a calmer low-fuel warning at scoop stars; CARRIER TRADE of someone else's carrier; carrier cooldown in the overlay; cockpit displays as an MFD (overview, situation pages, MINING, APPROACH, LANDING PAD, SYSTEM); the modules of Law & Disorder; load time; two compliance and security audits; fixes |
-| 5.3.0 | fuel management from the drive's own formula (modules and engineering, laden or empty, calibrating/calibrated, ships without a scoop, Loadouts EDMC did not pass on); the game's 4.5 Law & Disorder update (target bounty, CMDR STATUS); the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices; pause and return points; CG tab; colonisation candidates; the overlay follows the scene; planets where they are now |
 | 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
+| 5.3.0 | fuel management from the drive's own formula (modules and engineering, laden or empty, calibrating/calibrated, ships without a scoop, Loadouts EDMC did not pass on); the game's 4.5 Law & Disorder update (target bounty, CMDR STATUS); the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices; pause and return points; CG tab; colonisation candidates; the overlay follows the scene; planets where they are now |
+| 5.4.0 | approach to a known settlement like an instrument approach (one path through the game's glide, glide slope and localizer scales, the speed after the glide from the sink rate learnt per ship type and gravity band, the pad block, pads learnt from your own dockings); threat warning and HAZARD LOG; TARGET BUILD from a Coriolis export; ROLE CHECK; DAILY P&L; fuel without a fuel scoop (own refuel points, one capped Spansh lookup, route check); a calmer low-fuel warning at scoop stars; CARRIER TRADE of someone else's carrier; carrier cooldown in the overlay; cockpit displays as an MFD (overview, situation pages, MINING, APPROACH, LANDING PAD, SYSTEM); the modules of Law & Disorder; load time; two compliance and security audits; fixes |
+| 5.5.0 | the FIS laid out by when you need it: tabs in the order of a flight in five groups (FLIGHT, SHIP, WORK, MONEY, LOG) with the keys 1 to 0 in that order, sub-tabs in one place, SHIP by task (LIVE, FLIGHT ENGINEER, RISK, SYNTHESIS, MATERIALS, QRH), a calmer BRIEFING, GALAXY, SYSTEM, STATISTICS and ATLAS; the data and calculations of 5.4 |
 
 ## Fixed since v3.0.8
 
@@ -3544,6 +3549,24 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 **New user files** (never in the download, keep them when updating): `FIS/target_builds.json` (the target build per ship) and `FIS/stats_last.json` (the last STATISTICS answer, for a quick start).
 
 **Updating to 5.4.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. On the first start the plugin replays your journals once in the background, to find the stations and carriers where you could refuel (fuel without a fuel scoop); the new tables are added by themselves. On devices over the home network advisories no longer switch the cockpit display's page; switch them on again in the device's ⚙ or in FIS › SETTINGS › COCKPIT DISPLAYS.
+
+## What changed in 5.5
+
+**The focus of 5.5:** the FIS laid out by when you need it. The data and the
+calculations are those of 5.4; 5.5 changes how the FIS shows them, and it
+contains everything of [5.4](#what-changed-in-54).
+
+* **Tabs in the order of a flight:** five groups - FLIGHT (BRIEFING, SYSTEM, PLANET INFO, PLANET, GALAXY, ATLAS), SHIP (SHIP, ENGINEERS, VEHICLE), WORK (CARRIER, MINING), MONEY (LEDGER, TRADE, CG) and LOG (STATISTICS). The keys 1 to 0 follow that order: BRIEFING, SYSTEM, PLANET INFO, PLANET, GALAXY, ATLAS, SHIP, CARRIER, MINING, STATISTICS. On a phone the tab names stay on one line in the swipe bar.
+* **Sub-tabs in one place:** on every page they are the first row, top left. Long explanations wait behind a **?**.
+* **SHIP by task:** LIVE, FLIGHT ENGINEER, RISK, SYNTHESIS (with the jumponium), MATERIALS and QRH; a tab that needs a look is marked. The annunciator is one line, hull, fuel and cargo are bars, and the cutaway shows a wireframe hull per size class.
+* **BRIEFING:** the target line runs over the full width, the find and the route stand side by side; a note in brackets goes small under its label instead of into the value.
+* **GALAXY:** NEXT HOP comes first; REGIONS are drawn in 3D too and named when you zoom in; CORRIDOR says when it has nothing to show.
+* **SYSTEM:** on a revisit a hint says that a DSS map, the nav beacon or an FSS rescan checks the orbits. On a phone or tablet the system report under the map can be reached again, and the phone's map is smaller.
+* **STATISTICS:** title, sub-tabs and growth in one line, the growth drawn on its value's baseline, records in their own case. CMDR STATUS in three columns by subject; rows without figures are folded into one line.
+* **ATLAS on a tablet or phone:** a flatter map, so the list gets the room.
+* **Smaller things:** form fields are dark in every theme, not the browser's white; in DAILY P&L the estimate mark stands before the sign (`~ -3.8 M`); MINING PLACES fills the right column when there is no hotspot ranking; VEHICLE shows no empty TANK, POSITION or SWITCHES cards after a trip.
+
+**Updating to 5.5.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Coming from 5.3 or older, read [What changed in 5.4](#what-changed-in-54) too: the first start replays your journals once in the background.
 
 ## Releasing (for whoever maintains this)
 

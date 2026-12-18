@@ -184,10 +184,13 @@ function render() {
   ]);
   root.append(el("div", { class: "vh-grid" },
     withPopout(frame(t("VEHICLE"), live ? t("out now") : t("last trip"), head, { appear: false }), "vehicle"),
-    frame(t("TANK"), t("the vehicle's own"), tank, { appear: false, kind: base && v.fuel / base < 0.25 ? "warn" : "" }),
+    v.fuel !== null && v.fuel !== undefined || base
+      ? frame(t("TANK"), t("the vehicle's own"), tank, { appear: false, kind: base && v.fuel / base < 0.25 ? "warn" : "" }) : null,
     frame(t("CARGO"), v.type === "mev_rhino" ? t("Rhino: refined from rigs") : "", cargo, { appear: false }),
-    frame(t("POSITION"), "", where.length ? where : el("div", { class: "c-dim", text: "–" }), { appear: false }),
-    frame(t("SWITCHES"), "Status.json", switches.length ? el("div", { class: "vh-switches" }, ...switches) : el("div", { class: "c-dim", text: live && v.on_foot ? t("on foot") : "–" }), { appear: false }),
+    // 5.5 V1: no empty cards - POSITION and SWITCHES only when they have something to show
+    where.length ? frame(t("POSITION"), "", where, { appear: false }) : null,
+    switches.length || (live && v.on_foot) ? frame(t("SWITCHES"), "Status.json", switches.length
+      ? el("div", { class: "vh-switches" }, ...switches) : el("div", { class: "c-dim", text: t("on foot") }), { appear: false }) : null,
     frame(t("ACTIVITY"), "", [work, el("div", { class: "c-dim small vh-note",
       text: t("Hull, ammunition and modules of a vehicle are in no game file - the edition is the pack it was bought in.") })], { appear: false }),
     synthesis()));

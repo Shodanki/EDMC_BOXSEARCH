@@ -18,7 +18,25 @@ export function mount(r) {
 }
 
 function row(k, ...v) {
-  return el("div", { class: "br-row" }, el("div", { class: "br-k", text: k }), el("div", { class: "br-v" }, ...v));
+  // 5.5: a note in brackets ("WAYFINDER (experimental)") goes small under the label - it ran into the value
+  const i = k.indexOf(" (");
+  const key = i > 0 ? el("div", { class: "br-k" }, k.slice(0, i), el("span", { class: "br-k-note", text: k.slice(i + 1) })) : el("div", { class: "br-k", text: k });
+  return el("div", { class: "br-row" }, key, el("div", { class: "br-v" }, ...v));
+}
+
+// 5.5 BRIEFING A: the target line on top, what you can find on the left, route and place on the right
+function mark(r, cls) {
+  if (r) r.classList.add(...cls.split(" "));
+  return r;
+}
+
+function layout(main, cards, side) {
+  root.append(el("div", { class: "br-area" }, main, cards.some(Boolean) ? el("div", { class: "br-pair" }, ...cards) : null),
+    el("div", { class: "br-side" }, ...side));
+}
+
+function card(title, rows, appear) {
+  return rows.length ? frame(title, "", el("div", { class: "br-rows" }, ...rows), { appear }) : null;
 }
 
 // status code from the server -> headline and explanation
@@ -86,21 +104,18 @@ export function update(ctx, reason) {
   lastTarget = tname;
   root.replaceChildren();
   const ap = approach(b && b.approach, appear);
-  if (ap) root.append(ap);
   const here = ctx.store.live && ctx.store.live.system;      // 5.3 RETURN POINTS
   if (!tg) {
-    root.append(frame("BRIEFING", t("no target"),
+    const ret = returnRow(b, here, null);
+    layout(frame("BRIEFING", t("no target"),
       el("div", { class: "empty" },
         t("NO JUMP TARGET SET"), el("br"),
         el("span", { class: "c-dim", text: t("Pick a target in the galaxy map – the briefing appears by itself.") })),
-      { cls: "br-main", appear }));
-    const ret = returnRow(b, here, null);
-    if (ret) root.append(frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }));
-    const ch0 = carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b));
-    if (ch0) root.append(ch0);
-    if (b && b.navroute && b.navroute.length) root.append(navList(b.navroute, null, appear, b.fuel_route));
-    const sv0 = surveyTile(ctx.store.survey, appear);
-    if (sv0) root.append(sv0);
+      { cls: "br-main", appear }),
+    [ret ? frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }) : null],
+    [ap, carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b)),
+      b && b.navroute && b.navroute.length ? navList(b.navroute, null, appear, b.fuel_route) : null,
+      surveyTile(ctx.store.survey, appear)]);
     return;
   }
   const unknown = b.status === "unknown" || b.status === "only_us";
@@ -127,7 +142,7 @@ export function update(ctx, reason) {
       tg.distance_ly !== null && tg.distance_ly !== undefined ? el("span", { class: "br-dist" }, el("span", { class: "num", "data-count": tg.distance_ly, "data-digits": 1, text: fmt(tg.distance_ly, 1) }), el("span", { class: "unit", text: "ly" })) : null),
     row(t("STAR"), ...star),
     row("STATUS", statusEl),
-  ];
+  ].map(r => mark(r, "br-hd"));
   const wf = wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx);                   // WAYFINDER (5.2.0)
   if (wf) rows.splice(1, 0, wf);
   const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
@@ -137,14 +152,14 @@ export function update(ctx, reason) {
   const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
   if (bt) rows.push(bt);
   if (archiveLoading(b)) rows.push(journalsLine("◌ "));    // F9 (5.4): one-way, valuable bio follow
-  const pmr = permitRow(b.permit_mark, ctx);              // WF4b (5.2.0)
+  const pmr = mark(permitRow(b.permit_mark, ctx), "br-rt");   // WF4b (5.2.0)
   if (pmr) rows.push(pmr);
-  const ret = returnRow(b, here, tg);                     // 5.3 RETURN POINTS
+  const ret = mark(returnRow(b, here, tg), "br-rt");          // 5.3 RETURN POINTS
   if (ret) rows.push(ret);
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
-  if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
-    tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
-  const sec = securityRow(b.security);                    // 5.4: criminal / anarchy target
+  if (tg.region) rows.push(mark(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
+    tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null), "br-rt"));
+  const sec = mark(securityRow(b.security), "br-rt");     // 5.4: criminal / anarchy target
   if (sec) rows.push(sec);
   if (tg.visited) rows.push(row(t("VISITED"), el("span", { class: "c-dim", text: t("You have been there") + (tg.body_count ? " · " + t("{n} bodies", { n: tg.body_count }) : "") })));
   // C1: another commander on this PC was there - your own exploration is still open
@@ -178,7 +193,7 @@ export function update(ctx, reason) {
     }
     if (f.warning) parts.push(el("div", { class: "c-red", text: f.warning }));
     else if (f.scoop_at_target) parts.push(el("span", { class: "c-green", text: " · " + t("refuel at the target") }));
-    rows.push(row(t("FUEL"), ...parts));
+    rows.push(mark(row(t("FUEL"), ...parts), "br-rt br-rt1"));
   }
   const bx = b.boxel;
   if (bx) {
@@ -188,7 +203,7 @@ export function update(ctx, reason) {
       bits.push(" · ", el("span", { class: bx.candidates_open ? "c-amber" : "c-dim", text: t("{n} candidates open", { n: bx.candidates_open }) }));
     else bits.push(el("span", { class: "c-dim", text: " · " + t("boxel not measured yet") }));
     bits.push(el("div", { class: "c-dim", text: t("{k} known · {v} visited · {a} checked as non-existent", { k: bx.known, v: bx.visited, a: bx.absent }) }));
-    rows.push(row("BOXEL", ...bits));
+    rows.push(mark(row("BOXEL", ...bits), "br-rt br-rt1"));
   }
   if (b.signals && b.signals.length) {
     const parts = b.signals.slice(0, 6).map(s => el("div", { class: "c-" + s.tone,
@@ -199,22 +214,23 @@ export function update(ctx, reason) {
     rows.push(row(t("COLLECTED"), el("div", {}, ...b.materials_found.slice(0, 4).map(m =>
       el("div", { class: "c-green", text: m.label + " ×" + m.count + (m.body ? " · " + m.body.replace((tg.name || "") + " ", "") : "") })))));
   const sp = b.sphere;
-  if (sp) rows.push(row(t("SPHERE"), sp.inside
+  if (sp) rows.push(mark(row(t("SPHERE"), sp.inside
     ? el("span", { class: "c-green", text: t("inside the sphere") })
     : el("span", { class: "c-amber", text: t("outside the sphere") }),
-    el("span", { class: "c-dim", text: " · " + t("{d} ly from the centre (r {r})", { d: fmt(sp.from_centre_ly, 1), r: fmt(sp.radius, 0) }) })));
-  if (tg.remaining_jumps) rows.push(row("ROUTE", t(tg.remaining_jumps === 1 ? "{n} jump to the target" : "{n} jumps to the target", { n: tg.remaining_jumps })));
+    el("span", { class: "c-dim", text: " · " + t("{d} ly from the centre (r {r})", { d: fmt(sp.from_centre_ly, 1), r: fmt(sp.radius, 0) }) })), "br-rt br-rt1"));
+  if (tg.remaining_jumps) rows.push(mark(row("ROUTE", t(tg.remaining_jumps === 1 ? "{n} jump to the target" : "{n} jumps to the target", { n: tg.remaining_jumps })), "br-rt br-rt1"));
   const jumpBlink = blinkFor("br-jump", !!ship.jumping, 4);
-  if (ship.jumping) rows.push(row(t("JUMP"), el("span", { class: "c-amber" + (jumpBlink ? " blink" : ""), style: jumpBlink || null,
-    text: t("FSD ACTIVE") + " ⟫ " + (ship.jumping.name || "") })));
+  if (ship.jumping) rows.push(mark(row(t("JUMP"), el("span", { class: "c-amber" + (jumpBlink ? " blink" : ""), style: jumpBlink || null,
+    text: t("FSD ACTIVE") + " ⟫ " + (ship.jumping.name || "") })), "br-rt br-rt1"));
 
-  root.append(frame("BRIEFING", np, el("div", { class: "br-rows" }, ...rows),
-    { kind: unknown ? "disc" : "hot", cls: "br-main", appear }));
-  const ch = carriersTile(b.carriers_here, appear, b.carriers_where, archiveLoading(b));
-  if (ch) root.append(ch);
-  if (b.navroute && b.navroute.length) root.append(navList(b.navroute, tg.name, appear, b.fuel_route));
-  const sv = surveyTile(ctx.store.survey, appear);
-  if (sv) root.append(sv);
+  const has = (r, c) => r.classList.contains(c);
+  layout(frame("BRIEFING", np, el("div", { class: "br-rows br-headrow" }, ...rows.filter(r => has(r, "br-hd"))),
+    { kind: unknown ? "disc" : "hot", cls: "br-main", appear }),
+  [card(t("WHAT YOU CAN FIND"), rows.filter(r => !has(r, "br-hd") && !has(r, "br-rt")), appear),
+    card(t("ROUTE & PLACE"), rows.filter(r => has(r, "br-rt")).sort((x, y) => has(y, "br-rt1") - has(x, "br-rt1")), appear)],
+  [ap, carriersTile(b.carriers_here, appear, b.carriers_where, archiveLoading(b)),
+    b.navroute && b.navroute.length ? navList(b.navroute, tg.name, appear, b.fuel_route) : null,
+    surveyTile(ctx.store.survey, appear)]);
   if (appear) countUp(root);
 }
 

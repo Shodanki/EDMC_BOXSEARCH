@@ -8,7 +8,7 @@
 // and for the commander, from the journal alone (fis/ledger.py).
 
 import { getJSON } from "../api.js";
-import { archivePending, archiveRetry, el, frame, fmt, journalsWait, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, journalsWait, withPopout, helpText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { pnlPane } from "../dailypnl.js";
@@ -108,9 +108,10 @@ function render() {
   if (!SUBS.some(([k]) => k === sub)) sub = "overview";
   const head = withPopout(frame(t("GAIN / LOSS"), data && data.first ? t("journals since {d}", { d: new Date(data.first * 1000).toLocaleDateString() }) : "", [
     el("div", { class: "gal-row st-headrow" }, sub === "overview" ? el("span", { class: "c-dim", text: t("Period") }) : null,
-      sub === "overview" ? sel : null, tabs()),
-    el("div", { class: "c-dim small", text: t("Only the active commander. Booked from the journal to the ship flown at the time; what belongs to no ship is the commander's. \"From the balance\" is what the booked events do not explain - missions, or journals missing for a stretch.") }),
+      sub === "overview" ? sel : null),
+    helpText(t("Only the active commander. Booked from the journal to the ship flown at the time; what belongs to no ship is the commander's. \"From the balance\" is what the booked events do not explain - missions, or journals missing for a stretch.")),
   ], { appear: false }), "ledger");
+  root.append(tabs());                // 5.5 G2: the sub-tabs are the first row, as on every page
   if (sub !== "overview") {
     root.append(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-main" }, head, bookPane())));
     return;
@@ -228,7 +229,7 @@ function jumps() {
   const J = data.jumps || [];
   if (!J.length) return null;
   const rows = J.map(j => row(new Date(j.ts * 1000).toLocaleString(), cr(j.cr, true), j.cr >= 0 ? "c-green" : "c-amber"));
-  rows.push(el("div", { class: "c-dim small", text: t("Balance moves the journal does not explain, between two balances the game stated (login, carrier transfer): missions, community goals, gifts, or journals missing for a stretch. Compare with the transactions in the game.") }));
+  rows.push(helpText(t("Balance moves the journal does not explain, between two balances the game stated (login, carrier transfer): missions, community goals, gifts, or journals missing for a stretch. Compare with the transactions in the game.")));
   return frame(t("UNEXPLAINED CREDITS"), t("{n} largest", { n: J.length }), rows, { cls: "st-card", appear: false });
 }
 
@@ -249,8 +250,8 @@ function carrier() {
   const rows = [row(t("Paid in"), cr(K.deposit)), row(t("Taken out"), cr(K.withdraw))];
   // PL2: upkeep from the carrier's balance, your transfers taken out - an estimate
   if (U) rows.push(row(t("Upkeep (estimate)"), U.cost ? "~ " + cr(-U.cost, true) : t("not measurable"), U.cost ? "c-amber" : "c-dim"),
-    el("div", { class: "c-dim small", text: t("From {n} balance readings over {d} days, your transfers taken out. Market income at the carrier cannot be told apart - so it can come out too low; not in the sums above.",
-      { n: U.readings, d: fmt(U.days, 0) }) }));
+    helpText(t("From {n} balance readings over {d} days, your transfers taken out. Market income at the carrier cannot be told apart - so it can come out too low; not in the sums above.",
+      { n: U.readings, d: fmt(U.days, 0) })));
   rows.push(el("div", { class: "c-dim small", text: t("Transfers move money, they are no gain or loss.") }));
   return frame(t("CARRIER"), "", rows, { cls: "st-card", appear: false });
 }

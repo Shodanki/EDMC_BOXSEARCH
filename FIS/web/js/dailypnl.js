@@ -56,7 +56,8 @@ function money(v, sign, est) {
 const cls = (v) => (v > 0 ? "c-green" : v < 0 ? "c-red" : "c-dim");
 const short = (v, est) => {
   const a = Math.abs(v), s = v > 0 ? "+" : v < 0 ? "−" : "";
-  return s + (est ? "~" : "") + (a >= 1e6 ? fmt(a / 1e6, 1) + " M" : a >= 1e3 ? fmt(a / 1e3, 0) + " k" : fmt(a, 0));
+  // (5.5, L2) the mark before the sign: "−~3.8 M" read as "--3.8 M" in the narrow calendar cells
+  return (est ? "~" : "") + s + (a >= 1e6 ? fmt(a / 1e6, 1) + " M" : a >= 1e3 ? fmt(a / 1e3, 0) + " k" : fmt(a, 0));
 };
 function dur(s) {
   if (!s) return "–";
