@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 336 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 339 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 1064 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 1122 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -278,7 +278,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 247 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0), with rectangles for the approach's scales | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 666 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide, where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
+| `approach.py` | 882 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -2216,6 +2216,34 @@ arc). The game reports no speed, so ground speed and sink rate come from your
 last positions, with the sink rate the dive asks for (ground speed x tan of
 the angle, the pilot's rule).
 
+*Speed after the glide.* After the glide the sink line gives way to the
+speed over ground and the speed that fits where you are:
+
+```
+GS 179 m/s  SLOW TO ~129  SINK 98 m/s
+```
+
+The speed that fits is the sink rate you hold times distance over height:
+at it the height is gone when the distance is, and you arrive over the pads,
+not above them. It is never more than the target in 15 s and 250 m/s. The
+sink rate starts at 100 m/s and is then learnt per ship type from your own
+approaches ("approach | sink rate learnt ..." in the EDMC log). More than 20 %
+too fast is amber: `SLOW TO`. Far too slow is pale: `SPEED UP TO`. The pad
+block carries the same line, to the pad once an own docking taught where it
+lies.
+
+*Size and gravity of the body.* Distances run along the sphere and the
+altitude is the one over the ground, so the arrival needs no correction for
+the body's size. The path holds 30 degrees to the local horizon all the way;
+on a small moon that asks a little more height far out (25.6 instead of 25.0
+km at the glide gate on a 500 km moon). The gravity counts above 1 g, where
+the thrusters first carry the ship's weight before they can stop a descent.
+Below 1 g twenty own descents (0.06 to 0.64 g) showed no link between gravity
+and sink rate, so nothing changes there. The sink rate is learnt per gravity
+band (below 1 g, 1 to 2 g, above 2 g). In a band without own approaches the
+one learnt below 1 g is divided by the gravity, and the line shows it:
+`GS 179 m/s  SLOW TO ~39  2.3G` - an estimate until you have flown there.
+
 *Glide slope and localizer.* Where the glide began, the plugin locks the
 course to the settlement, like an instrument landing system's localizer, and
 measures how far you drift to its side. The last line shows both as scales:
@@ -2228,7 +2256,7 @@ pitch, so there is no tunnel to fly through.
 
 A coarse stage comes first, farther out - as soon as the game reports your
 position near the body: course and distance, and a pale line where the
-profile begins ("PATH FROM 200 km AT ~115 km"). A settlement on the body you
+profile begins ("PATH FROM 200 km AT ~117 km"). A settlement on the body you
 approach for the first time gets one pale line, "not known yet". FIS PLANET
 shows the same as an APPROACH card with the two scales and the approach from
 the side (the corridor, the glide gate, the glide end, where your glide will
@@ -3401,7 +3429,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
   * **Low fuel:** the overlay's fuel line reads `FUEL LOW ~5 JUMPS - REFUEL <system> <n> LY` (or FUEL CRITICAL); only the system name is shortened to fit. The station, its pad, the source and the age of an online answer are in the panel, the log and the FIS. At 2 jumps or fewer the refuel point is the flight target.
   * **A plotted route** of two jumps or more, planned with a reserve of two full-range jumps: `FUEL OK`, `REFUEL before jump k` at a station or carrier within 20 ly of the route, `REFUEL FIRST` at one behind you, or `ONE-WAY: fuel ends at jump k`. Your own refuel points come first; a stored Spansh answer counts only when they give no stop beside the route. One-way, the plugin asks Spansh once for that route. The overlay's route line shows no age; the log line and the FIS show it.
   * **FIS:** the QRH's FUEL LOW and STRANDED lists ask for a station or carrier with a fitting pad instead of a scoop star, and FUEL LOW ends with the plotted route. BRIEFING › NAVPOINTS shows the route's refuel stop or ONE-WAY, with the best alternative or the Fuel Rats. The cockpit displays' FUEL LOW list names the refuel point. The FIS never asks online: it reads your journals, the plugin's database and the known carriers, and shows the plugin's stored Spansh answers for up to 24 h (none while the plugin's switch is off).
-* **Approach to a known settlement** (overlay, FIS PLANET, cockpit displays): target a settlement whose place you know and the plugin flies you down like an instrument approach - one 30-degree path through the game's glide, where your glide will end at this sink rate, after the glide any direct line of 15 to 55 degrees, the glide end learnt from your own flights, and the course locked where the glide began. Glide slope and localizer scales in the overlay (drawn with EDMCModernOverlay or the plugin's overlay window, as text otherwise), on FIS PLANET with the approach from the side and the corridor on the map, and on the cockpit displays' new page APPROACH. In range for a docking request a short call; from the grant the pad block, with pads learnt from your own dockings. Read and display only; see *Approach to a known settlement*.
+* **Approach to a known settlement** (overlay, FIS PLANET, cockpit displays): target a settlement whose place you know and the plugin flies you down like an instrument approach - one 30-degree path through the game's glide, where your glide will end at this sink rate, after the glide any direct line of 15 to 55 degrees, the glide end learnt from your own flights, and the course locked where the glide began. After the glide the speed that fits where you are (`SLOW TO ~129`), from the sink rate learnt per ship type and gravity band; the body's size and gravity taken in. Glide slope and localizer scales in the overlay (drawn with EDMCModernOverlay or the plugin's overlay window, as text otherwise), on FIS PLANET with the approach from the side and the corridor on the map, and on the cockpit displays' new page APPROACH. In range for a docking request a short call; from the grant the pad block, with pads learnt from your own dockings. Read and display only; see *Approach to a known settlement*.
 * **Cockpit displays (FIS) as an MFD** for a tablet or a phone:
   * **Overview:** the ◂ OVERVIEW key shows an overview of the display's pages as tiles, each with its first lines and a red or amber border while a warning or caution is open; a tap opens the page, ALL PAGES lists every page.
   * **Situation pages:** the display picks the page that fits the situation by itself - LANDING PAD from docking granted until you are down, LAMPS on a ship event, APPROACH during an approach to a known settlement, PLANET CLOSE when landed or in the SRV, MINING while mining, NEXT JUMP after a new jump target, TARGET once a selection has stood for 3 s (not in the FSS or DSS), else SYSTEM or TASKS - any page the device can show, not only those in its ring. A page it picked stays at least 8 s (a pad, a ship event, an approach or a landing comes at once); it pauses for 10 s after a touch - the overview too, which a situation page then closes - and never switches away from a warning or caution that called itself up; an advisory waits while a situation page is due and comes up afterwards. A fixed display is never switched, and while the ⚙ turns the pages by itself the situation pages pause. On by default on the game PC; on devices over the home network only when switched on in FIS › SETTINGS › COCKPIT DISPLAYS or in the device's ⚙. Warnings and cautions always come up, on every device.

@@ -42,7 +42,27 @@ For each fix:
   or PAST it, too close asks for a steeper glide;
 * with the leg (where the game's glide began and ended, kept by the caller):
   the course from the glide's beginning to the settlement as a localizer
-  (loc_deg, + = right of the course) and whether the glide has ended.
+  (loc_deg, + = right of the course) and whether the glide has ended;
+* after the glide a speed over ground that fits the situation
+  (speed_target, 18.12.2026: the approach was flown too fast): the sink rate
+  to plan with (sink_plan) times distance over height - then the height is
+  gone when the distance is - never faster than the aim point in TO_GO_S
+  seconds; SLOW TO / SPEED UP / SPEED OK against the speed flown.
+
+The body's size and gravity (18.12.2026, checked on 20 own descents):
+
+* the size - distances run on the sphere and Status.json gives the height
+  over the ground below, so arriving (when the height is gone) needs no more;
+  the dive angle against the local horizon is a little flatter than height
+  over distance, by r / (r + h): the path holds SLOPE_DEG to the local
+  horizon all the way (profile_alt, dive_deg), which on a small moon asks a
+  little more height far out (500 km radius: 25.6 instead of 25.0 km at the
+  glide gate; on Makalu 70 m);
+* the gravity - 0.06-0.64 g showed no link to the sink rate flown
+  (r = 0.06), so below 1 g it changes nothing. Above 1 g the thrusters first
+  lift the weight before they stop a descent: until own approaches in that
+  band (G_BANDS) teach the sink rate, the one learnt below 1 g is divided by
+  the gravity (an estimate; shown with the gravity, "2.3G").
 
 The glide gate height is an estimate (players' reports, ohne Gewaehr); the
 glide end is learnt from own flights (learn_glide_end). Read and display
@@ -69,7 +89,9 @@ __all__ = ["SLOPE_DEG", "GATE_ALT_M", "GATE_M", "GLIDE_END_ALT_M", "FAF_M", "FAF
            "FINAL_M", "MAX_DIVE_DEG", "DIRECT_MIN_DEG", "DIRECT_MAX_DEG", "DOT_DEG", "ON_DOTS", "LOC_DOT_DEG",
            "GLIDE_BIT", "AREA_M", "REARM_M", "CALL_M", "CALL_S", "GLIDE_END_KEY", "profile_alt", "faf",
            "glide_end_alt", "learn_glide_end", "find_target", "solve", "lines", "ils_text", "unknown_line",
-           "Track", "glide_note", "leg_edge", "Arming", "pads", "pad_place", "call_line", "pad_lines"]
+           "Track", "glide_note", "leg_edge", "Arming", "pads", "pad_place", "call_line", "pad_lines",
+           "SINK_KEY", "SINK_OK_MS", "body_gravity_g", "g_band", "sink_plan", "learn_sink", "speed_target",
+           "dive_deg", "path_dist", "sink_samples"]
 
 Line = Tuple[str, str]
 
@@ -98,6 +120,28 @@ LEG_MAX_S = 1800.0        # a glide edge older than this is another approach
 LOOK_M = 1000.0           # this close to a gate the next one is the aim
 LINE_MAX = 44             # like the other overlay blocks
 GLIDE_BIT = 1 << 12       # Status.json Flags2: glide mode
+# 18.12.2026: the speed after the glide (speed_target). The approach to Trophy Camp flew 177 m/s over ground
+# with ~100 m/s sink from 5.7 km out and came over the pads 1.2 km high.
+SINK_OK_MS = 100.0        # the sink rate to plan with after the glide until own approaches say
+SINK_MIN_MS = 20.0        # a learnt sink rate counts between these (m/s)
+SINK_MAX_MS = 250.0
+SINK_FLOOR_MS = 10.0      # a sink rate divided by a high gravity never below this
+SINK_KEEP = 9             # per ship type and gravity band the last nine approaches; the median counts
+SINK_SAMPLES = 5          # an approach teaches with this many sink samples after the glide ...
+SINK_SAMPLE_ALT = (300.0, 6000.0)   # ... between these heights, sinking faster than SINK_MIN_MS
+SINK_KEY = "approach_sinks"   # the database's meta key: JSON {ship type: {band: [m/s, ...]}}
+G_BANDS = (("low", 1.0), ("mid", 2.0), ("high", None))   # gravity bands, below 1 g, 1-2 g, above
+G0 = 9.80665              # m/s^2 per g
+ROCK_KG_M3 = 5500.0       # density for a body known by its radius alone (rocky, Earth-like)
+GRAV_CONST = 6.674e-11
+EARTH_KG = 5.972e24
+SPEED_MAX_MS = 250.0      # after the glide never faster over ground than this ...
+SPEED_MIN_MS = 15.0       # ... the slowest target (hovering over the pad)
+TO_GO_S = 15.0            # ... and not faster than the aim point in this many seconds
+SLOW_SHARE = 1.2          # SLOW TO above 120 % of the target (and 15 m/s over it) ...
+SLOW_OVER_MS = 15.0
+FAST_SHARE = 0.6          # ... SPEED UP below 60 % (and 30 m/s under it), not in the final
+FAST_UNDER_MS = 30.0
 AREA_M = 10000.0          # the station's area: down in it, or out of it again, ends the approach
 REARM_M = 30000.0         # the same target again only after this far away or this high once
 CALL_M = 7500.0           # the game takes a docking request from here on
@@ -143,25 +187,165 @@ def learn_glide_end(values: Any, alt: Any, dist: Any) -> Optional[List[float]]:
     return (old + [round(a)])[-GLIDE_END_KEEP:]
 
 
-def faf(end_alt: Any = None) -> Tuple[float, float]:
+def body_gravity_g(gravity_ms2: Any = None, radius_m: Any = None, mass_em: Any = None) -> Optional[float]:
+    """The body's surface gravity in g - its size counts: the scan's
+    SurfaceGravity (m/s^2) when known, else from its mass (earth masses) and
+    radius, else from the radius alone at ROCK_KG_M3; None without any."""
+    g, r, m = _num(gravity_ms2), _num(radius_m), _num(mass_em)
+    if g is not None and g > 0:
+        return g / G0
+    if r is None or r <= 0:
+        return None
+    if m is not None and m > 0:
+        return GRAV_CONST * m * EARTH_KG / (r * r) / G0
+    return 4.0 / 3.0 * math.pi * GRAV_CONST * ROCK_KG_M3 * r / G0
+
+
+def g_band(g: Any) -> str:
+    """The gravity band (G_BANDS) of a body of `g`; low when not known."""
+    v = _num(g)
+    for name, top in G_BANDS:
+        if v is None or top is None or v < top:
+            return name
+    return G_BANDS[-1][0]
+
+
+def _ship(ship: Any) -> str:
+    return str(ship or "").strip().lower() or "?"
+
+
+def _median(values: Any) -> Optional[float]:
+    vals = sorted(v for v in (_num(x) for x in (values or [])) if v is not None)
+    return vals[len(vals) // 2] if vals else None
+
+
+def _band_list(book: Any, ship: Any, band: str) -> List[float]:
+    per = book.get(_ship(ship)) if isinstance(book, dict) else None
+    vals = per.get(band) if isinstance(per, dict) else None
+    return [v for v in (_num(x) for x in (vals if isinstance(vals, list) else []))
+            if v is not None and SINK_MIN_MS <= v <= SINK_MAX_MS]
+
+
+def sink_plan(book: Any, ship: Any, g: Any = None) -> Dict[str, Any]:
+    """The sink rate to plan with after the glide on a body of gravity `g`:
+    {"sink", "g", "band", "n" (own approaches behind it), "scaled" (divided
+    by g: an estimate above 1 g)}. The ship type's approaches in this band
+    when there are any; else its approaches below 1 g (SINK_OK_MS without),
+    divided by g above 1 g."""
+    band, gv = g_band(g), _num(g)
+    own = _band_list(book, ship, band)
+    if own:
+        return {"sink": _median(own), "g": gv, "band": band, "n": len(own), "scaled": False}
+    low = _band_list(book, ship, "low")
+    base = _median(low) or SINK_OK_MS
+    scaled = band != "low" and gv is not None and gv > 1.0
+    sink = max(SINK_FLOOR_MS, base / gv) if scaled else base
+    return {"sink": sink, "g": gv, "band": band, "n": 0 if scaled else len(low), "scaled": scaled}
+
+
+def sink_samples(res: Optional[Dict[str, Any]]) -> Optional[float]:
+    """The sink rate of one fix when it teaches (learn_sink): after the
+    glide, short of the final, SINK_SAMPLE_ALT high and sinking."""
+    if not res or res.get("phase") != "approach" or res.get("state") == "final":
+        return None
+    sink, alt = _num(res.get("sink_ms")), _num(res.get("alt_m"))
+    if sink is None or alt is None or sink < SINK_MIN_MS or not SINK_SAMPLE_ALT[0] <= alt <= SINK_SAMPLE_ALT[1]:
+        return None
+    return sink
+
+
+def learn_sink(book: Any, ship: Any, samples: Any, g: Any = None) -> Optional[Dict[str, Any]]:
+    """A new book when one approach flew SINK_SAMPLES sink rates after the
+    glide (sink_samples): its median, appended to the ship type's gravity
+    band (the last SINK_KEEP). None when it teaches nothing."""
+    vals = [v for v in (_num(x) for x in (samples or [])) if v is not None]
+    med = _median(vals) if len(vals) >= SINK_SAMPLES else None
+    if med is None or not SINK_MIN_MS <= med <= SINK_MAX_MS:
+        return None
+    out: Dict[str, Any] = {}
+    for k, per in (book.items() if isinstance(book, dict) else ()):
+        if isinstance(per, dict):
+            out[k] = {b: list(v) for b, v in per.items() if isinstance(v, list)}
+    per = out.setdefault(_ship(ship), {})
+    band = g_band(g)
+    per[band] = (per.get(band) or [])[1 - SINK_KEEP:] + [round(med, 1)]
+    return out
+
+
+def speed_target(d: float, alt: Any, sink: float) -> Optional[float]:
+    """After the glide: the speed over ground for this place - `sink` (m/s,
+    the sink rate to plan with) times distance over height, so the height is
+    gone when the distance is (both measured as Status.json gives them: over
+    the ground, along the sphere - exact on any body size); at most the aim
+    point in TO_GO_S seconds and SPEED_MAX_MS; at or below the 15-degree band
+    only the time cap (hold the altitude, no sink needed). None without an
+    altitude."""
+    a = _num(alt)
+    if a is None:
+        return None
+    cap = max(SPEED_MIN_MS, min(SPEED_MAX_MS, d / TO_GO_S))
+    angle = math.degrees(math.atan2(max(a, 0.0), max(d, 1.0)))
+    if angle <= DIRECT_MIN_DEG:
+        return cap
+    return max(SPEED_MIN_MS, min(cap, sink / math.tan(math.radians(angle))))
+
+
+def _speed_verdict(gs: Any, want: Optional[float], final: bool) -> Optional[str]:
+    v = _num(gs)
+    if v is None or want is None:
+        return None
+    if v > want * SLOW_SHARE and v - want > SLOW_OVER_MS:
+        return "slow"
+    if not final and v < want * FAST_SHARE and want - v > FAST_UNDER_MS:
+        return "faster"
+    return "ok"
+
+
+def _curved(r: Any) -> Optional[float]:
+    v = _num(r)
+    return v if v is not None and v > 0 else None
+
+
+def dive_deg(d: float, h: float, r: Any = None, h2: float = 0.0) -> float:
+    """The dive angle against the local horizon (degrees) that leads from
+    `h` metres up to `h2` metres up `d` metres on (along the ground) on a body
+    of radius `r`, held all the way: atan(r * ln((r+h)/(r+h2)) / d) - a
+    little flatter than (h-h2)/d, as the horizon tilts on the way; flat
+    without a radius."""
+    rr = _curved(r)
+    rise = h - h2 if rr is None else rr * (math.log1p(h / rr) - math.log1p(h2 / rr))
+    return math.degrees(math.atan2(rise, max(d, 1.0)))
+
+
+def path_dist(h: float, r: Any = None) -> float:
+    """How far from the settlement the path is `h` metres high."""
+    rr, t = _curved(r), math.tan(math.radians(SLOPE_DEG))
+    return h / t if rr is None else rr * math.log1p(h / rr) / t
+
+
+def faf(end_alt: Any = None, r: Any = None) -> Tuple[float, float]:
     """(distance, height) of the glide end on the path - the final approach fix."""
     h = _num(end_alt) or GLIDE_END_ALT_M
-    return h / math.tan(math.radians(SLOPE_DEG)), h
+    return path_dist(h, r), h
 
 
-def profile_alt(d: float) -> float:
-    """The altitude (m) the path asks for `d` metres from the settlement."""
-    return max(0.0, d) * math.tan(math.radians(SLOPE_DEG))
+def profile_alt(d: float, r: Any = None) -> float:
+    """The altitude (m) the path asks for `d` metres from the settlement:
+    SLOPE_DEG to the local horizon all the way (dive_deg) - on a body of
+    radius `r` r * (exp(d tan / r) - 1), flat d tan without one."""
+    rr, x = _curved(r), max(0.0, d) * math.tan(math.radians(SLOPE_DEG))
+    return x if rr is None else rr * math.expm1(x / rr)
 
 
-def _gate(d: float, after: bool, fd: float, fa: float) -> Tuple[str, str, float, float]:
-    """(phase, next gate, gate distance, gate altitude) for distance d.
-    Closer than LOOK_M to a gate the one after it counts: right at a gate
-    the dive to it would say nothing (0 degrees)."""
+def _gate(d: float, after: bool, fd: float, fa: float, gm: float = GATE_M) -> Tuple[str, str, float, float]:
+    """(phase, next gate, gate distance, gate altitude) for distance d; `gm`
+    the glide gate's distance on this body (path_dist). Closer than LOOK_M
+    to a gate the one after it counts: right at a gate the dive to it would
+    say nothing (0 degrees)."""
     if after:
         return "approach", "pads", 0.0, 0.0
-    phase = "orbit" if d > GATE_M else "glide"
-    for name, gd, galt in (("glide", GATE_M, GATE_ALT_M), ("faf", fd, fa)):
+    phase = "orbit" if d > gm else "glide"
+    for name, gd, galt in (("glide", gm, GATE_ALT_M), ("faf", fd, fa)):
         if d - gd >= LOOK_M:
             return phase, name, gd, galt
     return phase, "pads", 0.0, 0.0
@@ -266,7 +450,7 @@ def _glide_end(d: float, alt: Optional[float], speed: Optional[Dict[str, float]]
 
 def solve(pos: Dict[str, Any], target: Optional[Dict[str, Any]], radius: Any,
           speed: Optional[Dict[str, float]] = None, leg: Any = None, end_alt: Any = None,
-          now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+          now: Optional[float] = None, plan: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """The approach from `pos` (lat, lon, alt, heading, landed, mode, body as
     the plugin keeps Status.json) to `target` (find_target) on a body of
     `radius` metres. None when there is nothing to show: no target, no
@@ -276,7 +460,9 @@ def solve(pos: Dict[str, Any], target: Optional[Dict[str, Any]], radius: Any,
     `speed` (Track.speed) adds the sink rates and the glide's end; `leg`
     ({"begin", "end"}: the glide's edges, leg_edge) the localizer and
     whether the glide has ended; `end_alt` the learnt glide end height
-    (glide_end_alt); `now` drops leg edges older than LEG_MAX_S."""
+    (glide_end_alt); `now` drops leg edges older than LEG_MAX_S; `plan` the
+    sink rate to plan with on this body (sink_plan) for the speed after the
+    glide. The path and the angles take the body's size (`radius`) in."""
     r = _num(radius)
     lat, lon = _num(pos.get("lat")), _num(pos.get("lon"))
     if not target or not r or r <= 0 or lat is None or lon is None:
@@ -289,36 +475,42 @@ def solve(pos: Dict[str, Any], target: Optional[Dict[str, Any]], radius: Any,
     brg = bearing_deg(lat, lon, target["lat"], target["lon"])
     hdg, alt = _num(pos.get("heading")), _num(pos.get("alt"))
     coarse = d > SHOW_M
-    fd, fa = faf(end_alt)
+    fd, fa = faf(end_alt, r)
+    gm = path_dist(GATE_ALT_M, r)
     begin, glided = _leg(leg, pos, target, r, now)
     after = not coarse and (d <= fd or glided)
-    phase, gate, gd, galt = _gate(d, after, fd, fa)
-    want = profile_alt(min(d, SHOW_M))
-    angle = None if alt is None else math.degrees(math.atan2(alt, max(d, 1.0)))
-    dev = None if alt is None or coarse else alt - want
+    phase, gate, gd, galt = _gate(d, after, fd, fa, gm)
+    path_alt = profile_alt(min(d, SHOW_M), r)
+    angle = None if alt is None else dive_deg(d, max(alt, 0.0), r)
+    dev = None if alt is None or coarse else alt - path_alt
     dots = None if coarse else _dots(angle, after)
     # the dive from here to the next gate; below it the ship holds (negative)
-    need = None if alt is None or coarse else math.degrees(math.atan2(alt - galt, max(d - gd, 1.0)))
+    need = None if alt is None or coarse else dive_deg(d - gd, alt, r, galt)
     state = _state(d, dots, need, coarse, after)
     gs = (speed or {}).get("gs")
     ask = None
-    if gs is not None and need is not None and state not in ("final", "low"):
-        ask = gs * math.tan(math.radians(min(max(need, 0.0), MAX_DIVE_DEG)))
+    if gs is not None and alt is not None and need is not None and state not in ("final", "low"):
+        # over the ground the height to lose over the way to the gate (exact on any size)
+        ask = gs * min(max(alt - galt, 0.0) / max(d - gd, 1.0), math.tan(math.radians(MAX_DIVE_DEG)))
     end, verdict = _glide_end(d, alt, speed, fd, fa) if phase == "glide" and state != "final" else (None, None)
+    pl = plan or sink_plan(None, None)
+    want = speed_target(d, alt, pl["sink"]) if after else None
     return {"name": target["name"], "lat": target["lat"], "lon": target["lon"],
             "dist_m": d, "bearing": brg, "turn": None if hdg is None else relative_deg(brg, hdg),
-            "phase": "coarse" if coarse else phase, "slope_deg": SLOPE_DEG, "target_alt_m": want,
+            "phase": "coarse" if coarse else phase, "slope_deg": SLOPE_DEG, "target_alt_m": path_alt,
             "alt_m": alt, "dev_m": dev, "angle_now_deg": angle, "gs_dots": dots,
             "loc_deg": None if coarse else _loc(begin, lat, lon, target, r, d),
             "course": None if begin is None else {"lat": begin["lat"], "lon": begin["lon"]},
             "loc_dot_deg": LOC_DOT_DEG, "glided": glided, "faf_m": fd, "faf_alt_m": fa,
-            "gate_m": GATE_M, "gate_top_m": GATE_ALT_M,
+            "gate_m": gm, "gate_top_m": GATE_ALT_M, "radius_m": r,
             # the corridor's edges for a drawing: in the glide +-ON_DOTS, after it the direct band
             "glide_band_deg": [SLOPE_DEG - ON_DOTS * DOT_DEG, SLOPE_DEG + ON_DOTS * DOT_DEG],
             "direct_band_deg": [DIRECT_MIN_DEG, DIRECT_MAX_DEG],
             "gate": gate, "gate_dist_m": gd, "gate_alt_m": galt, "need_deg": need,
             "glide_end_m": end, "glide_end": verdict,
-            "gs_ms": gs, "sink_ms": (speed or {}).get("sink"), "sink_ask_ms": ask, "state": state}
+            "gs_ms": gs, "sink_ms": (speed or {}).get("sink"), "sink_ask_ms": ask, "state": state,
+            "speed_want_ms": want, "speed": _speed_verdict(gs, want, state == "final"),
+            "sink_plan_ms": pl["sink"], "gravity_g": pl.get("g"), "sink_scaled": bool(pl.get("scaled"))}
 
 
 _SAY = {"on": "ON PATH", "high": "HIGH", "low": "LOW - HOLD ALT", "steep": "TOO HIGH - EXTEND",
@@ -350,6 +542,22 @@ def _gate_line(res: Dict[str, Any]) -> str:
     # low: hold the altitude and meet the path from below, as on an ILS
     how = "HOLD ALT" if need is None or need < 0 or res["state"] == "low" else "DIVE %.0f" % need
     return "%s  %s" % (where, how)
+
+
+def speed_line(res: Optional[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
+    """After the glide (18.12.2026): GS 179 m/s  SLOW TO ~120  SINK 98 m/s -
+    above 1 g without own approaches there the gravity in place of the sink
+    rate (GS 90 m/s  SLOW TO ~40  2.3G); (text, "warn" / "dim"); None without
+    a target speed or a ground speed."""
+    if not res or res.get("speed") is None:
+        return None
+    word = {"slow": "SLOW TO ~%.0f", "faster": "SPEED UP TO ~%.0f", "ok": "SPEED OK ~%.0f"}[res["speed"]]
+    text = "GS %s  %s" % (_speed_text(res["gs_ms"]), word % res["speed_want_ms"])
+    if res.get("sink_scaled") and res.get("gravity_g"):
+        text += "  %.1fG" % res["gravity_g"]          # above 1 g: an estimate until own approaches there
+    elif res.get("sink_ms") is not None and len(text) + 15 <= LINE_MAX:
+        text += "  SINK %s" % _speed_text(res["sink_ms"])
+    return text[:LINE_MAX], "warn" if res["speed"] == "slow" else "dim"
 
 
 def _sink_line(res: Dict[str, Any]) -> Optional[str]:
@@ -398,9 +606,11 @@ def lines(res: Optional[Dict[str, Any]], heading: Any = None,
     if state == "coarse":
         out.append(("PATH FROM %s AT ~%s" % (fmt_dist(SHOW_M), fmt_dist(res["target_alt_m"])), c_dim))
         return out
+    sp = speed_line(res)
+    sp_line = None if sp is None else (sp[0], c_warn if sp[1] == "warn" else c_dim)
     if state == "final" or res["alt_m"] is None:
         out.append((_SAY[state], c_head if state == "final" else c_data))
-        return out
+        return out + ([sp_line] if sp_line else [])
     if res["phase"] == "approach":
         tail = "ALT ~%s  ANGLE %.0f  %s" % (fmt_dist(max(res["alt_m"], 0.0)), res["angle_now_deg"], _say(res))
     else:
@@ -412,8 +622,10 @@ def lines(res: Optional[Dict[str, Any]], heading: Any = None,
     gl = _gate_line(res)
     warn = state == "steep" or res.get("glide_end") not in (None, "ok")
     out.append((gl[:LINE_MAX], c_warn if warn else c_data))
-    sink = _sink_line(res)
-    if sink:
+    sink = None if sp_line else _sink_line(res)
+    if sp_line:
+        out.append(sp_line)                     # after the glide the speed hint replaces the sink line
+    elif sink:
         out.append((sink[:LINE_MAX], c_dim))
     return out
 
@@ -515,7 +727,7 @@ def glide_note(on: bool, alt: Any, res: Optional[Dict[str, Any]]) -> str:
     text = "approach | glide %s at %s altitude" % ("began" if on else "ended", height)
     if res:
         text += ", %s from %s (profile: glide gate %s at %s, glide end %s at %s)" % (
-            fmt_dist(res["dist_m"]), res["name"], fmt_dist(GATE_ALT_M), fmt_dist(GATE_M),
+            fmt_dist(res["dist_m"]), res["name"], fmt_dist(GATE_ALT_M), fmt_dist(res.get("gate_m") or GATE_M),
             fmt_dist(res["faf_alt_m"]), fmt_dist(res["faf_m"]))
     return text
 
@@ -634,7 +846,7 @@ def pad_place(marks: Iterable[Any], station: Any, pad: Any) -> Optional[Dict[str
 
 def pad_lines(grant: Dict[str, Any], pos: Dict[str, Any], radius: Any, place: Optional[Dict[str, Any]],
               target: Optional[Dict[str, Any]], speed: Optional[Dict[str, float]] = None,
-              colours: Optional[Dict[str, str]] = None) -> List[Line]:
+              colours: Optional[Dict[str, str]] = None, res: Optional[Dict[str, Any]] = None) -> List[Line]:
     """The pad block from the docking grant until down, in place of the
     approach:
 
@@ -642,7 +854,8 @@ def pad_lines(grant: Dict[str, Any], pos: Dict[str, Any], radius: Any, place: Op
         ALT ~420 m  SINK 5 m/s
         PAD 340 m brg 040 30 >           (learnt from an own docking)
         SETTLEMENT 1.2 km brg 040 30 >   (else the settlement's point ...)
-        pad position not known yet       (... and this, pale)"""
+        pad position not known yet       (... and this, pale)
+        GS 179 m/s  SLOW TO ~120         (18.12.: `res`, solve() to the pad or the settlement)"""
     col = colours or {}
     c_head, c_data, c_dim = col.get("head", "#3EF2E0"), col.get("data", "#7CFF6B"), col.get("dim", "#8FA3A6")
     pad = grant.get("pad")
@@ -663,4 +876,7 @@ def pad_lines(grant: Dict[str, Any], pos: Dict[str, Any], radius: Any, place: Op
         out.append((text[:LINE_MAX], c_data))
     if not place:
         out.append(("pad position not known yet", c_dim))
+    sp = speed_line(res)
+    if sp:
+        out.append((sp[0], col.get("warn", "#FFB23E") if sp[1] == "warn" else c_dim))
     return out

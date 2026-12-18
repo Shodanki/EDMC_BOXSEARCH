@@ -26,6 +26,8 @@ SAY = {"on": "ON PATH", "high": "HIGH – DESCEND", "low": "LOW – HOLD ALTITUD
        "final": "FINAL – DOWN OVER THE PADS", "unknown": "ALTITUDE NOT KNOWN", "coarse": "ORBITAL CRUISE"}
 SAY_AFTER = {"on": "DIRECT – FINE", "steep": "TOO HIGH – CIRCLE", "low": "LOW – HOLD ALTITUDE"}
 END = {"ok": "about right", "steeper": "steeper", "shallower": "shallower"}
+# after the glide (18.12.2026): the speed over ground against the one that fits the situation
+SPEED = {"slow": "slow to ~{v} m/s", "faster": "speed up to ~{v} m/s", "ok": "fits (~{v} m/s)"}
 
 
 def page_approach(app: Any, live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -71,9 +73,22 @@ def _end_line(a: Dict[str, Any]) -> Optional[Tuple[str, str, Dict[str, Any]]]:
                                     n=round(float(a["need_deg"]))))
 
 
+def _speed_line(a: Dict[str, Any]) -> Optional[Tuple[str, str, Dict[str, Any]]]:
+    """After the glide: the speed over ground and the one that fits; above 1 g
+    without own approaches there the gravity, the sink rate an estimate."""
+    if not a.get("speed") or a.get("gs_ms") is None or a.get("speed_want_ms") is None:
+        return None
+    m = linemsg.msg
+    parts = [m("speed {gs} m/s", gs=round(float(a["gs_ms"]))), m(SPEED[a["speed"]], v=round(float(a["speed_want_ms"])))]
+    if a.get("sink_scaled") and a.get("gravity_g"):
+        parts.append(m("{g} g – sink rate estimated", g=round(float(a["gravity_g"]), 1)))
+    return linemsg.line("warn" if a["speed"] == "slow" else "active", linemsg.join(parts))
+
+
 def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
     """The page as plain (state, text, message) lines: the settlement, distance
-    and course; the state with the altitude; where the glide ends or the next gate."""
+    and course; the state with the altitude; where the glide ends or the next
+    gate; after the glide the speed."""
     m = linemsg.msg
     a = page.get("approach")
     if not a:
@@ -88,9 +103,9 @@ def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
         say = linemsg.join([say, m("altitude {alt} km · angle {deg}°", alt=round(max(0.0, a["alt_m"]) / 1000.0, 1),
                                    deg=round(float(a.get("angle_now_deg") or 0)))])
     out.append(linemsg.line("warn" if warn else "active", say))
-    end = _end_line(a)
-    if end:
-        out.append(end)
+    for extra in (_end_line(a), _speed_line(a)):
+        if extra:
+            out.append(extra)
     return out
 
 

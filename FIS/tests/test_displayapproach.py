@@ -114,6 +114,26 @@ class TestApproachPage(unittest.TestCase):
         self.assertEqual(got[2][0], "warn")
         self.assertRegex(got[2][1], r"^glide ends [\d.]+ km past · steeper$")
 
+    def test_speed_after_the_glide(self):
+        """18.12.2026: after the glide the speed over ground against the one that fits - the sink
+        rate to plan with (100 m/s until learnt) times distance over height; slow is amber."""
+        now = time.time()
+        fix = lambda d, alt, t: {"body": "Sys 1 a", "lat": 0.1 - d * KM, "lon": 0.0, "alt": alt, "t": t}  # noqa: E731
+        live = self.live(3, 2500)
+        live["approach_fixes"] = [fix(3.4, 2600, now - 2), fix(3, 2500, now)]      # 200 m/s, 50 m/s down
+        p = self.da.page_approach(self.app, live)
+        a = p["approach"]
+        self.assertEqual((a["phase"], a["speed"]), ("approach", "slow"))
+        self.assertAlmostEqual(a["speed_want_ms"], 120, delta=1)                  # 100 x 3 / 2.5
+        self.assertEqual(self.da.lines(p)[-1], ("warn", "speed 200 m/s · slow to ~120 m/s"))
+        live["approach_fixes"] = [fix(3.24, 2600, now - 2), fix(3, 2500, now)]     # 120 m/s
+        self.assertEqual(self.da.lines(self.da.page_approach(self.app, live))[-1],
+                         ("active", "speed 120 m/s · fits (~120 m/s)"))
+        glide = self.live(20, 11000, glide=True)
+        glide["approach_fixes"] = [fix(22, 12100, now - 2), fix(21, 11550, now - 1), fix(20, 11000, now)]
+        self.assertFalse(any(t_.startswith("speed ") for _s, t_ in self.da.lines(self.da.page_approach(self.app, glide))),
+                         "in the glide no speed target")
+
     def test_one_build_for_both_pages(self):
         """PLANET CLOSE and APPROACH share one surface build per place, height and target."""
         live = self.live(20, 11500, glide=True)
@@ -157,6 +177,17 @@ class TestApproachPage(unittest.TestCase):
         glide = self.live(20, 11000, True)
         glide["approach_fixes"] = [fix(22, 12100, now - 2), fix(21, 11550, now - 1), fix(20, 11000, now)]
         cases.append(glide)
+        for gs_m in (400, 100, 15):                       # after the glide: slow to, fits, speed up
+            direct = self.live(3, 2500)
+            direct["approach_fixes"] = [fix(3 + 2 * gs_m / 1000, 2600, now - 2), fix(3, 2500, now)]
+            cases.append(direct)
+        heavy = dict(self.live(3, 2500), ship={"type": "python"})
+        heavy["approach_fixes"] = [fix(3.4, 2600, now - 2), fix(3, 2500, now)]
+        cx = sqlite3.connect(self.db.path)
+        cx.execute("UPDATE bodies SET gravity=22.5 WHERE name='Sys 1 a'")       # 2.3 g: the estimate's words
+        cx.commit()
+        cx.close()
+        cases.append(heavy)
         for live in cases:
             for _state, _text, m in self.da.msg_lines(self.da.page_approach(self.app, live)):
                 for seg in m["t"].split(" · "):
@@ -192,6 +223,34 @@ console.log(JSON.stringify({ p: corridorPoints(a), none: corridorPoints({ x: 1, 
         self.assertAlmostEqual(lx, -rx, delta=0.01)
         self.assertAlmostEqual(ly, -20000, delta=0.01)
         self.assertIsNone(got["none"], "no length: no corridor")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_path_alt_is_the_plugins(self):
+        """approachmap.pathAlt draws the plugin's path (approach.profile_alt): the body's size counts."""
+        cfg = Config()
+        cfg.plugin_dir = fx.PLUGIN_DIR
+        cfg.use_plugin_path()
+        from fis import model
+        approach = model.plugin().approach
+        run = r'''
+import fs from "node:fs";
+const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+const stubs = "const fmt = (v, d) => Number(v).toFixed(d); const t = (s) => s; const N_ = (s) => s;";
+const f = new Function(stubs + strip(fs.readFileSync(process.argv[1], "utf8")) + "; return [pathAlt, speedWords];")();
+console.log(JSON.stringify({ alt: [[43300, 30, 500000], [43300, 30, 0], [200000, 30, 4363548.5], [6000, 15, 1e6]].map((x) => f[0](...x)),
+  sp: f[1]({ speed: "slow", gs_ms: 179, speed_want_ms: 129, sink_scaled: true, gravity_g: 2.3 }), none: f[1]({ speed: null }) }));
+'''
+        r = subprocess.run(["node", "--input-type=module", "-e", run, str(WEB / "views" / "approachmap.js")],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertAlmostEqual(got["alt"][0], approach.profile_alt(43300, 500000), delta=0.01)
+        self.assertAlmostEqual(got["alt"][1], approach.profile_alt(43300), delta=0.01)
+        self.assertAlmostEqual(got["alt"][2], approach.profile_alt(200000, 4363548.5), delta=0.01)
+        self.assertAlmostEqual(got["alt"][3], 1e6 * math.expm1(6000 * math.tan(math.radians(15)) / 1e6), delta=0.01)
+        self.assertEqual(got["sp"], {"text": "speed {gs} m/s · slow to ~{v} m/s · {g} g – sink rate estimated",
+                                     "tone": "c-amber"})
+        self.assertIsNone(got["none"])
 
     def test_beam_directions(self):
         """The G/S diamond sits below the middle when the ship is high (gs_dots > 0 -> y down), the LOC

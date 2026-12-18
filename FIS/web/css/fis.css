@@ -2142,7 +2142,14 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .appr-ils .appr-sub { fill: var(--dim); font-size: 12px; text-anchor: middle; }
 .appr-prof .appr-band { fill: rgba(255, 79, 216, .10); stroke: rgba(255, 79, 216, .45); stroke-width: 1; }
 .appr-prof .appr-band.appr-direct { fill: rgba(var(--green-rgb), .07); stroke: rgba(var(--green-rgb), .35); }
-.appr-prof .appr-path { stroke: rgba(255, 79, 216, .8); stroke-width: 1; stroke-dasharray: 4 4; }
+.appr-prof .appr-path { fill: none; stroke: rgba(255, 79, 216, .8); stroke-width: 1; stroke-dasharray: 4 4; }
+/* 18.12.: the speed tape at the left of the ILS picture, the bug in magenta like the beam */
+.appr-ils .appr-tape { fill: rgba(var(--cyan-rgb), .05); stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
+.appr-ils .appr-tick { stroke: rgba(var(--text-rgb), .6); stroke-width: 1; }
+.appr-ils .appr-bug { fill: var(--ils, #FF4FD8); }
+.appr-ils .appr-gsbox { fill: var(--bg); stroke: var(--green); stroke-width: 1.4; }
+.appr-ils .appr-gsbox.warn { stroke: var(--amber); }
+.appr-ils .appr-gs { fill: var(--text); font-size: 13px; text-anchor: middle; font-family: var(--font-mono); }
 .appr-prof .appr-ground { stroke: rgba(var(--cyan-rgb), .45); stroke-width: 1; }
 .appr-prof .appr-gate { stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; stroke-dasharray: 2 3; }
 .appr-prof .appr-tag { fill: var(--dim); font-size: 9px; text-anchor: middle; }
