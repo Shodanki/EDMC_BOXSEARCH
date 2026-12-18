@@ -20,7 +20,7 @@ import os
 import time
 from typing import Any, Dict, List, Optional
 
-from . import displaypad, displaysurface, displaytarget, flowfacts, linemsg
+from . import displayapproach, displaypad, displaysurface, displaytarget, flowfacts, linemsg
 from .fleet import LOADING, loading
 from .live import on_surface
 
@@ -44,14 +44,15 @@ def _failed(what: str, exc: BaseException) -> None:
 
 SCHEMA = 1
 PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target",   # T7, E3, E6, E1/E8, 5.4.0
-         "surface", "mining", "system", "pad")
+         "surface", "mining", "system", "pad", "approach")     # 18.12.2026: + APPROACH
 SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
           "debrief": ("DEBRIEF", "RÜCKBLICK"), "nn": ("EMERGENCY", "NOTFALL"), "lamps": ("LAMPS", "LAMPEN"),
           "target": ("TARGET", "ZIEL"), "surface": ("PLANET CLOSE", "PLANET NAH"),
-          "mining": ("MINING", "MINING"), "system": ("SYSTEM", "SYSTEM"), "pad": ("LANDING PAD", "LANDEPLATZ")}
+          "mining": ("MINING", "MINING"), "system": ("SYSTEM", "SYSTEM"), "pad": ("LANDING PAD", "LANDEPLATZ"),
+          "approach": ("APPROACH", "ANFLUG")}
 STATE_MARK = {"done": "✓", "active": "▸", "open": "○", "part": "◔", "na": "—", "warn": "▲"}
 # 5.4.0 LAMPS: every WARNING and CAUTION lamp of the SHIP annunciator, and of
 # the ADVISORY ones only these, which count in flight (user 11.12.2026; AUTODOCK and
@@ -164,6 +165,15 @@ def _surface(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:
     except Exception as exc:
         _failed("PLANET CLOSE", exc)
         return {"id": "surface", "level": 0, "here": False, "body": None, "heading": None, "near": None}
+
+
+def _approach(app: Any, live: Dict[str, Any]) -> Dict[str, Any]:
+    """APPROACH (displayapproach.page_approach); a failure is logged and leaves the page empty."""
+    try:
+        return displayapproach.page_approach(app, live)
+    except Exception as exc:
+        _failed("APPROACH", exc)
+        return {"id": "approach", "level": 0, "approach": None}
 
 
 def _ore(goods: Any) -> Optional[int]:
@@ -491,7 +501,8 @@ def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None
 LAMP_LEVEL = {"warning": 3, "caution": 2, "advisory": 1}
 # the situation when situation() failed: nothing calls a page up
 SITUATION_NONE = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None,
-                  "fsd_target": None, "mining": False, "lamps_level": 0, "sys_sig": "", "pad": False}
+                  "fsd_target": None, "mining": False, "lamps_level": 0, "sys_sig": "", "pad": False,
+                  "approach": False}
 
 
 def lamp_level(v: Any) -> int:
@@ -530,7 +541,8 @@ def destination(live: Dict[str, Any]) -> Optional[Dict[str, str]]:
 
 def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str) -> Dict[str, Any]:
     """MFD 5.4: the facts the browser's situation layer picks a page by - since LANDING PAD also `pad`:
-    docking granted with a pad known (the live pad state, fis/pads.py, until it ends)."""
+    docking granted with a pad known (the live pad state, fis/pads.py, until it ends); since
+    18.12.2026 `approach`: the approach aid leads to a known settlement (the APPROACH page)."""
     status = live.get("status") or {}
     page = {p.get("id"): p for p in pages}
     dest = destination(live)
@@ -546,7 +558,10 @@ def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, s
             "ship_locked": "%s|%s" % (lock.get("pilot") or lock.get("pilot_key") or "", lock.get("ship_key") or
                                       lock.get("ship") or "") if lock else None,
             "fsd_target": fsd, "mining": bool(mining), "lamps_level": max(levels or [0]), "sys_sig": sys_sig,
-            "pad": _pad_granted(live.get("pad"))}
+            "pad": _pad_granted(live.get("pad")),
+            # 18.12.2026: an approach to a known settlement (the APPROACH page) - LANDING PAD and
+            # the approach's own pad block take over from the grant
+            "approach": displayapproach.active(page.get("approach")) and not (live.get("pad") or {}).get("pad")}
 
 
 def _pad_granted(p: Any) -> bool:
@@ -581,7 +596,7 @@ def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Di
                     {"id": "nn", "level": 0, "nn": res.get("nn") or []},
                     page_lamps(_ship_lamps(app, live, ship, now)), _target(app, live, jp["jump"]),
                     _surface(app, live), page_mining((facts.get("mining") or {}).get("hold")),
-                    page_system(sys_sig), displaypad.page_pad(live)]
+                    page_system(sys_sig), displaypad.page_pad(live), _approach(app, live)]
     _levels(st, out["pages"], res, facts, deb, fuel_low(out["pages"][2]))
     for p in out["pages"]:
         p["title"] = {"en": TITLES[p["id"]][0], "de": TITLES[p["id"]][1]}
@@ -747,6 +762,10 @@ def _lines_pad(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [_ln(state, text, m) for state, text, m in displaypad.msg_lines(page)]
 
 
+def _lines_approach(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [_ln(state, text, m) for state, text, m in displayapproach.msg_lines(page)]
+
+
 def _num(v: Any) -> Any:
     return "–" if v is None else v
 
@@ -769,7 +788,8 @@ def _lines_mining(st: Any, page: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 _LINES = {"tasks": _lines_tasks, "jump": _lines_jump, "fuel": _lines_fuel, "flightplan": _lines_plan,
           "debrief": _lines_debrief, "nn": _lines_nn, "lamps": _lines_lamps, "target": _lines_target,
-          "surface": _lines_surface, "mining": _lines_mining, "pad": _lines_pad}
+          "surface": _lines_surface, "mining": _lines_mining, "pad": _lines_pad,
+          "approach": _lines_approach}
 
 
 def _levels(st: Any, pages: List[Dict[str, Any]], res: Dict[str, Any], facts: Dict[str, Any],

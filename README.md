@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 333 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 336 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 1032 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 1064 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -274,11 +274,11 @@ on first run and is **your data** - never overwrite it on an update.
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
-| `overlay.py` | 630 | Cockpit overlay through EDMCModernOverlay (optional) | — |
-| `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
+| `overlay.py` | 724 | Cockpit overlay through EDMCModernOverlay (optional); the approach's glide slope and localizer scales as shapes | — |
+| `overlaywin.py` | 247 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0), with rectangles for the approach's scales | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 483 | Descent profile to the targeted settlement, coarse then fine: 30 degrees through the glide gate, 20 degrees final, next gate and dive, sink rate; when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
+| `approach.py` | 666 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide, where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -294,7 +294,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 97 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 335 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
-| `systasks.py` | 1256 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
+| `systasks.py` | 1259 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
 | `landingpad/` | | Where a landing pad lies in starports and on carriers (third-party, GPL-2.0-or-later, see its `SOURCE.md`) | — |
@@ -2182,39 +2182,61 @@ instrument approach, coarse first, then fine:
 
 ```
 APPROACH Demolition Unlimited
-GLIDE 30 DEG 20.0 km brg 284 < 12
-ALT ~13.0 km / 9.8 km  HIGH +3.2 km
-NEXT FAF 2.9 km AT 8.0 km  DIVE 40
-SINK 610 m/s ASK 689 m/s  GS 820 m/s
+GLIDE 30 DEG 20.0 km brg 358
+ALT ~13.0 km / 11.6 km  ON PATH
+GLIDE END ~6.4 km OUT  OK
+SINK 700 m/s ASK 681 m/s  GS 1.0 km/s
+G/S LO[----|-o--]HI LOC L[----|o---]R
 ```
 
-The profile follows real approaches. One steady descent of 30 degrees from
-orbital cruise meets the game's glide at about 25 km altitude, some 46 km
-out, nose down at the angle the glide likes, and carries on through the glide
-to the final approach fix: 8 km out, about 2.9 km up. From there the final is
-20 degrees, like the Space Shuttle's outer glide slope (an airliner's 3
-degrees would make a ship crawl for minutes). Under 2 km: FINAL - PADS AHEAD.
+The profile follows real approaches. One straight line of 30 degrees runs
+from orbital cruise to the settlement: it meets the game's glide at about
+25 km altitude, some 43 km out, nose down at the angle the glide likes, and
+carries on through the glide to where the glide ends - about 3.5 km up and
+6 km out at first, then the median of your own glides (the plugin learns
+where the game's glide really ended, "approach | glide end learnt ..." in the
+EDMC log).
+
+*In the glide* the angle to the settlement is held at 30 degrees, and the
+plugin works out where the glide will end at your sink rate: `GLIDE END ~6.4
+km OUT OK`, or `... PAST STEEPER` when it would carry you over the settlement,
+or `SHALLOWER` when it ends far short. *After the glide* there is no single
+right angle any more: any direct line to the pads between 15 and 55 degrees is
+fine (`DIRECT OK`), steeper is `TOO HIGH - CIRCLE`, flatter `LOW - HOLD ALT`.
+In the last kilometre: `FINAL - DOWN OVER THE PADS`.
 
 Each line is worked out from where you are: the altitude the profile asks for
 at your distance and your own (approximate: the game measures it from the
 ground below you, high up from the mean radius, and the settlement's own
-height is not known); the next gate (glide gate, final approach fix, pads)
-and the dive from here to it. ON PATH, HIGH, LOW - HOLD ALT (stay level and
-meet the path from below, as an airliner meets its glide slope) or TOO HIGH -
-EXTEND (the gate would need a dive over 60 degrees, which aborts the glide:
-fly a wider arc). The game reports no speed, so ground speed and sink rate
-come from your last positions, with the sink rate the dive asks for (ground
-speed x tan of the angle, the pilot's rule).
+height is not known); the next gate (glide gate, glide end, pads) and the dive
+from here to it. ON PATH, HIGH, LOW - HOLD ALT (stay level and meet the path
+from below, as an airliner meets its glide slope) or TOO HIGH - EXTEND (the
+gate would need a dive over 60 degrees, which aborts the glide: fly a wider
+arc). The game reports no speed, so ground speed and sink rate come from your
+last positions, with the sink rate the dive asks for (ground speed x tan of
+the angle, the pilot's rule).
 
-The gate heights are estimates from players' reports; the EDMC log notes
-where the game's glide really began and ended ("approach | glide began at
-...") so they can be set from your own flights. Farther out - as soon as the
-game reports your position near the body - a coarse stage comes first: course
-and distance, and a pale line where the profile begins ("PATH FROM 200 km AT
-~114 km"). A settlement on the body you approach for the first time gets one
-pale line, "not known yet". FIS PLANET shows the same as an APPROACH card
-(without speed) and a dashed course line to the settlement. Read and display
-only: it flies nothing. Switched with the surface compass.
+*Glide slope and localizer.* Where the glide began, the plugin locks the
+course to the settlement, like an instrument landing system's localizer, and
+measures how far you drift to its side. The last line shows both as scales:
+`G/S` where you are against the path (LO ... HI), `LOC` where you are against
+the course (L ... R). With EDMCModernOverlay or the plugin's own overlay
+window the scales are drawn instead, as on an airliner's display: the magenta
+diamond is the beam - below the middle when you are high, left of it when you
+are right of the course; fly towards the diamond. Status.json reports no
+pitch, so there is no tunnel to fly through.
+
+A coarse stage comes first, farther out - as soon as the game reports your
+position near the body: course and distance, and a pale line where the
+profile begins ("PATH FROM 200 km AT ~115 km"). A settlement on the body you
+approach for the first time gets one pale line, "not known yet". FIS PLANET
+shows the same as an APPROACH card with the two scales and the approach from
+the side (the corridor, the glide gate, the glide end, where your glide will
+end, the ship), and the corridor from above on the map: the locked course as
+a wedge narrowing to the settlement. The cockpit displays get the same as the
+page APPROACH, which the situation pages show by themselves during an
+approach. Read and display only: it flies nothing. Switched with the surface
+compass.
 
 *When it shows.* Once you are down at the target (within 10 km of it), the
 approach is done. Flying out of those 10 km ends it too, whatever the height -
@@ -3379,11 +3401,13 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
   * **Low fuel:** the overlay's fuel line reads `FUEL LOW ~5 JUMPS - REFUEL <system> <n> LY` (or FUEL CRITICAL); only the system name is shortened to fit. The station, its pad, the source and the age of an online answer are in the panel, the log and the FIS. At 2 jumps or fewer the refuel point is the flight target.
   * **A plotted route** of two jumps or more, planned with a reserve of two full-range jumps: `FUEL OK`, `REFUEL before jump k` at a station or carrier within 20 ly of the route, `REFUEL FIRST` at one behind you, or `ONE-WAY: fuel ends at jump k`. Your own refuel points come first; a stored Spansh answer counts only when they give no stop beside the route. One-way, the plugin asks Spansh once for that route. The overlay's route line shows no age; the log line and the FIS show it.
   * **FIS:** the QRH's FUEL LOW and STRANDED lists ask for a station or carrier with a fitting pad instead of a scoop star, and FUEL LOW ends with the plotted route. BRIEFING › NAVPOINTS shows the route's refuel stop or ONE-WAY, with the best alternative or the Fuel Rats. The cockpit displays' FUEL LOW list names the refuel point. The FIS never asks online: it reads your journals, the plugin's database and the known carriers, and shows the plugin's stored Spansh answers for up to 24 h (none while the plugin's switch is off).
+* **Approach to a known settlement** (overlay, FIS PLANET, cockpit displays): target a settlement whose place you know and the plugin flies you down like an instrument approach - one 30-degree path through the game's glide, where your glide will end at this sink rate, after the glide any direct line of 15 to 55 degrees, the glide end learnt from your own flights, and the course locked where the glide began. Glide slope and localizer scales in the overlay (drawn with EDMCModernOverlay or the plugin's overlay window, as text otherwise), on FIS PLANET with the approach from the side and the corridor on the map, and on the cockpit displays' new page APPROACH. In range for a docking request a short call; from the grant the pad block, with pads learnt from your own dockings. Read and display only; see *Approach to a known settlement*.
 * **Cockpit displays (FIS) as an MFD** for a tablet or a phone:
   * **Overview:** the ◂ OVERVIEW key shows an overview of the display's pages as tiles, each with its first lines and a red or amber border while a warning or caution is open; a tap opens the page, ALL PAGES lists every page.
-  * **Situation pages:** the display picks the page that fits the situation by itself - LANDING PAD from docking granted until you are down, LAMPS on a ship event, PLANET CLOSE when landed or in the SRV, MINING while mining, NEXT JUMP after a new jump target, TARGET once a selection has stood for 3 s (not in the FSS or DSS), else SYSTEM or TASKS - any page the device can show, not only those in its ring. A page it picked stays at least 8 s (a pad, a ship event or a landing comes at once); it pauses for 10 s after a touch - the overview too, which a situation page then closes - and never switches away from a warning or caution that called itself up; an advisory waits while a situation page is due and comes up afterwards. A fixed display is never switched, and while the ⚙ turns the pages by itself the situation pages pause. On by default on the game PC; on devices over the home network only when switched on in FIS › SETTINGS › COCKPIT DISPLAYS or in the device's ⚙. Warnings and cautions always come up, on every device.
+  * **Situation pages:** the display picks the page that fits the situation by itself - LANDING PAD from docking granted until you are down, LAMPS on a ship event, APPROACH during an approach to a known settlement, PLANET CLOSE when landed or in the SRV, MINING while mining, NEXT JUMP after a new jump target, TARGET once a selection has stood for 3 s (not in the FSS or DSS), else SYSTEM or TASKS - any page the device can show, not only those in its ring. A page it picked stays at least 8 s (a pad, a ship event, an approach or a landing comes at once); it pauses for 10 s after a touch - the overview too, which a situation page then closes - and never switches away from a warning or caution that called itself up; an advisory waits while a situation page is due and comes up afterwards. A fixed display is never switched, and while the ⚙ turns the pages by itself the situation pages pause. On by default on the game PC; on devices over the home network only when switched on in FIS › SETTINGS › COCKPIT DISPLAYS or in the device's ⚙. Warnings and cautions always come up, on every device.
   * **Advisories no longer switch the page by default on devices over the home network** (they still do on the game PC): a tablet set up in 5.3 without a saved ⚙ profile now stays on its page; switch them on in its ⚙, or for all such devices in FIS › SETTINGS › COCKPIT DISPLAYS.
   * **MINING:** the hold as one bar (limpets, ore, free), the rate per hour and the last prospected rock, as in MINING LIVE.
+  * **APPROACH:** the approach to a known settlement as an instrument approach - the glide slope and localizer scales with the beam in magenta, the approach from the side with the corridor, and below it the state, the altitude the path asks for, where your glide will end and the sink rate. The situation pages show it during an approach, under LAMPS and LANDING PAD, above PLANET CLOSE.
   * **LANDING PAD:** from docking granted until you are down, the pad number large with the station's name and type, and SHIP's picture of where it lies - the clock position and row in a starport, the deck with your pad marked on a carrier; outposts and megaships show the number alone. At stations on the ground the approach leads (PLANET, overlay): the display does not switch to LANDING PAD there, and the page says so. The situation pages show it first, above LAMPS; warnings and cautions still come before it.
   * **SYSTEM:** the SYSTEM tab's 3D map on tablets, framing your last position fix and the next stop of the route; it reads the system again only when the system or its records change (a scan, a jump or any other new entry in the database) and takes no input. Without WebGL, on a phone or with "3D off" in the ⚙ the page is left out and the display rests on TASKS.
   * **German:** the pages' lines and the tiles show in the display's language.

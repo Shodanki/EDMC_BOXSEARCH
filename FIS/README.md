@@ -285,7 +285,7 @@ folder is copied from the release ZIP again.
 | 1 | **BRIEFING** | the jump target: distance, star and scoopable, its codex region (and *new region* when the jump leaves yours), whether any database knows it - *in no database* only where a source was asked, *inhabited* or *not checked* otherwise -, what the neighbours in its boxel held, fuel after the jump, open boxel candidates, the plotted route; *carriers here*: your own carrier and your favourites last known in this system, with source and age |
 | 2 | **SYSTEM** | the current system in 3D at its Kepler positions, the course line in the plugin's order with leg times, your last position fix, biology per body, points of interest from your own journals (stations, settlements with a ⌂ on their body, fleet carriers seen there - the latest eight, with *dockable* or *friends/squadron only* where their access is known, those that refuse you left out -, nav beacons); stations you docked at also in the map beside the body whose distance from the star matches theirs (the game names no parent body; with no match they stay in the list); your own carrier always where the game says it parks, your favourite carriers as long as their newest known position - your journal or the Spansh lookup - is this system (beside their body, else beside the main star), other carriers for a day after docking; *nav beacon scanned - all bodies known*; **Positions: scan time | now** (5.3) in the bar - *now* by default once the orbit model hits 90 %; a *Works well with* line (GRAVITAS, ORRERY) at the foot |
 | 3 | **PLANET INFO** | datasheet of a body: gravity, temperature, atmosphere, volcanism, materials, rings and hotspots, signals, species, genus forecast; opens on the body of your last fix; under each ring what your prospected rocks held there and what rocks of rings like it held at such hotspots, your tonnes per hour there and what to expect at its hotspots; GROUND MINING: what your Rhino rigs yielded here and on bodies of the same class, tonnes per rig and rigs per hour |
-| 4 | **PLANET** | the surface of a body: your track (ship, SRV, on foot), finds, colony circles for exobiology sampling, where the SRV is parked or the ship waits, Rhino mining rigs (Rig 1, 2 ... per launch, with tonnes); APPROACH - the descent profile (30 degrees through the glide gate, 20 degrees final) to a targeted settlement you visited before, with a course line on the map; the landing pads learnt from own dockings at ground stations |
+| 4 | **PLANET** | the surface of a body: your track (ship, SRV, on foot), finds, colony circles for exobiology sampling, where the SRV is parked or the ship waits, Rhino mining rigs (Rig 1, 2 ... per launch, with tonnes); APPROACH - the descent profile to a targeted settlement you visited before as an instrument approach (one 30-degree path through the glide, where your glide will end, 15 to 55 degrees direct after it; glide slope and localizer scales, the approach from the side, the corridor and a course line on the map); the landing pads learnt from own dockings at ground stations |
 | 5 | **GALAXY** | your flight path through the galaxy over time, the carrier's path and where it is now (with a pending jump), the plugin's plot suggestion as a corridor (where a route would run through the most boxels never probed - plotting stays yours), survey spheres with the status of every boxel, visited systems, notable finds; flat map or 3D with a replay of the flight path; starts on your system, a click moves the focus, a double click opens the system as a detail window; the focus names the codex region of a known system; *copy name* copies the focused system for the game's galaxy map (on a tablet over the home network the browser may refuse the clipboard - then the name shows selected, to copy by hand); **WAYFINDER (experimental)** - where the galaxy map shows systems as permit-locked and selects nothing: choose a goal (a system on the map, your carrier, or out of the region) and switch it on; NEXT HOP, the fuel stop and the overlay then work within the cockpit's NAV panel range, and it goes off by itself at the goal. It relies on the NAV panel and on regions where the galaxy map is blocked. Your own permit marks ("the galaxy map shows permit here", for a system or its sector; also "Report as permit locked" in the BRIEFING) shade the map and can be copied as a list for a bug report - nothing is sent |
 | 6 | **ATLAS** | everything found, by kind - ring hotspots, body signals, materials picked up, finds on the ground, bio signals - nearest first, within a chosen distance; SYSTEMS lists the survey sphere by state (not visited, visited, surveyed, known to no online source, checked and not existing) and exports it as CSV or JSON |
 | 7 | **SHIP** | the status panel (warning / caution / advisory lamps) over six sub-tabs: **LIVE** - schematic cutaway with hull, fuel and cargo bars, target, landing pad, the hold; **FLIGHT ENGINEER** - power by priority, modules with integrity and ammunition next to the damage and function report; **RISK** - unsold data with a risk level (low / moderate from 50 M / high from 100 M Cr - your own limits on the settings page, **UNSOLD DATA**), first discoveries and first-footfall species named apart; data lost with the ship to redo (with more than ten systems a LOST DATA list: copy a name, hide systems, items or everything beyond 100-1000 ly from the list), the hazard log; **SYNTHESIS** with JUMPONIUM, **MATERIALS**, **QRH**; **LANDING PAD (experimental)** - from docking granted until you are down: the pad number large and where it lies, in a starport as a clock face seen from the entrance (front, middle, back), on fleet carriers, squadron carriers and colonisation ships as the deck from above; outposts the number alone; on the ground "no fixed pad layout here - the approach leads" (layouts from LandingPad by bgol, GPL) |
@@ -617,9 +617,9 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system, pad |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system, pad, approach |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
-| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends) |
+| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends), `approach` (an approach to a known settlement under way, closer than the profile's 200 km; false while a pad is granted) |
 | `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -635,7 +635,7 @@ carry `msg`, the same text as a template the FIS translates: `{"t", "a"}`
 the schema stays `"v": 1`. The page's own data follows
 under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`, and
 `jump`, `ship`, `station`, `order` on `target`, `here`, `body`, `heading`,
-`near` on `surface`, `pad` on `pad`); its
+`near` on `surface`, `pad` on `pad`, `approach` on `approach`); its
 texts are templates (`{"t", "a"}`) the FIS translates.
 
 Since 5.4.0 there are more pages. They are added, nothing else changes, so
@@ -721,6 +721,23 @@ the commander switches to them.
   FIS's own display draws SHIP's picture of it large; the situation layer
   shows the page while a pad is granted, before LAMPS (warnings and cautions
   still come first). Without a grant the page asks to request docking.
+- `approach` (APPROACH, 18.12.2026): `approach` is the approach to the
+  targeted settlement as `/api/surface` has it, or `null` (not on or near a
+  body, no settlement targeted, or one whose place is not known). Besides
+  PLANET's keys (`name`, `dist_m`, `bearing`, `turn`, `phase` - `orbit`,
+  `glide` or `approach` (after the glide) -, `state`, `alt_m`,
+  `target_alt_m`, `angle_now_deg`, `gate`, `gate_dist_m`, `gate_alt_m`,
+  `need_deg`, `gs_ms`, `sink_ms`, `sink_ask_ms`) it has `gs_dots` (the glide
+  slope deviation in dots, + when the ship is high), `loc_deg` (degrees right
+  of the course locked where the glide began, `null` without one),
+  `loc_dot_deg`, `glided`, `faf_m` and `faf_alt_m` (where the glide ends:
+  the median of the plugin's learnt glide ends), `gate_m` and `gate_top_m`
+  (the glide gate), `glide_end_m` and `glide_end` (`ok`, `steeper` or
+  `shallower`: where the glide ends at this sink rate, in the glide only),
+  `glide_band_deg` and `direct_band_deg` (the corridor's edges). The FIS's
+  own display draws the glide slope and localizer scales and the approach
+  from the side; the situation layer shows the page during an approach,
+  after LAMPS and LANDING PAD, before PLANET CLOSE.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;

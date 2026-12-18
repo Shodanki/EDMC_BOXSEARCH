@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import linemsg
 
-__all__ = ["page_surface", "lines", "msg_lines", "nearest_open", "surface_answer"]
+__all__ = ["page_surface", "surface_now", "lines", "msg_lines", "nearest_open", "surface_answer"]
 
 
 def _empty(here: bool = False) -> Dict[str, Any]:
@@ -81,16 +81,32 @@ def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             "range_m": rng, "ok": rng is not None and d >= rng}
 
 
+def surface_now(app: Any, live: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Optional[list]]:
+    """(model.build_surface of the body below you, the map's sig) - (None, None)
+    off a body. Built once per place, height, target, glide leg, speed fixes and database state; the
+    sig (place and database) says when the display fetches the map again.
+    18.12.2026: also the APPROACH page's source (displayapproach)."""
+    st = (live or {}).get("status") or {}
+    if not st.get("body_name") or st.get("lat") is None or st.get("lon") is None:
+        return None, None
+    sig = [(live.get("system") or {}).get("id64"), st["body_name"], round(float(st["lat"]), 5),
+           round(float(st["lon"]), 5), _mtime(app)]
+    key = tuple(sig) + (st.get("alt") if st.get("alt") is None else round(float(st["alt"])),
+                        int(st.get("flags") or 0), int(st.get("flags2") or 0),
+                        json.dumps(st.get("destination"), sort_keys=True, default=str),
+                        json.dumps(live.get("approach_leg"), sort_keys=True, default=str),
+                        json.dumps(live.get("approach_fixes"), sort_keys=True, default=str))
+    return app.cached("display_surface", key, lambda: app.model.build_surface(app.db, live)), sig
+
+
 def page_surface(app: Any, live: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """PLANET CLOSE: {"id", "level": 0, "here", "body", "heading", "near"}.
     Off a body nothing is read; on one model.build_surface (the PLANET
-    answer) once per place and database state."""
-    st = (live or {}).get("status") or {}
-    if not st.get("body_name") or st.get("lat") is None or st.get("lon") is None:
+    answer) once per place and database state (surface_now)."""
+    surf, sig = surface_now(app, live)
+    if surf is None:
         return _empty()
-    sig = [(live.get("system") or {}).get("id64"), st["body_name"], round(float(st["lat"]), 5),
-           round(float(st["lon"]), 5), _mtime(app)]
-    surf = app.cached("display_surface", tuple(sig), lambda: app.model.build_surface(app.db, live))
+    st = live.get("status") or {}
     out = _empty(True)
     # sig: the display fetches /api/surface for the map again only when it moved
     out.update(body=surf.get("short") or surf.get("body") or st["body_name"], heading=st.get("heading"),

@@ -64,6 +64,50 @@ MAX_INFO = 9              # 4.12: lines of the situation column
 MAX_TASKS = 4             # 5.3.0 (FL): lines of the add-on TASKS block
 
 Line = Tuple[str, str]    # (text, colour)
+# 18.12.2026: the approach's glide slope and localizer scales, as on an airliner's PFD
+ILS_DOT = 20              # px per dot (two dots each side)
+ILS_MAGENTA = "#FF4FD8"   # the beam's diamond (an airliner draws it magenta)
+ILS_RIGHT = 380           # px right of the compass block (left of it in the right half)
+Shape = Tuple[str, str, str, int, int, int, int]   # (id, colour, fill, x, y, w, h) - a rectangle
+
+
+def _clamp_dots(v: float) -> float:
+    return max(-2.4, min(2.4, v))
+
+
+def ils_shapes(res: Optional[Dict[str, Any]], x: int, y: int) -> Tuple[List[Shape], List[Tuple[str, str, int, int]]]:
+    """
+    The approach's two scales at (x, y) on the 1280 x 960 canvas, as
+    rectangles and labels - pure, for any client that draws shapes:
+
+        G/S  a vertical scale, two dots up and down; the magenta box is the
+             glide path - below the middle when the ship is high
+        LOC  a horizontal scale below; the box is the course from the
+             glide's beginning - left of the middle when the ship is right
+
+    Returns ([], []) when there is nothing to show (no approach, far out,
+    in the last kilometre, no altitude). Labels are (id, text, x, y).
+    """
+    if not res or res.get("state") in (None, "coarse", "final") or res.get("gs_dots") is None:
+        return [], []
+    shapes: List[Shape] = []
+    labels: List[Tuple[str, str, int, int]] = [("gs-l", "G/S", x, y)]
+    gx, cy = x + 10, y + 20 + 2 * ILS_DOT + 6
+    for k in (-2, -1, 1, 2):                       # the dots: small open squares
+        shapes.append(("gs%d" % k, COL["dim"], "", gx - 3, cy + k * ILS_DOT - 3, 6, 6))
+    shapes.append(("gs0", COL["head"], COL["head"], gx - 9, cy - 1, 18, 2))   # the middle
+    gy = cy + int(round(_clamp_dots(float(res["gs_dots"])) * ILS_DOT))
+    shapes.append(("gsb", ILS_MAGENTA, ILS_MAGENTA, gx - 5, gy - 5, 10, 10))
+    ly, cx = cy + 3 * ILS_DOT + 8, x + 70
+    labels.append(("loc-l", "LOC", x - 4, ly - 8))
+    for k in (-2, -1, 1, 2):
+        shapes.append(("loc%d" % k, COL["dim"], "", cx + k * ILS_DOT - 3, ly - 3, 6, 6))
+    shapes.append(("loc0", COL["head"], COL["head"], cx - 1, ly - 9, 2, 18))
+    loc = res.get("loc_deg")
+    if loc is not None:
+        lx = cx - int(round(_clamp_dots(float(loc) / float(res.get("loc_dot_deg") or 5.0)) * ILS_DOT))
+        shapes.append(("locb", ILS_MAGENTA, ILS_MAGENTA, lx - 5, ly - 5, 10, 10))
+    return shapes, labels
 
 
 # ---------------------------------------------------------------------------
@@ -264,6 +308,7 @@ class CockpitOverlay:
         self._tasks_t = 0.0
         self._pending_notice: Optional[Tuple[List[Line], int, float]] = None   # 5.3: spherepause
         self._scene_off: frozenset = frozenset()   # 5.3: groups the scene leaves out (overlayscene)
+        self._ils_ids: List[str] = []        # 18.12.2026: the ILS scales' shapes on screen
 
     # -- game screens ------------------------------------------------------
     def set_focus(self, focus: Optional[int]) -> None:
@@ -465,6 +510,8 @@ class CockpitOverlay:
                 except Exception:
                     pass
             self._drawn[g] = 0
+        if not group or group == "ils":
+            self._ils_clear(c)
 
     # -- the two blocks ----------------------------------------------------
     def show_targets(self, route: Any, done: Iterable[int]) -> bool:
@@ -558,6 +605,53 @@ class CockpitOverlay:
         if self.hidden:
             return False
         return self.draw("nav", list(lines), ttl=seconds)
+
+    def _ils_origin(self) -> Tuple[int, int]:
+        """The scales right of the compass block (left of it when that sits in the right half)."""
+        x, y = self._origin("nav")
+        return (x + ILS_RIGHT if x < 640 else x - 150), y
+
+    def _ils_clear(self, c: Any) -> None:
+        """Take the scales' shapes off (an empty colour; ttl 1 where that is not understood)."""
+        for sid in self._ils_ids:
+            try:
+                if sid.endswith("-l"):
+                    c.send_message(sid, "", COL["dim"], 0, 0, ttl=1, size=self.size)
+                else:
+                    c.send_shape(sid, "rect", "", "", 0, 0, 0, 0, ttl=1)
+            except Exception:
+                pass
+        self._ils_ids = []
+
+    def show_ils(self, res: Optional[Dict[str, Any]], seconds: int = 4, text: Optional[str] = None) -> bool:
+        """18.12.2026: the approach's glide slope and localizer scales (ils_shapes)
+        beside the compass; None takes them off. An overlay that draws no shapes
+        gets `text` (approach.ils_text) as one line instead."""
+        c = self._get()
+        shapes, labels = ils_shapes(res, *self._ils_origin())
+        if c is None or not self.enabled or self.hidden or "nav" in self._scene_off or not shapes:
+            if c is not None and (self._ils_ids or self._drawn.get("ils")):
+                self.clear("ils")
+            return False
+        if not hasattr(c, "send_shape"):
+            return self.draw("ils", [(text, COL["dim"])] if text else [], ttl=seconds)
+        lh = LINE_H.get(self.size, 16)
+        try:
+            ids = []
+            for sid, colour, fill, x, y, w, h in shapes:
+                ids.append(self.PREFIX + "ils-" + sid)
+                c.send_shape(ids[-1], "rect", colour, fill, x, y, w, h, ttl=seconds)
+            for sid, label, x, y in labels:
+                ids.append(self.PREFIX + "ils-" + sid)
+                c.send_message(ids[-1], label, COL["head"], x, y - lh // 2, ttl=seconds, size=self.size)
+            old, self._ils_ids = self._ils_ids, ids
+            self._ils_ids = [i for i in old if i not in ids]
+            self._ils_clear(c)                 # what the last call drew and this one not (the LOC box)
+            self._ils_ids = ids
+            return True
+        except Exception as e:
+            self.log.debug("overlay | ILS scales failed: %s", e)
+            return False
 
     def mute_route(self, on: bool, why: str = "mining") -> None:
         """While mining - and since 4.12 on the ground (landed, in the SRV,

@@ -541,6 +541,12 @@ check(systasks.Displayer(["pad"], role="fixed").tick(C(nn=[HULL]), 1)["page"] ==
 lay = systasks.SituationLayer(systasks.DISPLAY_PAGES)
 check([lay.step({"pad": p, "lamps_level": 3}, t, "system", False, -1000) for p, t in ((False, 0), (True, 1))]
       == [None, "pad"], "docking granted: the pad over the lamps")
+# APPROACH (18.12.2026) the same way: the situation layer shows it while an approach is active
+check("approach" in systasks.DISPLAY_PAGES and pc["approach"] == [], "APPROACH: a page, never raised (%s)"
+      % pc.get("approach"))
+check([lay.step({"approach": a, "surface": True}, t, "system", False, -1000) for a, t in ((False, 10), (True, 11))]
+      == ["surface", "approach"], "an approach: APPROACH over PLANET CLOSE")
+check(lay.step({"approach": True, "pad": True}, 12, "approach", False, -1000) == "pad", "a granted pad over APPROACH")
 three = systasks.Displayer(["target", "lamps", "surface"], role="fixed")
 three.go("surface", 0)
 check(three.tick(C(debrief=[("session_end:9", 1)], nn=[HULL]), 1)["page"] == "surface",

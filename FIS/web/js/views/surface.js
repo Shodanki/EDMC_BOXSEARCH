@@ -12,6 +12,7 @@ import { el, frame, fmt, C, alpha, archiveLoading, journalsLine } from "../ui.js
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 import { drawMap, COL, ICON, TONE, vehicleLabel } from "../surfacedraw.js";
+import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE, GATE } from "./approachmap.js";
 
 let root = null, cv = null, g = null, data = null, info = null, list = null;
 let view = { zoom: null, panX: 0, panY: 0 };
@@ -148,38 +149,38 @@ function draw() {
   drawMap(g, data, view, W, H);
 }
 
-// 17.12.2026: the approach to the targeted settlement (plugin approach.py); 18.12. a descent
-// profile: 30° through the game's glide gate to the final approach fix, then 20°
-const SAY = { on: N_("ON PATH"), high: N_("HIGH – DESCEND"), low: N_("LOW – HOLD ALTITUDE"),
-  steep: N_("TOO HIGH – EXTEND"), final: N_("FINAL – PADS AHEAD"), unknown: N_("ALTITUDE NOT KNOWN") };
-const PHASE = { orbit: N_("orbital cruise"), coarse: N_("orbital cruise"), glide: N_("glide"),
-  approach: N_("final approach") };
-const GATE = { glide: N_("glide gate"), faf: N_("final approach fix") };
-
+// 17.12.2026: the approach to the targeted settlement (plugin approach.py); 18.12. one 30° path
+// through the game's glide, then direct to the pads between 15 and 55° - drawn like an instrument
+// approach (approachmap.js: the glide slope and localizer scales, the profile with the corridor)
 function approachCard(a) {
-  const km = (m) => (m >= 1000 ? fmt(m / 1000, 1) + " km" : fmt(m, 0) + " m");
-  const tone = a.state === "high" || a.state === "low" || a.state === "steep" ? "c-amber"
-    : a.state === "final" ? "c-cyan" : a.state === "coarse" ? "c-dim" : "c-green";
+  const tone = toneOf(a);
   const turn = a.turn === null || a.turn === undefined ? ""
     : " · " + (Math.abs(a.turn) <= 8 ? t("ahead")
       : t(a.turn < 0 ? "turn left {n}°" : "turn right {n}°", { n: fmt(Math.abs(a.turn), 0) }));
+  const seg = a.phase === "approach" ? t("{p} {lo}–{hi}°", { p: t(PHASE.approach),
+    lo: fmt((a.direct_band_deg || [15])[0], 0), hi: fmt((a.direct_band_deg || [0, 55])[1], 0) })
+    : t("{p} {s}°", { p: t(PHASE[a.phase] || PHASE.glide), s: fmt(a.slope_deg, 0) });
   const rows = [el("div", { class: "sf-park c-cyan", text: "➘ " + t("APPROACH") + " " + a.name }),
-    el("div", { class: "small", text: t("{p} {s}° · {d} · course {b}°",
-      { p: t(PHASE[a.phase] || PHASE.glide), s: fmt(a.slope_deg, 0), d: km(a.dist_m), b: fmt(a.bearing, 0) }) + turn })];
-  if (a.state === "coarse")      // far out: course first, the profile begins at 200 km
+    el("div", { class: "small", text: seg + " · " + km(a.dist_m) + " · " + t("course {b}°", { b: fmt(a.bearing, 0) }) + turn })];
+  if (a.state === "coarse") {     // far out: course first, the profile begins at 200 km
     rows.push(el("div", { class: "sf-park " + tone, text: t("COARSE – the profile begins at 200 km, ~{a} up",
       { a: km(a.target_alt_m) }) }));
-  else if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final")
+    return el("div", { class: "sf-approach" }, ...rows);
+  }
+  if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final")
     rows.push(el("div", { class: "small", text: t("altitude ~{a} · path asks {p} · angle now {n}°",
       { a: km(Math.max(0, a.alt_m)), p: km(a.target_alt_m), n: fmt(a.angle_now_deg, 1) }) }));
   const dev = a.state === "high" && a.dev_m !== null ? " +" + km(Math.abs(a.dev_m)) : "";
-  if (a.state !== "coarse") rows.push(el("div", { class: "sf-park " + tone, text: t(SAY[a.state] || SAY.on) + dev }));
-  if (a.need_deg !== null && a.need_deg !== undefined && a.state !== "final" && a.state !== "coarse") {
+  rows.push(el("div", { class: "sf-park " + tone, text: sayOf(a) + dev }));
+  const end = glideEndWords(a);
+  if (end) rows.push(el("div", { class: "small " + (a.glide_end === "ok" ? "c-green" : "c-amber"), text: end }));
+  else if (a.need_deg !== null && a.need_deg !== undefined && a.state !== "final") {
     const where = a.gate === "pads" ? t("next: the pads")
       : t("next: {g} {a} at {d}", { g: t(GATE[a.gate] || a.gate), a: km(a.gate_alt_m), d: km(a.gate_dist_m) });
     const how = a.state === "low" || a.need_deg < 0 ? t("hold the altitude") : t("dive {n}°", { n: fmt(a.need_deg, 0) });
     rows.push(el("div", { class: "small " + (a.state === "steep" ? "c-amber" : ""), text: where + " · " + how }));
   }
+  if (a.state !== "final") rows.push(el("div", { class: "sf-appr-pic" }, ilsSvg(a), profileSvg(a)));
   rows.push(el("div", { class: "small c-dim", text: t("altitude approximate – the settlement's own height is not known") }));
   return el("div", { class: "sf-approach" }, ...rows);
 }

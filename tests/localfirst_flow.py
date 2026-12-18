@@ -302,6 +302,9 @@ with tempfile.TemporaryDirectory() as d:
             shown.append(list(lines))
             return True
 
+        def show_ils(self, res, seconds=4, text=None):     # 18.12.2026: the approach's scales (none here)
+            return False
+
     ST.overlay, ST.cur_id64, ST._nav_cache, ST._nav_shown = FakeOverlay(), 601, None, 0.0
     pos = {"body": "Nav Alpha 1", "lat": 0.0, "lon": 0.0, "heading": 0.0}
     t0 = 1800000000.0

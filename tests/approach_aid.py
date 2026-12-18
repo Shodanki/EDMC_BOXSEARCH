@@ -62,48 +62,137 @@ check(t is not None and t["lat"] == SET["lat"], "the newest settlement mark with
 check(approach.find_target(marks, "Nowhere") is None and approach.find_target(marks, None) is None,
       "no mark of that name, no name: none")
 
-print("the profile (18.12.2026)")
+print("the profile (18.12.2026, after the Trophy Camp approaches)")
 tan = lambda deg: math.tan(math.radians(deg))  # noqa: E731
-check(abs(approach.FAF_ALT_M - 8000 * tan(20)) < 1 and abs(approach.GATE_M - 46258) < 2,
-      "final approach fix 8 km at ~2.9 km, glide gate 25 km at ~46.3 km (%.0f)" % approach.GATE_M)
-check(abs(approach.profile_alt(approach.GATE_M) - 25000) < 1 and abs(approach.profile_alt(5000) - 5000 * tan(20)) < 1
-      and abs(approach.profile_alt(200000) - 113763) < 5 and approach.profile_alt(-5) == 0,
-      "one 30-degree line through the glide gate, 20 degrees after the fix, ~114 km at 200 km")
-check(all(approach.profile_alt(d + 1) > approach.profile_alt(d) for d in range(0, 200000, 997)),
-      "the profile only rises with distance - no step at the fix")
+check(abs(approach.GATE_M - 43301) < 2 and approach.GLIDE_END_ALT_M == 3500 and abs(approach.FAF_M - 6062) < 2,
+      "one 30-degree line: glide gate 25 km at ~43.3 km, glide end 3.5 km at ~6.1 km until learnt")
+check(abs(approach.profile_alt(approach.GATE_M) - 25000) < 1 and abs(approach.profile_alt(5000) - 5000 * tan(30)) < 1
+      and abs(approach.profile_alt(200000) - 115470) < 5 and approach.profile_alt(-5) == 0,
+      "30 degrees all the way, ~115 km at 200 km")
 res = approach.solve(south(50000, approach.profile_alt(50000)), t, R)
 check(res is not None and abs(res["dist_m"] - 50000) < 5, "distance 50 km (%.0f)" % (res or {}).get("dist_m", -1))
 check(abs(res["bearing"]) < 0.5 or abs(res["bearing"] - 360) < 0.5, "course north")
-check(res["state"] == "on" and res["phase"] == "orbit" and res["slope_deg"] == 30 and res["gate"] == "glide",
-      "50 km at 27.2 km: on the path, orbital cruise, 30 degrees, next the glide gate")
+check(res["state"] == "on" and res["phase"] == "orbit" and res["slope_deg"] == 30 and res["gate"] == "glide"
+      and abs(res["gs_dots"]) < 0.01, "50 km at 28.9 km: on the path, orbital cruise, 30 degrees, centred")
 check(abs(res["need_deg"] - 30) < 0.1 and abs(res["turn"]) < 0.5, "on the path the dive to the gate is the path's 30")
-at_gate = approach.solve(south(46300, approach.profile_alt(46300)), t, R)
-at_faf = approach.solve(south(8100, approach.profile_alt(8100)), t, R)
-check(at_gate["gate"] == "faf" and abs(at_gate["need_deg"] - 30) < 0.5 and at_faf["gate"] == "pads"
-      and 20 < at_faf["need_deg"] < 22, "right at a gate the next one is the aim - the dive never drops to 0 "
-      "(%.1f, %.1f)" % (at_gate["need_deg"], at_faf["need_deg"]))
-glide = approach.solve(south(20000, 13000), t, R)
+at_gate = approach.solve(south(43400, approach.profile_alt(43400)), t, R)
+check(at_gate["gate"] == "faf" and abs(at_gate["need_deg"] - 30) < 0.5,
+      "right at the glide gate the glide end is the aim - the dive never drops to 0 (%.1f)" % at_gate["need_deg"])
+glide = approach.solve(south(20000, 15000), t, R)
 check(glide["phase"] == "glide" and glide["gate"] == "faf" and glide["state"] == "high"
-      and abs(glide["need_deg"] - math.degrees(math.atan2(13000 - approach.FAF_ALT_M, 12000))) < 0.01,
-      "20 km at 13 km: high in the glide, dive %.0f to the final approach fix" % glide["need_deg"])
+      and abs(glide["gs_dots"] - (math.degrees(math.atan2(15000, 20000)) - 30) / 3) < 0.01
+      and abs(glide["need_deg"] - math.degrees(math.atan2(15000 - approach.FAF_ALT_M, 20000 - approach.FAF_M))) < 0.01,
+      "20 km at 15 km: high in the glide (%.1f dots), dive %.0f to the glide end"
+      % (glide["gs_dots"], glide["need_deg"]))
 steep = approach.solve(south(20000, 30000), t, R)
 check(steep["state"] == "steep" and steep["need_deg"] > approach.MAX_DIVE_DEG, "20 km at 30 km: too high - extend")
 low = approach.solve(south(20000, 5000), t, R)
-check(low["state"] == "low" and low["dev_m"] < -4000, "20 km at 5 km: low")
-check(approach.solve(south(20000, 9840 * 1.15), t, R)["state"] == "on", "within a fifth of the asked height: on")
-fin = approach.solve(south(5000, approach.profile_alt(5000)), t, R)
-check(fin["state"] == "on" and fin["phase"] == "approach" and fin["slope_deg"] == 20 and fin["gate"] == "pads"
-      and abs(fin["need_deg"] - 20) < 0.1, "5 km at 1.8 km: on the 20-degree final, the pads next")
-check(approach.solve(south(1500, 900), t, R)["state"] == "final", "under 2 km: final")
+check(low["state"] == "low" and low["dev_m"] < -6000, "20 km at 5 km: low")
+check(approach.solve(south(20000, 20000 * tan(34)), t, R)["state"] == "on"
+      and approach.solve(south(20000, 20000 * tan(35)), t, R)["state"] == "high",
+      "in the glide on the path within 1.5 dots (4.5 degrees)")
+
+print("after the glide: a direct line between 15 and 55 degrees")
+fin = approach.solve(south(5000, 5000 * tan(45)), t, R)
+check(fin["state"] == "on" and fin["phase"] == "approach" and fin["gate"] == "pads" and abs(fin["need_deg"] - 45) < 0.1
+      and abs(fin["gs_dots"] - 1.2) < 0.01, "5 km at 45 degrees: inside the glide end, direct is fine (1.2 dots)")
+check(approach.solve(south(5000, 5000 * tan(56)), t, R)["state"] == "steep"
+      and approach.solve(south(5000, 5000 * tan(14)), t, R)["state"] == "low"
+      and abs(approach.solve(south(5000, 5000 * tan(55)), t, R)["gs_dots"] - 2) < 0.01
+      and abs(approach.solve(south(5000, 5000 * tan(15)), t, R)["gs_dots"] + 2) < 0.01,
+      "above 55: too high, below 15: low - the band's edges are two dots")
+check(approach.solve(south(900, 900), t, R)["state"] == "final", "the last kilometre: final")
+ENDED = {"end": dict(south(7800, 4800), t=1.0)}
+TROPHY_GOOD = ((7800, 4800), (6400, 4350), (3000, 2370), (1500, 1590))
+check(all(approach.solve(south(d, h), t, R, leg=ENDED)["state"] == "on" for d, h in TROPHY_GOOD),
+      "the good approach of 18.12. after its glide (7.8 km at 4.8 km): on all the way")
+check(approach.solve(south(7800, 4800), t, R)["phase"] == "glide"
+      and approach.solve(south(7800, 4800), t, R, leg=ENDED)["phase"] == "approach",
+      "the glide's end near the target counts as after the glide, beyond the glide end point too")
+check(approach.solve(south(7800, 4800), t, R, leg={"end": dict(south(60000, 4800), t=1.0)})["phase"] == "glide",
+      "a glide that ended far away does not")
+
+print("where the glide ends")
+good = approach.solve(south(43600, 23480), t, R, {"gs": 2255.0, "sink": 1150.0})
+bad = approach.solve(south(12300, 9860), t, R, {"gs": 3047.0, "sink": 1827.0})
+check(good["glide_end"] is None and bad["glide_end"] == "steeper" and abs(bad["glide_end_m"] - 1693) < 2,
+      "the bad approach of 18.12., 12 km out: the glide ends 1.7 km out - steeper")
+mid = approach.solve(south(30000, 17000), t, R, {"gs": 2200.0, "sink": 1200.0})
+check(mid["glide_end"] == "ok" and abs(mid["glide_end_m"] - (30000 - 13500 * 2200 / 1200)) < 1,
+      "30 km at 17 km, 2.2 km/s and 1.2 km/s down: ends ~5.3 km out - fine")
+past = approach.solve(south(9000, 8000), t, R, {"gs": 3000.0, "sink": 800.0})
+check(past["glide_end"] == "steeper" and past["glide_end_m"] < 0, "ends past the settlement: steeper")
+check(approach.solve(south(20000, 12000), t, R, {"gs": 500.0, "sink": 1500.0})["glide_end"] == "shallower",
+      "ends far before it: shallower")
+check(approach.solve(south(20000, 12000), t, R, {"gs": 500.0, "sink": 20.0})["glide_end"] is None,
+      "hardly sinking: no prediction")
+
+print("the glide end, learnt")
+check(approach.glide_end_alt([]) == 3500 and approach.glide_end_alt([2100, 4800]) == 3450
+      and approach.glide_end_alt([2100, 4800, 4000]) == 4000 and approach.glide_end_alt([500, 16700, "x"]) == 3500,
+      "the median of the glide ends in range, 3.5 km without one")
+nine = approach.learn_glide_end(list(range(2000, 2009)), 3000, 1000)
+check(approach.learn_glide_end([2100], 4800, 7800) == [2100, 4800]
+      and approach.learn_glide_end([], 4800, 60000) is None and approach.learn_glide_end([], 16700, 3000) is None
+      and approach.learn_glide_end([], 4800, None) is None and nine[-1] == 3000 and len(nine) == 9,
+      "a glide end counts near the target and between 1 and 12 km up, the last nine kept")
+check(abs(approach.faf(4800)[0] - 4800 / tan(30)) < 1 and approach.faf(None)[1] == 3500,
+      "the glide end point on the path")
+learnt = approach.solve(south(7000, 7000 * tan(30)), t, R, end_alt=4800)
+check(learnt["phase"] == "approach" and abs(learnt["faf_m"] - 8314) < 1, "a learnt 4.8 km glide end moves the point out")
+
+print("the localizer")
+LEG = {"begin": dict(south(40000, 23000), t=0.0), "end": None}
+
+
+def east(m, e, alt, **kw):
+    """`m` metres south and `e` metres east of the settlement."""
+    return dict(south(m, alt, **kw), lon=SET["lon"] + e / (M_PER_DEG * math.cos(math.radians(SET["lat"]))))
+
+
+on_c = approach.solve(south(20000, 11000), t, R, leg=LEG, now=10.0)
+right = approach.solve(east(20000, 1000, 11000), t, R, leg=LEG, now=10.0)
+check(abs(on_c["loc_deg"]) < 0.01 and abs(right["loc_deg"] - math.degrees(math.atan2(1000, 20025))) < 0.2
+      and on_c["course"]["lat"] == LEG["begin"]["lat"],
+      "on the course 0; 1 km east of a course north: %.1f degrees right" % right["loc_deg"])
+check(approach.solve(east(5000, 4000, 2000), t, R, leg=LEG, now=10.0)["loc_deg"] is None
+      and approach.solve(south(20000, 11000), t, R, leg=LEG, now=11.0 + approach.LEG_MAX_S)["loc_deg"] is None
+      and approach.solve(south(20000, 11000), t, R)["loc_deg"] is None
+      and approach.solve(south(20000, 11000, body="Other"), t, R, leg=LEG, now=10.0)["loc_deg"] is None
+      and approach.solve(south(900, 900), t, R, leg=LEG, now=10.0)["loc_deg"] is None,
+      "no localizer far off the course, from an old or no glide, on another body, in the last kilometre")
+e1 = approach.leg_edge({}, True, south(40000, 24000), 5.0)
+e2 = approach.leg_edge(e1, False, south(7000, 4000), 50.0)
+check(e1["begin"]["t"] == 5.0 and e1["end"] is None and e2["begin"] == e1["begin"] and e2["end"]["alt"] == 4000
+      and approach.leg_edge(e2, True, south(30000, 20000), 60.0)["end"] is None
+      and approach.leg_edge({}, False, None, 1.0)["end"] is None, "the leg: a glide's beginning starts it, its end ends it")
+
+print("the scales")
+check(approach.ils_text(on_c) == "G/S LO[---o|----]HI LOC L[----o----]R"
+      and approach.ils_text(right) == "G/S LO[---o|----]HI LOC L[----|o---]R"
+      and approach.ils_text(glide) == "G/S LO[----|---o]HI" and approach.ils_text(fin).startswith("G/S LO[----|-o")
+      and approach.ils_text(approach.solve(south(900, 900), t, R)) is None and approach.ils_text(None) is None,
+      "as text: the ship's place on each scale, LOC only with a course: %r" % approach.ils_text(right))
+shapes, labels = overlay.ils_shapes(right, 400, 100)
+byid = {sh[0]: sh for sh in shapes}
+check(byid["gsb"][4] == 100 + 66 - 5 + round(right["gs_dots"] * overlay.ILS_DOT)
+      and byid["locb"][3] == 470 - 5 - round(right["loc_deg"] / 5 * overlay.ILS_DOT)
+      and byid["gsb"][1] == overlay.ILS_MAGENTA and [x[1] for x in labels] == ["G/S", "LOC"]
+      and len(shapes) == 12, "the shapes: the glide path's box, the course box left of the middle when right of it")
+hi, _l = overlay.ils_shapes(dict(right, gs_dots=9.0, loc_deg=None), 400, 100)
+check({sh[0]: sh for sh in hi}["gsb"][4] == 166 - 5 + 48 and "locb" not in {sh[0] for sh in hi},
+      "far off: the box stops at the scale's end; no course: no LOC box")
+check(overlay.ils_shapes(None, 0, 0) == ([], []) and overlay.ils_shapes(dict(right, state="final"), 0, 0) == ([], []),
+      "nothing, or the last kilometre: no scales")
 check(approach.solve(south(50000, None), t, R)["state"] == "unknown", "no altitude: not known")
 west = approach.solve(south(20000, 2000, heading=270.0), t, R)
 check(abs(west["turn"] - 90) < 1, "flying west to a settlement in the north: turn right 90")
 far = approach.solve(south(640000, 90000, heading=20.0), t, R)
 check(far is not None and far["state"] == "coarse" and far["dev_m"] is None and far["need_deg"] is None,
       "640 km out: coarse, no judgement")
-check(abs(far["target_alt_m"] - 113763) < 5 and abs(far["turn"] + 20) < 1, "the profile begins at 200 km, ~114 km up")
+check(abs(far["target_alt_m"] - 115470) < 5 and abs(far["turn"] + 20) < 1, "the profile begins at 200 km, ~115 km up")
 cl = approach.lines(far, 20.0, COL)
-check(cl[2] == ("PATH FROM 200 km AT ~114 km", COL["dim"]) and "640 km" in cl[1][0] and len(cl) == 3,
+check(cl[2] == ("PATH FROM 200 km AT ~115 km", COL["dim"]) and "640 km" in cl[1][0] and len(cl) == 3,
       "coarse lines: %r" % cl)
 check(approach.solve(south(201000, 114000), t, R)["state"] == "coarse"
       and approach.solve(south(199000, 113000), t, R)["state"] == "on", "coarse beyond 200 km, fine within")
@@ -134,8 +223,8 @@ check(tr.speed(121.0) is None and tr.last["body"] == "Elsewhere", "another body 
 tr.feed(south(4600, None), R, 122.0)
 check(tr.last is None, "no altitude: nothing kept")
 fs = approach.solve(south(5000, approach.profile_alt(5000)), t, R, {"gs": 200.0, "sink": 50.0})
-check(abs(fs["sink_ask_ms"] - 200 * tan(20)) < 0.1 and fs["gs_ms"] == 200 and fs["sink_ms"] == 50,
-      "on the 20-degree final at 200 m/s the dive asks 73 m/s sink (ground speed x tan)")
+check(abs(fs["sink_ask_ms"] - 200 * tan(30)) < 0.1 and fs["gs_ms"] == 200 and fs["sink_ms"] == 50,
+      "direct at 30 degrees at 200 m/s the dive asks 115 m/s sink (ground speed x tan)")
 check(approach.solve(south(20000, 5000), t, R, {"gs": 200.0, "sink": 0.0})["sink_ask_ms"] is None,
       "low: no sink asked - hold the altitude")
 
@@ -144,30 +233,39 @@ ls = approach.lines(glide, 300.0, COL)
 check(len(ls) == 4 and all(len(text) <= approach.LINE_MAX for text, _c in ls), "four lines, 44 wide: %r" % ls)
 check(ls[0] == ("APPROACH Demolition Unlimited", COL["head"]), "the name")
 check(ls[1][0].startswith("GLIDE 30 DEG") and "20.0 km" in ls[1][0] and "brg 000" in ls[1][0], "phase, slope, distance")
-check(ls[2] == ("ALT ~13.0 km / 9.8 km  HIGH +3.2 km", COL["warn"]), "high: altitude, asked altitude, amber")
-check(ls[3] == ("NEXT FAF 2.9 km AT 8.0 km  DIVE 40", COL["data"]), "the next gate and the dive to it")
+check(ls[2] == ("ALT ~15.0 km / 11.5 km  HIGH +3.5 km", COL["warn"]), "high: altitude, asked altitude, amber")
+check(ls[3] == ("NEXT GLIDE END 3.5 km AT 6.1 km  DIVE 40", COL["data"]), "the next gate and the dive to it")
 sl = approach.lines(steep, 0, COL)
 check(sl[2][0].endswith("TOO HIGH - EXTEND") and sl[3][1] == COL["warn"], "too high: extend, amber %r" % sl[2:])
 ll = approach.lines(low, 0, COL)
 check(ll[2][0].endswith("LOW - HOLD ALT") and ll[3][0].endswith("HOLD ALT"), "low: hold the altitude %r" % ll[2:])
 on = approach.lines(res, 0, COL)
 check(on[1][0].startswith("ORBIT 30 DEG") and on[2][0].endswith("ON PATH") and on[2][1] == COL["data"]
-      and on[3][0] == "NEXT GLIDE 25.0 km AT 46.3 km  DIVE 30", "on the path in orbital cruise: %r" % on[1:])
+      and on[3][0] == "NEXT GLIDE 25.0 km AT 43.3 km  DIVE 30", "on the path in orbital cruise: %r" % on[1:])
 fl = approach.lines(fs, 0, COL)
-check(fl[1][0].startswith("APPR 20 DEG") and fl[3][0] == "NEXT PADS  DIVE 20"
-      and fl[4] == ("SINK 50 m/s ASK 73 m/s  GS 200 m/s", COL["dim"]), "the final with speed: %r" % fl[1:])
+check(fl[1][0].startswith("DIRECT 15-55") and fl[2] == ("ALT ~2.9 km  ANGLE 30  DIRECT OK", COL["data"])
+      and fl[3][0] == "NEXT PADS  DIVE 30" and fl[4] == ("SINK 50 m/s ASK 115 m/s  GS 200 m/s", COL["dim"]),
+      "after the glide with speed: direct, the angle %r" % fl[1:])
+over = approach.lines(approach.solve(south(3000, 6000), t, R), 0, COL)
+check(over[2] == ("ALT ~6.0 km  ANGLE 63  TOO HIGH - CIRCLE", COL["warn"]), "after the glide too high %r" % over[2:])
 fast = approach.lines(approach.solve(south(30000, approach.profile_alt(30000)), t, R,
                                      {"gs": 1500.0, "sink": 820.0}), 0, COL)
-check(fast[4][0] == "SINK 820 m/s ASK 866 m/s  GS 1.5 km/s", "fast in the glide: km/s %r" % fast[4:])
-fin = approach.lines(approach.solve(south(1500, 900), t, R, {"gs": 80.0, "sink": 10.0}), 0, COL)
-check(fin == fin[:2] + [("FINAL - PADS AHEAD", COL["head"])], "final: no gate, no sink line")
-check(all(ord(ch) < 128 for text, _c in ls + fl for ch in text), "plain characters only (overlay fonts differ)")
+check(fast[3] == ("GLIDE END ~4.7 km OUT  OK", COL["data"]) and fast[4][0] == "SINK 820 m/s ASK 866 m/s  GS 1.5 km/s",
+      "fast in the glide: where it ends, km/s %r" % fast[3:])
+bl = approach.lines(bad, 0, COL)
+check(bl[3] == ("GLIDE END ~1.7 km OUT  STEEPER", COL["warn"])
+      and approach.lines(past, 0, COL)[3][0].startswith("GLIDE END ") and "PAST  STEEPER" in approach.lines(past)[3][0],
+      "the glide ends too close or past: amber, steeper")
+fin = approach.lines(approach.solve(south(900, 900), t, R, {"gs": 80.0, "sink": 10.0}), 0, COL)
+check(fin == fin[:2] + [("FINAL - DOWN OVER THE PADS", COL["head"])], "final: no gate, no sink line")
+check(all(ord(ch) < 128 for text, _c in ls + fl + bl + over for ch in text), "plain characters only (overlay fonts differ)")
 check(approach.lines(None) == [], "nothing to show: no lines")
 u = approach.unknown_line("A Very Long Settlement Name Indeed", COL)
 check(len(u) == 1 and len(u[0][0]) <= approach.LINE_MAX and u[0][0].endswith("not known yet") and u[0][1] == COL["dim"],
       "a place not known yet: one pale line %r" % u)
 check(approach.glide_note(True, 24800, res).startswith("approach | glide began at 24.8 km altitude, 50.0 km from "
-                                                       "Demolition Unlimited (profile: glide gate 25.0 km at 46.3 km")
+                                                       "Demolition Unlimited (profile: glide gate 25.0 km at 43.3 km, "
+                                                       "glide end 3.5 km at 6.1 km)")
       and approach.glide_note(False, None, None) == "approach | glide ended at ? altitude", "the glide log lines")
 
 print("when the approach shows (18.12.2026)")
@@ -281,12 +379,40 @@ def status(m, alt, flags=IN_SHIP, dest=DEST, flags2=0):
 
 shown = status(30000, 30000)
 check(shown[:1] == ["APPROACH Demolition Unlimited"] and " HIGH " in shown[2] + " ", "on the way down: %r" % shown[:4])
-check(any(s == "PATH FROM 200 km AT ~114 km" for s in status(640000, 90000)), "640 km out: the coarse line")
+check(any(s == "PATH FROM 200 km AT ~115 km" for s in status(640000, 90000)), "640 km out: the coarse line")
 ST.approach_track.reset()
-ST.approach_track.feed(south(10400, 4300), R, time.time() - 2.0)
-shown = status(10000, 4066)
-check(shown[2].endswith("ON PATH") and shown[4].startswith("SINK 117 m/s ASK ") and shown[4].endswith("GS 200 m/s"),
-      "10 km at 4.1 km after 400 m in 2 s: on the path, the sink line %r" % shown[2:5])
+ST.approach_track.feed(south(10400, 6000), R, time.time() - 2.0)
+shown = status(10000, 5774)
+check(shown[2].endswith("ON PATH") and shown[3] == "GLIDE END ~6.0 km OUT  OK"
+      and shown[4].startswith("SINK 113 m/s ASK ") and shown[4].endswith("GS 200 m/s"),
+      "10 km at 5.8 km after 400 m in 2 s: on the path, where the glide ends, the sink line %r" % shown[2:5])
+ils = [text for mid, text in c.sent if mid == "shbox-ils-0"]
+check(ils and ils[-1] == "G/S LO[----o----]HI", "an overlay without shapes: the scales as one line %r" % ils[-1:])
+
+
+class ShapeClient(Client):
+    def __init__(self):
+        super().__init__()
+        self.shapes = {}
+
+    def send_shape(self, sid, shape, colour, fill, x, y, w, h, ttl=4):
+        if colour:
+            self.shapes[sid] = (colour, x, y, w, h)
+        else:
+            self.shapes.pop(sid, None)
+
+
+sc = ShapeClient()
+ov.use_client(sc)
+status(10000, 6500)
+labels = {mid: text for mid, text in sc.sent if mid.startswith("shbox-ils-")}
+check(sc.shapes["shbox-ils-gsb"][0] == overlay.ILS_MAGENTA and sc.shapes["shbox-ils-gsb"][2] > 100 + 66 - 5
+      and labels.get("shbox-ils-gs-l") == "G/S" and "shbox-ils-locb" not in sc.shapes,
+      "an overlay with shapes: the G/S scale beside the compass, the box low (the ship is high), no course yet")
+status(0, 0, flags=IN_SHIP | 2)
+check(not sc.shapes and [t_ for m_, t_ in sc.sent if m_ == "shbox-ils-gs-l"][-1] == "",
+      "landed: the scales are taken off")
+ov.use_client(c)
 BODY = {"System": EURYBIA, "Body": 6, "Name": "Makalu"}
 check(not any(s.startswith("APPROACH") for s in status(5000, 500, dest=BODY)), "targeting the body itself: no approach")
 check(not any(s.startswith("APPROACH") for s in status(5000, 500, dest=None)), "no target: no approach")
@@ -314,10 +440,16 @@ ST._glide = False
 status(40000, 24000, flags=IN_SHIP | (1 << 4), flags2=approach.GLIDE_BIT)
 status(39000, 23000, flags2=approach.GLIDE_BIT)
 status(9000, 3100)
-glides = [m for m in seen if m.startswith("approach | glide")]
+glides = [m for m in seen if m.startswith(("approach | glide began", "approach | glide ended"))]
 check(len(glides) == 2 and glides[0].startswith("approach | glide began at 24.0 km altitude")
       and glides[1].startswith("approach | glide ended at 3.1 km altitude, 9.0 km from Demolition Unlimited"),
       "glide begins and ends logged once each: %r" % glides)
+check("approach | glide end learnt: 3.1 km (was 3.5 km, from 1 glides)" in seen
+      and ST.db.get_meta(approach.GLIDE_END_KEY) == "[3100]" and ST.glide_ends == [3100]
+      and ST.approach_leg["begin"]["alt"] == 24000 and ST.approach_leg["end"]["alt"] == 3100,
+      "the glide end near the target learnt and kept in the database; the leg has both ends")
+ST.glide_ends = None
+check(journal._glide_end_alt() == 3100, "read back from the database (the next EDMC start)")
 
 print("arming, the call and the pad block through the hooks")
 ST.approach_arm = approach.Arming()

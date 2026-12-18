@@ -33,9 +33,14 @@ def check(ok, what):
 class FakeCanvas:
     def __init__(self):
         self.texts = []
+        self.rects = []
 
     def delete(self, what):
         self.texts = []
+        self.rects = []
+
+    def create_rectangle(self, x0, y0, x1, y1, **kw):
+        self.rects.append((round(x0), round(y0), round(x1), round(y1), kw["outline"], kw["fill"]))
 
     def create_text(self, x, y, **kw):
         self.texts.append((round(x), round(y), kw["text"], kw["fill"], kw["font"][1]))
@@ -107,6 +112,26 @@ check(top.shown is True, "back in the game: shown again")
 ov.clear("brief")
 queue.pop()()
 check(client.lines() == {} and canvas.texts == [], "clear sends empty texts: the lines go")
+
+print("the approach's scales: rectangles (18.12.2026)")
+res = {"state": "on", "gs_dots": 1.0, "loc_deg": -5.0, "loc_dot_deg": 5.0}
+check(ov.show_ils(res, seconds=4), "the scales go to the own window")
+queue.pop()()
+gsb = client.shapes()["shbox-ils-gsb"]
+ix, iy = ov._ils_origin()
+check(len(client.shapes()) == 12 and gsb[0] == "#FF4FD8" and gsb[3] == iy + 66 + 20 - 5
+      and any(r[4] == "#FF4FD8" and r[1] == round((iy + 66 + 15) * 1080 / 960) for r in canvas.rects)
+      and any(x[2] == "G/S" for x in canvas.texts), "twelve rectangles, the glide path's box a dot low, scaled; the labels")
+check(client.shapes()["shbox-ils-locb"][2] == ix + 70 + 20 - 5, "left of the course: the course's box right of the middle")
+ov.show_ils(None)
+queue.pop()()
+check(client.shapes() == {} and canvas.rects == [] and not any(x[2] in ("G/S", "LOC") for x in canvas.texts),
+      "no approach: rectangles and labels gone")
+ov.show_ils(res, seconds=4)
+queue.pop()()
+now[0] += 5
+top.timers.pop()()
+check(client.shapes() == {} and canvas.rects == [], "after their ttl the rectangles are gone too")
 
 print("worker threads never touch Tk")
 queue.clear()

@@ -8,10 +8,11 @@
 // The same as systasks.SituationLayer (the Python reference); FIS/tests/test_flow.py
 // runs both through the same flows. Pure: no DOM, no clock, times passed in (seconds).
 //
-// Rules in rank order: a landing pad granted (pad, 5.4), lamps (level >= 2), surface, mining,
-// a new FSD target (jump, DWELL_S), a stable new selection (target, not in FSS/DSS), else base().
+// Rules in rank order: a landing pad granted (pad, 5.4), lamps (level >= 2), an approach to a known
+// settlement (approach, 18.12.2026), surface, mining, a new FSD target (jump, DWELL_S), a stable new
+// selection (target, not in FSS/DSS), else base().
 // Gates: a called-up page, a touched display (IDLE_S), the page already shown, a page
-// not on the device, the dwell since the layer's own last switch (pad, lamps, surface exempt).
+// not on the device, the dwell since the layer's own last switch (DWELL_FREE exempt).
 //
 // tickDisplay: one tick of a cockpit display - the page turning, the Displayer and the layer
 // in their order (systasks.tick_display); display.js runs it on every fetch and every second.
@@ -21,7 +22,7 @@ import { IDLE_S, DISPLAY_PAGES } from "./displayer.js";
 export const DWELL_S = 8;
 export const TARGET_STABLE_S = 3;
 // pages the layer shows at once, without the dwell (systasks.DWELL_FREE)
-export const DWELL_FREE = ["pad", "lamps", "surface"];
+export const DWELL_FREE = ["pad", "lamps", "approach", "surface"];
 
 export class SituationLayer {
   constructor(avail = [], lamps = true, tablet3d = true) {
@@ -65,6 +66,7 @@ export class SituationLayer {
   wanted(sit, t, cur) {
     if (sit.pad) return "pad";
     if (this.lamps && (sit.lamps_level || 0) >= 2) return "lamps";
+    if (sit.approach) return "approach";
     if (sit.surface) return "surface";
     if (sit.mining) return "mining";
     if (this.jumpT !== null && t - this.jumpT < DWELL_S) return "jump";

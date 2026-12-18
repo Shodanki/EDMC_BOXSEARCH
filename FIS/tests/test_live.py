@@ -118,6 +118,24 @@ class TestFiles(unittest.TestCase):
         self.lt.poll_once()
         self.assertEqual(drain(self.q), [])
 
+    def test_approach_motion(self):
+        """18.12.2026: the last fixes on a body and the glide's beginning and end (Flags2 bit 12)."""
+        def status(lat, alt, glide):
+            return {"timestamp": "2026-12-18T10:31:00Z", "event": "Status", "Flags": 1 << 24,
+                    "Flags2": (1 << 12) if glide else 0, "Latitude": lat, "Longitude": -18.5, "Altitude": alt,
+                    "BodyName": "Trus Madi", "PlanetRadius": 1980203.75}
+        for i in range(8):
+            self.lt.feed_status(status(-21.0 + i * 0.01, 25000 - i * 1000, 0 < i < 6))
+        s = self.lt.snapshot()
+        self.assertEqual(len(s["approach_fixes"]), 6)
+        self.assertEqual(s["approach_fixes"][-1]["alt"], 18000)
+        self.assertEqual((s["approach_leg"]["begin"]["alt"], s["approach_leg"]["end"]["alt"]), (24000, 19000))
+        self.assertLessEqual(s["approach_fixes"][0]["t"], s["approach_fixes"][-1]["t"])
+        self.lt.feed_status(dict(status(-20.9, 0, False), Latitude=None))
+        self.assertEqual(self.lt.snapshot()["approach_fixes"], [])          # no position: the fixes go
+        self.lt.feed_status(status(-20.9, 9000, True))
+        self.assertIsNone(self.lt.snapshot()["approach_leg"]["end"])       # a new glide: a new leg
+
     def test_half_written_status_is_ignored(self):
         with open(os.path.join(self.dir, "Status.json"), "w", encoding="utf-8") as fh:
             fh.write('{ "timestamp":"2026-11-04T20:40:00Z", "event":"Sta')

@@ -40,6 +40,7 @@ import { SituationLayer, tickDisplay } from "../situation.js";
 import { systemAvailable, hasWebGL, mount as mountSystem } from "./displaysystem.js";
 import { lampWord, LEGAL_BAD, LEGAL_TIP } from "./ship.js";
 import { padRows, padWhere } from "./padmap.js";
+import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHASE } from "./approachmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
@@ -87,7 +88,7 @@ export const TEMPLATES = [
 
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
   debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE"),
-  mining: N_("MINING"), system: N_("SYSTEM"), pad: N_("LANDING PAD") };
+  mining: N_("MINING"), system: N_("SYSTEM"), pad: N_("LANDING PAD"), approach: N_("APPROACH") };
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -120,6 +121,9 @@ export const LINE_TEMPLATES = [
   N_("heading {heading}°"), N_("No open bio mark."), N_("BIO"), N_("{dist} m"), N_("far enough"), N_("too close ({m} m)"),
   N_("Hold: {limpets} limpets"), N_("{ore} t ore"), N_("{free} t free"), N_("Rate: {rate} t/h"),
   N_("Last rock: {name} {pct} %"),
+  // APPROACH (18.12.2026): displayapproach.msg_lines - the state words, the gates, where the glide ends
+  N_("{dist} km"), N_("ORBITAL CRUISE"), N_("altitude {alt} km"), N_("angle {deg}°"), N_("glide ends {d} km out"),
+  N_("glide ends {d} km past"), N_("next: glide gate at {d} km"), N_("next: glide end at {d} km"),
   // threat warning (5.4): threatwarn.MSG, the argument words (kind) and the reason parts
   N_("THREAT"), N_("UNDER ATTACK"), N_("Pirate \"{name}\" ({kind}) scanning cargo"),
   N_("Pirate \"{name}\" ({kind}) is hunting you"), N_("Pirate \"{name}\" ({kind}) starts an interdiction"),
@@ -523,6 +527,7 @@ function body(id, page) {
   if (id === "mining") return miningPage(page.mining);
   if (id === "system") return systemPage();
   if (id === "pad") return padPage(page);
+  if (id === "approach") return approachPage(page);
   return el("div");
 }
 
@@ -875,6 +880,31 @@ export function padPage(page) {
     el("div", { class: "disp-pad-head" }, el("span", { class: "disp-pad-st", text: P.station || "" }),
       P.type ? el("span", { class: "c-dim", text: STATION_TYPE[P.type] ? t(STATION_TYPE[P.type]) : P.type }) : null),
     el("div", { class: "disp-pad-pic" + (padWhere(P.where) ? " disp-pad-map" : "") }, padRows(P)));
+}
+
+// APPROACH (18.12.2026): the approach to a known settlement as an instrument approach - the glide
+// slope and localizer scales with the state between them, the profile from the side with the
+// corridor (approachmap.js, the same drawing as FIS PLANET), and below the numbers. The situation
+// layer shows it while an approach is active, until a pad is granted or the ship is down.
+export function approachPage(page) {
+  const a = page && page.approach;
+  if (!a) return el("div", { class: "disp-empty c-dim", text: t("No approach - target a known settlement on this body.") });
+  const turn = a.turn === null || a.turn === undefined ? ""
+    : " · " + (Math.abs(a.turn) <= 8 ? t("ahead") : t(a.turn < 0 ? "turn left {n}°" : "turn right {n}°", { n: fmt(Math.abs(a.turn), 0) }));
+  const rows = [];
+  if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final" && a.state !== "coarse")
+    rows.push(el("div", { text: t("altitude ~{a} · path asks {p}", { a: km(Math.max(0, a.alt_m)), p: km(a.target_alt_m) }) }));
+  const end = glideEndWords(a);
+  if (end) rows.push(el("div", { class: a.glide_end === "ok" ? "c-green" : "c-amber", text: end }));
+  if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final")
+    rows.push(el("div", { class: "c-dim", text: t("sink {s} m/s · asked {k} · ground {g} m/s", { s: fmt(a.sink_ms, 0),
+      k: a.sink_ask_ms === null || a.sink_ask_ms === undefined ? "–" : fmt(a.sink_ask_ms, 0) + " m/s", g: fmt(a.gs_ms, 0) }) }));
+  return el("div", { class: "disp-appr" },
+    el("div", { class: "disp-appr-head" }, el("span", { class: "disp-appr-st", text: a.name || "" }),
+      el("span", { class: "c-dim", text: t(APPR_PHASE[a.phase] || APPR_PHASE.glide) + " · " + km(a.dist_m) + " · "
+        + t("course {b}°", { b: fmt(a.bearing, 0) }) + turn })),
+    el("div", { class: "disp-appr-pic" }, ilsSvg(a), profileSvg(a)),
+    el("div", { class: "disp-appr-rows " + toneOf(a) }, el("div", { class: "disp-appr-say", text: sayOf(a) }), ...rows));
 }
 
 // PLANET CLOSE (5.4.0): the PLANET map close up, following you, heading up

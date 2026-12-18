@@ -13,6 +13,7 @@ deepspace (fuel model, scoopable), procgen (boxel names).
 from __future__ import annotations
 
 import calendar
+import json
 import math
 import sqlite3
 import time
@@ -1745,14 +1746,19 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
                               "srv" if (st.get("flags") or 0) & (1 << 26) else "ship")}
         if out["me"]["mode"] == "srv":
             out["me"]["vehicle"] = live.get("vehicle")      # "SRV Rhino", "Nomad" (M2)
-        out["approach"] = _surface_approach(p, st, marks, radius, xy)
+        out["approach"] = _surface_approach(p, st, marks, radius, xy, live, db)
     return out
 
 
-def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any) -> Optional[Dict[str, Any]]:
+def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any,
+                      live: Optional[Dict[str, Any]] = None, db: Any = None) -> Optional[Dict[str, Any]]:
     """17.12.2026: the glide path to the targeted settlement on this body
     (plugin approach.py), with the settlement's place on the local map;
-    None without a target whose place is known, or when down."""
+    None without a target whose place is known, or when down. 18.12.: with
+    the ground speed and sink rate of the last fixes, the glide's leg (the
+    live state's approach_fixes / approach_leg) and the learnt glide end
+    (the database's meta, written by the plugin); the course's start on the
+    map (course_x/course_y) for the corridor."""
     ap = getattr(p, "approach", None)
     dest = st.get("destination") or {}
     if ap is None or not dest.get("name"):
@@ -1762,15 +1768,40 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
         return None
     flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
     pos = {"lat": st.get("lat"), "lon": st.get("lon"), "alt": st.get("alt"), "heading": st.get("heading"),
-           "landed": bool(flags & 2), "docked": bool(flags & 1),
+           "body": st.get("body_name"), "landed": bool(flags & 2), "docked": bool(flags & 1),
            "mode": "foot" if flags2 & 1 else "srv" if flags & (1 << 26) else "ship"}
-    res = ap.solve(pos, target, radius)
+    now = time.time()
+    res = ap.solve(pos, target, radius, _approach_speed(ap, live, radius, now), (live or {}).get("approach_leg"),
+                   _glide_end(ap, db), now)
     if res is None:
         return None
     x, y = xy(target["lat"], target["lon"])
     out = {k: (_r(v, 1) if isinstance(v, float) and k not in ("lat", "lon") else v) for k, v in res.items()}
     out.update(x=_r(x, 1), y=_r(y, 1))
+    if res.get("course"):
+        cx, cy = xy(res["course"]["lat"], res["course"]["lon"])
+        out.update(course_x=_r(cx, 1), course_y=_r(cy, 1))
+    for k in ("gs_dots", "loc_deg"):
+        if out.get(k) is not None:
+            out[k] = _r(res[k], 2)
     return out
+
+
+def _approach_speed(ap: Any, live: Optional[Dict[str, Any]], radius: float, now: float) -> Optional[Dict[str, float]]:
+    """Ground speed and sink rate of the last Status.json fixes (approach.Track, fed again each time)."""
+    tr = ap.Track()
+    for fx in (live or {}).get("approach_fixes") or []:
+        tr.feed(fx, radius, fx.get("t") or 0.0)
+    return tr.speed(now)
+
+
+def _glide_end(ap: Any, db: Any) -> float:
+    """The glide end the plugin learnt (meta approach_glide_ends, a JSON list), else its default."""
+    try:
+        row = db.one("SELECT v FROM meta WHERE k=?", (ap.GLIDE_END_KEY,)) if db is not None else None
+        return ap.glide_end_alt(json.loads(row["v"]) if row and row["v"] else [])
+    except (ValueError, TypeError, AttributeError, sqlite3.Error):
+        return ap.GLIDE_END_ALT_M
 
 
 def _surface_which(db: Database, live: Dict[str, Any], st: Dict[str, Any], here: bool,
