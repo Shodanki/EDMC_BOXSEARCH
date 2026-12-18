@@ -18,9 +18,13 @@ overlay on top of the "still out" lines until you are down (17.12.2026):
                                                      FIS draws it (SHIP)
 
 The layouts come from ``landingpad`` (LandingPad by bgol, GPL, see its
-SOURCE.md). Outposts, surface ports, settlements and megaships have no known
-layout: there the line says the number and that its position is not known
-("Pad 3 · position not known"; user 14.12.2026 - silence looked unreliable).
+SOURCE.md). Outposts and megaships have no known layout: there the line says
+the number and that its position is not known ("Pad 3 · position not known";
+user 14.12.2026 - silence looked unreliable). Stations on the ground
+(approach.SURFACE_PORTS) have no fixed layout either, but there the approach's
+pad block leads - the way to the pad once you docked there, else to the
+settlement (user 18.12.2026: no "not known" here while the approach knows the
+way). So no overlay line there; the panel and the log say who leads.
 
 Switch: ``pad_hint`` (settings, overlay tab; on by default). Runs on EDMC's
 main thread (the journal hook), reads only the journal line.
@@ -31,6 +35,7 @@ from __future__ import annotations
 from typing import Any, Dict, Optional
 
 from .state import CFG, ST, cfg_bool, logger
+from . import approach
 from . import landingpad
 from . import overlay
 from . import panel
@@ -79,13 +84,24 @@ def hint_text(entry: Dict[str, Any]) -> Optional[str]:
     if st is not None and not isinstance(st, str):
         return None                         # a damaged line says nothing
     if landingpad.kind_of(st, name, mid) is None:
-        return "Pad %d · position not known" % pad
+        return None if approach.surface_port(st) else "Pad %d · position not known" % pad
     w = landingpad.locate(st, name, mid, pad)
     if w is None:
         return None
     if w["kind"] == "starport":
         return "Pad %d · %d o'clock, %s" % (pad, w["clock"], w["row"])
     return "Pad %d · %s" % (pad, _carrier_text(w))
+
+
+def surface_note(entry: Dict[str, Any]) -> Optional[str]:
+    """A grant at a station on the ground with no layout: the panel's words
+    (the approach leads), else None."""
+    pad, st = entry.get("LandingPad"), entry.get("StationType")
+    if not isinstance(pad, int) or isinstance(pad, bool) or not approach.surface_port(st):
+        return None
+    if landingpad.kind_of(st, entry.get("StationName"), entry.get("MarketID")) is not None:
+        return None                         # a colonisation ship on the ground has its deck
+    return "Pad %d · no fixed layout - the approach leads" % pad
 
 
 def journal(ev: str, entry: Dict[str, Any]) -> None:
@@ -98,6 +114,12 @@ def journal(ev: str, entry: Dict[str, Any]) -> None:
         return
     try:
         if not cfg_bool(CFG["pad_hint"], True):
+            return
+        note = surface_note(entry)
+        if note:
+            logger.info("pad (experimental) | %s at %s - surface station, no overlay pad line", note,
+                        entry.get("StationName_Localised") or entry.get("StationName"))
+            panel._set_status(note)
             return
         text = hint_text(entry)
         if not text:

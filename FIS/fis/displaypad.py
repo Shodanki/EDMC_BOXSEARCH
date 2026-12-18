@@ -37,6 +37,8 @@ def _where(p: Dict[str, Any]) -> Tuple[str, Dict[str, Any]]:
         return "active", m("{c} o'clock, {d}", c=w.get("clock"), d=str(w.get("row") or "?"))
     if w and w.get("deck"):
         return "active", m("{deck}", deck=DECK.get(w.get("kind"), str(w.get("kind") or "?")))
+    if p.get("surface"):
+        return "active", m("No fixed pad layout here - the approach leads (PLANET, overlay)")
     return "na", m("{type} - pad position not known for this station type", type=str(p.get("type") or "?"))
 
 

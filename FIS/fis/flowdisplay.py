@@ -550,8 +550,9 @@ def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, s
 
 
 def _pad_granted(p: Any) -> bool:
-    """A pad granted: the live pad dict (fis/pads.py) with its number - anything else is none."""
-    return isinstance(p, dict) and bool(p.get("pad"))
+    """A pad granted: the live pad dict (fis/pads.py) with its number - anything else is none.
+    On the ground (18.12.2026) the approach leads: no switch to LANDING PAD."""
+    return isinstance(p, dict) and bool(p.get("pad")) and not p.get("surface")
 
 
 def build(app: Any, settings: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:

@@ -119,6 +119,21 @@ class TestPadEnds(unittest.TestCase):
             self.assertIsNone(displaypad.page_pad(live)["pad"], ev)
         self.assertTrue({"LoadGame", "Shutdown"} <= set(pads.END))
 
+    def test_surface_pad_does_not_switch_the_display(self):
+        """18.12.2026: on the ground the approach leads - no LANDING PAD by itself; opened by
+        hand, the page says who leads instead of "not known"."""
+        pad = {"pad": 3, "station": "Demolition Unlimited", "type": "CraterOutpost", "ts": 1.0,
+               "where": None, "surface": True}
+        self.assertIs(flowdisplay.situation({"pad": pad}, [], False, "")["pad"], False)
+        self.assertIs(flowdisplay.situation({"pad": dict(pad, surface=False)}, [], False, "")["pad"], True)
+        got = displaypad.msg_lines(displaypad.page_pad({"pad": pad}))
+        self.assertEqual([ln[1] for ln in got], ["Pad 3 · Demolition Unlimited · surface outpost",
+                                                 "No fixed pad layout here - the approach leads (PLANET, overlay)"])
+        from tests.test_i18n import german
+        self.assertIn("No fixed pad layout here - the approach leads (PLANET, overlay)", german())
+        js = (WEB / "views" / "padmap.js").read_text(encoding="utf-8")
+        self.assertIn('t("No fixed pad layout here - the approach leads (PLANET, overlay)")', js)
+
     def test_situation_ignores_a_damaged_pad(self):
         for junk in ("junk", 7, [], {"pad": None}):
             self.assertIs(flowdisplay.situation({"pad": junk}, [], False, "")["pad"], False, junk)

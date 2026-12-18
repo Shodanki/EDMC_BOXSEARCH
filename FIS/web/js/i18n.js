@@ -2290,6 +2290,7 @@ const DE = /*DE*/{
   "middle": "Mitte",
   "back": "hinten",
   "{type} - pad position not known for this station type": "{type} – die Lage ist für diesen Stationstyp nicht bekannt",
+  "No fixed pad layout here - the approach leads (PLANET, overlay)": "Hier gibt es kein festes Pad-Layout – die Anflughilfe führt (PLANET, Overlay)",
   "Seen from the entrance, green lights on the right": "Vom Eingang aus gesehen, grüne Lichter rechts",
   "Fleet carrier deck": "Deck des Flottenträgers",
   "Squadron carrier deck": "Deck des Geschwaderträgers",

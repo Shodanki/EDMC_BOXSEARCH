@@ -56,6 +56,28 @@ class TestPads(unittest.TestCase):
         self.assertTrue(pads.feed(s, "DockingGranted", dict(GRANT, StationType="Outpost", LandingPad=2), 1.0))
         self.assertEqual(s["pad"]["pad"], 2)
         self.assertIsNone(s["pad"]["where"], "outposts: the number alone")
+        self.assertFalse(s["pad"]["surface"], "an outpost in space: not on the ground")
+
+    def test_surface_ports_leave_it_to_the_approach(self):
+        """18.12.2026: on the ground the approach leads - the pad says so; a colonisation
+        ship on the ground keeps its deck."""
+        for kind in ("CraterOutpost", "craterport", "OnFootSettlement", "SurfaceStation", "PlanetaryConstructionDepot"):
+            s = {"pad": None}
+            pads.feed(s, "DockingGranted", dict(GRANT, StationType=kind, StationName="Demolition Unlimited",
+                                                MarketID=128675975, LandingPad=3), 1.0)
+            self.assertTrue(s["pad"]["surface"], kind)
+        s = {"pad": None}
+        pads.feed(s, "DockingGranted", dict(GRANT, StationType="SurfaceStation", StationName="Trailblazer Dream",
+                                            MarketID=129032183, LandingPad=3), 1.0)
+        self.assertEqual((s["pad"]["where"]["kind"], s["pad"]["surface"]), ("colonisation", False))
+
+    def test_same_ground_types_as_the_plugin(self):
+        """The plugin's approach.py names the same station types on the ground."""
+        import ast
+        src = open(os.path.join(PLUGIN_DIR, "approach.py"), encoding="utf-8").read()
+        node = next(n for n in ast.parse(src).body if isinstance(n, ast.Assign)
+                    and getattr(n.targets[0], "id", "") == "SURFACE_PORTS")
+        self.assertEqual(ast.literal_eval(node.value), pads.SURFACE_PORTS)
 
     def test_without_plugin_folder(self):
         keep = pads._layouts

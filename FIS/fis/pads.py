@@ -13,8 +13,12 @@ market id. Where the pad lies comes from the plugin's ``landingpad`` folder
 - the layouts of Bernd Gollesch's LandingPad (GPL-2.0-or-later, see its
 SOURCE.md): in a starport the clock position seen from the mail slot and
 the row (front, middle, back), on a carrier the deck with all its pads.
-Outposts, surface ports and megaships have no known layout: SHIP shows the
-number alone, and so it does when the plugin folder is not there.
+Outposts and megaships have no known layout: SHIP shows the number alone,
+and so it does when the plugin folder is not there. Stations on the ground
+(SURFACE_PORTS, as the plugin's approach.py) have no fixed layout either:
+there the approach leads (18.12.2026) - the pad dict says "surface", the
+display's situation layer does not switch to LANDING PAD, and the page says
+the approach leads instead of "not known".
 """
 
 import sys
@@ -26,6 +30,7 @@ END = ("Docked", "DockingCancelled", "DockingTimeout", "DockingDenied", "Undocke
        "FSDJump", "SupercruiseEntry", "Died", "LoadGame", "Shutdown")
 
 _layouts: Any = None          # the plugin's landingpad module, False when missing
+SURFACE_PORTS = ("CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation", "PlanetaryConstructionDepot")
 
 
 def layouts() -> Optional[Any]:
@@ -74,10 +79,12 @@ def feed(state: Dict[str, Any], ev: str, e: Dict[str, Any], ts: Optional[float])
     """Keep state["pad"] for the live tracker; True when it changed."""
     if ev == START and pad_no(e.get("LandingPad")) is not None:
         name, kind = e.get("StationName"), e.get("StationType")
+        w = where(kind, name, e.get("MarketID"), e["LandingPad"])
         state["pad"] = {"pad": pad_no(e["LandingPad"]),
                         "station": _text(e.get("StationName_Localised") or name, 80),
-                        "type": _text(kind, 40), "ts": ts,
-                        "where": where(kind, name, e.get("MarketID"), e["LandingPad"])}
+                        "type": _text(kind, 40), "ts": ts, "where": w,
+                        "surface": w is None and isinstance(kind, str)
+                        and kind.lower() in {s.lower() for s in SURFACE_PORTS}}
         return True
     if ev in END and state.get("pad"):
         state["pad"] = None

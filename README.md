@@ -278,14 +278,14 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 474 | Descent profile to the targeted settlement, coarse then fine: 30 degrees through the glide gate, 20 degrees final, next gate and dive, sink rate; when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
+| `approach.py` | 483 | Descent profile to the targeted settlement, coarse then fine: 30 degrees through the glide gate, 20 degrees final, next gate and dive, sink rate; when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
 | `bodyvalue.py` | 157 | What a body's exploration data is worth - an estimate from the community formula | — |
 | `situation.py` | 621 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
-| `padhint.py` | 125 | **Experimental:** where the granted landing pad lies - one overlay line from DockingGranted until docked (setting *landing pad*) | `landingpad` |
+| `padhint.py` | 147 | **Experimental:** where the granted landing pad lies - one overlay line from DockingGranted until docked (setting *landing pad*) | `landingpad` |
 | `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
 | `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
@@ -1956,7 +1956,8 @@ the "still out" line and the suit warning on/off,
 **landing pad (experimental)** on/off - after docking is granted one line
 (on top of the "still out" lines, until you are down) says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
 side and row of the deck as the FIS draws it; layouts from LandingPad by
-bgol, GPL; outposts, surface ports and settlements: "Pad 3 · position not known"),
+bgol, GPL; outposts and megaships: "Pad 3 · position not known"; at stations on
+the ground no pad line - the approach's pad block leads there, see below),
 position (four corners). The preferences show whether an overlay plugin was
 found. Without one nothing happens. The overlay is a separate transparent
 window drawn by the overlay plugin - it only displays, nothing is sent to the
@@ -2236,7 +2237,10 @@ from the grant, the place from Status.json - or, in a journal replay, from the
 stored track. FIS PLANET draws each learnt pad over the flight paths as a box
 with its number and "Pad 5" beside it, clear of the vehicle labels (the mean of
 its dockings), and the pad block shows the way to it. A pad not learnt yet gets the
-way to the settlement's point and "pad position not known yet".
+way to the settlement's point and "pad position not known yet". On the ground
+the approach is the one source: the overlay's pad line stays away, the panel
+says "Pad 3 · no fixed layout - the approach leads", and the cockpit display
+does not switch to LANDING PAD by itself (opened by hand, it says the same).
 
 ### The Nomad
 
@@ -3380,7 +3384,7 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
   * **Situation pages:** the display picks the page that fits the situation by itself - LANDING PAD from docking granted until you are down, LAMPS on a ship event, PLANET CLOSE when landed or in the SRV, MINING while mining, NEXT JUMP after a new jump target, TARGET once a selection has stood for 3 s (not in the FSS or DSS), else SYSTEM or TASKS - any page the device can show, not only those in its ring. A page it picked stays at least 8 s (a pad, a ship event or a landing comes at once); it pauses for 10 s after a touch - the overview too, which a situation page then closes - and never switches away from a warning or caution that called itself up; an advisory waits while a situation page is due and comes up afterwards. A fixed display is never switched, and while the ⚙ turns the pages by itself the situation pages pause. On by default on the game PC; on devices over the home network only when switched on in FIS › SETTINGS › COCKPIT DISPLAYS or in the device's ⚙. Warnings and cautions always come up, on every device.
   * **Advisories no longer switch the page by default on devices over the home network** (they still do on the game PC): a tablet set up in 5.3 without a saved ⚙ profile now stays on its page; switch them on in its ⚙, or for all such devices in FIS › SETTINGS › COCKPIT DISPLAYS.
   * **MINING:** the hold as one bar (limpets, ore, free), the rate per hour and the last prospected rock, as in MINING LIVE.
-  * **LANDING PAD:** from docking granted until you are down, the pad number large with the station's name and type, and SHIP's picture of where it lies - the clock position and row in a starport, the deck with your pad marked on a carrier; outposts, surface ports and megaships show the number alone. The situation pages show it first, above LAMPS; warnings and cautions still come before it.
+  * **LANDING PAD:** from docking granted until you are down, the pad number large with the station's name and type, and SHIP's picture of where it lies - the clock position and row in a starport, the deck with your pad marked on a carrier; outposts and megaships show the number alone. At stations on the ground the approach leads (PLANET, overlay): the display does not switch to LANDING PAD there, and the page says so. The situation pages show it first, above LAMPS; warnings and cautions still come before it.
   * **SYSTEM:** the SYSTEM tab's 3D map on tablets, framing your last position fix and the next stop of the route; it reads the system again only when the system or its records change (a scan, a jump or any other new entry in the database) and takes no input. Without WebGL, on a phone or with "3D off" in the ⚙ the page is left out and the display rests on TASKS.
   * **German:** the pages' lines and the tiles show in the display's language.
 * **New modules of the game's 4.5 update (Law & Disorder):** EQUIPMENT names them (Scanner Scrambler, Manifest Scan Neutraliser, FSD Destabiliser Mine Launcher, Emissions Sink Stabiliser) and files the two scanners under utilities, not weapons.

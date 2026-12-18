@@ -75,6 +75,8 @@ export function padRows(P) {
       padClock(W), el("div", { class: "c-dim small", text: t("Seen from the entrance, green lights on the right") }));
   } else if (W && W.deck) {
     rows.push(el("div", { class: "pad-where", text: padWhere(W) }), padDeck(W));
+  } else if (P.surface) {
+    rows.push(el("div", { class: "pad-where", text: t("No fixed pad layout here - the approach leads (PLANET, overlay)") }));
   } else {
     rows.push(el("div", { class: "c-dim small", text: t("{type} - pad position not known for this station type", { type: P.type || "?" }) }));
   }
