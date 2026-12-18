@@ -1605,6 +1605,7 @@ def build_surface(db: Database, live: Optional[Dict[str, Any]],
     """The SURFACE view of a body: track, marks, samples; on foot with the life
     support."""
     out = _build_surface(db, live, id64, body)
+    _surface_globe(db, live, out)
     _surface_bio_all(db, archive, out)
     life = life_support((live or {}).get("status") or {})
     if life:
@@ -1614,6 +1615,26 @@ def build_surface(db: Database, live: Optional[Dict[str, Any]],
     if rh:
         out = dict(out, rhino=rh)
     return out
+
+
+def _surface_globe(db: Database, live: Optional[Dict[str, Any]], out: Dict[str, Any]) -> None:
+    """5.6 PLANET 3D: what the globe adds (planet3d.globe) - the body, its
+    size among your landable bodies, the own position with its altitude's
+    reference - and the mission state of the settlements on it."""
+    if not out.get("radius_m") or not out.get("id64") or not out.get("body"):
+        return
+    from . import planet3d
+    brow = db.body_by_name(out["id64"], out["body"])
+    g = planet3d.globe(db, out["id64"], brow, out["radius_m"], (live or {}).get("status") or {},
+                       bool(out.get("here")))
+    if g is None:
+        return
+    out["globe"] = g
+    names = sorted({m["label"] for m in out.get("marks") or [] if m.get("kind") == "settlement" and m.get("label")})
+    states = planet3d.missions_at(db, names)
+    for m in out.get("marks") or []:
+        if m.get("kind") == "settlement" and m.get("label") in states:
+            m["mission"] = states[m["label"]]
 
 
 def _surface_bio_all(db: Database, archive: Any, out: Dict[str, Any]) -> None:
@@ -1781,7 +1802,7 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
         return None
     x, y = xy(target["lat"], target["lon"])
     out = {k: (_r(v, 1) if isinstance(v, float) and k not in ("lat", "lon") else v) for k, v in res.items()}
-    out.update(x=_r(x, 1), y=_r(y, 1))
+    out.update(x=_r(x, 1), y=_r(y, 1), target_lat=target["lat"], target_lon=target["lon"])   # 5.6: the globe's line
     if res.get("course"):
         cx, cy = xy(res["course"]["lat"], res["course"]["lon"])
         out.update(course_x=_r(cx, 1), course_y=_r(cy, 1))
@@ -1865,6 +1886,7 @@ def _surface_marks(out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None
         if m["lat"] is not None:
             x, y = xy(m["lat"], m["lon"])
             item["x"], item["y"] = round(x, 1), round(y, 1)
+            item["lat"], item["lon"] = m["lat"], m["lon"]     # 5.6: the globe places it
             if me_xy is not None:
                 _dist_bearing(item, x, y)
         out["marks"].append(item)
@@ -1879,7 +1901,7 @@ def _surface_pads(p: Any, out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) 
     for pad in ap.pads([dict(m) for m in marks]):
         x, y = xy(pad["lat"], pad["lon"])
         item = {"kind": "pad", "label": pad["label"], "detail": pad["station"], "n": pad["n"], "ts": pad["ts"],
-                "x": round(x, 1), "y": round(y, 1)}
+                "x": round(x, 1), "y": round(y, 1), "lat": pad["lat"], "lon": pad["lon"]}
         if me_xy is not None:
             _dist_bearing(item, x, y)
         out["marks"].append(item)
@@ -1891,7 +1913,7 @@ def _surface_rigs(out: Dict[str, Any], nav: Any, xy: Any, me_xy: Any) -> None:
         x, y = xy(r["lat"], r["lon"])
         item = {"kind": "rig", "label": "Rig %d · %d t %s" % (r["n"], r["tonnes"], r["type"]),
                 "detail": r["type"], "n": r["n"], "tonnes": r["tonnes"], "ts": r["ts"],
-                "x": round(x, 1), "y": round(y, 1)}
+                "x": round(x, 1), "y": round(y, 1), "lat": r["lat"], "lon": r["lon"]}
         if me_xy is not None:
             _dist_bearing(item, x, y)
         out["marks"].append(item)
@@ -1908,7 +1930,7 @@ def _surface_vehicles(out: Dict[str, Any], nav: Any, xy: Any, me_xy: Any) -> Non
         if v is None:
             continue
         x, y = xy(v["lat"], v["lon"])
-        item = {"x": round(x, 1), "y": round(y, 1), "ts": v["ts"],
+        item = {"x": round(x, 1), "y": round(y, 1), "ts": v["ts"], "lat": v["lat"], "lon": v["lon"],
                 "label": (v["detail"] or "SRV") if key == "parked" else "ship"}
         if key == "ship" and isinstance(v, dict) and v.get("hover"):
             item["hover"] = True     # dropped the Rhino in a hover: it waits there

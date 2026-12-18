@@ -1,0 +1,183 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""
+5.6: PLANET 3D - what the globe of a body needs, beside the 2D close view.
+
+The PLANET answer (model.build_surface) already carries every place known on
+the body - with latitude and longitude since 5.6 - and the live position. This
+module adds what only the globe needs:
+
+* the body: radius, gravity, class, the colour hints (composition,
+  atmosphere), rings from the scan, tidally locked or not;
+* a feel for its size: what it orbits (a moon of a planet, a planet of a
+  star, a pair around a barycentre), how it ranks among the landable bodies
+  in your own database, and the Moon and the Earth to compare;
+* the own position as a point in space: the game's altitude is above the
+  ground, or - with Status.json flag 29 - above the mean radius. Only the
+  second gives the distance from the centre exactly; the first is off by the
+  height of the ground below (shown with "~");
+* the horizon distance from that altitude.
+
+Nothing is drawn here and nothing guessed: there is no terrain in any game
+file, and the rotation phase is not in the data either, so the globe has no
+day and night side.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import sqlite3
+from typing import Any, Dict, List, Optional
+
+EARTH_R_M = 6371000.0
+MOON_R_M = 1737400.0
+G0 = 9.80665
+FLAG_ALT_MEAN = 1 << 29          # Status.json Flags: altitude from the average radius
+TIERS = (20, 40, 60, 80)         # percent of your landable bodies smaller: very small .. very large
+MIN_RANK_N = 5                   # fewer landable bodies known: no rank
+AUTO_2D_BELOW_M = 5000.0         # 5.6 (user 18.12.): the auto view goes 2D below 5 km ...
+AUTO_3D_ABOVE_M = 8000.0         # ... and back to 3D above 8 km; between, it stays
+
+__all__ = ["EARTH_R_M", "MOON_R_M", "FLAG_ALT_MEAN", "TIERS", "AUTO_2D_BELOW_M", "AUTO_3D_ABOVE_M",
+           "size_rank", "parent_of", "position", "rings", "look", "missions_at", "globe"]
+
+
+def _col(row: Any, key: str) -> Any:
+    """A column of a body row, None where an older database lacks it."""
+    try:
+        return row[key] if row is not None and key in row.keys() else None
+    except (IndexError, KeyError):
+        return None
+
+
+def size_rank(db: Any, radius: Optional[float]) -> Optional[Dict[str, Any]]:
+    """How the body ranks by radius among the landable bodies in your own
+    database: n, the percent of them that are smaller, and the tier 0..4
+    (very small .. very large). None without a radius or with fewer than
+    MIN_RANK_N landable bodies known."""
+    if not radius:
+        return None
+    try:
+        r = db.one("SELECT COUNT(*) AS n, SUM(CASE WHEN radius < ? THEN 1 ELSE 0 END) AS smaller "
+                   "FROM bodies WHERE landable=1 AND radius IS NOT NULL", (float(radius),))
+    except sqlite3.Error:            # an older database without the columns
+        return None
+    n = int(r["n"] or 0) if r is not None else 0
+    if n < MIN_RANK_N:
+        return None
+    pct = int(round(100.0 * int(r["smaller"] or 0) / n))
+    return {"n": n, "pct": pct, "tier": sum(1 for t in TIERS if pct >= t)}
+
+
+def parent_of(db: Any, id64: int, brow: Any) -> Optional[Dict[str, Any]]:
+    """What the body orbits: kind planet (so the body is a moon), star or
+    barycentre, with the parent's name and radius where known; None when the
+    scan named no parent."""
+    pid = _col(brow, "parent_id")
+    if pid is None:
+        return None
+    try:
+        p = db.one("SELECT * FROM bodies WHERE sys_id64=? AND body_id=?", (int(id64), int(pid)))
+    except sqlite3.Error:
+        return None
+    kind = (_col(p, "kind") or "").lower()
+    if kind not in ("planet", "star", "barycentre"):
+        return None
+    out: Dict[str, Any] = {"kind": kind, "name": _col(p, "name")}
+    if kind != "barycentre" and _col(p, "radius"):
+        out["radius_m"] = round(float(p["radius"]))
+    if kind == "star" and _col(p, "star_type"):
+        out["star_type"] = p["star_type"]
+    return out
+
+
+def position(st: Dict[str, Any], radius: Optional[float]) -> Optional[Dict[str, Any]]:
+    """The own position as the globe draws it: latitude, longitude, the
+    altitude and what it is measured from (mean radius - exact - or the
+    ground below - "~"), the distance from the centre, the horizon. None
+    without a position on the body."""
+    if st.get("lat") is None or st.get("lon") is None:
+        return None
+    alt = st.get("alt")
+    mean = bool(int(st.get("flags") or 0) & FLAG_ALT_MEAN)
+    out: Dict[str, Any] = {"lat": float(st["lat"]), "lon": float(st["lon"]), "heading": st.get("heading"),
+                           "alt_m": None if alt is None else round(float(alt), 1),
+                           "alt_from": "mean" if mean else "ground", "exact": mean}
+    if alt is not None and radius:
+        h = float(alt)
+        out["centre_m"] = round(float(radius) + h, 1)
+        if h > 0:
+            out["horizon_m"] = round(math.sqrt(2.0 * float(radius) * h + h * h))
+    return out
+
+
+def rings(brow: Any) -> List[Dict[str, Any]]:
+    """The body's rings from its scan: class, inner and outer radius (m)."""
+    try:
+        lst = json.loads(_col(brow, "rings_json") or "[]")
+    except ValueError:
+        return []
+    out = []
+    for r in lst if isinstance(lst, list) else []:
+        if isinstance(r, dict) and r.get("inner") and r.get("outer"):
+            out.append({"cls": r.get("cls"), "inner_m": float(r["inner"]), "outer_m": float(r["outer"])})
+    return out
+
+
+def look(brow: Any) -> Dict[str, Any]:
+    """The colour hints of the surface: class, the main part of its make-up
+    (Ice, Rock, Metal), the atmosphere's type (None for none) and whether it
+    is tidally locked."""
+    comp: Dict[str, Any] = {}
+    try:
+        comp = json.loads(_col(brow, "composition") or "{}") or {}
+    except ValueError:
+        pass
+    main = max(comp, key=lambda k: comp[k] or 0) if isinstance(comp, dict) and comp else None
+    atmo = _col(brow, "atmo_type")
+    return {"cls": _col(brow, "planet_class"), "main": main,
+            "atmo": None if not atmo or atmo == "None" else atmo,
+            "locked": bool(_col(brow, "tidal_lock"))}
+
+
+def missions_at(db: Any, labels: List[str]) -> Dict[str, str]:
+    """The settlements among `labels` that a mission sends you to (plugin
+    table missions, 5.6): name -> "open" / "done" / "failed"; an open one wins
+    over older finished ones. Empty for an older plugin database."""
+    if not labels:
+        return {}
+    marks = ",".join("?" * len(labels))
+    try:
+        rows = db.query("SELECT settlement, state FROM missions WHERE settlement IN (%s) "
+                        "ORDER BY accepted_ts" % marks, tuple(labels))
+    except sqlite3.Error:
+        return {}
+    out: Dict[str, str] = {}
+    for r in rows:
+        if out.get(r["settlement"]) != "open":
+            out[r["settlement"]] = r["state"] or "open"
+    return out
+
+
+def globe(db: Any, id64: int, brow: Any, radius: Optional[float], st: Dict[str, Any],
+          is_here: bool) -> Optional[Dict[str, Any]]:
+    """Everything the globe adds to the PLANET answer; None without a radius."""
+    if not radius:
+        return None
+    r = float(radius)
+    g = _col(brow, "gravity")
+    out: Dict[str, Any] = {
+        "radius_m": round(r), "circumference_m": round(2.0 * math.pi * r),
+        "km_per_deg": round(2.0 * math.pi * r / 360000.0, 2),
+        "gravity_g": round(g / G0, 3) if g is not None else None,
+        "parent": parent_of(db, id64, brow) if brow is not None else None,
+        "rank": size_rank(db, r), "rings": rings(brow), "look": look(brow),
+        "compare": {"moon_m": MOON_R_M, "earth_m": EARTH_R_M,
+                    "moon_x": round(r / MOON_R_M, 3), "earth_x": round(r / EARTH_R_M, 3)},
+        "auto": {"to_2d_below_m": AUTO_2D_BELOW_M, "to_3d_above_m": AUTO_3D_ABOVE_M},
+        "me": position(st, r) if is_here else None}
+    return out
