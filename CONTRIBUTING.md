@@ -16,7 +16,7 @@ three places:
 
 A change that breaks one of them is not merged.
 
-The rules were last checked on 05.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
+The rules were last checked on 15.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
 
 ## 1. The game and the community services
 
@@ -31,6 +31,16 @@ The rules were last checked on 05.12.2026, against EDMC 6.1.2 and the pre-releas
   Never call `requests`, `urllib` or a socket to the internet anywhere else.
   The FIS, a program of its own without EDMC's `requests`, sends through the same gateway with the standard library's `urllib` as its transport (`FIS/fis/online.py`).
 * **Local first.** Ask the network only for what the journal, the database and EDDiscovery's file cannot answer. Keep answers and do not ask twice.
+* **The fuel state's automatic request.** The survey asks as it runs, the update check once a day, everything else only on a click. The fuel stop lookup (5.4) is the one request the fuel state starts on its own, only for a ship without a fuel scoop, on two triggers:
+  * **low fuel:** at 5 jumps or fewer, when no own refuel point is in reach - at most once per low-fuel phase;
+  * **a plotted route:** a route of 2 jumps or more that is one-way with every point known (no refuel stop beside it, no station behind) - whatever the fuel, at most once per plotted route (again after 24 h), asked at the route's last safe point;
+  * service `spansh_fuel` in `netgate.py`, with its own cap of 50 per UTC day and Spansh's pause and Retry-After rests (`PACE_WITH`);
+  * the switch `refuel_online` in the settings (on by default; off, the plugin sends no request and neither the plugin nor the FIS shows an online answer); the offline switch always wins (nothing is sent, a stored answer is still shown);
+  * local first: only when the own refuel points give nothing;
+  * a failed request counts too;
+  * the answer is cached per 50 ly cell for 24 h (64 cells at most); a failed answer is never cached.
+
+  A new automatic request needs the same: its own service and cap, a switch, local first, a gate and a cache.
 * **Public APIs only, never scraping.** Use EDSM `api-v1`, the Spansh `api/...` endpoints and the GitHub REST API. Never parse a web page. A new service needs its API, its fair-use terms, a pause and a daily cap in `netgate.py`.
 * **User-Agent:** EDMC's `config.user_agent` first, then `SHBOXSEARCH/<version> (+repository)`.
 * There is no lookup of first discoverers at EDSM. Discovery comes from the commander's own journal.
@@ -110,8 +120,8 @@ The rules were last checked on 05.12.2026, against EDMC 6.1.2 and the pre-releas
   * `fis.ini`;
   * `favourites.json`, `lost_hidden.json` and `vehicle_tanks.json`;
   * `learn_reset.json`, `market_means.json`, `jump_plan.json`, `fis_calls.json`, `panel_sweep.json`,
-    `wayfinder_mode.json`, `permit_marks.json` and `return_points.json` (all in `FIS/`, written only by
-    the FIS);
+    `wayfinder_mode.json`, `permit_marks.json`, `return_points.json`, `stats_last.json` and `target_builds.json` (all in `FIS/`,
+    written only by the FIS);
   * the saved carrier data.
 
 ## 8. Compliance and security audit
@@ -170,7 +180,7 @@ exists and runs in CI, and that no row is dropped.
 | E17 | Localisation through `L10n/*.strings`, when used (Localisation) | audit - not used, the FIS is bilingual |
 | E18 | ZIP of the plugin folder with its dependencies, no `.pyc` (Distribution) | `tests/manifest.py`, `tests/integrity.py`, `tests/doc_links.py` |
 | R01 | Read and display only; nothing sent to the game (section 1) | `tests/release_audit.py`, audit |
-| R02 | One door to the internet, 50 a day per service, offline switch, local first (section 1) | `tests/netgate_selftest.py`, `tests/call_count.py`, `tests/localfirst_flow.py`, `tests/release_audit.py` |
+| R02 | One door to the internet, 50 a day per service, offline switch, local first (section 1) | `tests/netgate_selftest.py`, `tests/call_count.py`, `tests/localfirst_flow.py`, `tests/release_audit.py`, `tests/refuel_online.py` |
 | R03 | No first-discoverer lookups, no scraping (section 1) | audit |
 | R04 | Least privilege: ZIP only what runs, no new packages, files read only where they belong (section 3) | `tests/manifest.py`, `tests/release_audit.py`, audit |
 | R05 | The FIS: localhost by default, the home network only with the token (section 3) | `FIS/tests/test_api.py` |
@@ -191,3 +201,5 @@ exists and runs in CI, and that no row is dropped.
 | 4.10.1 | 13.11.2026 | 8320209 (21.01.2026) | 6.1.2 | EDMC plugin-browser listing standards, the whole plugin |
 | 5.1.0 | 24.11.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the listing standards |
 | 5.2.0 | 05.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, the whole plugin and FIS |
+| 5.4.0 | 13.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, everything since 5.2.0: 5.3.0 and 5.4 (MFD, no-scoop fuel with spansh_fuel, foreign carrier page, LANDING PAD with bgol LandingPad, load time, stats_last.json) |
+| 5.4.0 | 15.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the last 5.4 changes since 13.12. (target build, ship sync, threat warning, role check, Powerplay vouchers, ENGINEERS cards): compliance and security |

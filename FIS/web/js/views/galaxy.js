@@ -14,8 +14,8 @@
 // CDN is not reachable the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
-import { getJSON, postJSON } from "../api.js";
-import { el, frame, fmt, withPopout, copyText, C, alpha } from "../ui.js";
+import { failText, getJSON, postJSON } from "../api.js";
+import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
@@ -257,7 +257,13 @@ export async function update(ctx, reason) {
   if (mc !== "") qs.set("mc", mc);
   const before = data && data.you ? data.you.id : null;
   try { data = await getJSON("/api/galaxy?" + qs.toString()); } catch (e) { data = null; }
+  // F9 (5.4): while the journals are read the map comes from the database, your path and
+  // carrier follow - empty layers until then, the FLIGHT LOG says "reading"
+  if (archiveLoading(data)) data = Object.assign({}, data, { path: data.path || [], carrier: data.carrier || [] });
+  if (archiveLoading(bioT)) loadBio();   // F9: asked again, the old box stays until the answer
   try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
+  // final review (5.4): NEXT HOP's dead end and refuel stop follow the journals too
+  if (archiveLoading(data) || archiveLoading(hop)) archiveRetry("galaxy", () => { if (root && root.isConnected && (!gctx || gctx.store.view === "galaxy")) update(gctx, "data"); });
   try { way = await getJSON("/api/wayfinder"); } catch (e) { way = null; }      // WF3
   try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
   await loadReturnPoints();                                                     // 5.3 RETURN POINTS
@@ -541,7 +547,7 @@ async function setWayfinder(body, btn, msg) {
     renderSide();
     if (gctx) gctx.refresh("ship");               // the header shows WAYFINDER at once
   } catch (e) {
-    msg.textContent = " " + t("not sent: {e}", { e: e.message || e });
+    msg.textContent = " " + failText(e, "not sent: {e}");
     btn.disabled = false;
   }
 }
@@ -683,7 +689,9 @@ function hopFrame() {
     const fsb = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(hop.fuel_stop.name, fsb) });
     fuel.push(el("div", { class: "hop-row c-red" }, fsb, el("span", { class: "c-red", text: " " + t("FUEL STOP") + " " + hop.fuel_stop.name }),
-      el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · " + (hop.fuel_stop.star_class || "?")
+      el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · "
+        + (hop.fuel_stop.station ? hop.fuel_stop.station + " · " + t("{p} pad", { p: hop.fuel_stop.pad || "?" })   // NS6
+          : (hop.fuel_stop.star_class || "?"))
         + " · " + t("full-range jumps left: {n}", { n: hop.fuel.jumps_left }) })));
   } else if (hop.fuel) {
     const f = hop.fuel;
@@ -697,6 +705,7 @@ function hopFrame() {
   const de = hop.dead_end;                                  // SG1 (5.2.0)
   if (de && de.boosted && de.one_way !== false)
     fuel.push(el("div", { class: de.level === "alert" ? "c-red" : "c-amber", text: (de.target || "") + " · " + oneWayText(de) }));
+  if (archiveLoading(hop)) fuel.push(journalsLine());       // final review (5.4): ONE-WAY? and the refuel stop follow
   const why = { "no position": N_("no position yet"), "no range": N_("jump range not known yet (Loadout)") }[hop.why];
   const tag = !hop.range_ly ? "" : hop.panel ? t("within {r} ly (NAV panel)", { r: fmt(hop.range_ly, 1) })
     : t("within {r} ly", { r: fmt(hop.range_ly, 1) });                 // WAYFINDER region (5.2.0)
@@ -729,6 +738,7 @@ function bioTargetFrame() {
   rad.value = String(bioRadius);
   const R = bioT.result;
   const body = [el("div", { class: "gal-row bio-pick" }, pick, rad)];
+  if (archiveLoading(bioT)) body.push(journalsLine("Cr · "));     // F9 (5.4): what your sales paid follows
   if (R) {
     body.push(el("div", { class: "c-dim small", text: t("found on {k} of {n} landable planets on this PC", { k: R.found, n: R.planets }) }));
     const fit = (R.fits.pair || []).slice(0, 3).map((f) => f.key[0] + (f.key[1] && f.key[1] !== "None" ? " · " + f.key[1] : "") + " ~" + fmt(f.p, 0) + " % (" + f.n + ")");
@@ -750,7 +760,7 @@ function bioTargetFrame() {
 function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
-  const st = data.stats;
+  const st = data.stats || {};
   if (focus) side.append(focusFrame());
   if (way) side.append(wayFrame());                           // WF3 (5.2.0)
   side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
@@ -765,7 +775,8 @@ function renderSide() {
     ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   daySel.value = String(days);
   side.append(frame(t("FLIGHT LOG"), period, [
-    el("div", { class: "gal-big" }, el("span", { class: "c-cyan", text: fmt(st.ly, 0) + " ly" }), el("span", { class: "c-dim", text: "  " + t("{n} jumps · {s} systems", { n: st.jumps, s: st.systems }) })),
+    archiveLoading(data) ? journalsLine()
+      : el("div", { class: "gal-big" }, el("span", { class: "c-cyan", text: fmt(st.ly, 0) + " ly" }), el("span", { class: "c-dim", text: "  " + t("{n} jumps · {s} systems", { n: st.jumps, s: st.systems }) })),
     el("div", { class: "gal-row" }, el("span", { class: "c-dim", text: t("Period") }), daySel),
     data.you ? el("div", { class: "small c-dim", text: t("You: {n} · {d} ly from Sol", { n: data.you.name, d: fmt(Math.hypot(data.you.x, data.you.y, data.you.z), 0) }) }) : null,
   ], { appear: false }));

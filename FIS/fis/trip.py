@@ -153,3 +153,63 @@ def build(evs: Iterable[Dict[str, Any]], start: float, end: float,
     return {"start": start, "end": end, "first": first_ts, "last": last_ts, "events": len(rng),
             "hours": _active_h(rng), "way": way.result(), "finds": _finds(rng, was_mapped),
             "money": {k: money.get(k, 0) for k in ("income", "costs", "net")}}
+
+
+# ------------------------------------------------- PoC A5: sale to sale
+SALE_EVENTS = ("SellExplorationData", "MultiSellExplorationData", "SellOrganicData")
+SALE_GAP_S = 3 * 3600      # sales within three hours are one homecoming (UC here, Vista there)
+SPAN_MIN_S = 86400         # shorter than a day between two homecomings is no trip
+SPANS_MAX = 12
+
+
+def _paid(e: Dict[str, Any]) -> int:
+    """Credits paid by one sale event (bonuses included)."""
+    ev = e.get("event")
+    try:
+        if ev == "MultiSellExplorationData":
+            return int(e.get("TotalEarnings") or 0)
+        if ev == "SellExplorationData":
+            return int(e.get("TotalEarnings") or ((e.get("BaseValue") or 0) + (e.get("Bonus") or 0)))
+        if ev == "SellOrganicData":
+            return sum(int(b.get("Value") or 0) + int(b.get("Bonus") or 0) for b in e.get("BioData") or [])
+    except (TypeError, ValueError, AttributeError):
+        return 0
+    return 0
+
+
+def _homecomings(evs: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Sale events grouped: [{"first": ts, "last": ts, "paid": cr}], oldest first."""
+    out: List[Dict[str, Any]] = []
+    for e in evs:
+        if e.get("event") not in SALE_EVENTS:
+            continue
+        ts = parse_ts(e.get("timestamp"))
+        paid = _paid(e)
+        if ts is None or paid <= 0:
+            continue
+        if out and ts - out[-1]["last"] <= SALE_GAP_S:
+            out[-1]["last"] = ts
+            out[-1]["paid"] += paid
+        else:
+            out.append({"first": ts, "last": ts, "paid": paid})
+    return out
+
+
+def _utc_day(ts: float) -> str:
+    """Unix time -> 'YYYY-MM-DD' (UTC), the trip report's day format."""
+    return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%d")
+
+
+def sale_spans(evs: Iterable[Dict[str, Any]], limit: int = SPANS_MAX) -> List[Dict[str, Any]]:
+    """PoC A5: trips from one homecoming (a sale of exploration or biology
+    data) to the next, newest first - each with the days the trip report
+    takes and what the homecoming at its end paid."""
+    homes = _homecomings(evs)
+    spans = []
+    for prev, cur in zip(homes, homes[1:]):
+        if cur["first"] - prev["last"] < SPAN_MIN_S:
+            continue
+        spans.append({"start": prev["last"], "end": cur["last"], "paid": cur["paid"],
+                      "from": _utc_day(prev["last"]), "to": _utc_day(cur["last"]),
+                      "days": round((cur["last"] - prev["last"]) / 86400.0, 1)})
+    return spans[::-1][:max(0, int(limit))]

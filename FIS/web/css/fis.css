@@ -302,6 +302,11 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 .sb-combat.ready .v { color: var(--amber); }
 .sb-combat.combat .v { color: var(--red); border-color: var(--red); }
 .sb-combat.alert .v { color: var(--white); background: rgba(var(--red-rgb), .75); border-color: var(--red); }
+/* 5.4: the threat warning beside COMBAT - tokens only, steady (no blinking); one line, the text gives way */
+.threat-banner { max-width: 46ch; border: 1px solid currentColor; padding: 1px 6px; }
+.threat-banner.warn { color: var(--amber); }
+.threat-banner.alert { color: var(--white); background: rgba(var(--red-rgb), .75); border-color: var(--red); }
+.threat-banner .tb-title { font: 600 11px var(--font-display); letter-spacing: .14em; flex-shrink: 0; }
 /* an alarm blinks for 8 s from its onset, then stays lit (user 18.11.; blinkFor() in ui.js) */
 .sb-combat.alert.blinking .v { animation: annblink 1s steps(2) 8; }
 body.combat-alert .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .8); }
@@ -431,6 +436,8 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .navlist .nl-n { color: var(--dim); }
 .navlist .nl-ly { text-align: right; color: var(--green); white-space: nowrap; }   /* BF1: "112.0 ly" broke in two */
 .navlist .nl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 13.12.: "lost" / "fuel out" / "scoop at the latest" come after the five cells - under the name, not in the 3ch number column */
+.navlist li > .chip:nth-child(n+6) { grid-column: 2 / -1; justify-self: start; }
 .br-nav .scroll { max-height: 70vh; }
 .br-survey { grid-column: 2; }
 .br-carriers { grid-column: 2; }
@@ -464,6 +471,7 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 @media (max-width: 760px) {
   #top { grid-template-columns: 1fr; gap: 6px; }
   .shipbar { justify-content: flex-start; flex-wrap: wrap; gap: 10px; }
+  .shipbar .threat-banner { flex: 1 1 100%; max-width: none; }   /* 5.4: a phone gives the warning its own row */
   body { overflow: auto; }
 }
 
@@ -520,7 +528,8 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 
 /* ---------------------------------------------------------------- solo window */
 body.solo #top, body.solo #foot { display: none; }
-body.solo #views { padding-top: 30px; }   /* room for the solo control */
+body.solo { --solo-top: 30px; }   /* room for the solo control */
+body.solo #views { padding-top: var(--solo-top); }
 .popout { margin-left: auto; font: inherit; background: transparent; border: 1px solid rgba(var(--cyan-rgb), .3);
   color: var(--dim); cursor: pointer; padding: 0 6px; }
 .popout:hover { color: var(--cyan); border-color: var(--cyan); }
@@ -567,6 +576,22 @@ body.solo #views { padding-top: 30px; }   /* room for the solo control */
 .sh-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 10px; }
 .sh-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .sh-cut { width: 100%; max-height: 470px; }
+/* B3: the landing pad - clock face of a starport, deck of a carrier */
+.sh-pad .pad-no { font-size: 3em; line-height: 1.1; color: var(--cyan); }
+.sh-pad .pad-where { color: var(--text); margin-bottom: 4px; }
+.sh-pad svg { width: 100%; max-height: 260px; display: block; margin: 4px 0; }
+.sh-pad .ring { fill: none; stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
+.sh-pad .spoke { stroke: rgba(var(--cyan-rgb), .14); stroke-width: 1; }
+.sh-pad .hour { fill: var(--dim); font-size: 10px; text-anchor: middle; }
+.sh-pad .slot { fill: none; stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; }
+.sh-pad .green { stroke: var(--green); stroke-width: 2; }
+.sh-pad .red { stroke: var(--red); stroke-width: 2; }
+.sh-pad .pad { fill: var(--amber); stroke: var(--amber); }
+.sh-pad .pad-deck .hull { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .35); stroke-width: .4; }
+.sh-pad .pad-deck .p { fill: none; stroke: rgba(var(--cyan-rgb), .45); stroke-width: .4; }
+.sh-pad .pad-deck .p.pad { fill: var(--amber); stroke: var(--amber); }
+.sh-pad .pad-deck .no { fill: var(--dim); font-size: 4px; text-anchor: middle; }
+.sh-pad .pad-deck .no.on { fill: var(--ink); }
 .sh-cut .hull-line { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .45); stroke-width: 1.2; }
 .sh-cut .hull-axis { stroke: rgba(var(--cyan-rgb), .12); stroke-dasharray: 3 5; }
 .sh-cut .mod rect { fill: rgba(var(--green-rgb), .18); stroke: var(--green); stroke-width: 1; }
@@ -650,6 +675,18 @@ body.solo #views { padding-top: 30px; }   /* room for the solo control */
 .cag td.rd.prim { color: var(--cyan); }
 .cag tr.cur td { background: rgba(var(--amber-rgb), .06); }
 .cag tr.away td { opacity: .6; }
+.rc-btn { font: inherit; background: none; border: 1px solid rgba(var(--cyan-rgb), .3); color: var(--cyan); cursor: pointer; padding: 0 6px; }
+.rc-btn.on, .rc-btn:hover { background: rgba(var(--cyan-rgb), .12); }
+.rc-cell { padding: 8px 10px; border-left: 2px solid rgba(var(--cyan-rgb), .35); background: rgba(var(--bg-rgb), .5); }
+.rc-role { margin-bottom: 8px; }
+.rc-lvl { color: var(--dim); } .rc-lvl-required { color: var(--caut); border-color: var(--caut); }
+.rc-role h3 { margin: 4px 0; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--cyan); }
+.rc-item { margin: 2px 0 2px 4px; }
+.rc-mark { display: inline-block; width: 1.2em; font-weight: bold; }
+.rc-unknown { opacity: .7; }
+.rc-find { margin: 1px 0 3px 26px; }
+.rc-line.rc-stale { opacity: .6; }
+.rc-links, .rc-note { margin-top: 6px; }
 @media (max-width: 900px) { .cag-board { grid-template-columns: repeat(2, 1fr); } }
 
 /* ---------------------------------------------------------------- layouts by screen
@@ -702,8 +739,8 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .mrow .m-w, .lay-phone .mrow .m-a { display: none; }
 .lay-phone .mgroups { max-height: none; }
 .lay-phone .cag-board { grid-template-columns: repeat(2, 1fr); }
-.lay-phone .cag td:nth-child(n+4):nth-child(-n+9) { display: none; }   /* role dots -> board */
-.lay-phone .cag th:nth-child(n+4):nth-child(-n+9) { display: none; }
+.lay-phone .cag td:nth-child(n+5):nth-child(-n+10) { display: none; }   /* role dots -> board (marker, check button, ship, where first) */
+.lay-phone .cag th:nth-child(n+5):nth-child(-n+10) { display: none; }
 .lay-phone .kvline { grid-template-columns: auto 1fr; }
 .lay-phone .lg-row { grid-template-columns: 70px 1fr 100px; }
 .lay-phone #top { flex-wrap: wrap; }
@@ -808,6 +845,12 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .kc-good .num { text-align: right; }
 .fav-star { background: none; border: 0; color: var(--dim); font-size: 18px; line-height: 1; cursor: pointer; padding: 0 2px; }
 .fav-star.on { color: var(--amber); }
+/* 5.4: a known carrier's name opens its trade page - a button that reads as a link;
+   :root[data-theme] outranks the themes' button rules (bridge, console, industrial, station) */
+button.kc-link, :root[data-theme] button.kc-link { font: inherit; letter-spacing: normal; text-transform: none;
+  color: var(--cyan); background: none; border: 0; border-radius: 0; box-shadow: none; text-shadow: none;
+  padding: 0; clip-path: none; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none; color: var(--amber); }
 .poi-fav { color: var(--amber); }
 .sr-line .chip { margin-left: 8px; text-indent: 0; }
 /* MINING */
@@ -840,6 +883,65 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .stat-main { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; min-width: 0; }
 .st-headrow { flex-wrap: wrap; }
 .st-tabs { margin: 0 0 0 auto; }
+/* 5.4 DAILY P&L: day lists, month calendar, year table - theme variables only */
+.pnl-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 12px;
+  border-bottom: 1px solid var(--line-dim); padding-bottom: 6px; margin-bottom: 8px; }
+.pnl-head b { color: var(--cyan); letter-spacing: .14em; font-weight: normal; }
+.pnl-nav { display: flex; gap: 6px; flex-wrap: wrap; }
+.pnl-nav button { font: 600 11px var(--font-display); letter-spacing: .1em; padding: 2px 9px; color: var(--dim);
+  background: transparent; border: 1px solid var(--line-dim); cursor: pointer; }
+.pnl-nav button.on { color: var(--amber); border-color: var(--amber); }
+.pnl-nav button:disabled { opacity: .3; cursor: default; }
+.pnl-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 8px 0 12px; }
+.pnl-kpis.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pnl-kpi { border: 1px solid var(--line-dim); padding: 6px 10px; min-width: 0; }
+.pnl-kpi small { display: block; color: var(--dim); font-size: 10px; letter-spacing: .14em; }
+.pnl-kpi span { font-size: 17px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pnl-cols, .pnl-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-bottom: 12px; }
+.pnl-split { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.pnl-box { border: 1px solid var(--line-dim); padding: 8px 10px; margin-bottom: 10px; min-width: 0; overflow-x: auto; }
+.pnl-cols .pnl-box, .pnl-split .pnl-box { margin-bottom: 0; }
+.pnl-box h3, .pnl-trade h3 { margin: 0 0 6px; font: 600 11px var(--font-display); letter-spacing: .16em; }
+.pnl-item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; font-size: 12px; padding: 2px 0; }
+.pnl-txt { overflow-wrap: anywhere; }
+.pnl-item .num { text-align: right; white-space: nowrap; }
+.pnl-sum { border-top: 1px solid var(--line-dim); margin-top: 4px; padding-top: 4px; }
+.pnl-trade { border: 1px solid rgba(var(--amber-rgb), .45); padding: 8px 10px; margin-bottom: 10px; }
+.pnl-trade h3 { color: var(--amber); }
+.pnl-tgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; font-size: 12px; }
+.pnl-tgrid small { display: block; color: var(--dim); font-size: 10px; letter-spacing: .1em; }
+.pnl-moves { font-size: 12px; margin: 6px 0; }
+.pnl-moves b { color: var(--text); font-weight: normal; }
+.pnl-tab { width: 100%; border-collapse: collapse; font-size: 12px; }
+.pnl-tab th { color: var(--dim); font: 600 10px var(--font-display); letter-spacing: .12em; text-align: left; padding: 2px 6px; }
+.pnl-tab td { padding: 2px 6px; white-space: nowrap; }
+.pnl-tab .num2 { text-align: right; font-variant-numeric: tabular-nums; }
+.pnl-tab tr.pnl-sum td { border-top: 1px solid var(--line-dim); padding-top: 5px; }
+.pnl-click { cursor: pointer; }
+.pnl-click:hover td { background: rgba(var(--cyan-rgb), .06); }
+.pnl-mb { position: relative; height: 12px; width: 140px; }
+.pnl-mb::before { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; border-left: 1px solid var(--line-dim); }
+.pnl-mb i { position: absolute; top: 2px; height: 8px; }
+.pnl-mb i.pos { left: 50%; background: var(--green); }
+.pnl-mb i.neg { right: 50%; background: var(--red); }
+.pnl-cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pnl-wd { color: var(--dim); font-size: 10px; letter-spacing: .12em; text-align: center; }
+.pnl-cell { display: flex; flex-direction: column; align-items: flex-start; min-height: 50px; padding: 3px 5px; font: inherit;
+  font-size: 11px; color: var(--text); background: transparent; border: 1px solid var(--line-dim); cursor: pointer; min-width: 0; }
+.pnl-cell b { color: var(--dim); font-weight: normal; }
+.pnl-cell.out { border-color: transparent; cursor: default; }
+.pnl-cell.idle { opacity: .45; }
+.pnl-cell.carrier { background: rgba(var(--red-rgb), .07); }
+.pnl-cell.p1 { background: rgba(var(--green-rgb), .10); } .pnl-cell.p2 { background: rgba(var(--green-rgb), .22); }
+.pnl-cell.p3 { background: rgba(var(--green-rgb), .38); }
+.pnl-cell.n1 { background: rgba(var(--red-rgb), .12); } .pnl-cell.n2 { background: rgba(var(--red-rgb), .24); }
+.pnl-cell.n3 { background: rgba(var(--red-rgb), .38); }
+.pnl-cell:hover { border-color: var(--cyan); }
+.pnl-cell.today { border-color: var(--amber); box-shadow: 0 0 0 1px var(--amber) inset; }
+.lay-phone .pnl-cols, .lay-phone .pnl-split, .lay-tablet.orient-portrait .pnl-cols, .lay-tablet.orient-portrait .pnl-split { grid-template-columns: 1fr; }
+.lay-phone .pnl-kpis, .lay-phone .pnl-kpis.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lay-phone .pnl-tgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lay-phone .pnl-cell { min-height: 40px; padding: 2px 3px; font-size: 9px; }
 .st-pane { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .st-cols { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 10px; align-items: start; }
 .st-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -955,7 +1057,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 html:has(body.obs), body.obs { background: transparent !important; }
 body.obs .frame > .frame-in { background: linear-gradient(180deg, rgba(var(--bg-2-rgb), .82), rgba(var(--bg-1-rgb), .82)); }
 body.obs #solo-ctl, body.kiosk #solo-ctl { display: none; }
-body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
+body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 
 /* lost with the ship - to redo */
 .leg.lost .lg-name { color: var(--red); }
@@ -1690,6 +1792,7 @@ body.obs.solo #views, body.kiosk.solo #views { padding-top: var(--gap); }
 /* -- EQ1 (5.1.0) EQUIPMENT: the modules in storage, the ships they fit */
 .eq-grid { grid-template-columns: minmax(0, 2.2fr) minmax(260px, 1fr); }
 .eq-list { max-height: 62vh; }
+.eq-shiplist { max-height: 62vh; }
 .eq-tab td { vertical-align: top; }
 .eq-tab tr.away td:first-child div:first-child { color: var(--dim); }
 .eq-tabs button { font-size: .85em; }
@@ -1833,10 +1936,9 @@ button.btn-primary:disabled {
 .disp-note h2 { color: var(--cyan); letter-spacing: .12em; }
 .disp-empty { font-size: 1.2em; margin: auto; }
 .disp-S { font-size: 13px; } .disp-M { font-size: 17px; } .disp-L { font-size: 22px; }
-/* FS2 (user 12.12.): not 100vh - on a phone or tablet that is the height without the address bar,
-   and the keys at the bottom lay under the screen edge. The display fills the body's row (the
-   visible height); a screen too small for it scrolls. */
-body.solo:has(.disp-view) { grid-template-rows: minmax(0, 1fr); overflow: auto; }
+/* a display window: the view fills the screen below the solo control, never
+   past it (5.4.0: 100vh plus the control pushed the bottom row off) */
+body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: auto; overflow: auto; }
 /* E3: the sphere's flight plan above the list, and its own page */
 .disp-plan { display: grid; grid-template-columns: auto 1fr auto; gap: .8em; align-items: center; font-family: var(--font-mono); }
 .disp-plan-k { color: var(--cyan); letter-spacing: .06em; }
@@ -1855,7 +1957,10 @@ body.solo:has(.disp-view) { grid-template-rows: minmax(0, 1fr); overflow: auto; 
 .disp-nn-danger { border-color: var(--red); }
 .disp-nn-title { font-size: 1.5em; letter-spacing: .08em; color: var(--amber); }
 .disp-nn-danger .disp-nn-title { color: var(--red); }
+.disp-nn-calm { border-color: var(--dim); }
+.disp-nn-calm .disp-nn-title { color: var(--dim); }
 .disp-nn-item { font-size: 1.2em; color: var(--text); margin-top: .2em; }
+.disp-nn-big { font-size: 1.6em; font-weight: 700; overflow-wrap: anywhere; }
 .disp-folded .disp-row { font-size: 1em; }
 .disp-folded .disp-det { display: none; }
 .disp-chips { display: flex; flex-wrap: wrap; gap: .5em; }
@@ -1891,6 +1996,16 @@ body.solo:has(.disp-view) { grid-template-rows: minmax(0, 1fr); overflow: auto; 
 .disp-called-3 { border-color: var(--red); }
 .disp-called-2 { border-color: var(--amber); }
 .disp-called-1 { border-color: var(--cyan); }
+/* 5.4.0: the tile overview - grid of tiles, border by the page's level like the edge chips */
+.disp-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 12em), 1fr)); gap: .6em; align-content: start; }
+.disp-tile { min-height: 48px; display: flex; flex-direction: column; gap: .3em; align-items: flex-start; text-align: left; padding: .6em .7em;
+  background: var(--bg-2, var(--bg-1)); color: var(--text); border: 1px solid var(--line-dim); cursor: pointer; font-family: inherit; font-size: inherit; font-weight: 400; text-transform: none; letter-spacing: normal; }
+.disp-tile-title { color: var(--cyan); letter-spacing: .1em; text-transform: uppercase; font-weight: 600; font-size: 1.25em; }
+.disp-tile-line { font-size: 1em; color: var(--text); overflow-wrap: anywhere; }
+.disp-tile-line.st-done { color: var(--dim); }
+.disp-tile-3 { border-color: var(--red); border-width: 2px; }
+.disp-tile-2 { border-color: var(--amber); border-width: 2px; }
+.disp-tile-all { justify-content: center; border-style: dashed; }
 .disp-panel { gap: .7em; }
 .disp-sets { display: flex; flex-wrap: wrap; gap: .3em 1.2em; }
 .disp-set { display: flex; align-items: center; gap: .5em; min-height: 40px; }
@@ -1898,6 +2013,189 @@ body.solo:has(.disp-view) { grid-template-rows: minmax(0, 1fr); overflow: auto; 
 .disp-XL { font-size: 28px; }
 @media (orientation: portrait) { .disp-osb { flex-basis: 30%; } }
 @media (prefers-reduced-motion: reduce) { .disp-page { transition: none; } }
+/* LAMPS (5.4.0): the SHIP annunciator, larger - a fixed place per lamp, dark when off, the level's
+   colour when lit (warning red, caution amber, advisory the accent); theme colours only, no motion */
+.disp-lampsp { flex: 1; display: flex; flex-direction: column; gap: .55em; }
+.disp-lamp-row { display: grid; grid-template-columns: 6.4em 1fr; gap: .5em; align-items: start; }
+.disp-lamp-k { font-size: .8em; letter-spacing: .12em; padding-top: .45em; }
+.disp-lamp-row.warning .disp-lamp-k { color: var(--warn); }
+.disp-lamp-row.caution .disp-lamp-k { color: var(--caut); }
+.disp-lamp-row.advisory .disp-lamp-k { color: var(--adv); }
+.disp-lamps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .3em; }
+.disp-lamp { font-size: .78em; line-height: 1.15; letter-spacing: .05em; text-align: center; padding: .45em .2em;
+  min-height: 2.6em; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere;
+  border: 1px solid rgba(var(--dim-rgb), .3); color: rgba(var(--dim-rgb), .5); background: rgba(var(--bg-rgb), .5); }
+.disp-lamp.warning.on { color: var(--white); background: rgba(var(--red-rgb), .75); border-color: var(--warn); }
+.disp-lamp.caution.on { color: var(--ink); background: var(--caut); border-color: var(--caut); }
+.disp-lamp.advisory.on { color: var(--ink); background: var(--adv); border-color: var(--adv); }
+.disp-lamp-note { margin-top: auto; font-size: .9em; }
+/* S (480x320, browser check 11.12.): every page packed tighter - the lamps page ran 62 px
+   and FUEL 4 px over the screen - and the lamps in six columns (the advisories in one row) */
+.disp-view.disp-S { padding: 4px; }
+.disp-S .disp-page { gap: .5em; padding: .5em .7em; }
+.disp-S .disp-legend { padding-bottom: .2em; }
+.disp-S .disp-title { font-size: 1.1em; }
+.disp-S .disp-osbs { padding-top: .3em; }
+.disp-S .disp-lampsp { gap: .35em; }
+.disp-S .disp-lamp-row { grid-template-columns: 4.6em 1fr; gap: .35em; }
+.disp-S .disp-lamp-k { font-size: .65em; letter-spacing: .04em; padding-top: .3em; }
+.disp-S .disp-lamps { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .2em; }
+.disp-S .disp-lamp { font-size: .72em; min-height: 2.2em; padding: .2em .1em; letter-spacing: 0; }
+/* TARGET (5.4.0): one block per selection, the newest on top; neutral colours, no motion */
+.disp-target { flex: 1; display: flex; flex-direction: column; gap: .7em; }
+.disp-tgt { display: flex; flex-direction: column; gap: .3em; border-left: 3px solid var(--line-dim); padding-left: .6em; }
+.disp-tgt:first-child { border-left-color: var(--cyan); }
+.disp-tgt-k { color: var(--cyan); letter-spacing: .12em; font-size: .8em; }
+.disp-tgt-name { font-size: 1.6em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-tgt-tag { border: 1px solid var(--line-dim); padding: 0 .4em; font-size: .85em; letter-spacing: .08em; }
+.disp-tgt-pad { font-size: 1.3em; color: var(--cyan); }
+.disp-tgt-bar { display: grid; grid-template-columns: 4.5em 1fr 3.5em; gap: .5em; align-items: center; }
+.disp-tgt-bar .bar { height: .7em; }
+.disp-S .disp-tgt-name { font-size: 1.3em; }
+/* PLANET CLOSE (5.4.0): the map fills the page, one line above and below */
+.disp-surface { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; }
+.disp-sf-head { display: flex; gap: 1em; align-items: baseline; font-size: 1.15em; }
+.disp-sf-body { color: var(--text); font-family: var(--font-mono); }
+.disp-sf-map { flex: 1; width: 100%; min-height: 0; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-sf-near { font-size: 1.1em; font-family: var(--font-mono); }
+.disp-S .disp-surface { gap: .25em; }
+.disp-S .disp-sf-head, .disp-S .disp-sf-near { font-size: .95em; }
+
+/* MINING (5.4.0): the hold as one bar - limpets | ore | free - the rate, the last rock; no motion */
+.disp-mining { flex: 1; display: flex; flex-direction: column; gap: .8em; }
+.disp-hold-bar { display: flex; height: 1.6em; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-hold-bar i { display: block; height: 100%; }
+.disp-hold-limpets { background: var(--cyan); }
+.disp-hold-ore { background: var(--amber); }
+.disp-hold-free { background: transparent; }
+.disp-hold-key { display: flex; justify-content: space-between; gap: .6em; flex-wrap: wrap; margin-top: .3em; font-family: var(--font-mono); }
+.disp-hold-l { color: var(--cyan); }
+.disp-hold-o { color: var(--amber); }
+.disp-hold-f { color: var(--dim, inherit); }
+.disp-rock { display: flex; flex-direction: column; gap: .2em; border-left: 3px solid var(--line-dim); padding-left: .6em; }
+.disp-rock-name { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-S .disp-mining { gap: .5em; }
+.disp-S .disp-rock-name { font-size: 1.15em; }
+
+/* SYSTEM (5.4.0): the SYSTEM tab's 3D map without controls - a drag or swipe passes through to the page */
+.disp-sysmap { flex: 1; display: flex; min-height: 0; }
+.disp-sysmap-stage { position: relative; flex: 1; min-height: 12em; overflow: hidden; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-sysmap .tac-gl { pointer-events: none; touch-action: auto; }
+.disp-sysmap-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: max-content; max-width: 86%;
+  font-size: 1.1em; text-align: center; }
+.disp-sysmap-note[hidden] { display: none; }
+
+/* LANDING PAD (5.4.0): SHIP's pad picture (padmap.js) made large - the number and where it lies on the
+   left, the clock face or the deck on the right; one column on a portrait screen. The picture's own
+   classes (ring, spoke, pad, deck ...) look as in SHIP's frame (.sh-pad). */
+.disp-pad { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; overflow: hidden; }
+.disp-pad-head { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: baseline; }
+.disp-pad-st { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-pad-pic { flex: 1 1 0; min-height: 0; position: relative; display: flex; flex-direction: column; gap: .3em; }
+.disp-pad-pic.disp-pad-map { padding-right: 62%; }       /* the right column only with a picture (not an outpost) */
+.disp-pad-pic > svg { position: absolute; top: 0; right: 0; bottom: 0; width: 60%; height: 100%; display: block; }
+.disp-pad .pad-no { font-size: 5.5em; line-height: 1; color: var(--cyan); font-family: var(--font-mono); }
+.disp-pad .pad-where { font-size: 1.5em; color: var(--text); }
+.disp-S .disp-pad .pad-no { font-size: 3.6em; }
+.disp-S .disp-pad .pad-where { font-size: 1.2em; }
+@media (orientation: portrait) {              /* one column: the picture takes the height the keys leave */
+  .disp-pad-pic.disp-pad-map { padding-right: 0; }
+  .disp-pad-pic > svg { position: static; flex: 1 1 0; min-height: 0; width: 100%; height: auto; }
+}
+.disp-pad .ring { fill: none; stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
+.disp-pad .spoke { stroke: rgba(var(--cyan-rgb), .14); stroke-width: 1; }
+.disp-pad .hour { fill: var(--dim); font-size: 10px; text-anchor: middle; }
+.disp-pad .slot { fill: none; stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; }
+.disp-pad .green { stroke: var(--green); stroke-width: 2; }
+.disp-pad .red { stroke: var(--red); stroke-width: 2; }
+.disp-pad .pad { fill: var(--amber); stroke: var(--amber); }
+.disp-pad .pad-deck .hull { fill: rgba(var(--cyan-rgb), .03); stroke: rgba(var(--cyan-rgb), .35); stroke-width: .4; }
+.disp-pad .pad-deck .p { fill: none; stroke: rgba(var(--cyan-rgb), .45); stroke-width: .4; }
+.disp-pad .pad-deck .p.pad { fill: var(--amber); stroke: var(--amber); }
+.disp-pad .pad-deck .no { fill: var(--dim); font-size: 4px; text-anchor: middle; }
+.disp-pad .pad-deck .no.on { fill: var(--ink); }
+
+/* APPROACH (18.12.2026): the glide slope and localizer scales and the profile with the corridor
+   (approachmap.js) - the cockpit display's page and FIS PLANET's approach card; the beam in magenta
+   as on an airliner's display */
+.disp-appr { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; overflow: hidden; }
+.disp-appr-head { display: flex; flex-wrap: wrap; gap: .2em .8em; align-items: baseline; }
+.disp-appr-st { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
+.disp-appr-pic, .sf-appr-pic { flex: 1 1 0; min-height: 0; display: flex; gap: .6em; align-items: stretch; }
+.disp-appr-pic > svg { flex: 1 1 0; min-width: 0; min-height: 0; height: 100%; display: block; }
+.disp-appr-pic > svg.appr-ils { flex: 0 1 40%; }
+.sf-appr-pic { margin: .4em 0; flex: none; flex-direction: column; align-items: center; }   /* PLANET: one above the other */
+.sf-appr-pic > svg { display: block; width: 100%; height: auto; }
+.sf-appr-pic > svg.appr-ils { max-width: 18em; }
+.disp-appr-rows { font-size: 1.05em; display: flex; flex-direction: column; gap: .15em; }
+.disp-appr-say { font-size: 1.35em; font-family: var(--font-mono); }
+@media (orientation: portrait) {
+  .disp-appr-pic { flex-direction: column; }
+  .disp-appr-pic > svg, .disp-appr-pic > svg.appr-ils { flex: 1 1 0; width: 100%; height: auto; }
+}
+.appr-ils .appr-axis { stroke: rgba(var(--cyan-rgb), .25); stroke-width: 1; }
+.appr-ils .appr-dot { fill: none; stroke: rgba(var(--text-rgb), .7); stroke-width: 1.4; }
+.appr-ils .appr-mid { stroke: var(--gold); stroke-width: 3; }
+.appr-ils .appr-beam, .appr-prof .appr-faf { fill: var(--ils, #FF4FD8); stroke: var(--ils, #FF4FD8); }
+.appr-ils .appr-lbl { fill: var(--dim); font-size: 11px; text-anchor: middle; font-family: var(--font-mono); }
+.appr-ils .appr-big { fill: currentColor; font-size: 30px; text-anchor: middle; font-family: var(--font-mono); }
+.appr-ils .appr-sub { fill: var(--dim); font-size: 12px; text-anchor: middle; }
+.appr-prof .appr-band { fill: rgba(255, 79, 216, .10); stroke: rgba(255, 79, 216, .45); stroke-width: 1; }
+.appr-prof .appr-band.appr-direct { fill: rgba(var(--green-rgb), .07); stroke: rgba(var(--green-rgb), .35); }
+.appr-prof .appr-path { fill: none; stroke: rgba(255, 79, 216, .8); stroke-width: 1; stroke-dasharray: 4 4; }
+/* 18.12.: the speed tape at the left of the ILS picture, the bug in magenta like the beam */
+.appr-ils .appr-tape { fill: rgba(var(--cyan-rgb), .05); stroke: rgba(var(--cyan-rgb), .35); stroke-width: 1; }
+.appr-ils .appr-tick { stroke: rgba(var(--text-rgb), .6); stroke-width: 1; }
+.appr-ils .appr-bug { fill: var(--ils, #FF4FD8); }
+.appr-ils .appr-gsbox { fill: var(--bg); stroke: var(--green); stroke-width: 1.4; }
+.appr-ils .appr-gsbox.warn { stroke: var(--amber); }
+.appr-ils .appr-gs { fill: var(--text); font-size: 13px; text-anchor: middle; font-family: var(--font-mono); }
+.appr-ils .appr-gs.long { font-size: 9.5px; }
+.appr-prof .appr-ground { stroke: rgba(var(--cyan-rgb), .45); stroke-width: 1; }
+.appr-prof .appr-gate { stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; stroke-dasharray: 2 3; }
+.appr-prof .appr-tag { fill: var(--dim); font-size: 9px; text-anchor: middle; }
+.appr-prof .appr-aim { stroke: var(--green); stroke-width: 2; fill: none; }
+.appr-prof .appr-aim.warn { stroke: var(--amber); }
+.appr-prof .appr-pads { fill: var(--amber); }
+.appr-prof .appr-ship { fill: currentColor; stroke: var(--bg); stroke-width: 1.5; }
+
+/* ENGINEERS (5.4, experimental) */
+.eng-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 3px 0;
+  border-bottom: 1px solid var(--line, rgba(255,255,255,.06)); flex-wrap: wrap; }
+.eng-row .eng-state { text-align: right; }
+/* 14.12.: the page - ship and visits on top, one card per engineer below, the help last */
+.eng-page { display: flex; flex-direction: column; gap: 10px; height: 100%; }
+.eng-top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; align-items: start; }
+.eng-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.eng-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 10px; }
+.eng-card { border: 1px solid rgba(var(--cyan-rgb), .18); padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.eng-card.is-off { opacity: .7; }
+.eng-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.eng-bps { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+.eng-bp { display: grid; grid-template-columns: minmax(0, 1fr) auto 3ch 5ch; gap: 8px; align-items: center; font-size: 12px; }
+.eng-bp.is-pin .eng-bp-name { color: var(--cyan); }
+.eng-bp-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eng-bp-g, .eng-bp-n { text-align: right; }
+.eng-grade i { width: 10px; height: 7px; }
+.eng-fx { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.eng-last { margin-top: auto; }
+.eng-rest { margin-top: 8px; }
+@media (max-width: 900px) { .eng-top { grid-template-columns: minmax(0, 1fr); } }
+
+/* TARGET BUILD (5.4): the section of CARRIER > EQUIPMENT */
+.tb-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+.tb-link { color: var(--cyan); margin-left: auto; }
+.tb-text { width: 100%; box-sizing: border-box; min-height: 8em; font: 12px var(--font-mono, monospace); resize: vertical; }
+.tb-actions { display: flex; gap: 8px; margin-top: 4px; }
+.tb-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.tb-list { max-height: 46vh; }
+.tb-tab td, .tb-tab th { vertical-align: top; }
+.tb-mats, .tb-engs, .tb-stats, .tb-others { margin-top: 10px; }
+.tb-frame h3 { font-size: 12px; letter-spacing: .12em; margin: 0 0 4px; }
+.tb-eng { padding: 3px 0; border-bottom: 1px solid rgba(var(--dim-rgb), .18); }
+.tb-eng .chip { margin-left: 8px; }
+.tb-trip { margin-top: 6px; }
+.tb-note { margin-top: 10px; }
 
 /* TB1 (5.0.1, user 20.11.): every table, every page, every theme - a column
    of numbers (any cell td.num) is centred, its heading with it; a text

@@ -108,6 +108,16 @@ class TestFile(unittest.TestCase):
         self.assertEqual((st["active"], st["blocked"]), (False, True))
         self.assertFalse(wm.blocked(_live(unrouted=1)))
 
+    def test_offer(self):
+        """5.4: BRIEFING offers the switch once a pick got no route, or the
+        system is marked by hand - never while it is on."""
+        self.assertIs(wm.offer({"unrouted": 0}, False, False), False)
+        self.assertIs(wm.offer({"unrouted": 1}, False, False), True)
+        self.assertIs(wm.offer({}, False, True), True)
+        self.assertIs(wm.offer(None, False, False), False)
+        self.assertIs(wm.offer({"unrouted": 3}, True, False), False)
+        self.assertIs(wm.offer({}, True, True), False)
+
     def test_goal_from(self):
         self.assertEqual(wm.goal_from({"kind": "planet"}), {"error": "kind"})
         self.assertEqual(wm.goal_from("x"), {"error": "kind"})
@@ -207,6 +217,50 @@ class TestEndpoint(_Base):
                         "FuelUsed": 1.0, "FuelLevel": 29.0})
         st = self._get()
         self.assertEqual((st["active"], st["note"]), (False, "reached"))               # auto-off at the goal
+
+    def _briefing(self):
+        with urllib.request.urlopen(self.base + "/api/briefing", timeout=5) as r:
+            return json.loads(r.read())
+
+    def test_briefing_offers_the_switch(self):
+        page = {"X-FIS-Settings": "1"}
+        self._switch({"action": "off"}, page)
+        self.live.feed({"timestamp": "2026-12-05T11:00:00Z", "event": "FSDTarget", "Name": "Target One",
+                        "SystemAddress": 555, "StarClass": "K", "RemainingJumpsInRoute": 1})
+        b = self._briefing()
+        self.assertIs(b["wayfinder_offer"], True)
+        self.assertFalse((b.get("wayfinder") or {}).get("active"))
+        code, st = self._switch({"action": "on", "goal": {"kind": "region"}}, page)
+        self.assertEqual((code, st["active"]), (200, True))
+        b = self._briefing()
+        self.assertIs(b["wayfinder"]["active"], True)
+        self.assertIs(b["wayfinder_offer"], False)
+        with open(self.app.wayfinder_path, encoding="utf-8") as fh:
+            saved = json.load(fh)
+        self.assertTrue(self.app.wayfinder_path.startswith(self.tmp), "the temp FIS dir, never the real one")
+        self.assertEqual([e["goal"]["kind"] for e in saved["cmdrs"].values()], ["region"])
+        self._switch({"action": "off"}, page)
+        self.assertIs(self._briefing()["wayfinder_offer"], True)
+        os.remove(self.app.wayfinder_path)           # the next test starts from "no file"
+
+
+class TestBriefingButtons(unittest.TestCase):
+    def test_briefing_buttons(self):
+        """The BRIEFING button posts the region goal and the active row has Deactivate."""
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "web", "js", "views", "briefing.js"), encoding="utf-8") as fh:
+            src = fh.read()
+        i = src.index("function wayfinderSwitch")
+        fn = src[i:src.index("// LN3 (5.2.0): why a hop is worth it", i)]
+        self.assertIn('{ action: "on", goal: { kind: "region" } }', fn)
+        self.assertIn('t("Activate Wayfinder navigation → {n}", { n: t("out of the region") })', fn)
+        self.assertIn('postJSON("/api/wayfinder", body)', fn)
+        self.assertIn('t("Deactivate Wayfinder navigation")', fn)
+        self.assertIn('{ action: "off" }', fn)
+        self.assertIn('ctx.refresh("briefing")', fn)
+        self.assertIn('ctx.refresh("ship")', fn)
+        self.assertIn('failText(e, "not sent: {e}")', fn)
+        self.assertIn("wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx)", src)
 
 
 if __name__ == "__main__":

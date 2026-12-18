@@ -23,6 +23,8 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 # EDMC API
 from config import appname, config
 
+from . import approach as _approach_mod
+from . import deepspace as _deepspace_mod
 from . import groundmine
 from . import journalscan
 from . import miningstat
@@ -39,10 +41,10 @@ from .sysroute import ALL_FILTERS, DEFAULT_MODEL, F_OUTSTANDING
 
 _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
-VERSION = "5.3.0"
+VERSION = "5.4.0"
 PLUGIN_NAME = os.path.basename(_PLUGIN_DIR)
 logger = logging.getLogger("%s.%s" % (appname, PLUGIN_NAME))
-for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod):
+for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod, _deepspace_mod):
     _mod.logger = logger
 
 DB_FILE = os.path.join(_PLUGIN_DIR, "shboxsearch.sqlite")
@@ -60,6 +62,7 @@ CFG = {
     "src_spansh": "%s_src_spansh" % PLUGIN_NAME,
     "src_edsm": "%s_src_edsm" % PLUGIN_NAME,
     "offline": "%s_offline" % PLUGIN_NAME,
+    "refuel_online": "%s_refuel_online" % PLUGIN_NAME,       # NS4 (5.4): the one automatic Spansh lookup
     "edd_path": "%s_edd_path" % PLUGIN_NAME,
     # E-01 (5.2.0): the journal folder is the plugin's own setting - EDMC's keys are not read
     "journal_dir": "%s_journal_dir" % PLUGIN_NAME,
@@ -74,6 +77,8 @@ CFG = {
     "show_route": "%s_show_route" % PLUGIN_NAME,
     "route_all": "%s_route_all" % PLUGIN_NAME,
     "route_done_tour": "%s_route_done_tour" % PLUGIN_NAME,   # 4.12: nothing left - the full tour?
+    "pad_hint": "%s_pad_hint" % PLUGIN_NAME,                 # B3: where the granted landing pad lies
+    "leave_hint": "%s_leave_hint" % PLUGIN_NAME,             # PoC A2: work left behind at a jump
     "route_arrival": "%s_route_arrival" % PLUGIN_NAME,
     # Z3a (5.3): bodies where they are now - on by default (user 11.12.2026); a new
     # stored name, so an "off" saved by the earlier default (prefs save on OK) is not kept
@@ -188,6 +193,10 @@ class State:
         self.plan_info: str = ""
 
         self.cur_system: Optional[str] = None
+        # KOMFORT: the main star's class of the current system - the journal's FSDJump/Location carry none; it
+        # comes from the Hyperspace StartJump before (jump_star: its address and class) or the database
+        self.cur_star_class: Optional[str] = None
+        self.jump_star: Optional[Tuple[Any, Optional[str]]] = None
         self.cmdr: Optional[str] = None          # commander of the last journal event
         self.awaiting_position = False           # commander switched: no system until Location
         self.cur_id64: Optional[int] = None
@@ -208,7 +217,19 @@ class State:
         self._mine_shown = 0.0
         self._mine_drawn = False
         self._mine_cap_asked = 0.0                       # 5.1.0: last read of the hold from the journal
-        self._nav_cache: Optional[Tuple[Any, ...]] = None   # (key, marks, sig_bio, genera, lost)
+        self._nav_cache: Optional[Tuple[Any, ...]] = None   # (key, marks, sig_bio, genera, lost, body_id)
+        self.status_dest: Optional[Dict[str, Any]] = None   # 17.12.2026: Status.json Destination (approach aid)
+        self.approach_track = _approach_mod.Track()          # 18.12.2026: ground speed and sink rate
+        self.approach_arm = _approach_mod.Arming()           # 18.12.2026: when the approach shows
+        self._approach_target: Optional[Dict[str, Any]] = None  # the settlement approached (glide log)
+        self._approach_res: Optional[Dict[str, Any]] = None     # 18.12.: the approach shown now (ILS scales)
+        self._glide = False                                   # Status.json Flags2 glide bit, last seen
+        self.approach_leg: Dict[str, Any] = {}                # 18.12.: where the glide began and ended (leg_edge)
+        self.glide_ends: Optional[List[float]] = None         # 18.12.: learnt glide ends (meta), read once
+        self.sink_book: Optional[Dict[str, Any]] = None       # 18.12.: learnt sink rates per ship and gravity (meta)
+        self.sink_samples: List[float] = []                   # 18.12.: this approach's sink rates after the glide
+        self.sink_open = False                                # 18.12.: sink rates count from glide end to the final
+        self.approach_g: Optional[float] = None               # 18.12.: the body's gravity in g (scan, else size)
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last
         self.last_dest_id64: Optional[int] = None
 

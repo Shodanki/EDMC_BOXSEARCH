@@ -101,6 +101,62 @@ export function frame(title, tag, body, opts = {}) {
   return el("div", { class: cls, style: opts.style }, inner);
 }
 
+// F2 (5.4): while the FIS still reads the journals (start-up), the pages
+// built from them alone answer {"pending": true, "reason": "archive"}; the
+// hub's scan event with source "archive" (app.js) loads them again.
+/** True for the answer of an archive page while the journals are still read. */
+export function archivePending(d) { return !!(d && d.pending === true && d.reason === "archive"); }
+
+/** The frame an archive page shows instead, until the journals are read. */
+export function journalsWait(title) {
+  return frame(title, "", el("div", { class: "empty" }, t("Reading your journals …"), el("br"),
+    el("span", { class: "c-dim", text: t("This page fills in by itself once they are read.") })), { appear: false });
+}
+
+const archiveRetries = new Map();
+/** Ask once more after `ms` (once per key at a time) - in case the archive
+ *  event came while the pending answer was still on its way. */
+export function archiveRetry(key, fn, ms = 4000) {
+  if (archiveRetries.has(key)) return;
+  archiveRetries.set(key, setTimeout(() => { archiveRetries.delete(key); fn(); }, ms));
+}
+
+// F7 (5.4): STATISTICS answers its last numbers at once while the FIS builds
+// the new ones ({"stale": true}; at start-up the saved ones, {"saved": true}
+// too) and publishes a scan event with source "statistics" when done.
+// F7 review: a rebuild that failed at this state is not tried again by the
+// server ({"rebuild_failed": true}) - the page says so and asks again every
+// 30 s: a new journal state is tried again.
+/** The small "updating" mark of a stale answer, or null for a current one. */
+export function staleMark(d) {
+  if (!d || d.stale !== true) return null;
+  const text = d.rebuild_failed === true ? t("could not update – older numbers")
+    : d.saved === true ? t("saved numbers – updating …") : t("updating …");
+  return el("span", { class: "c-amber small stale-mark", text });
+}
+
+/** True while a stale answer waits for its rebuild (the page asks again). */
+export function staleWaits(d) { return !!(d && d.stale === true && d.rebuild_failed !== true); }
+
+const FAILED_RETRY_MS = 30000;
+/** How long until a stale page asks again: 4 s while it waits for the rebuild, 30 s after a
+ *  failed rebuild (a new journal state is tried again), 0 for a current answer. */
+export function staleRetryMs(d) {
+  if (staleWaits(d)) return 4000;
+  return d && d.stale === true && d.rebuild_failed === true ? FAILED_RETRY_MS : 0;
+}
+
+// F9 (5.4): the live pages answer at once while the journals are read - their
+// journal parts are null and the answer says {"archive": "loading"}; those
+// boxes show journalsLine() instead of "none" or 0 until the archive event.
+/** True for a live page's answer while the journals are still read. */
+export function archiveLoading(d) { return !!(d && d.archive === "loading"); }
+
+/** The line a box shows while its part waits for the journals. */
+export function journalsLine(prefix = "") {
+  return el("div", { class: "c-dim small", text: prefix + t("Reading your journals …") });
+}
+
 export function kv(pairs) {
   const box = el("div", { class: "kv" });
   for (const [k, v] of pairs) {

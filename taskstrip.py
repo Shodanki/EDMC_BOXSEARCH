@@ -32,9 +32,12 @@ except ImportError:  # pragma: no cover - EDMC always has Tk
     tk = None  # type: ignore[assignment]
 
 from . import bodyvalue
+from . import fuelsafe
 from . import overlay
 from . import overlayscene
+from . import refuelguard
 from . import systasks
+from . import threatlive
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, logger
 from .sysdb import CURRENT, VALUABLE_CLASSES
 from .sysroute import shorten
@@ -333,11 +336,21 @@ def gather() -> Dict[str, Any]:
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
                       "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
-    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None))
+    facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact(),
+                                   calm=fuel_calm())
+    try:
+        t = threatlive.facts()               # on the worker while the main thread may feed the Watch
+    except Exception:
+        logger.debug("tasks | threat facts failed", exc_info=True)
+        t = None
+    if t:
+        facts["alerts"]["threat"] = t
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:
         facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, list(ST.navroute or []), ST.carrier)
+        if "fuel" in facts["prejump"]:
+            facts["prejump"]["fuel"]["calm"] = fuel_calm()          # KOMFORT: the same answer as the fuel list
     except Exception:
         logger.debug("tasks | checks before the jump failed", exc_info=True)
     return facts
@@ -369,6 +382,13 @@ def _jumps_left() -> Optional[int]:
         return ST.fuel.jumps_left
     except Exception:
         return None
+
+
+def fuel_calm() -> bool:
+    """KOMFORT: the low-fuel list is quiet - fuelsafe.calm, with the answer of this moment."""
+    from . import fuelguard         # late: fuelguard imports taskstrip
+    return fuelsafe.calm(fuelsafe.level_of(_jumps_left()), getattr(ST.fuel, "scoop", None),
+                         fuelguard.scoop_ahead_now())
 
 
 _SPHERE: Dict[str, Any] = {"key": None, "done": None, "total": None}

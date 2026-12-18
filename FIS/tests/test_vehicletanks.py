@@ -7,11 +7,14 @@
 refuel synthesis (Scarab, 12.11.2026: 0.488 -> 0.500 t two seconds after
 "Fuel Basic")."""
 
+import glob
 import os
 import tempfile
 import unittest
 
+from fis import userfile
 from fis.vehicletanks import VehicleTankStore
+from tests.test_userfile import busy, snapshot
 from tests.test_vehicle import SRV, _Base, ev, st
 
 
@@ -65,10 +68,25 @@ class Store(unittest.TestCase):
             with open(p, "w", encoding="utf-8") as fh:
                 fh.write("{broken")
             self.assertEqual(VehicleTankStore(p).all(), {})
-            self.assertTrue(os.path.exists(p + ".bad"))
-            with open(p + ".bad", encoding="utf-8") as fh:
+            (bad,) = glob.glob(p + ".bad-*")
+            with open(bad, encoding="utf-8") as fh:
                 self.assertEqual(fh.read(), "{broken")
             self.assertFalse(os.path.exists(p))
+
+    def test_busy_file_untouched_and_nothing_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "vehicle_tanks.json")
+            VehicleTankStore(p).learn("testbuggy", 0.5, "SRV Scarab", "2026-11-12T17:41:01Z")
+            before = snapshot(p)
+            fresh = VehicleTankStore(p)
+            with busy(p):
+                with self.assertRaises(userfile.FileBusy):
+                    fresh.all()
+                with self.assertRaises(userfile.FileBusy):
+                    fresh.learn("testbuggy", 0.6)
+            self.assertEqual(snapshot(p), before)
+            self.assertEqual(os.listdir(d), ["vehicle_tanks.json"], "no .tmp, no .bad")
+            self.assertEqual(fresh.get("testbuggy")["t"], 0.5)
 
 
 if __name__ == "__main__":

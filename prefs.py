@@ -132,6 +132,9 @@ def _tab_data(r: _Rows) -> None:
     r.check("spansh", "src_spansh", True, "Spansh")
     r.check("edsm", "src_edsm", True, "EDSM")
     r.check("offline", "offline", False, "offline - no online requests at all (EDSM, Spansh, update check)")
+    r.check("refuel_online", "refuel_online", True,
+            "fuel stops online: one Spansh lookup when a ship without a fuel scoop runs low or its plotted route "
+            "is one-way (own cap 50 a day)")
     _p["eddpath"] = tk.StringVar(value=cfg_str(CFG["edd_path"]))
     row = nb.Frame(r.f)
     nb.EntryMenu(row, textvariable=_p["eddpath"], width=30).grid(row=0, column=0, sticky=tk.W)
@@ -193,10 +196,18 @@ def _tab_overlay(r: _Rows) -> None:
     r.check("overlay_rebuy", "overlay_rebuy", False, "credits short of the rebuy of the ship you fly (left)")
     # 4.12: the situation column in the opposite corner (cockpitinfo)
     r.head("Situation column (the opposite corner)")
-    r.check("overlay_info_warn", "overlay_info_warn", True, "warnings: dangerous star ahead, unsold data at stake")
+    r.check("overlay_info_warn", "overlay_info_warn", True,
+            "warnings: dangerous star ahead, unsold data at stake, threats and attacks")
     r.check("overlay_info_place", "overlay_info_place", True,
             "places: landing card, system value, ring, boxel, route fuel, carrier")
     r.check("overlay_info_session", "overlay_info_session", True, "session tally after a sale or on docking")
+    # B3 + A2 (5.4): one row for both, so the tab stays within 700 px (tests/prefs_layout.py)
+    hints = tk.Frame(r.f)
+    for key, text in (("pad_hint", "landing pad (experimental): where it lies, on docking granted"),
+                      ("leave_hint", "work left behind at a jump: open scans, bio")):
+        _p[key] = tk.IntVar(value=1 if cfg_bool(CFG[key], True) else 0)
+        nb.Checkbutton(hints, text=text, variable=_p[key]).pack(side=tk.LEFT, padx=(0, 12))
+    r.field("", hints)
     # 5.3.0 (FL): the task flow - add-on lines and block, off by default
     r.head("Task flow (add-on, off by default)")
     r.check("flow_overlay", "flow_overlay", False, "TASKS block: the steps of this system and the next action")
@@ -318,6 +329,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["src_spansh"], bool(_p["spansh"].get()))
         cfg_set(CFG["src_edsm"], bool(_p["edsm"].get()))
         cfg_set(CFG["offline"], bool(_p["offline"].get()))
+        cfg_set(CFG["refuel_online"], bool(_p["refuel_online"].get()))
         ST.net.offline = bool(_p["offline"].get())
         cfg_set(CFG["edd_path"], _p["eddpath"].get())
         cfg_set(CFG["journal_dir"], _p["journaldir"].get().strip())
@@ -348,7 +360,8 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
         cfg_set(CFG["overlay_state"], bool(_p["overlay_state"].get()))
         cfg_set(CFG["overlay_suit"], bool(_p["overlay_suit"].get()))
         cfg_set(CFG["overlay_rebuy"], bool(_p["overlay_rebuy"].get()))
-        for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session", "flow_overlay", "flow_panel"):
+        for key in ("overlay_info_warn", "overlay_info_place", "overlay_info_session", "pad_hint", "leave_hint",
+                    "flow_overlay", "flow_panel"):
             cfg_set(CFG[key], bool(_p[key].get()))
         cfg_set(CFG["flow_profile"], _p["flow_profile"].get())
         cfg_set(CFG["flow_honk"], bool(_p["flow_honk"].get()))

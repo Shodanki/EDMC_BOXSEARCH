@@ -30,6 +30,10 @@ each Market event with the market's items, so market_means() takes the
 newest mean per commodity from there (the same switch; only the event
 Market, only Name and MeanPrice of its items are kept).
 
+5.4 role check: outfitting_lists() reads only the event Outfitting (Market
+stays in EDD_SKIP) and of it only MarketID, StationName, StarSystem, the
+timestamp and the module names of Items - where a module was seen for sale.
+
 EDDiscovery is Apache-2.0 software; no part of it is used here, only its
 file is read. Nothing is sent anywhere.
 """
@@ -39,8 +43,11 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 import time
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
+
+from .equipment import item_key
 
 FILE = "EDDUser.sqlite"
 # where EDDiscovery keeps it by default (the folder of EDDSystem.sqlite)
@@ -179,6 +186,47 @@ def market_means(path: str) -> Dict[str, Dict[str, Any]]:
     finally:
         con.close()
     return out
+
+
+PLACE_MAX = 120
+
+
+def clean_place(market: Any, station: Any, system: Any) -> Dict[str, Any]:
+    """5.4: the place fields of an Outfitting event with their types fixed:
+    MarketID an int (not a bool) or None, names a str of at most PLACE_MAX
+    characters or None - whatever else a journal line holds is dropped."""
+    return {"market": market if isinstance(market, int) and not isinstance(market, bool) else None,
+            "station": station[:PLACE_MAX] if isinstance(station, str) else None,
+            "system": system[:PLACE_MAX] if isinstance(system, str) else None}
+
+
+def outfitting_lists(path: str) -> List[Dict[str, Any]]:
+    """5.4 role check: per market the newest Outfitting event with Items and
+    its module keys: [{"market", "station", "system", "iso", "items": [key,
+    ...]}]. Rows without Items or that cannot be parsed are skipped; only the
+    newest list per market is kept (the archive holds years of them)."""
+    newest: Dict[Any, Dict[str, Any]] = {}
+    con = _connect(path)
+    try:
+        for (data,) in by_id(con, "EventData", "+EventType = 'Outfitting'", []):
+            try:
+                e = json.loads(data)
+            except (TypeError, ValueError, RecursionError):
+                continue
+            if not isinstance(e, dict) or not isinstance(e.get("Items"), list):
+                continue
+            keys = [sys.intern(item_key(it["Name"]))
+                    for it in e["Items"] if isinstance(it, dict) and isinstance(it.get("Name"), str) and it["Name"]]
+            iso = e.get("timestamp")
+            if not keys or not isinstance(iso, str):
+                continue
+            row = dict(clean_place(e.get("MarketID"), e.get("StationName"), e.get("StarSystem")), iso=iso, items=keys)
+            ident = row["market"] if row["market"] is not None else (row["station"], row["system"])
+            if iso >= (newest.get(ident) or {}).get("iso", ""):
+                newest[ident] = row
+    finally:
+        con.close()
+    return list(newest.values())
 
 
 def _first_fids(con: sqlite3.Connection, cmdrs: Dict[int, str]) -> Dict[int, str]:

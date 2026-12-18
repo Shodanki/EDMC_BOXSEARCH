@@ -13,6 +13,7 @@ deepspace (fuel model, scoopable), procgen (boxel names).
 from __future__ import annotations
 
 import calendar
+import json
 import math
 import sqlite3
 import time
@@ -86,6 +87,9 @@ def plugin():
         p.existmodel = _optional("existmodel")     # plugin 5.2+: where a system exists, learnt (LN1)
         p.permitmarks = _optional("permitmarks")   # plugin 5.2+: own permit marks (WF4)
         p.systasks = _optional("systasks")         # plugin 5.3+: the task flow (FL)
+        p.refuel = _optional("refuel")             # plugin 5.4+: fuel without a fuel scoop (NS6)
+        p.threatwarn = _optional("threatwarn")     # plugin 5.4+: the threat warning's Watch
+        p.approach = _optional("approach")         # plugin 5.4+: glide path to a known settlement
         _plugin = p
     return _plugin
 
@@ -1728,6 +1732,7 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
     _surface_track(out, track, xy)
     me_xy = (0.0, 0.0) if is_here else None
     _surface_marks(out, marks, xy, me_xy)
+    _surface_pads(p, out, marks, xy, me_xy)
     # where the SRV / the ship stand - the points to get back to
     nav = p.surfacenav.body_state([dict(m) for m in marks], radius) if p.surfacenav else None
     _surface_rigs(out, nav, xy, me_xy)
@@ -1741,7 +1746,80 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
                               "srv" if (st.get("flags") or 0) & (1 << 26) else "ship")}
         if out["me"]["mode"] == "srv":
             out["me"]["vehicle"] = live.get("vehicle")      # "SRV Rhino", "Nomad" (M2)
+        out["approach"] = _surface_approach(p, st, marks, radius, xy, live, db, brow)
     return out
+
+
+def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any,
+                      live: Optional[Dict[str, Any]] = None, db: Any = None,
+                      brow: Any = None) -> Optional[Dict[str, Any]]:
+    """17.12.2026: the glide path to the targeted settlement on this body
+    (plugin approach.py), with the settlement's place on the local map;
+    None without a target whose place is known, or when down. 18.12.: with
+    the ground speed and sink rate of the last fixes, the glide's leg (the
+    live state's approach_fixes / approach_leg) and the learnt glide end
+    (the database's meta, written by the plugin); the course's start on the
+    map (course_x/course_y) for the corridor; with the sink rate to plan
+    with after the glide (the plugin's learnt one for this ship type and the
+    body's gravity band - meta approach_sinks - and the body's gravity: the
+    scan's, else from its size) for the speed target."""
+    ap = getattr(p, "approach", None)
+    dest = st.get("destination") or {}
+    if ap is None or not dest.get("name"):
+        return None
+    target = ap.find_target([dict(m) for m in marks], dest["name"])
+    if target is None:
+        return None
+    flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
+    pos = {"lat": st.get("lat"), "lon": st.get("lon"), "alt": st.get("alt"), "heading": st.get("heading"),
+           "body": st.get("body_name"), "landed": bool(flags & 2), "docked": bool(flags & 1),
+           "mode": "foot" if flags2 & 1 else "srv" if flags & (1 << 26) else "ship"}
+    now = time.time()
+    res = ap.solve(pos, target, radius, _approach_speed(ap, live, radius, now), (live or {}).get("approach_leg"),
+                   _glide_end(ap, db), now, _sink_plan(ap, db, live, brow, radius))
+    if res is None:
+        return None
+    x, y = xy(target["lat"], target["lon"])
+    out = {k: (_r(v, 1) if isinstance(v, float) and k not in ("lat", "lon") else v) for k, v in res.items()}
+    out.update(x=_r(x, 1), y=_r(y, 1))
+    if res.get("course"):
+        cx, cy = xy(res["course"]["lat"], res["course"]["lon"])
+        out.update(course_x=_r(cx, 1), course_y=_r(cy, 1))
+    for k in ("gs_dots", "loc_deg"):
+        if out.get(k) is not None:
+            out[k] = _r(res[k], 2)
+    return out
+
+
+def _approach_speed(ap: Any, live: Optional[Dict[str, Any]], radius: float, now: float) -> Optional[Dict[str, float]]:
+    """Ground speed and sink rate of the last Status.json fixes (approach.Track, fed again each time)."""
+    tr = ap.Track()
+    for fx in (live or {}).get("approach_fixes") or []:
+        tr.feed(fx, radius, fx.get("t") or 0.0)
+    return tr.speed(now)
+
+
+def _sink_plan(ap: Any, db: Any, live: Optional[Dict[str, Any]], brow: Any, radius: float) -> Dict[str, Any]:
+    """The sink rate to plan with after the glide (plugin approach.sink_plan): the
+    learnt book (meta approach_sinks), the ship type, the body's gravity."""
+    try:
+        row = db.one("SELECT v FROM meta WHERE k=?", (ap.SINK_KEY,)) if db is not None else None
+        book = json.loads(row["v"]) if row and row["v"] else {}
+    except (ValueError, TypeError, AttributeError, sqlite3.Error):
+        book = {}
+    keys = brow.keys() if brow is not None else ()
+    g = ap.body_gravity_g(brow["gravity"] if "gravity" in keys else None, radius,
+                          brow["mass_em"] if "mass_em" in keys else None)
+    return ap.sink_plan(book, ((live or {}).get("ship") or {}).get("type"), g)
+
+
+def _glide_end(ap: Any, db: Any) -> float:
+    """The glide end the plugin learnt (meta approach_glide_ends, a JSON list), else its default."""
+    try:
+        row = db.one("SELECT v FROM meta WHERE k=?", (ap.GLIDE_END_KEY,)) if db is not None else None
+        return ap.glide_end_alt(json.loads(row["v"]) if row and row["v"] else [])
+    except (ValueError, TypeError, AttributeError, sqlite3.Error):
+        return ap.GLIDE_END_ALT_M
 
 
 def _surface_which(db: Database, live: Dict[str, Any], st: Dict[str, Any], here: bool,
@@ -1780,8 +1858,8 @@ def _surface_track(out: Dict[str, Any], track: Any, xy: Any) -> None:
 def _surface_marks(out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None:
     """The marks on the map (refined tonnes are shown as rigs)."""
     for m in marks:
-        if m["kind"] == "refined":
-            continue                 # one per tonne - shown as rigs below
+        if m["kind"] in ("refined", "pad"):
+            continue                 # one per tonne - shown as rigs below; pads one per pad (_surface_pads)
         item = {"kind": m["kind"],
                 "label": m["label"], "detail": m["detail"], "ts": m["ts"], "x": None, "y": None}
         if m["lat"] is not None:
@@ -1789,6 +1867,21 @@ def _surface_marks(out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None
             item["x"], item["y"] = round(x, 1), round(y, 1)
             if me_xy is not None:
                 _dist_bearing(item, x, y)
+        out["marks"].append(item)
+
+
+def _surface_pads(p: Any, out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None:
+    """18.12.2026: the landing pads learnt from own dockings at ground
+    stations (plugin approach.pads) - one per pad, the mean of its dockings."""
+    ap = getattr(p, "approach", None)
+    if ap is None or not hasattr(ap, "pads"):
+        return
+    for pad in ap.pads([dict(m) for m in marks]):
+        x, y = xy(pad["lat"], pad["lon"])
+        item = {"kind": "pad", "label": pad["label"], "detail": pad["station"], "n": pad["n"], "ts": pad["ts"],
+                "x": round(x, 1), "y": round(y, 1)}
+        if me_xy is not None:
+            _dist_bearing(item, x, y)
         out["marks"].append(item)
 
 
@@ -1906,6 +1999,9 @@ def _fuel_state(live: Dict[str, Any]):
     sf = getattr(ds, "scoop_fitted", None)
     if sf is not None and isinstance(live.get("loadout"), dict):
         fs.scoop = sf(live["loadout"])
+    # NS6 (5.4): the ship type for the landing pad it needs (refuel.pad_for)
+    if isinstance(live.get("loadout"), dict):
+        fs.ship_type = live["loadout"].get("Ship")
     return fs
 
 
@@ -1991,12 +2087,19 @@ def _navpoints(db: Database, live: Dict[str, Any], limit: int = 14) -> List[Dict
     return out
 
 
-def fuel_route(live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+def fuel_route(live: Dict[str, Any], db: Any = None, evs: Optional[List[Dict[str, Any]]] = None,
+               fav: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
     F1: along a plotted route of two or more jumps, where to scoop at the
     latest (deepspace.scoop_plan with the ship's own fuel curve and tank).
     Marks are route indices like the navpoints' "n"; None without a route,
     a ship or a fuel model.
+
+    NS6 (5.4): without a fuel scoop also "refuel" - the plugin's
+    refuel.route_plan with route indices "idx" (fuelsafety.route_refuel;
+    db: the plugin database, evs: the FIS archive's events, fav: the
+    favourites as fuel_safety takes them). Not there with a scoop or a
+    plugin older than 5.4.
     """
     route = live.get("navroute") or []
     cur = (live.get("system") or {}).get("name")
@@ -2018,9 +2121,16 @@ def fuel_route(live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         hops.append((h.get("name"), h.get("star_class"), d))
         prev = pos
     here_cls = route[start - 1].get("star_class") if start else None
-    plan = ds.scoop_plan(_fuel_state(live), hops, here=(cur, here_cls))
+    fs = _fuel_state(live)
+    plan = ds.scoop_plan(fs, hops, here=(cur, here_cls))
     if plan is None:
         return None
+    here = (live.get("system") or {}).get("pos") or (route[start - 1].get("pos") if start else None)
+    # review M3: no refuel plan from a route the current system is not on (as the plugin)
+    rp = _refuel_route(db, fs, here, [(h.get("name"), h.get("pos")) for h in rest], start, evs, fav) \
+        if start else None
+    if rp is not None:
+        plan["refuel"] = rp
     for m in plan["latest"]:
         m["idx"] = start + m["n"] - 1          # route index; -1 + start = here
     for g in plan["gaps"]:
@@ -2028,6 +2138,18 @@ def fuel_route(live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     if plan["stranded"]:
         plan["stranded"]["idx"] = start + plan["stranded"]["n"] - 1
     return plan
+
+
+def _refuel_route(db: Any, fs: Any, here: Any, rest: List[Tuple[str, Any]], start: int,
+                  evs: Optional[List[Dict[str, Any]]], fav: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """fuelsafety.route_refuel; None on any error (the scoop plan stays)."""
+    if getattr(fs, "scoop", None) is not False:
+        return None
+    try:
+        from .fuelsafety import route_refuel
+        return route_refuel(db, fs, here, rest, start, evs, fav)
+    except Exception:
+        return None
 
 
 def _navpoints_for(db: Database, live: Dict[str, Any], fid: Optional[str]) -> List[Dict[str, Any]]:
@@ -2114,9 +2236,11 @@ def approach_info(db: Database, live: Dict[str, Any]) -> Optional[Dict[str, Any]
 
 
 def build_briefing(db: Database, live: Optional[Dict[str, Any]],
-                   fid: Optional[str] = None, edd: Any = None) -> Dict[str, Any]:
+                   fid: Optional[str] = None, edd: Any = None, evs: Optional[List[Dict[str, Any]]] = None,
+                   fav: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The BRIEFING of the jump target: system, star, what is known about it,
-    the plotted route."""
+    the plotted route. evs, fav: the FIS archive's events and the favourites
+    for the refuel plan of a ship without a fuel scoop (NS6, fuel_route)."""
     live = live or {}
     tgt = current_target(live)
     out: Dict[str, Any] = {"target": None, "generated": time.time(),
@@ -2135,7 +2259,7 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
     except Exception:
         out["panel_sweep"] = None
     try:
-        fr = fuel_route(live)
+        fr = fuel_route(live, db, evs, fav)        # NS6: the refuel plan without a fuel scoop
     except Exception:
         fr = None
     out["fuel_route"] = fr
@@ -2203,8 +2327,10 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
 
 
 def _mark_fuel_route(navroute: List[Dict[str, Any]], fr: Dict[str, Any]) -> None:
-    """Mark the route's points: latest scoop, no scoop star, fuel runs out."""
+    """Mark the route's points: latest scoop, no scoop star, fuel runs out;
+    without a fuel scoop (NS6) the point beside the refuel stop."""
     late = {m["idx"] for m in fr["latest"]}
+    stops = {s["idx"] for s in (fr.get("refuel") or {}).get("stops") or []}
     gap = set()
     for g in fr["gaps"]:
         gap.update(range(g["idx"][0], g["idx"][1] + 1))
@@ -2215,6 +2341,8 @@ def _mark_fuel_route(navroute: List[Dict[str, Any]], fr: Dict[str, Any]) -> None
             p["fuel_gap"] = True
         if fr["stranded"] and p["n"] == fr["stranded"]["idx"]:
             p["fuel_out"] = True
+        if p["n"] in stops:
+            p["refuel_stop"] = True
 
 
 def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optional[bool]) -> Dict[str, Any]:
@@ -2376,15 +2504,38 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
         "status_ts": st.get("ts"),
     }
     from .combat import combat_state
-    out["combat"] = combat_state(live, time.time())          # M8
+    out["combat"] = combat_state(live, time.time(), getattr(plugin(), "threatwarn", None))   # M8 + 5.4 threat
     if ship.get("fuel_capacity"):
         fs = _fuel_state(live)
+        ahead = _scoop_ahead(live, db, fs.jumps_left)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
-                           range_ly=_r(fs.range_left, 0), warning=fs.warning(),
+                           range_ly=_r(fs.range_left, 0),
+                           warning=fs.warning(ahead) if ahead is not None else fs.warning(),
+                           calm=_fuel_calm(fs, ahead),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
                            model=fs.learned() if hasattr(fs, "learned") else None,
                            calib=fuel_calibration(live, db))
     return out
+
+
+def _scoop_ahead(live: Dict[str, Any], db: Any, jumps_left: Optional[int]) -> Optional[bool]:
+    """KOMFORT: fuelsafety.scoop_ahead; None on any error (the old warning stays)."""
+    try:
+        from .fuelsafety import scoop_ahead
+        fsm = plugin().fuelsafe
+        if fsm is None or fsm.level_of(jumps_left) != "low":      # only a low tank can be calm: no lookup otherwise
+            return None
+        return scoop_ahead(live, db, jumps_left)
+    except Exception:
+        return None
+
+
+def _fuel_calm(fs: Any, ahead: Optional[bool]) -> bool:
+    """KOMFORT: the low-fuel warning is dim - the plugin's fuelsafe.calm (never critical)."""
+    fsm = getattr(plugin(), "fuelsafe", None)
+    if fsm is None or not hasattr(fsm, "calm"):
+        return False
+    return bool(fsm.calm(fsm.level_of(fs.jumps_left), getattr(fs, "scoop", None), ahead))
 
 
 CALIB_NOTICE_S = 20      # CAL1: s "calibrated" stays, as the overlay's notice

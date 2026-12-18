@@ -21,6 +21,10 @@ SG2 (5.2.0): the plugin side of fuel safety (fuelsafe.py holds the rules).
   fuel_calibrations), so neither a restart nor a refit back brings it again;
   EDMC's start (the journal replay) shows nothing.
 * The panel's "scoop" button copies the nearest scoop star to the clipboard.
+* NS3 (5.4): without a fuel scoop the same thread asks refuelguard for the
+  nearest station or carrier with a fitting pad (WATCH.refuel); the
+  overlay line, the fuel stop at 2 jumps and the button ("refuel") use it.
+  NS5 (5.4): then the plotted route (refuelguard.refresh_route).
 
 Read and display only - nothing goes to the game.
 """
@@ -37,6 +41,9 @@ from .state import ST, logger
 from . import eddstars
 from . import fuelsafe
 from . import panel
+from . import refuel
+from . import refuelguard
+from . import taskstrip
 from . import uithread
 from . import wayfinder
 from . import wayfinderlive
@@ -48,7 +55,8 @@ _LOCK = threading.Lock()
 CALIB_NOTICE_S = 20         # CAL1: s the "calibrated" notice stays
 BOOT = threading.Event()    # CAL1: set once the fuel bootstrap has replayed the journals
 
-__all__ = ["K_FUEL", "WATCH", "request", "refresh", "lines", "stop_target", "copy_scoop",
+__all__ = ["K_FUEL", "WATCH", "scoop_hops", "scoop_ahead_now",
+           "request", "refresh", "lines", "stop_target", "copy_scoop",
            "calib_lines", "calib_after_jump", "calib_preload", "calib_booted", "BOOT", "CALIB_NOTICE_S"]
 
 
@@ -69,19 +77,12 @@ def refresh() -> None:
         return
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
     if WATCH.scoop is False:
-        # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does
-        WATCH.near, WATCH.pos = None, ST.cur_pos
-        lvl = fuelsafe.level_of(ST.fuel.jumps_left)
-        if lvl:
-            logger.info("fuel | %s, %s jumps left, no fuel scoop fitted - refuel at a station or carrier",
-                        lvl, ST.fuel.jumps_left)
-        uithread._ui(panel._refresh)
+        # NS1: no fuel scoop fitted - a scoop star helps nothing; only a station or carrier does.
+        # NS3: the nearest one with a fitting pad (refuelguard logs the line)
+        _refresh_no_scoop()
         return
     with _LOCK:
-        reach = fuelsafe.safe_range(ST.fuel)
-        if wayfinderlive.WAY.active:
-            # WAYFINDER region: only what the NAV panel lists can be selected
-            reach = min(reach, wayfinder.PANEL_LY)
+        reach = _reach()
         radius = min(fuelsafe.NEAR_R, max(reach, float(ST.fuel.max_jump or 0.0)))
         with ST.lock:
             rows = fuelsafe.scoop_rows(ST.db.cx, ST.cur_pos, radius)
@@ -97,6 +98,34 @@ def refresh() -> None:
                     ("%s (%s) %.1f ly" % (near["name"], near["star_class"], near["dist"])) if near
                     else "no known scoop star in reach")
     uithread._ui(panel._refresh)
+
+
+def _reach() -> float:
+    """The safe range, cut in the WAYFINDER region to what the NAV panel
+    lists (wayfinder.PANEL_LY) - only that can be selected. The scoop star
+    and (final review I3) the refuel point use it, as the FIS does
+    (wayfind.reach)."""
+    reach = fuelsafe.safe_range(ST.fuel)
+    return min(reach, wayfinder.PANEL_LY) if wayfinderlive.WAY.active else reach
+
+
+def _refresh_no_scoop() -> None:
+    """Worker, no fuel scoop (NS3): the nearest refuel point and the position
+    its check was made at, set together under _LOCK; the panel is redrawn
+    and, when the result changed, the task flow is built again. The reach
+    is cut as the scoop branch cuts it (_reach)."""
+    with _LOCK:
+        before = (WATCH.refuel, WATCH.pos)
+        WATCH.near = None
+        WATCH.refuel = refuelguard.refresh(_reach())
+        WATCH.pos = refuelguard.STATE["pos"]
+        changed = (WATCH.refuel, WATCH.pos) != before
+    uithread._ui(panel._refresh)
+    if changed:
+        taskstrip.request()        # thread-safe: the list is built in its own worker
+    if refuelguard.refresh_route():    # NS5: the plotted route, in this worker too
+        from . import cockpitinfo      # late: cockpitinfo -> cockpit -> panel
+        cockpitinfo.route_fuel_item()  # a new route or verdict: the overlay's ROUTE item again
 
 
 def _edd_scoop(pos: Any, reach: float) -> List[dict]:
@@ -129,9 +158,42 @@ def _here_ls() -> Optional[float]:
     return float(r[0]) if r and r[0] is not None else None
 
 
+_REQ_LOCK = threading.Lock()
+_busy = False               # a fuel worker runs
+_again = False              # asked again meanwhile: one more check when it ends
+
+
 def request() -> None:
-    """Main thread: start the lookup in its own thread (never blocks)."""
-    threading.Thread(target=_guarded, daemon=True, name="SHBOX-fuel").start()
+    """Main thread: start the lookup in its own thread (never blocks). One
+    worker at a time; calls while it runs (an online lookup may take
+    a while - NS4) coalesce into one more check after it."""
+    global _busy, _again
+    with _REQ_LOCK:
+        if _busy:
+            _again = True
+            return
+        _busy = True
+    threading.Thread(target=_worker, daemon=True, name="SHBOX-fuel").start()
+
+
+def _worker() -> None:
+    """The fuel worker: checks until no request came in during the last one.
+    A BaseException (SystemExit, KeyboardInterrupt - _guarded catches only
+    Exception) frees the worker slot before it goes on (final review D1), so
+    the next request() starts a new worker."""
+    global _busy, _again
+    try:
+        while True:
+            _guarded()
+            with _REQ_LOCK:
+                if not _again:
+                    _busy = False
+                    return
+                _again = False
+    except BaseException:
+        with _REQ_LOCK:
+            _busy = _again = False
+        raise
 
 
 def _guarded() -> None:
@@ -142,11 +204,36 @@ def _guarded() -> None:
         logger.debug("fuel safety lookup failed", exc_info=True)
 
 
+def scoop_hops() -> List[Optional[str]]:
+    """KOMFORT: the star classes of the current system, then the next hops of
+    the plotted route (ST.navroute; its first entry is the current system and
+    counts once). A route without the current system adds nothing."""
+    route = ST.navroute or []
+    idx = None
+    for i, h in enumerate(route):
+        if h[0] == ST.cur_system:
+            idx = i
+    here = ST.cur_star_class or (route[idx][1] if idx is not None else None)
+    return [here] + [h[1] for h in route[idx + 1:]] if idx is not None else [here]
+
+
+def scoop_ahead_now() -> Optional[bool]:
+    """KOMFORT: is a scoop star at hand - worked out now from the current
+    star, the plotted route and the tank, never kept (a jump or a cleared
+    route changes the answer). None when unknown, and for a ship nothing
+    has confirmed yet (S2)."""
+    fs = ST.fuel
+    if fs is None or getattr(fs, "unconfirmed", False):
+        return None
+    return fuelsafe.scoop_ahead(scoop_hops(), fs.jumps_left)
+
+
 def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
     """The overlay's fuel line for a Status.json entry; [] when fine."""
     if ST.fuel is None:
         return []
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
+    WATCH.ahead = scoop_ahead_now()
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
 
 
@@ -228,16 +315,31 @@ def calib_booted() -> None:
         BOOT.set()
 
 
+def _copy_refuel(survey: Any) -> None:
+    """NS3 button: the refuel point's system to the clipboard; in that
+    system already, or none known, a status line instead."""
+    p = WATCH.refuel if WATCH.pos == ST.cur_pos else None
+    if p and float(p.get("dist") or 0.0) >= 0.05:
+        survey._copy(p.get("system"))
+    elif p:
+        panel._set_status("refuel here: " + refuel.point_text(p, time.time()))
+    else:
+        panel._set_status("no fuel scoop fitted - refuel at a station or carrier")
+
+
 def stop_target() -> Optional[Target]:
     """At 2 jumps or fewer: the fuel stop as a flight target, else None.
-    Gone once you arrive (distance 0) or have scooped."""
+    With a scoop it is gone once you arrive (distance 0) or have scooped.
+    NS3: without a fuel scoop the nearest refuel point (station or carrier
+    with a fitting pad); it stays at distance 0 too - in its system the ship
+    still has to fly to the station - until the tank is refilled."""
     if ST.fuel is None or WATCH.pos != ST.cur_pos:
         return None
     WATCH.scoop = getattr(ST.fuel, "scoop", None)
     stop = WATCH.stop(ST.fuel.jumps_left)
     if not stop:
         return None
-    n = WATCH.near or {}
+    n = (WATCH.refuel if WATCH.scoop is False else WATCH.near) or {}
     t = Target(stop["name"], K_FUEL, stop["dist"], pos=(n.get("x"), n.get("y"), n.get("z")),
                detail=stop["reason"], id64=n.get("id64"))
     t.dist_origin = stop["dist"]
@@ -245,10 +347,11 @@ def stop_target() -> Optional[Target]:
 
 
 def copy_scoop() -> None:
-    """Button: the nearest scoop star the fuel reaches, to the clipboard."""
+    """Button: the nearest scoop star the fuel reaches, to the clipboard -
+    without a fuel scoop (NS3) the system of the nearest refuel point."""
     from . import survey
     if ST.fuel is not None and getattr(ST.fuel, "scoop", None) is False:
-        panel._set_status("no fuel scoop fitted - refuel at a station or carrier")
+        _copy_refuel(survey)
         return
     n = WATCH.near if WATCH.pos == ST.cur_pos else None
     if n and n["dist"] >= 0.05:

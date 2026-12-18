@@ -5,9 +5,9 @@
 // Copyright (c) 2025-2026 Shodanki
 // BRIEFING – the next jump, Wing-Commander style.
 
-import { blinkFor, el, frame, fmt, chip, countUp, hbar } from "../ui.js";
-import { t, N_ } from "../i18n.js";
-import { postJSON } from "../api.js";
+import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine } from "../ui.js";
+import { t, N_, locale } from "../i18n.js";
+import { postJSON, failText } from "../api.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
 
 let root = null;
@@ -31,6 +31,18 @@ const STATUS = {
   visited: [N_("ALREADY VISITED"), N_("known in {s}")],
   known: [N_("KNOWN"), N_("known in {s}")],
 };
+
+// 5.4: the last known security of a target visited before (syssecurity.py)
+const SEC_LEVEL = { low: N_("Low Criminal"), medium: N_("Medium Criminal"), high: N_("High Criminal"), anarchy: N_("Anarchy") };
+function securityRow(s) {
+  if (!s) return null;
+  const when = new Date(s.ts);
+  const d = Number.isNaN(when.getTime()) ? "" : when.toLocaleDateString(locale());   // no "Invalid Date"
+  const text = s.level === "anarchy"
+    ? (d ? t("Anarchy (last visit {d}) - no police", { d }) : t("Anarchy - no police"))
+    : (d ? t("Criminal security (last visit {d}) - no police help", { d }) : t("Criminal security - no police help"));
+  return row(t("SECURITY"), el("span", { class: "c-amber", title: t(SEC_LEVEL[s.level] || "Low Criminal"), text: "⚠ " + text }));
+}
 
 // FX5: the cell of the find odds that decided (findodds "why": root/height/kind/star/level)
 const WHY = { high: N_("off-plane"), low: N_("near plane"), named: N_("named system"), rest: N_("other star"),
@@ -84,7 +96,7 @@ export function update(ctx, reason) {
       { cls: "br-main", appear }));
     const ret = returnRow(b, here, null);
     if (ret) root.append(frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }));
-    const ch0 = carriersTile(b && b.carriers_here, appear, "here");
+    const ch0 = carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b));
     if (ch0) root.append(ch0);
     if (b && b.navroute && b.navroute.length) root.append(navList(b.navroute, null, appear, b.fuel_route));
     const sv0 = surveyTile(ctx.store.survey, appear);
@@ -116,7 +128,7 @@ export function update(ctx, reason) {
     row(t("STAR"), ...star),
     row("STATUS", statusEl),
   ];
-  const wf = wayfinderRow(b.wayfinder);                   // WAYFINDER (5.2.0)
+  const wf = wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx);                   // WAYFINDER (5.2.0)
   if (wf) rows.splice(1, 0, wf);
   const de = oneWayRow(b.dead_end);                       // SG1 (5.2.0)
   if (de) rows.splice(2, 0, de);
@@ -124,6 +136,7 @@ export function update(ctx, reason) {
   if (ps) rows.splice(wf ? 2 : 1, 0, ps);
   const bt = bioTargetRow(b.bio_target);                  // BZ2 (5.2.0)
   if (bt) rows.push(bt);
+  if (archiveLoading(b)) rows.push(journalsLine("◌ "));    // F9 (5.4): one-way, valuable bio follow
   const pmr = permitRow(b.permit_mark, ctx);              // WF4b (5.2.0)
   if (pmr) rows.push(pmr);
   const ret = returnRow(b, here, tg);                     // 5.3 RETURN POINTS
@@ -131,6 +144,8 @@ export function update(ctx, reason) {
   // 4.10: codex region (region map by klightspeed); the region names are Frontier's
   if (tg.region) rows.push(row(t("REGION"), el("span", { class: "c-cyan", text: tg.region }),
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null));
+  const sec = securityRow(b.security);                    // 5.4: criminal / anarchy target
+  if (sec) rows.push(sec);
   if (tg.visited) rows.push(row(t("VISITED"), el("span", { class: "c-dim", text: t("You have been there") + (tg.body_count ? " · " + t("{n} bodies", { n: tg.body_count }) : "") })));
   // C1: another commander on this PC was there - your own exploration is still open
   // visited, yes - but what was done there went down with the ship
@@ -195,7 +210,7 @@ export function update(ctx, reason) {
 
   root.append(frame("BRIEFING", np, el("div", { class: "br-rows" }, ...rows),
     { kind: unknown ? "disc" : "hot", cls: "br-main", appear }));
-  const ch = carriersTile(b.carriers_here, appear, b.carriers_where);
+  const ch = carriersTile(b.carriers_here, appear, b.carriers_where, archiveLoading(b));
   if (ch) root.append(ch);
   if (b.navroute && b.navroute.length) root.append(navList(b.navroute, tg.name, appear, b.fuel_route));
   const sv = surveyTile(ctx.store.survey, appear);
@@ -228,7 +243,10 @@ function carAge(s) {
   return s < 3600 ? t("{n} min ago", { n: Math.max(1, Math.round(s / 60)) }) : s < 172800 ? t("{n} h ago", { n: Math.round(s / 3600) })
     : t("{n} days ago", { n: Math.round(s / 86400) });
 }
-function carriersTile(list, appear, where) {
+function carriersTile(list, appear, where, reading = false) {
+  // F9 (5.4): your carriers come from your journals - "reading", never "none", until they are read
+  if (!list && reading) return frame(where === "target" ? t("CARRIERS AT THE TARGET") : t("CARRIERS HERE"), t("last known"),
+    journalsLine(), { cls: "br-carriers", appear });
   if (!list || !list.length) return null;
   const rows = list.map((c) => el("div", { class: "br-car" },
     el("span", { class: c.kind === "own" ? "c-amber" : "c-cyan", text: (c.kind === "own" ? "◆ " : "★ ") + [c.name, c.callsign].filter(Boolean).join(" ") }),
@@ -284,6 +302,7 @@ function surveyTile(s, appear) {
     body.push(hbar("BOXEL ✓", s.boxels.complete, s.boxels.total, s.boxels.complete + "/" + s.boxels.total));
   const fc = forecastRows(s.forecast);
   if (fc) body.push(fc);
+  else if (archiveLoading(s)) body.push(journalsLine(t("AHEAD") + "  "));      // F9 (5.4): the forecast learns from your journals
   const extra = [];
   // C1: the survey counts for the main commander
   if (s.commander) extra.push(el("span", { class: "c-dim", text: t("for {n}", { n: s.commander }) +
@@ -359,8 +378,33 @@ function oneWayRow(d) {
     el("div", { class: "c-dim", text: head }));
 }
 
+// NS6 (5.4): a ship without a fuel scoop - the plugin's refuel plan on the route
+// (fuel_route.refuel): enough, a refuel stop, a station behind us, or one-way
+function spanshAge(p) {
+  return p && p.source === "Spansh" && p.age_s != null ? " · " + t("Spansh {h} h ago", { h: Math.floor(p.age_s / 3600) }) : "";
+}
+function refuelLine(r) {
+  const line = (cls, text) => el("div", { class: cls + " small", text: "⛽ " + text });
+  if (r.ok) return line("c-dim", t("Fuel enough – arrive with {t} t ({n} jumps left)", { t: fmt(r.arrive_t, 0), n: r.jumps_left_end }));
+  if (r.stops && r.stops.length) {
+    const s = r.stops[0], p = s.point || {};
+    return line("c-amber", t("Refuel before jump {k}: {station}, {system}, +{d} ly detour, {p} pad",
+      { k: s.n + 1, station: p.name, system: p.system, d: fmt(s.detour_ly, 0), p: p.pad }) + spanshAge(p));
+  }
+  if (r.back) {
+    return line("c-amber", t("Refuel first: {station}, {system}, {d} ly back",
+      { station: r.back.name, system: r.back.system, d: fmt(r.back.dist, 0) }) + spanshAge(r.back));
+  }
+  const a = r.alt;
+  return el("div", {}, line("c-red", t("ONE-WAY: fuel ends at jump {k}", { k: (r.critical || {}).n })),
+    a ? line("c-dim", t("Best alternative: {station}, {system}, {d} ly", { station: a.name, system: a.system, d: fmt(a.dist, 0) }) + spanshAge(a))
+      : line("c-red", t("No refuel stop known – the Fuel Rats help for free")));
+}
+
 function fuelLine(fr) {
   if (!fr) return null;
+  if (fr.refuel) return refuelLine(fr.refuel);
+  if (fr.refuel === null) return journalsLine("⛽ ");     // F9 (5.4): the refuel plan needs your journals' stations
   // NS1 (10.12.2026): without a fuel scoop only a station or carrier refuels
   if (fr.stranded && fr.scoop === false) return el("div", { class: "c-red small", text: "⛽ " + t(fr.stranded.hard
     ? "Fuel runs out at jump {n} – no fuel scoop: refuel at a station or carrier before"
@@ -396,7 +440,30 @@ function hazardChip(kind, blink) {
 
 // WAYFINDER (5.2.0): where the galaxy map selects nothing, the pick in the
 // NAV panel rated, and the next pick by name
-function wayfinderRow(w) {
+// 5.4: the switch by hand - on with the goal "out of the region", or off again
+function wayfinderSwitch(body, label, ctx) {
+  const msg = el("span", { class: "c-dim small" });
+  const btn = el("button", { class: body.action === "on" ? "btn-primary" : "", text: label });
+  btn.onclick = async () => {
+    btn.disabled = true;
+    try {
+      await postJSON("/api/wayfinder", body);
+      ctx.refresh("briefing");
+      ctx.refresh("ship");                                // the header shows WAYFINDER at once
+    } catch (e) {
+      msg.textContent = " " + failText(e, "not sent: {e}");
+      btn.disabled = false;
+    }
+  };
+  return el("div", { class: "row-btns" }, btn, msg);
+}
+function wayfinderRow(w, offer, ctx) {
+  if (offer && !(w && w.active)) {
+    return row(t("WAYFINDER (experimental)"), el("div", { title: t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions") },
+      el("div", { class: "c-amber", text: t("The galaxy map seems to select nothing here (picks without a route). Choose a goal and switch WAYFINDER on.") }),
+      wayfinderSwitch({ action: "on", goal: { kind: "region" } },
+        t("Activate Wayfinder navigation → {n}", { n: t("out of the region") }), ctx)));
+  }
   if (!w || !w.active) return null;
   const parts = [];
   if (w.rating) parts.push(el("div", { class: "c-amber", text: wayRating(w.rating) }));
@@ -412,6 +479,7 @@ function wayfinderRow(w) {
       { n: b.name, d: (b.approx ? "~" : "") + fmt(b.ly, 1) }) + " · " + hopReason(b, { alone: true }) }));
   }
   if (!parts.length) parts.push(el("div", { class: "c-dim", text: t("NAV panel only here - no system known on the way") }));
+  parts.push(wayfinderSwitch({ action: "off" }, t("Deactivate Wayfinder navigation"), ctx));
   // user 05.12.: an experimental feature - said in the label and the tooltip
   return row(t("WAYFINDER (experimental)"), el("div", { title: t("experimental - relies on the cockpit NAV panel; galaxy map blocked regions") + "\n" +
     t("Here the galaxy map selects nothing: pick systems in the cockpit's NAV panel (up to 20 ly). '~' = position from the system's boxel.") }, ...parts));
@@ -517,8 +585,8 @@ function navList(hops, target, appear, fr) {
   const list = el("ol", { class: "navlist" });
   for (const h of hops) {
     const unknown = !(h.known_sources && h.known_sources.length);
-    const fuel = h.fuel_out ? chip(t("fuel out"), "alert") : h.scoop_latest ? chip(t("scoop at the latest"), "warn")
-      : h.fuel_gap ? chip(t("no scoop"), "alert") : null;
+    const fuel = h.fuel_out ? chip(t("fuel out"), "alert") : h.refuel_stop ? chip(t("refuel stop"), "warn")
+      : h.scoop_latest ? chip(t("scoop at the latest"), "warn") : h.fuel_gap ? chip(t("no scoop"), "alert") : null;
     list.append(el("li", { class: (h.name === target ? "cur" : "") + (h.scoop_latest ? " scoop-latest" : "") },
       el("span", { class: "nl-n", text: String(h.n).padStart(2, "0") }),
       el("span", { class: "nl-name", text: h.name }),

@@ -30,9 +30,12 @@ Standard library only.
 
 from __future__ import annotations
 
+import logging
 import math
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 if __package__:
     from . import fsdmodel
@@ -269,6 +272,33 @@ class FuelState:
         # NS1 (10.12.2026): a fuel scoop fitted - True / False from the Loadout, None unknown.
         # Without one, no scoop star is ever advised (a Panther Mk II was sent to KGBFOAM stars)
         self.scoop: Optional[bool] = None
+        self.ship_type: Optional[str] = None   # NS2: the journal's Ship name, lower case
+        # S4: the type last seen behind (commander, ShipID): the game reuses an ID for another ship
+        self._types: Dict[Tuple[Any, Any], str] = {}
+        # S2 (5.4): the ship came from an older journal and no LoadGame/Loadout confirmed it yet:
+        # no jump is learnt, fuel figures carry "?"; ship_ts: journal time of the last Loadout/LoadGame fed
+        self.unconfirmed = False
+        self.ship_ts = ""
+
+    def retype(self, cmdr: Any, ship_id: Any, ship_type: Optional[str]) -> bool:
+        """S4: a ShipID the game gave to another ship (sold, bought again) is
+        another ship. True when the type behind (commander, ShipID) changed and
+        its jump history was dropped; the key keeps its shape (learn_reset.json)."""
+        t = (ship_type or "").strip().lower()
+        if not t or ship_id is None:
+            return False
+        key = (cmdr, ship_id)
+        was = self._types.get(key)
+        self._types[key] = t
+        if was is None or was == t:
+            return False
+        logger.info("fuel | ShipID %s is now a %s (was a %s) - its jump history starts anew", ship_id, t, was)
+        for k in [k for k in self._by_ship if tuple(k[:2]) == key]:
+            del self._by_ship[k]
+        if self.ship is not None and tuple(self.ship[:2]) == key:
+            self.jumps = []
+            self.drive = None
+        return True
 
     def set_ship(self, key: Any, unladen: Optional[float] = None) -> bool:
         """Switch to the jump history of this ship (commander, ShipID) and,
@@ -304,11 +334,15 @@ class FuelState:
         not learnt: it went up to four times as far for the same fuel.
         """
         v = e.get("event")
+        if v in ("Loadout", "LoadGame"):
+            self.ship_ts = str(e.get("timestamp") or self.ship_ts)
         if v == "Loadout":
             self._loadout(e, cmdr)
             self.book.loadout(cmdr, e)
         elif v == "LoadGame" and e.get("ShipID") is not None:
             self.book.ship(cmdr, e.get("ShipID"))
+            self._note_type(e)
+            self.retype(cmdr, e.get("ShipID"), e.get("Ship"))
             if self.set_ship((cmdr, e.get("ShipID"))):
                 self.scoop = None                  # the next Loadout tells
             if isinstance(e.get("FuelLevel"), (int, float)) and not isinstance(e.get("FuelLevel"), bool):
@@ -320,7 +354,7 @@ class FuelState:
             if e.get("FuelUsed") is not None:
                 mass = self.jump_mass(e.get("FuelUsed"), e.get("FuelLevel"))
                 self.suspect = self.foreign_jump(e, mass)          # S3: only the last jump's
-                if not self.suspect and not e.get("BoostUsed"):
+                if not self.suspect and not e.get("BoostUsed") and not self.unconfirmed:
                     learnt = self.add_jump(e.get("JumpDist"), e.get("FuelUsed"), mass, ts)
             if e.get("FuelLevel") is not None:
                 self.level = float(e["FuelLevel"])
@@ -353,15 +387,23 @@ class FuelState:
             return "%.2f t used, the drive (%s) burns %.2f t for %.1f ly" % (used, dm.label(), want, dist)
         return None
 
+    def _note_type(self, e: Dict[str, Any]) -> None:
+        """NS2: remember the ship's type (Loadout/LoadGame `Ship`), lower case."""
+        t = e.get("Ship")
+        if isinstance(t, str) and t.strip():
+            self.ship_type = t.strip().lower()
+
     def _loadout(self, e: Dict[str, Any], cmdr: Any) -> None:
         """Loadout: ship and mass step, FSD, tank size, jump range, fuel scoop.
         NS7: another ship than before (a swap at the shipyard) has a tank of
         its own - the level is unknown (0) until Status.json or a jump says."""
         if e.get("ShipID") is not None:
+            self.retype(cmdr, e.get("ShipID"), e.get("Ship"))
             before = tuple(self.ship[:2]) if self.ship is not None else None
             self.set_ship((cmdr, e.get("ShipID")), e.get("UnladenMass"))
             if before is not None and before != (cmdr, e.get("ShipID")):
                 self.level = 0.0
+        self._note_type(e)
         fitted = scoop_fitted(e)
         if fitted is not None:
             self.scoop = fitted
@@ -701,8 +743,17 @@ class FuelState:
                         % (lm["power"], lm["n"], self.MIN_FIT))
         return " | ".join(bits)
 
-    def warning(self) -> Optional[str]:
-        """A short warning when fuel is getting tight, otherwise None."""
+    def warning(self, ahead: Optional[bool] = None) -> Optional[str]:
+        """A short warning when fuel is getting tight, otherwise None; with
+        a ship no LoadGame or Loadout confirmed yet (S2) it is marked.
+        KOMFORT: `ahead` - the answer of fuelguard.scoop_ahead_now() at this
+        moment (never kept): True softens the low warning's text."""
+        text = self._warning(ahead)
+        if text and self.unconfirmed:
+            return "? %s (ship unconfirmed)" % text
+        return text
+
+    def _warning(self, ahead: Optional[bool] = None) -> Optional[str]:
         j = self.jumps_left
         if j is None:
             return None
@@ -713,6 +764,8 @@ class FuelState:
         if j <= 5:
             if self.scoop is False:
                 return "fuel low - %d full-range jumps left, no fuel scoop: refuel at a station or carrier" % j
+            if self.scoop is True and ahead is True and not self.unconfirmed:   # fuelsafe.calm
+                return "fuel low - %d full-range jumps left, scoop star ahead" % j
             return "fuel low - %d full-range jumps left, find a KGBFOAM star" % j
         return None
 

@@ -95,6 +95,44 @@ class I18nTest(unittest.TestCase):
         self.assertNotIn("Massecode", text)
         self.assertNotIn("Spanshs", text)
 
+    def test_one_german_term_per_concept(self):
+        """5.4 final review C-m4/F2: one German word per thing - Treibstoffsammler, Fahrzeughangar,
+        Hatch-Breaker, Sammler-Limpet-Steuerung, Scoop-Stern / scoopbar; Hülle for the hull's state (Rumpf
+        stays for the ship type and its mass)."""
+        de = german()
+        text = " ".join(de.values())
+        for old in ("Treibstoff-Sammler", "Fahrzeug-Hangar", "Luken-Aufbrecher", "Sammeldrohnen-Steuerung",
+                    "chöpfstern", "chöpfbar", "chöpfen"):
+            self.assertNotIn(old, text)
+        self.assertEqual(de["collector limpet controller"], "Sammler-Limpet-Steuerung")
+        for en in ("hull at {pct} %", "hull {hull} %", "Hull", "Shield / hull", "hull hit"):
+            self.assertIn("Hülle", de[en], en)
+            self.assertNotIn("Rumpf", de[en], en)
+        for en in ("hull mass", "Hull-specific rules", "* no session with this hull"):
+            hits = [v for k, v in de.items() if en in k]
+            self.assertTrue(hits and all("Rumpf" in v for v in hits), en)
+
+    @unittest.skipUnless(__import__("shutil").which("node"), "node not installed")
+    def test_t_own_keys_only(self):
+        """T8-m1: a pilot named like an Object property is not translated into a function."""
+        import subprocess
+        run = (
+            'import fs from "node:fs";'
+            'globalThis.localStorage = { getItem: () => "de" };'
+            'globalThis.document = { documentElement: {} };'
+            'const src = fs.readFileSync(process.argv[1], "utf8");'
+            'const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));'
+            'await m.initLang();'
+            'process.stdout.write(JSON.stringify([m.t("constructor"), m.t("toString"), m.t("__proto__"),'
+            ' m.t("hasOwnProperty"), m.t("Hull"), m.t("{kind}: {name}", { kind: "NPC", name: "valueOf" })]));')
+        r = subprocess.run(["node", "--input-type=module", "-e", run, os.path.join(WEB, "js", "i18n.js")],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got[:4], ["constructor", "toString", "__proto__", "hasOwnProperty"])
+        self.assertEqual(got[4], german()["Hull"])
+        self.assertTrue(got[5].endswith(": valueOf"), got[5])
+
     def test_no_interstellar_factors(self):
         """Game 4.5 (Dec 2026): Interstellar Factors is gone; bounties and
         bonds are handed in at any Administrative Contact."""

@@ -171,7 +171,8 @@ try:
         chain_410 = {"FSDJump", "Location", "CarrierJump", "CarrierLocation", "CarrierStats",
                      "Docked", "ApproachBody", "Touchdown", "Loadout", "StartUp", "Liftoff",
                      "Scan", "SAAScanComplete", "SAASignalsFound", "FSSBodySignals",
-                     "FSSDiscoveryScan", "FSSAllBodiesFound", "ScanOrganic", "FSDTarget"}
+                     "FSSDiscoveryScan", "FSSAllBodiesFound", "ScanOrganic", "FSDTarget",
+                     "StartJump", "LoadGame"}               # 5.4 KOMFORT: the arrival star's class
         check(set(journal._HANDLERS) == chain_410,
               "dispatch table = the events of the 4.10 chain (%s)"
               % sorted(set(journal._HANDLERS) ^ chain_410))

@@ -6,7 +6,7 @@
 // SHBOX FIS – application shell: state, view switching, ship bar, live push.
 
 import { getJSON, subscribe } from "./api.js";
-import { blinkFor, fmt, el } from "./ui.js";
+import { archiveLoading, archiveRetry, blinkFor, fmt, el } from "./ui.js";
 import { initLang, t, N_, lang, setLang, locale, applyStatic } from "./i18n.js";
 import * as layout from "./layout.js";
 import * as fullscreen from "./fullscreen.js";
@@ -23,12 +23,13 @@ import * as statistics from "./views/statistics.js";
 import * as ledger from "./views/ledger.js";
 import * as trade from "./views/trade.js";
 import * as cg from "./views/cg.js";
+import * as engineers from "./views/engineers.js";
 import * as mining from "./views/mining.js";
 import * as settings from "./views/settings.js";
 import * as display from "./views/display.js";
 
 // display (FL, 5.3.0): the cockpit displays - no tab, only ?solo=display
-const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carrier, galaxy, statistics, ledger, trade, cg, mining, settings, display };
+const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carrier, galaxy, statistics, ledger, trade, cg, engineers, mining, settings, display };
 // ?solo=ship: one view alone in its own window (second screen, tablet)
 // ?system=<id64> pins another system (detail window from GALAXY, review)
 const PINNED = (/^\d+$/.exec(new URLSearchParams(location.search).get("system") || "") || [null])[0];
@@ -41,6 +42,7 @@ const PROFILE = (() => {
   const q = new URLSearchParams(location.search);
   const sc = Number(q.get("scale"));
   return { obs: q.get("obs") === "1", kiosk: q.get("kiosk") === "1" || q.get("obs") === "1",
+    follow: q.get("follow") === "1",      // PoC B4: the view follows the activity
     scale: sc >= 0.5 && sc <= 3 ? sc : null };
 })();
 if (PROFILE.obs) document.body.classList.add("obs");
@@ -144,9 +146,24 @@ function notesBanner(n) {
   const b = el("div", { id: "edmc-banner", class: "files-banner", role: "alert" });
   b.append(el("strong", {}, t("EDMC did not pass on the ship's loadout ({n}x, last: {ship}).", { n: lo.n, ship: lo.ship }) + " "),
     t("SHBOXSEARCH read it from the journal. Fix in EDMC: Settings > Output - switch off 'Ship Loadout' or set an output folder, then restart EDMC."));
-  if (old) old.replaceWith(b); else document.body.prepend(b);
+  if (old) old.replaceWith(b);
+  else if (document.getElementById("ship-banner")) document.getElementById("ship-banner").before(b);   // above the ship line
+  else document.body.prepend(b);
 }
-const loadNotes = () => getJSON("/api/notes").then(notesBanner).catch(() => {});
+// 5.4 (H3): the overlay names another ship than the journal - its own banner line
+function shipBanner(n) {
+  const old = document.getElementById("ship-banner");
+  const edmc = document.getElementById("edmc-banner");
+  const sh = n && n.ship;
+  if (!sh) { if (old) old.remove(); return; }
+  const b = el("div", { id: "ship-banner", class: "files-banner", role: "alert" });
+  b.append(t("Overlay sees {o} - FIS sees {f}. The plugin's ship is out of date - see the EDMC note above or relog.",
+    { o: sh.overlay, f: sh.fis }));
+  if (old) old.replaceWith(b);
+  else if (edmc) edmc.after(b);          // its text points up to the EDMC note: always below it
+  else document.body.prepend(b);
+}
+const loadNotes = () => getJSON("/api/notes").then((n) => { notesBanner(n); shipBanner(n); }).catch(() => {});
 loadNotes();
 
 // home network: show where other devices find the page (never the token)
@@ -191,7 +208,7 @@ for (const [k, id] of [["scan", "opt-scan"], ["motion", "opt-motion"], ["autovie
   box.addEventListener("change", () => { localStorage.setItem(OPTS[k], box.checked ? "1" : "0"); applyOpts(); });
 }
 applyOpts();
-const autoView = () => document.getElementById("opt-autoview").checked;
+const autoView = () => !SOLO && document.getElementById("opt-autoview").checked;   // never in a cockpit display window
 
 // ---------------------------------------------------------------- views
 const mounted = new Set();
@@ -209,7 +226,7 @@ function show(name) {
 for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => show(b.dataset.view));
 // hand-edited URL hash / bookmarks (#briefing, #tactical, #planet)
 // the names on the tabs work as addresses too (#system, #planetinfo)
-const ALIAS = { system: "tactical", planetinfo: "planet", stats: "statistics", pnl: "ledger", guv: "ledger", handel: "trade", communitygoals: "cg", srv: "vehicle", nomad: "vehicle" };
+const ALIAS = { system: "tactical", planetinfo: "planet", stats: "statistics", pnl: "ledger", guv: "ledger", handel: "trade", communitygoals: "cg", ingenieure: "engineers", srv: "vehicle", nomad: "vehicle" };
 window.addEventListener("hashchange", () => {
   const name = ALIAS[location.hash.slice(1)] || location.hash.slice(1);
   if (!SOLO && VIEWS[name] && name !== store.view) show(name);
@@ -244,11 +261,14 @@ async function refresh(what) {
       }
       if (mounted.has("tactical")) tactical.update(ctx, "data");
       if (mounted.has("planet")) planet.update(ctx, "fix");      // follows the last fix
+      // F9 (5.4): the journal parts are still read - ask once more, in case the archive event came first
+      if (archiveLoading(store.system)) archiveRetry("system", () => { refresh("system"); refresh("planet"); });
     }
     if (what === "briefing" || what === "all") {
       store.briefing = await getJSON("/api/briefing");
       try { store.survey = await getJSON("/api/survey"); } catch (e) { store.survey = null; }
       if (mounted.has("briefing")) briefing.update(ctx, "data");
+      if (archiveLoading(store.briefing) || archiveLoading(store.survey)) archiveRetry("briefing", () => refresh("briefing"));   // F9
     }
     if (what === "ship" || what === "all") {
       store.ship = await getJSON("/api/ship");
@@ -301,13 +321,14 @@ function renderShipBar() {
   const bar = document.getElementById("sb-fuel-bar");
   const pct = f.pct ?? (f.capacity ? 100 * (f.main || 0) / f.capacity : null);
   bar.style.width = pct !== null && pct !== undefined ? Math.min(100, pct).toFixed(1) + "%" : "0";
-  bar.parentElement.className = "bar" + (f.warning ? (f.jumps_left <= 2 ? " alert" : " warn") : "");
+  // KOMFORT: a low tank with a scoop star ahead (f.calm) is no warning: the bar stays plain, the value dim
+  bar.parentElement.className = "bar" + (f.warning && !f.calm ? (f.jumps_left <= 2 ? " alert" : " warn") : "");
   let txt = f.main !== null && f.main !== undefined ? fmt(f.main, 1) + " t" : "–";
   if (f.jumps_left !== null && f.jumps_left !== undefined) txt += " · " + t("{n} jmp", { n: f.jumps_left });
   const fv = document.getElementById("sb-fuel");
   fv.textContent = txt;
-  fv.title = fuelModelText(f.model) || f.summary || "";
-  fv.className = "v " + (f.warning ? (f.jumps_left <= 2 ? "c-red" : "c-amber") : "c-green");
+  fv.title = (f.calm ? t("Fuel low - a scoop star lies ahead") + " · " : "") + (fuelModelText(f.model) || f.summary || "");
+  fv.className = "v " + (f.calm ? "c-dim" : f.warning ? (f.jumps_left <= 2 ? "c-red" : "c-amber") : "c-green");
   renderFuelCalib(f.calib);
   const tgt = s.target;
   const tEl = document.getElementById("sb-target");
@@ -386,10 +407,25 @@ function renderServer(v) {
 // ends by itself at `until`, so a quiet game still calms the display down.
 const COMBAT_WHY = { attacked: N_("under attack"), shields_down: N_("shields down"), hull_hit: N_("hull hit"),
   interdicted: N_("interdicted"), interdicted_now: N_("interdiction"), danger: N_("danger"),
-  hardpoints: N_("hardpoints out"), target: N_("target locked"),
+  hardpoints: N_("hardpoints out"), threat: N_("threat"), target: N_("target locked"),
   combat_hud: N_("HUD in combat mode"), analysis_hud: N_("HUD in analysis mode") };
 const COMBAT_LABEL = { alert: N_("COMBAT"), combat: N_("COMBAT MODE"), ready: N_("READY · ANALYSIS") };
+// 5.4: THREAT WARNING - the title and the first two lines of the open warning, beside COMBAT; class warn (2)
+// or alert (3), hidden without one. The texts go through the cockpit display's template rule (display.tm).
+function renderThreat(th) {
+  const cell = document.getElementById("threat-banner");
+  if (!cell) return;
+  cell.hidden = !th;
+  if (!th) { cell.replaceChildren(); return; }
+  cell.className = "sb-cell threat-banner " + (th.level >= 3 ? "alert" : "warn");
+  const items = (th.items || []).slice(0, 2).map((it) => display.tm(it));
+  cell.replaceChildren(el("span", { class: "v tb-title", text: display.tm(th.title) }),
+    el("span", { class: "v tb-items", text: items.join(" · ") }));
+  cell.title = (th.items || []).map((it) => display.tm(it)).join("\n");
+}
+
 function renderCombat(c) {
+  renderThreat(c && c.threat);
   const level = c && c.level;
   document.body.classList.toggle("combat-alert", level === "alert");
   document.body.classList.toggle("combat-ready", level === "ready");
@@ -405,7 +441,7 @@ function renderCombat(c) {
     v.style.animationDelay = blink ? blink.split(": ")[1] : "";
     cell.title = (c.reasons || []).map(r => t(COMBAT_WHY[r] || r)).join(" · ");
   }
-  if (c && c.until) {
+  if (c && c.until) {                // also ends a threat banner: the warning goes quiet by itself
     const ms = c.until * 1000 - Date.now() + 500;
     if (ms > 0 && ms < 120000) later("combat", ms, () => refresh("ship"));
   }
@@ -468,7 +504,28 @@ subscribe({
       }
     });
   },
-  scan() {
+  scan(data) {
+    // F7 (5.4): STATISTICS' new numbers are built - only a page that shows stale ones loads
+    // them (F7 review: not a hidden one - that would start the next rebuild - and nothing
+    // else refreshes on this event)
+    if (data && data.source === "statistics") {
+      if (mounted.has("statistics") && store.view === "statistics" && statistics.waitsForRebuild()) {
+        statistics.update(ctx, "data");
+      }
+      return;
+    }
+    // F2 (5.4): the journals are read - the pages that waited for them load again
+    if (data && data.source === "archive") {
+      for (const v of ["statistics", "ledger", "carrier", "trade", "cg", "engineers", "mining", "ship"]) {
+        if (mounted.has(v) && (v !== "ship" || store.view === "ship")) VIEWS[v].update(ctx, "data");
+      }
+      // F9 (5.4): the live pages' journal parts ("reading your journals") - SYSTEM, PLANET
+      // and the cockpit displays follow below, BRIEFING with its sphere here
+      for (const v of ["vehicle", "surface", "galaxy"]) {
+        if (mounted.has(v) && store.view === v) VIEWS[v].update(ctx, "data");
+      }
+      later("archive-briefing", 300, () => refresh("briefing"));
+    }
     later("scan", 1200, () => { refresh("system"); refresh("planet"); });
     later("notes", 3000, loadNotes);          // H1: the plugin's note comes with its database
     if (mounted.has("display")) later("display", 1500, () => display.update(ctx, "data"));
@@ -504,3 +561,15 @@ setInterval(() => {
 }, 60000);
 
 show(SOLO || ALIAS[location.hash.slice(1)] || (location.hash || "#tactical").slice(1));
+// PoC B4: ?follow=1 (with obs=1 for a stream) - the view follows what you do:
+// exploring BRIEFING, mining MINING, trading TRADE, a fight SHIP
+if (PROFILE.follow && !SOLO) {
+  const follow = async () => {
+    try {
+      const A = (await getJSON("/api/live")).activity;
+      if (A && A.view && VIEWS[A.view] && A.view !== store.view) show(A.view);
+    } catch (e) { /* the next round */ }
+  };
+  follow();
+  setInterval(follow, 10000);
+}

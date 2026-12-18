@@ -43,8 +43,9 @@ except ImportError:
 
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
-from SHBOXSEARCH import cockpitinfo, maintenance, panel, planning, cockpit, routewin, shipsync, state  # noqa: E402
-from SHBOXSEARCH import eddcheck, survey, uithread  # noqa: E402
+from SHBOXSEARCH import cockpitinfo, maintenance, panel, planning, cockpit, routewin, shipsync, situation, state  # noqa: E402
+from SHBOXSEARCH import journal as journal_mod  # noqa: E402
+from SHBOXSEARCH import deepspace, eddcheck, findlog, survey, taskstrip, uithread  # noqa: E402
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
 
 plugin_pkg.use_settings({})
@@ -154,6 +155,8 @@ check(shipsync.note_text(0, "x") == "" and "Ship Loadout" in shipsync.note_text(
       "the panel line names EDMC's setting")
 
 # -- through the hooks ------------------------------------------------------
+was_offline = ST.net.offline
+ST.net.offline = True                  # the scoopless Panther runs low: nothing may go online (NS4)
 try:
     with tempfile.TemporaryDirectory() as d:
         ST.db = SystemDB(os.path.join(d, "t.sqlite"))
@@ -224,6 +227,133 @@ except Exception:
     import traceback
     traceback.print_exc()
     fails += 1
+finally:
+    ST.net.offline = was_offline
+
+# -- S2: the ship unconfirmed ------------------------------------------------
+print("S2 ship unconfirmed")
+T0 = "2026-12-07T06:00:00Z"
+jump = ev("2026-12-07T06:05:00Z", "FSDJump", JumpDist=14.016, FuelUsed=0.939311, FuelLevel=4.545458)
+check(shipsync.unconfirmed_since([jump], ("C", 7), T0) == T0, "no LoadGame or Loadout in the newest journal: unconfirmed")
+check(shipsync.unconfirmed_since([jump, ev(T0, "LoadGame")], ("C", 7), T0) is None, "a LoadGame there: confirmed")
+check(shipsync.unconfirmed_since([jump, eagle(T0)], ("C", 7), T0) is None, "a Loadout there: confirmed")
+check(shipsync.unconfirmed_since([jump], None, T0) is None, "no ship known: nothing to confirm")
+check("ship unconfirmed" in shipsync.note_text(0, "", T0) and "relog" in shipsync.note_text(0, "", T0),
+      "the note names it and says relog")
+fs = deepspace.FuelState()
+fs.capacity, fs.level, fs.max_jump, fs.jumps = 10.0, 0.5, 20.0, [(10.0, 1.0)] * 4
+fs.unconfirmed = True
+w = fs.warning() or ""
+check(w.startswith("? ") and w.endswith(" (ship unconfirmed)"), "the fuel warning carries the ?: %r" % w)
+fs.unconfirmed = False
+check(not (fs.warning() or "").startswith("?"), "confirmed: the plain warning")
+
+was_offline = ST.net.offline
+ST.net.offline = True
+_stubs = (taskstrip.request, findlog.keep_prediction)
+taskstrip.request = lambda: None                  # their threads would race the closing database
+findlog.keep_prediction = lambda *a, **k: None
+try:
+    with tempfile.TemporaryDirectory() as d:
+        ST.db = SystemDB(os.path.join(d, "t.sqlite"))
+        ST.active = False
+        maintenance._journal_dir = lambda: d
+        shipsync.SYNC = shipsync.Sync()
+        write(os.path.join(d, "Journal.2026-12-07T060000.01.log"),
+              [ev("2026-12-07T06:00:00Z", "Commander", Name="Tester", FID="F1"),
+               ev("2026-12-07T06:00:01Z", "LoadGame", Ship="Eagle", ShipID=29, FuelLevel=6.0), eagle("2026-12-07T06:00:02Z"),
+               ev("2026-12-07T06:05:00Z", "FSDJump", StarSystem="A", SystemAddress=1, StarPos=[0, 0, 0],
+                  JumpDist=14.016, FuelUsed=0.939311, FuelLevel=5.0)])
+        newest = os.path.join(d, "Journal.2026-12-07T080000.01.log")
+        write(newest, [ev("2026-12-07T08:00:00Z", "Music", MusicTrack="NoTrack")])    # the game rewrote it: no LoadGame
+        ST.cmdr = "Tester"
+        ST.fuel = deepspace.FuelState()
+        survey._replay_fuel()
+        settle()
+        check(len(ST.fuel.jumps) == 1, "the replay itself learns the older file's jump")
+        check(ST.fuel.ship is not None and ST.fuel.unconfirmed is True,
+              "boot: the ship came from an older file - unconfirmed (%s)" % (ST.fuel.ship,))
+        check("ship unconfirmed" in ST.ship_note and ST.fuel.ship_ts in ST.ship_note, "the panel note: %r" % ST.ship_note)
+        board = cockpitinfo.BOARD.items.get("ship")
+        check(board is not None and board[1] == situation.unconfirmed_lines(ST.fuel.ship_ts),
+              "the overlay board holds the unconfirmed lines")
+        n = len(ST.fuel.jumps)
+        j1 = ev("2026-12-07T08:05:00Z", "FSDJump", StarSystem="B", SystemAddress=2, StarPos=[1, 0, 0],
+                JumpDist=14.016, FuelUsed=0.939311, FuelLevel=4.545458)
+        je(j1, 29)
+        settle()
+        check(len(ST.fuel.jumps) == n, "an unconfirmed ship: the jump is not learnt")
+        je(ev("2026-12-07T08:10:00Z", "LoadGame", Ship="Eagle", ShipID=29, FuelLevel=4.5), 29)
+        settle()
+        check(ST.fuel.unconfirmed is False and "unconfirmed" not in ST.ship_note
+              and cockpitinfo.BOARD.items.get("ship") is None,
+              "a LoadGame EDMC passes on confirms: flag, note and board line gone")
+        je(ev("2026-12-07T08:15:00Z", "FSDJump", StarSystem="C", SystemAddress=3, StarPos=[2, 0, 0],
+              JumpDist=14.016, FuelUsed=0.939311, FuelLevel=3.6), 29)
+        settle()
+        check(len(ST.fuel.jumps) == n + 1, "confirmed: the next jump is learnt")
+
+        # a Loadout shipsync reads from the journal confirms too
+        shipsync.mark_unconfirmed(ST.fuel.ship_ts)
+        check(ST.fuel.unconfirmed is True, "marked again")
+        shipsync._take(eagle("2026-12-07T09:00:00Z"), lambda lo: None, False)
+        check(ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "", "a Loadout read by _take confirms")
+
+        # H3 publish: every Loadout the plugin applies names its ship for the FIS (meta plugin_ship)
+        def ship_meta():
+            with ST.lock:
+                return json.loads(ST.db.get_meta(shipsync.SHIP_KEY, "null"))
+        PENDING.clear()
+        je(panther("2026-12-07T10:00:00Z"), 30)
+        check(any(p[0] == "ship note" for p in PENDING), "H3: the ship is stored by a worker, not on the main thread")
+        check(ship_meta() is None, "H3: nothing written before the worker runs")
+        settle()
+        got = ship_meta()
+        check(got and got["id"] == 30 and got["type"] == "panthermkii" and got["name"] == "Hauler"
+              and isinstance(got["ts"], float), "H3: a Loadout from EDMC: id, type, name, time (%s)" % got)
+        shipsync._take(eagle("2026-12-07T10:05:00Z"), journal_mod._resynced_loadout, False)
+        settle()
+        got = ship_meta()
+        check(got and got["id"] == 29 and got["type"] == "eagle" and got["name"] == "",
+              "H3: a Loadout read from the journal by _take: the Eagle (%s)" % got)
+
+        shipsync.mark_unconfirmed(ST.fuel.ship_ts)
+        applied = []
+        shipsync._take(panther("2026-12-07T09:30:00Z"), applied.append, False)     # another ship: applied
+        check(len(applied) == 1 and ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "",
+              "a Loadout of another ship, applied from the journal, confirms")
+
+        # MINOR 3: a newer LoadGame/Loadout was fed meanwhile - the late mark is dropped
+        shipsync.mark_unconfirmed("2020-01-01T00:00:00Z")
+        check(ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "", "a stale mark is ignored")
+
+        # a session continued in a part file: LoadGame lives in part 1 only - not unconfirmed
+        for f in os.listdir(d):
+            os.remove(os.path.join(d, f)) if f.startswith("Journal") else None
+        p1 = os.path.join(d, "Journal.2026-12-08T090000.01.log")
+        p2 = os.path.join(d, "Journal.2026-12-08T090000.02.log")
+        write(p1, [ev("2026-12-08T09:00:01Z", "LoadGame", Ship="Eagle", ShipID=29, FuelLevel=6.0),
+                   eagle("2026-12-08T09:00:02Z"), ev("2026-12-08T10:00:00Z", "Continued", Part=2)])
+        write(p2, [ev("2026-12-08T10:00:00Z", "Fileheader", part=2), ev("2026-12-08T10:01:00Z", "Music")])
+        shipsync.SYNC = shipsync.Sync()
+        ST.fuel = deepspace.FuelState()
+        survey._replay_fuel()
+        settle()
+        check(ST.fuel.ship is not None and ST.fuel.unconfirmed is False and shipsync.SYNC.unconfirmed == "",
+              "part 2 of the same session without LoadGame: the ship stays confirmed")
+        with ST.lock:
+            ST.db.cx.close()
+            ST.db = None
+except Exception:
+    import traceback
+    traceback.print_exc()
+    fails += 1
+finally:
+    ST.net.offline = was_offline
+    taskstrip.request, findlog.keep_prediction = _stubs
+
+print("deepspace logs into EDMC's log")
+check(deepspace.logger is state.logger, "deepspace uses the plugin's EDMC logger (its S4 INFO line)")
 
 print("ship sync: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

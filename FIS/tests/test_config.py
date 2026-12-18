@@ -8,8 +8,18 @@
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from fis.config import ROOT, Config
+from fis.config import DEFAULT_DB, DEFAULT_JOURNAL, DEFAULT_PLUGIN, ROOT, Config
+
+
+def native(path):
+    """A Windows test path as an absolute path of this platform: the GitHub
+    CI runs on Linux, where ``C:\\x`` is a relative name and the FIS joins
+    it to its own folder (18.12.2026)."""
+    if os.name == "nt":
+        return path
+    return "/" + path[2:].replace("\\", "/").lstrip("/")
 
 
 class TestPluginFilters(unittest.TestCase):
@@ -144,6 +154,118 @@ class TestConfig(unittest.TestCase):
         with open(ini, "wb") as fh:
             fh.write(b"[fis]\nport = 1\xff\xfe\n")
         self.assertEqual(Config().load(ini).port, port)
+
+    def test_control_characters_never_reach_the_ini(self):
+        """Audit 5.4 S-B1: configparser writes a carriage return raw, and
+        reading it back started a new key (plugin_dir: code loaded from
+        anywhere) or broke the whole file (LAN and token gone)."""
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        c = Config().load(ini)
+        c.lan = True
+        c.ensure_token(save=False)
+        tok = c.token
+        for bad in ("a\rb = c", "Icy body\rplugin_dir = X", "x\ny", "Icy\rport = 1", "t\tab\x00\x1b\x85"):
+            c.hint_off = [bad]
+            c.main_cmdr = bad
+            c.save()
+            with open(ini, encoding="utf-8", newline="") as fh:
+                raw = fh.read()
+            self.assertNotIn("\r", raw.replace("\r\n", "\n"), "no bare carriage return: " + repr(bad))
+            back = Config().load(ini)
+            self.assertEqual((back.lan, back.token, back.port), (True, tok, c.port), "still readable: " + repr(bad))
+            self.assertEqual(back.plugin_dir, Config().plugin_dir, "no new key: " + repr(bad))
+            self.assertEqual(len(back.hint_off), 1, repr(bad))
+            for v in (back.hint_off[0], back.main_cmdr):
+                self.assertFalse(set(v) & {"\r", "\n", "\x00"}, repr(bad))
+        import configparser
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read(ini, encoding="utf-8")
+        self.assertNotIn("b", cp["fis"])
+        self.assertNotIn("plugin_dir", cp["fis"])
+
+    def test_paths_with_unusual_spaces_stay_as_they_are(self):
+        """Audit 5.4 S-B1 review: only line breaks leave a value - a folder name with an ideographic or a
+        no-break space, a soft hyphen or a joiner is a valid path and must survive save and load."""
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        c = Config().load(ini)
+        names = {"db_path": native("D:\\Spiel\u3000Daten\\shboxsearch.sqlite"),
+                 "journal_dir": native("D:\\Saved\u00a0Games\\Frontier Developments"),
+                 "plugin_dir": native("D:\\EDMC\\plug\u00adins\\SHBOX\u200dSEARCH")}
+        for k, v in names.items():
+            setattr(c, k, v)
+        c.save()
+        back = Config().load(ini)
+        for k, v in names.items():
+            self.assertEqual(getattr(back, k), v, k)
+
+    def test_network_paths_rejected_on_load(self):
+        """Audit 5.4 S-B1 extra: a UNC path in fis.ini never becomes a folder the FIS reads."""
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        with open(ini, "w", encoding="utf-8") as fh:
+            fh.write("[fis]\nplugin_dir = \\\\10.0.0.9\\share\ndb_path = //host/s/db.sqlite\n"
+                     "journal_dir = \\\\?\\UNC\\h\\s\n")
+        with self.assertLogs("fis.config", "WARNING") as cm:
+            c = Config().load(ini)
+        self.assertEqual((c.plugin_dir, c.db_path, c.journal_dir), (DEFAULT_PLUGIN, DEFAULT_DB, DEFAULT_JOURNAL))
+        self.assertEqual(len(cm.output), 3)
+        for key in ("plugin_dir", "db_path", "journal_dir"):
+            self.assertEqual(sum(key in m for m in cm.output), 1, key)
+        for m in cm.output:
+            self.assertNotIn("10.0.0.9", m)
+            self.assertNotIn("host", m)
+
+    def test_network_paths_rejected_on_save(self):
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        c = Config().load(ini)
+        c.plugin_dir = "\\\\h\\s"
+        c.db_path = "//h/s/x"
+        with self.assertLogs("fis.config", "WARNING"):
+            c.save()
+        self.assertEqual((c.plugin_dir, c.db_path), (DEFAULT_PLUGIN, DEFAULT_DB))
+        import configparser
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read(ini, encoding="utf-8")
+        self.assertNotIn("plugin_dir", cp["fis"])
+        self.assertNotIn("db_path", cp["fis"])
+        # a value written by hand is removed too
+        with open(ini, "a", encoding="utf-8") as fh:
+            fh.write("plugin_dir = \\\\h\\s\n")
+        with self.assertLogs("fis.config", "WARNING"):
+            Config().load(ini).save()
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read(ini, encoding="utf-8")
+        self.assertNotIn("plugin_dir", cp["fis"])
+
+    @unittest.skipUnless(os.name == "nt", "%VARIABLE% expansion is a Windows feature")
+    def test_env_var_to_a_share_rejected(self):
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        with open(ini, "w", encoding="utf-8") as fh:
+            fh.write("[fis]\ndb_path = %SHBX_SHARE%\\db.sqlite\n")
+        with mock.patch.dict(os.environ, {"SHBX_SHARE": "\\\\h\\s"}):
+            with self.assertLogs("fis.config", "WARNING"):
+                c = Config().load(ini)
+        self.assertEqual(c.db_path, DEFAULT_DB)
+
+    def test_local_paths_kept(self):
+        d = tempfile.mkdtemp()
+        ini = os.path.join(d, "fis.ini")
+        c = Config().load(ini)
+        names = {"db_path": native("C:\\x\\db.sqlite"), "journal_dir": native("D:/games/journal"),
+                 "plugin_dir": native("D:\\EDMC\\plug\u00adins\\SHBOX\u3000SEARCH")}
+        for k, v in names.items():
+            setattr(c, k, v)
+        c.save()
+        back = Config().load(ini)
+        for k, v in names.items():
+            self.assertEqual(getattr(back, k), v, k)
+        with open(ini, "w", encoding="utf-8") as fh:
+            fh.write("[fis]\nplugin_dir = .." + os.sep + "SHBOXSEARCH\n")
+        self.assertEqual(Config().load(ini).plugin_dir, os.path.normpath(os.path.join(ROOT, "..", "SHBOXSEARCH")))
 
 
 if __name__ == "__main__":

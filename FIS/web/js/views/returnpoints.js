@@ -11,8 +11,8 @@
 // (CARRIER > JUMP PLAN, only with a carrier), remove. Nothing goes to the
 // game: the jump plan stays a plan, the commander enters every jump.
 
-import { getJSON, postJSON } from "../api.js";
-import { el, frame, fmt, copyText } from "../ui.js";
+import { failText, getJSON, postJSON } from "../api.js";
+import { archiveLoading, el, frame, fmt, copyText, journalsLine } from "../ui.js";
 import { t } from "../i18n.js";
 import { handOver } from "./jumpplan.js";
 
@@ -44,7 +44,7 @@ export function rememberButton(name, id64, after) {
       b.textContent = "✓ " + t("Return point");
       if (after) after();
     } catch (e) {
-      b.textContent = t("not sent: {e}", { e: e.message || e });
+      b.textContent = failText(e, "not sent: {e}");
       b.disabled = false;
     }
   };
@@ -90,13 +90,13 @@ function pointRow(p, ctx, redraw) {
     placeholder: t("note (optional)"), "aria-label": t("note (optional)") });
   note.onchange = async () => {
     try { rp = await postJSON("/api/returnpoints", { action: "add", name: p.name, id64: p.id64 || null, note: note.value }); msg.textContent = " ✓"; }
-    catch (e) { msg.textContent = " " + t("not sent: {e}", { e: e.message || e }); }
+    catch (e) { msg.textContent = " " + failText(e, "not sent: {e}"); }      // the note stays typed
   };
   const rm = el("button", { text: t("Remove") });
   rm.onclick = async () => {
     rm.disabled = true;
     try { rp = await postJSON("/api/returnpoints", { action: "remove", name: p.name, id64: p.id64 || null }); redraw(); }
-    catch (e) { msg.textContent = " " + t("not sent: {e}", { e: e.message || e }); rm.disabled = false; }
+    catch (e) { msg.textContent = " " + failText(e, "not sent: {e}"); rm.disabled = false; }
   };
   const btns = [copyButton(p.name)];
   if (rp.carrier) btns.push(planButton(p.name, p.id64, ctx));
@@ -118,6 +118,7 @@ export function returnFrame(ctx, opts) {
   if (rp.paused) parts.push(pausedRow(rp.paused, ctx, opts));
   for (const p of rp.points || []) parts.push(pointRow(p, ctx, opts.redraw));
   if (!parts.length) parts.push(el("div", { class: "empty", text: t("No return point yet.") }));
+  if (archiveLoading(rp)) parts.push(journalsLine("◆ "));     // F9 (5.4): the carrier and its distances follow
   const add = [];
   const known = (n) => (rp.points || []).some((p) => String(p.name).toLowerCase() === String(n).toLowerCase());
   for (const s of [opts.here, opts.focus]) {

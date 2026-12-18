@@ -106,6 +106,23 @@ class TestLedger(unittest.TestCase):
                                    "VoucherAmount": 50000, "Name_Localised": "Osseus", "SystemAddress": 9})
         self.assertEqual((bio["event"], bio["VoucherAmount"], bio["Name_Localised"]), ("CodexEntry", 50000, "Osseus"))
 
+    def test_power_share_named_in_open(self):
+        """14.12.2026: a Powerplay power's share of a bounty (1,000 Cr Li
+        Yong-Rui) stays held when redeemed under another power - LEDGER >
+        OPEN names it and where it is paid, in English and German."""
+        import os
+        import re
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js")
+        with open(os.path.join(web, "views", "ledger.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        with open(os.path.join(web, "i18n.js"), encoding="utf-8") as fh:
+            de = fh.read()
+        body = js[js.index("function voucherRows(V)"):js.index("// ST12 (5.1.0)")]
+        self.assertIn("V.power", body)
+        key = "Of it {c} for {p} (Powerplay): paid only in a system {p} controls."
+        self.assertIn('t("' + key + '"', body)
+        self.assertRegex(de, re.escape('"' + key + '": "') + r"Davon \{c\} für \{p\}")
+
     def test_trade_gross_keeps_the_net(self):
         """GV2: trade at its full sale with the goods' cost beside it - the
         net, the cash flow and the balance rest stay what they were; the

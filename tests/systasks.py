@@ -172,6 +172,12 @@ check(nn_of(a, jumps_left=3)["nn"] == [], "flag gone and fuel enough: the list c
 f = {"alerts": {"fuel": {"low": True, "jumps_left": 2, "scoop": {"name": "Scoop Sys", "ly": 7.25}}}}
 check(systasks.render(systasks.build(f)["nn"][0]["items"][1]) == "Scoop star: Scoop Sys · 7.2 ly",
       "the nearest scoop star when known")
+# KOMFORT: a calm low-fuel list (a scoop star lies ahead) is not "warn" and calls no display up
+a = A()
+a.status(1 << 19, T0)
+fc = a.facts(4, True, calm=True)
+check(systasks._nn_fuel(fc["fuel"])[0] == "calm" and systasks.PRIO["calm"] == 0, "calm fuel list: level calm, PRIO 0")
+check(systasks._nn_fuel(a.facts(4, True)["fuel"])[0] == "warn", "not calm: warn as before")
 # heat: HeatWarning / HeatDamage (HeatDamage never occurred in the commander's
 # journals - synthetic, after Frontier's journal manual)
 a = A()
@@ -335,6 +341,62 @@ f = dict(sphere(risk={"unsold": 20_000_000}), alerts=a.facts())
 check(systasks.render(systasks.build(f, T0)["nn"][0]["items"][-1]) == "~20.0M unsold",
       "E1: in the hull list, even under the threshold")
 
+print("threat warning: the THREAT / UNDER ATTACK list on the warning levels")
+import threatwarn  # noqa: E402
+
+
+def threat_view(level):
+    w = threatwarn.Watch()
+    w.feed("FSDJump", {"event": "FSDJump", "StarSystem": "Test System", "SystemSecurity": "$SYSTEM_SECURITY_low;"},
+           T0 - 100)
+    if level == 3:
+        w.feed("UnderAttack", {"event": "UnderAttack", "Target": "You"}, T0)
+    else:
+        w.feed("ReceiveText", {"event": "ReceiveText", "Channel": "npc", "Message": "$Pirate_OnStartScanCargo08;",
+                               "From": "$npc_name_decorate:#name=Test Pilot;"}, T0)
+    return threatwarn.view(w.snapshot(), T0 + 1)
+
+
+def check_threat_nn():
+    f = dict(sphere(), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    r = systasks.build(f, T0 + 1)
+    check([x["key"] for x in r["nn"]] == ["threat"] and r["nn"][0]["level"] == "danger", "threat list, danger")
+    check(r["nn"][0]["title"] == threatwarn.msg("title_attack"), "the list's title is the threat's own: UNDER ATTACK")
+    f["alerts"]["threat"] = threatwarn.nn_facts(threat_view(2))
+    r = systasks.build(f, T0 + 1)
+    check(r["nn"][0]["level"] == "warn" and r["nn"][0]["title"] == threatwarn.msg("title_warn"), "level 2: warn, THREAT")
+    f["alerts"]["hull"] = {"health": 0.4, "at": T0 + 2}
+    r = systasks.build(f, T0 + 3)
+    check([x["key"] for x in r["nn"]] == ["hull", "threat"], "a danger hull list goes before a warn threat")
+    f = dict(sphere(risk={"unsold": 20_000_000}), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    check(systasks.render(systasks.build(f, T0 + 1)["nn"][0]["items"][-1]) == "~20.0M unsold",
+          "E5: unsold data at stake is added to the threat list")
+    check(systasks._nn_threat({"level": "bogus", "items": None}) == ("warn", []), "odd facts: warn, no items")
+
+
+def check_threat_causes():
+    f = dict(sphere(), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    c = systasks.page_causes(systasks.build(f, T0 + 1), f)["nn"]
+    check({"key": "threat", "level": 3} in c, "level 3 cause on nn")
+    f["alerts"]["threat"] = threatwarn.nn_facts(threat_view(2))
+    c = systasks.page_causes(systasks.build(f, T0 + 1), f)["nn"]
+    check({"key": "threat", "level": 2} in c, "level 2 cause on nn")
+
+
+def check_tasks_block_skips_threat():
+    f = dict(sphere(), alerts={"threat": threatwarn.nn_facts(threat_view(3))})
+    lines = systasks.overlay_lines(systasks.build(f, T0 + 1))
+    check(lines[0][0].startswith("TASKS") or lines[0][0].startswith("SPHERE"), "only threat open: the normal block")
+    check(not any("UNDER ATTACK" in t for t, _c in lines), "the column carries the threat line, not the block")
+    f["alerts"]["fuel"] = {"low": True, "jumps_left": 2}
+    lines = systasks.overlay_lines(systasks.build(f, T0 + 1))
+    check(lines[0][0] == "⚠ FUEL LOW", "threat and fuel: FUEL LOW, no +UNDER ATTACK suffix: %r" % lines[0][0])
+
+
+check_threat_nn()
+check_threat_causes()
+check_tasks_block_skips_threat()
+
 print("every text is a template of MSG (the FIS translates them)")
 seen = set()
 
@@ -441,6 +503,54 @@ check(systasks.page_level(pc["nn"]) == 3 and systasks.page_level([]) == 0, "a pa
 check(systasks.page_causes(None, None)["tasks"] == [], "no data: no causes")
 check(systasks.page_causes({}, {}, fuel_low=True)["fuel"] == [{"key": "fuel", "level": 2}], "a low tank raises FUEL")
 check(len(systasks.page_causes(res, {}, fuel_low=True)["fuel"]) == 1, "one fuel cause, however it is known")
+
+# KOMFORT: a calm tank (a scoop star ahead) makes the "fuel for n jumps" check quiet - open, never amber
+short = {"fuel": {"jumps_left": 4, "need": 5}}
+c = systasks.pre_checks({"prejump": short})[0]
+check(c["state"] == "open" and c["warn"] and systasks.render(c["text"]) == "Fuel for 4 of 5 jumps",
+      "not calm: the short fuel check is amber as before")
+c = systasks.pre_checks({"prejump": {"fuel": dict(short["fuel"], calm=True)}})[0]
+check(c["state"] == "open" and not c["warn"]
+      and systasks.render(c["text"]) == "Fuel for 4 of 5 jumps \u00b7 scoop star ahead", "calm: open, not amber (%s)" % c)
+c = systasks.pre_checks({"prejump": {"fuel": {"jumps_left": 5, "need": 5, "calm": True}}})[0]
+check(c["state"] == "done", "calm but enough fuel: ticked")
+c = systasks.pre_checks({"prejump": {"fuel": {"jumps_left": 1, "need": 5, "calm": False}}})[0]
+check(c["warn"], "critical is never calm (the caller says calm False): amber stays")
+facts_calm = {"jump": {"name": "B", "source": "route"}, "prejump": {"fuel": dict(short["fuel"], calm=True)}}
+res_c = systasks.build(dict(facts_calm, system={"id64": 7, "name": "A"}, sphere={"active": False}), 3.0)
+check(systasks.page_causes(res_c, facts_calm)["fuel"] == [], "calm short fuel check: no fuel cause")
+facts_amber = {"jump": {"name": "B", "source": "route"}, "prejump": short}
+res_a = systasks.build(dict(facts_amber, system={"id64": 7, "name": "A"}, sphere={"active": False}), 3.0)
+check(systasks.page_causes(res_a, facts_amber)["fuel"] == [{"key": "fuel", "level": 2}],
+      "not calm: the short fuel check still raises FUEL")
+# 5.4.0: LAMPS is a page of its own the commander switches to - nothing calls it up
+check("lamps" in systasks.DISPLAY_PAGES and pc["lamps"] == [], "LAMPS: a page, never raised (%s)" % pc.get("lamps"))
+fx = systasks.Displayer(["lamps"], role="fixed")
+check(fx.ring == ["lamps"] and fx.tick(C(nn=[HULL]), 1)["page"] == "lamps", "a fixed LAMPS display stays")
+check(systasks.Displayer(["lamps", "tasks"]).tick(C(nn=[HULL]), 1)["page"] == "nn",
+      "a main display on LAMPS still calls EMERGENCY up on a warning")
+# 5.4.0: TARGET the same way
+check("target" in systasks.DISPLAY_PAGES and pc["target"] == [], "TARGET: a page, never raised (%s)" % pc.get("target"))
+check(systasks.Displayer(["target"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "target", "a fixed TARGET stays")
+# PLANET CLOSE the same way
+check("surface" in systasks.DISPLAY_PAGES and pc["surface"] == [], "PLANET CLOSE: a page, never raised (%s)" % pc.get("surface"))
+check(systasks.Displayer(["surface"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "surface", "a fixed PLANET CLOSE stays")
+# LANDING PAD (5.4) the same way: no cause raises it, the situation layer shows it while a pad is granted
+check("pad" in systasks.DISPLAY_PAGES and pc["pad"] == [], "LANDING PAD: a page, never raised (%s)" % pc.get("pad"))
+check(systasks.Displayer(["pad"], role="fixed").tick(C(nn=[HULL]), 1)["page"] == "pad", "a fixed LANDING PAD stays")
+lay = systasks.SituationLayer(systasks.DISPLAY_PAGES)
+check([lay.step({"pad": p, "lamps_level": 3}, t, "system", False, -1000) for p, t in ((False, 0), (True, 1))]
+      == [None, "pad"], "docking granted: the pad over the lamps")
+# APPROACH (18.12.2026) the same way: the situation layer shows it while an approach is active
+check("approach" in systasks.DISPLAY_PAGES and pc["approach"] == [], "APPROACH: a page, never raised (%s)"
+      % pc.get("approach"))
+check([lay.step({"approach": a, "surface": True}, t, "system", False, -1000) for a, t in ((False, 10), (True, 11))]
+      == ["surface", "approach"], "an approach: APPROACH over PLANET CLOSE")
+check(lay.step({"approach": True, "pad": True}, 12, "approach", False, -1000) == "pad", "a granted pad over APPROACH")
+three = systasks.Displayer(["target", "lamps", "surface"], role="fixed")
+three.go("surface", 0)
+check(three.tick(C(debrief=[("session_end:9", 1)], nn=[HULL]), 1)["page"] == "surface",
+      "the set of the three is switched by hand: DEBRIEF and EMERGENCY do not take it over")
 
 print("odd facts never raise")
 rnd = random.Random(53)

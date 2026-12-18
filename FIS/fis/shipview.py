@@ -33,6 +33,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import fleet as fl
+from . import powerplant
 from .live import parse_ts
 
 # Status.json Flags / Flags2 bits used by the panel
@@ -41,7 +42,7 @@ F = {"docked": 0, "landed": 1, "gear": 2, "shields": 3, "supercruise": 4, "fa_of
      "mass_locked": 16, "fsd_charging": 17, "fsd_cooldown": 18, "low_fuel": 19,
      "overheating": 20, "danger": 22, "interdicted": 23, "in_ship": 24, "in_fighter": 25,
      "in_srv": 26, "analysis": 27, "night_vision": 28}
-F2 = {"on_foot": 0, "low_oxygen": 6, "low_health": 7}
+F2 = {"on_foot": 0, "low_oxygen": 6, "low_health": 7, "hyperdrive_charging": 19, "sc_assist": 21}
 
 RECENT_S = 120          # a heat warning / shutdown counts this long
 MODULE_CAUTION = 0.80   # integrity below this: caution
@@ -61,7 +62,7 @@ PANEL = [
     ("scoop", "advisory"), ("hardpoints", "advisory"), ("supercruise", "advisory"),
     ("scooping", "advisory"), ("fsd_charging", "advisory"), ("fsd_cooldown", "advisory"),
     ("mass_locked", "advisory"), ("analysis", "advisory"), ("docked", "advisory"),
-    ("landed", "advisory"),
+    ("landed", "advisory"), ("autodock", "advisory"), ("sc_assist", "advisory"),     # 5.4.0: A1, SC ASSIST
 ]
 
 
@@ -95,9 +96,11 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                      now: Optional[float] = None, lost_hidden: Any = None,
                      unsold_limits: Optional[Dict[str, int]] = None,
                      value_since: Optional[float] = None,
-                     sold_marks: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+                     sold_marks: Optional[Dict[str, float]] = None, loading: bool = False) -> Dict[str, Any]:
     """The SHIP view: status, modules, fuel, data at risk (with the own
-    limits and the commander's SM1 sold marks), cargo, ships lost or hidden."""
+    limits and the commander's SM1 sold marks), cargo, ships lost or hidden.
+    loading (F9, 5.4): the archive is still read - jumponium, hazards and
+    unsold data (with the ships lost) are None until it is loaded."""
     now = time.time() if now is None else now
     st = live.get("status") or {}
     flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
@@ -110,7 +113,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
         return out
 
     names = archive.ship_names(archive.events())
-    hull = ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+    hull = _hull(ship, lo)
     out["ship"] = {"type": names.get((lo.get("Ship") or "").lower(),
                                      (lo.get("Ship") or "").replace("_", " ").title()),
                    "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"),
@@ -120,10 +123,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                    "cargo_cap": lo.get("CargoCapacity"), "loadout_ts": parse_ts(lo.get("timestamp"))}
 
     # ---------------------------------------------------------- modules
-    info = _read_json(os.path.join(journal_dir, "ModulesInfo.json")) or {}
-    groups, capacity = _ship_modules(lo, info, archive, flying=_flying(st, flags))
-    allm = [x for g in groups.values() for x in g]
-    draw = sum(x["power"] or 0.0 for x in allm)
+    info, groups, capacity, allm, draw = _module_state(lo, archive, journal_dir, st, flags)
     by_prio = []
     for p in range(1, 6):
         by_prio.append(round(sum(x["power"] or 0.0 for x in allm if x["priority"] <= p), 2))
@@ -142,21 +142,22 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                         "damaged": len(rep["damaged"]), "off": len(rep["off"]), "modules": len(allm)}
 
     # ---------------------------------------------------------- panel
-    panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
-    _life_support(panel, flags, lo, info, alerts, now)
+    panel = _panel_now(live, st, flags, flags2, hull, alerts, rep, lo, info, now)
     master = "warning" if any(p["on"] for p in panel if p["level"] == "warning") else (
         "caution" if any(p["on"] for p in panel if p["level"] == "caution") else "normal")
     out["panel"] = panel
     out["master"] = master
     out["live"] = bool(st)
+    out["pad"] = live.get("pad")             # PoC B3: the pad granted, until down
 
     # ---------------------------------------------------------- logistics
     from . import hazards, materials
-    out["jumponium"] = materials.build_jumponium(archive, db, (live.get("system") or {}).get("pos"))
-    out["hazards"] = hazards.build_hazards(archive, now=now)
+    here = (live.get("system") or {}).get("pos")
+    out["jumponium"] = None if loading else materials.build_jumponium(archive, db, here)
+    out["hazards"] = None if loading else hazards.build_hazards(archive, now=now, encounters=_encounters(live, now))
     out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir)
     out["target"] = build_target(live, db)
-    out["unsold"] = _unsold(archive, unsold_limits, value_since, sold_marks)
+    out["unsold"] = None if loading else _unsold(archive, unsold_limits, value_since, sold_marks)
     if out["unsold"] is not None and db is not None and hasattr(db, "lost_summary"):
         try:
             # where data went down with the ship and is not redone yet - all
@@ -173,6 +174,79 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     return out
 
 
+def _encounters(live: Dict[str, Any], now: float) -> Optional[List[Dict[str, Any]]]:
+    """The closed attacks for the HAZARD LOG (threat warning, in memory); None without the plugin's module."""
+    from .model import plugin
+    tw = getattr(plugin(), "threatwarn", None)
+    if tw is None:
+        return None
+    return tw.history(live.get("threat"), now)
+
+
+def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
+                now: Optional[float] = None) -> Dict[str, Any]:
+    """5.4.0: the annunciator alone, for the cockpit display's LAMPS page -
+    the same lamps as build_shipstatus, without the rest of the sheet.
+    {"panel": [{key, level, on, probable?, why?}], "live": Status.json read}."""
+    now = time.time() if now is None else now
+    st = live.get("status") or {}
+    flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
+    lo = live.get("loadout") or archive.current_loadout() or {}
+    alerts = live.get("alerts") or []
+    info, _, capacity, allm, draw = (_module_state(lo, archive, journal_dir, st, flags) if lo
+                                     else ({}, {}, None, [], 0.0))
+    rep = _ship_report(allm, alerts, capacity, draw)
+    panel = _panel_now(live, st, flags, flags2, _hull(live.get("ship") or {}, lo), alerts, rep, lo, info, now)
+    return {"panel": panel, "live": bool(st)}
+
+
+# the steps build_shipstatus and build_panel share, so their lamps cannot drift apart
+def _hull(ship: Dict[str, Any], lo: Dict[str, Any]) -> Any:
+    """The hull: the live one, else the Loadout's."""
+    return ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+
+
+def _module_state(lo: Dict[str, Any], archive: fl.Archive, journal_dir: str, st: Dict[str, Any], flags: int
+                  ) -> Tuple[Dict[str, Any], Dict[str, List[Dict[str, Any]]], Optional[float],
+                             List[Dict[str, Any]], float]:
+    """ModulesInfo.json, the modules by group, the power plant's capacity,
+    all modules in one list and their power draw."""
+    info = _read_json(os.path.join(journal_dir, "ModulesInfo.json")) or {}
+    groups, capacity = _ship_modules(lo, info, archive, flying=_flying(st, flags))
+    allm = [x for g in groups.values() for x in g]
+    return info, groups, capacity, allm, sum(x["power"] or 0.0 for x in allm)
+
+
+def _panel_now(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: int, hull: Any,
+               alerts: List[Dict[str, Any]], rep: Dict[str, Any], lo: Dict[str, Any], info: Dict[str, Any],
+               now: float) -> List[Dict[str, Any]]:
+    """The annunciator's lamps, life support included."""
+    panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
+    _life_support(panel, flags, lo, info, alerts, now)
+    _info_lamps(panel, live, lo, flags2)
+    return panel
+
+
+def _info_lamps(panel: List[Dict[str, Any]], live: Dict[str, Any], lo: Dict[str, Any], flags2: int) -> None:
+    """5.4.0: AUTODOCK (A1) - a docking computer fitted and on, and the
+    game's docking-computer music the latest track (live.music: a Docked,
+    an Undocked or another track ends it; the computer takes over once
+    docking is granted and the throttle is at 0); FSD CHARGING's detail -
+    a jump (Flags2 bit 19, hyperdrive charging) or supercruise."""
+    for p in panel:
+        if p["key"] == "autodock":
+            p["on"] = live.get("music") == "DockingComputer" and _docking_computer(lo)
+        elif p["key"] == "fsd_charging" and p["on"]:
+            p["detail"] = "jump" if _bit(flags2, F2["hyperdrive_charging"]) else "sc"
+
+
+def _docking_computer(lo: Dict[str, Any]) -> bool:
+    """A docking computer (any variant: int_dockingcomputer...) fitted and on (no On: on,
+    as _ship_modules reads it)."""
+    return any(str(m.get("Item") or "").lower().startswith("int_dockingcomputer") and m.get("On", True)
+               for m in (lo or {}).get("Modules") or [] if isinstance(m, dict))
+
+
 def _flying(st: Dict[str, Any], flags: int) -> bool:
     """In the ship and neither docked nor landed, by Status.json."""
     return bool(st) and _bit(flags, 24) and not _bit(flags, 0) and not _bit(flags, 1)
@@ -186,7 +260,8 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
     The game writes a Loadout with the thrusters off when the SRV docks on
     the ground, and none after Liftoff; while the ship flies its thrusters
     are on, whatever that older Loadout says."""
-    power = {m.get("Slot"): m for m in info.get("Modules") or []}
+    # by slot and module: ModulesInfo.json can still be the previous ship's after a swap
+    power = {(m.get("Slot"), str(m.get("Item") or "").lower()): m for m in info.get("Modules") or []}
     ammo_full = _ammo_full(archive)
     groups: Dict[str, List[Dict[str, Any]]] = {"hardpoints": [], "utility": [], "core": [], "optional": []}
     capacity = None
@@ -196,9 +271,10 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
             continue
         eng = m.get("Engineering") or {}
         mods = {x.get("Label"): x.get("Value") for x in eng.get("Modifiers") or []}
-        if m.get("Slot") == "PowerPlant" and mods.get("PowerCapacity"):
-            capacity = float(mods["PowerCapacity"])
-        pw = power.get(m.get("Slot")) or {}
+        if m.get("Slot") == "PowerPlant":   # engineered value, else the stock one
+            capacity = float(mods["PowerCapacity"]) if mods.get("PowerCapacity") else powerplant.stock_capacity(
+                m.get("Item"))
+        pw = power.get((m.get("Slot"), str(m.get("Item") or "").lower())) or {}
         on = m.get("On", True)
         if flying and m.get("Slot") == "MainEngines":
             on = True
@@ -300,6 +376,7 @@ def _ship_panel(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: in
         "heat": recent("HeatWarning") or recent("HeatDamage"),
         "silent": _bit(flags, F["silent"]),
         "fa_off": _bit(flags, F["fa_off"]),
+        "sc_assist": _bit(flags2, F2["sc_assist"]),       # 5.4.0: supercruise assist engaged
     }
     for k in ("lights", "night_vision", "gear", "scoop", "hardpoints", "supercruise", "scooping",
               "fsd_charging", "fsd_cooldown", "mass_locked", "analysis", "docked", "landed"):
@@ -516,8 +593,9 @@ def visiting_carrier(archive: Any, live: Dict[str, Any], journal_dir: Optional[s
         return None
     cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) or {}
     carry = {}
-    if cargo.get("Vessel", "Ship") == "Ship":
-        for c in cargo.get("Inventory") or []:
+    inv = cargo.get("Inventory") if isinstance(cargo, dict) and cargo.get("Vessel", "Ship") == "Ship" else None
+    for c in inv if isinstance(inv, list) else []:
+        if isinstance(c, dict):               # a broken entry is skipped, not the whole hint
             carry[(c.get("Name") or "").lower()] = int(c.get("Count") or 0)
     buys, sells = [], []
     for it in m.get("Items") or []:

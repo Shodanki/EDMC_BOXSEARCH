@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.3.0
+# SHBOXSEARCH v5.4.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -52,6 +52,12 @@ tabs stay as they are. Besides: pause a survey sphere and come back to it, retur
 tab, colonisation candidates, and an overlay that shows only what fits the scene. See
 [What changed in 5.3](#what-changed-in-53).
 
+**5.4** flies you down to a settlement you know like an instrument approach: one path through
+the game's glide, glide slope and localizer scales, after the glide the speed that fits - learnt
+per ship type and gravity - and the pad. Besides: a threat warning, a target build from a
+Coriolis export, a role check per ship, a daily P&L and fuel stops for ships without a fuel
+scoop. See [What changed in 5.4](#what-changed-in-54).
+
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
 file open under the same licence (files of your own next to it are yours).
@@ -61,8 +67,9 @@ License", and no file of this project carries the "Incompatible With
 Secondary Licenses" notice. Third-party parts keep their own licence:
 Three.js 0.170.0 (MIT, `FIS/web/vendor/three`),
 Project Nayuki's QR Code generator (MIT, `FIS/fis/vendor`), EDTS's sector
-name algorithm by Andy Martin (BSD 3-Clause, `edts_pgnames`) and Ben
-Peddell's region map (MIT, `regionmap`) - origin and licence text in the
+name algorithm by Andy Martin (BSD 3-Clause, `edts_pgnames`), Ben
+Peddell's region map (MIT, `regionmap`) and the landing pad layouts of
+Bernd Gollesch's LandingPad (GPL-2.0-or-later, `landingpad`) - origin and licence text in the
 `SOURCE.md` / `LICENSE` files there; all of them in
 [Third-party parts](#third-party-parts).
 
@@ -92,25 +99,32 @@ failure that actually hurts.
 **SHBOXSEARCH – EDMC plugin for exploration**
 
 - **Finds systems no database knows:** it plans a survey sphere boxel by boxel and computes the game's own system names. Each candidate gets a chance of a find, and galaxy-map probes come in the order that pays. Where the galaxy map cannot plot a route, NEXT HOP lists the systems within one jump.
-- **WAYFINDER (experimental):** where the galaxy map shows systems as permit-locked and selects nothing, it guides you through the cockpit's NAV panel (about 20 ly a pick). You switch it on only in FIS › GALAXY with a goal; it goes off by itself at the goal. You can mark such systems yourself ("Report as permit locked" in the BRIEFING). Experimental: it relies on the NAV panel and on regions where the galaxy map is blocked.
+- **WAYFINDER (experimental):** where the galaxy map shows systems as permit-locked and selects nothing, it guides you through the cockpit's NAV panel (about 20 ly a pick). You switch it on in FIS › GALAXY with a goal, or in the BRIEFING where a pick gets no route ("out of the region"); it goes off by itself at the goal. You can mark such systems yourself ("Report as permit locked" in the BRIEFING). Experimental: it relies on the NAV panel and on regions where the galaxy map is blocked.
 - **In-system route:** it puts the bodies worth scanning, mapping and sampling in the best order, with a time estimate. Stops are ticked off by themselves as you go.
 - **Cockpit overlay:**
   - next targets, the star ahead, unsold data at risk, fuel and the carrier countdown;
   - a surface compass to your samples, SRV and ship;
   - warnings for gear or hardpoints still out, life support off, suit temperature, and a ship that has flown off.
-- **Biology and mining:** bio predictions and the signals still open; tonnes per rock and limpet use.
+- **Task flow (off until you switch it on):** what is left to do in this system, in the order it pays - FSS, DSS, bodies, jump - with what each step is worth and an emergency list in front when fuel, heat or hull call for it. As extra lines in the EDMC panel, an overlay block and cockpit pages.
+- **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › HAZARD LOG keeps one line per attack.
+- **Fuel you can trust:** every jump priced from the ship's own drive, laden or empty; *calibrating* until the first jumps confirm it. A plotted route says where to scoop at the latest; a calm, dimmed warning while a scoop star is ahead. A ship without a fuel scoop is sent to a station or carrier with a pad it fits, never to a star.
+- **Biology and mining:** bio predictions and the signals still open; tonnes per rock and limpet use; mining fields rated from your own runs.
+- **Pause a sphere** for a trip to the bubble and resume it exactly there; **return points** to come back to.
 - **Learns from your own journals:** fuel use, exploration values and times, each with a range and "learned from n". Optionally it also reads your older EDDiscovery history, read only.
 - **Fair and safe:** it only reads and displays, and never sends input to the game. Online it uses public APIs only, capped per day and with an offline switch.
 
 **SHBOX FIS – flight information system in your browser** (local, also on a tablet or second screen)
 
-- **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds.
-- **SYSTEM and GALAXY:** the system in 3D with real orbits; the survey sphere in 3D.
-- **PLANET, PLANET INFO and ATLAS:** surface, datasheets, biology, rings and signals.
-- **SHIP and VEHICLE:** annunciator, damage and modules; SRV, Nomad and Scarab.
-- **CARRIER:** tritium and range, a jump plan with the time per jump, carrier trade, carriers near you.
-- **STATISTICS:** trends, rates, forecasts, and a reality check of every learnt model.
-- **LEDGER and TRADE:** gain and loss like a company's books; your prices against the galactic mean.
+- **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds; the plotted route with its fuel and refuel stops, the target system's security.
+- **SYSTEM and GALAXY:** the system in 3D with real orbits, bodies where they are now; the survey sphere in 3D, codex regions, WAYFINDER and return points.
+- **PLANET, PLANET INFO and ATLAS:** surface with bio finds and each species' colony range, datasheets, biology, rings and signals.
+- **SHIP and VEHICLE:** annunciator, damage and modules, materials, synthesis, the target you lock, the landing pad you were given, the hazard log; SRV, Nomad and Scarab.
+- **CARRIER:** tritium and range, a jump plan with the time per jump, carrier trade, carriers near you and every carrier you met; EQUIPMENT with a TARGET BUILD from a Coriolis export; AIR WING with a role check per ship.
+- **MINING:** live rocks and hold, history with every field rated, places with the chance of a good field.
+- **STATISTICS:** trends, rates, forecasts, records and the codex atlas, play patterns, engineering, a trip report, CMDR STATUS (your crime record), colonisation candidates, and a reality check of every learnt model.
+- **LEDGER and TRADE:** gain and loss like a company's books, a DAILY P&L with a month calendar; your prices against the galactic mean.
+- **CG and ENGINEERS:** the community goals you joined; per module of your ship which engineer can roll it further (Remote Workshop or only at the workshop), the pinned blueprints and the shortest trip to the workshops.
+- **Cockpit displays:** MFD pages for a tablet or a phone that come up by themselves when the situation calls for them - landing pad, lamps, planet, mining, target, next jump, fuel, emergency.
 - Six themes, English and German, an OBS source, and it installs as an app.
 
 ## Works well with
@@ -214,13 +228,16 @@ SHBOX FIS keeps running when EDMC is closed: after an update close its
 window (or end `python -m fis`) so it starts with the new files. Keep
 `FIS/fis.ini`, `FIS/favourites.json`, `FIS/lost_hidden.json`,
 `FIS/vehicle_tanks.json`, `FIS/learn_reset.json`, `FIS/market_means.json`,
-`FIS/jump_plan.json`, `FIS/panel_sweep.json`, `FIS/wayfinder_mode.json`,
-`FIS/permit_marks.json` and `FIS/return_points.json` - your settings,
-favourites, hidden losses, the tank sizes the FIS learnt, when you reset a
-learnt model (STATISTICS > LEARNING STATUS), the galactic mean prices of the
-markets you opened (TRADE), your carrier's jump plan with your "target full"
-reports (CARRIER > JUMP PLAN), your last NAV panel sweep, the WAYFINDER
-switch, your own permit marks and your return points (GALAXY).
+`FIS/jump_plan.json`, `FIS/fis_calls.json`, `FIS/panel_sweep.json`,
+`FIS/wayfinder_mode.json`, `FIS/permit_marks.json`, `FIS/return_points.json`,
+`FIS/stats_last.json` and `FIS/target_builds.json` - your settings, favourites, hidden losses, the tank
+sizes the FIS learnt, when you reset a learnt model (STATISTICS > LEARNING
+STATUS), the galactic mean prices of the markets you opened (TRADE), your
+carrier's jump plan with your "target full" reports (CARRIER > JUMP PLAN),
+today's count of the FIS's own online requests (one cap of 50 with the
+plugin), your last NAV panel sweep, the WAYFINDER switch, your own permit
+marks, your return points (GALAXY), your last STATISTICS numbers (shown at
+once while the FIS starts) and your target builds (EQUIPMENT).
 
 ## Files
 
@@ -231,50 +248,62 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 316 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 340 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 568 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 775 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
-| `survey.py` | 587 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
-| `cockpit.py` | 370 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
-| `panel.py` | 365 | The panel in EDMC's window | the plugin layer |
-| `taskstrip.py` | 498 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `journal.py` | 1140 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
+| `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
+| `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
+| `taskstrip.py` | 521 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `threatwarn.py` | 844 | The threat warning, pure: signs, encounter, danger estimate, texts (5.4.0) | `refuel` |
+| `threatlive.py` | 103 | The threat warning in the plugin: feeds `threatwarn` from the journal and Status.json, shows it in the situation column and hands it to the task flow's emergency list (5.4.0) | `threatwarn`, `cockpitinfo` |
 | `spherepause.py` | 406 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 873 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 386 | The plugin's page in EDMC's settings | the plugin layer |
-| `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 695 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 3047 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
+| `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
+| `sysdb.py` | 3914 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 958 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 782 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
-| `netgate.py` | 300 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
+| `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 232 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 689 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
-| `deepspace.py` | 441 | Fuel model, tritium rings, carrier staging | — |
+| `deepspace.py` | 1034 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 266 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
+| `fuelsafe.py` | 342 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
+| `fuelguard.py` | 365 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |
+| `refuel.py` | 677 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache, the plotted route: enough fuel, a refuel stop or one-way (5.4.0) | `fuelsafe` |
+| `refuelguard.py` | 421 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`); the plan of the plotted route; in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |
 | `eddstars.py` | 115 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 163 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 178 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
-| `overlay.py` | 434 | Cockpit overlay through EDMCModernOverlay (optional) | — |
-| `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
+| `overlay.py` | 724 | Cockpit overlay through EDMCModernOverlay (optional); the approach's glide slope and localizer scales as shapes | — |
+| `overlaywin.py` | 247 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0), with rectangles for the approach's scales | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
+| `approach.py` | 882 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
 | `bodyvalue.py` | 157 | What a body's exploration data is worth - an estimate from the community formula | — |
-| `situation.py` | 478 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
-| `cockpitinfo.py` | 507 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
+| `situation.py` | 621 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
+| `padhint.py` | 147 | **Experimental:** where the granted landing pad lies - one overlay line from DockingGranted until docked (setting *landing pad*) | `landingpad` |
+| `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
+| `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
+| `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
+| `cockpitinfo.py` | 611 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
 | `shipstate.py` | 50 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 95 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 97 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
-| `journalscan.py` | 325 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
-| `systasks.py` | 1008 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
+| `journalscan.py` | 335 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
+| `systasks.py` | 1259 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
+| `landingpad/` | | Where a landing pad lies in starports and on carriers (third-party, GPL-2.0-or-later, see its `SOURCE.md`) | — |
 | `FIS/` | | SHBOX FIS, the flight information system (own Python process, see [FIS/README.md](FIS/README.md)) | the modules above |
 
 Only the plugin layer (`load.py` and the modules split from it in 4.11, from
@@ -371,10 +400,12 @@ boxel maximum, empty probes on/off, queue outstanding scans on/off, carrier
 start on/off, what counts as needing a visit.
 
 **Data** — EDDiscovery / Spansh / EDSM individually switchable, offline,
-path to `EDDSystem.sqlite` with a file picker, the journal folder (empty = the
-game's default folder; EDMC's own setting is not read), per-source status line; read
-NavRoute, read target selection, auto-copy; the update check; the main
-commander when several fly on this PC.
+fuel stops online (5.4, on by default: the one Spansh lookup for a ship
+without a fuel scoop, see section 7), path to `EDDSystem.sqlite` with a
+file picker, the journal folder (empty = the game's default folder; EDMC's
+own setting is not read), per-source status line; read NavRoute, read
+target selection, auto-copy; the update check; the main commander when
+several fly on this PC.
 
 **Overlay** — draw with EDMCModernOverlay or the own window, position, the
 blocks (route targets, briefing, surface compass, mining) and the situation
@@ -439,11 +470,17 @@ plugin you need nothing of it beyond EDMC and the game.
 |---|---|---|---|
 | Sector name algorithm and hand-authored sector table from **EDTS** by Andy Martin (with research by CMDR Jackie Silver; CMDR furrycat) | BSD 3-Clause | `edts_pgnames/` - derived and modified (ported to the plugin's sector indices); the tables unchanged | sector names where no system is known yet; boxels inside and at the edge of named sectors ([Named sectors over the grid](#named-sectors-over-the-grid)) |
 | **EliteDangerousRegionMap** by Ben Peddell (klightspeed) | MIT | `regionmap/` - `RegionMapData.py` unchanged, `__init__.py` derived (without the original's EDSM lookup) | the codex region in the briefing and in the FIS |
+| **LandingPad** by Bernd Gollesch (bgol) | GPL-2.0-or-later | `landingpad/` - `__init__.py` derived: the pad layout data and the station / carrier detection of v2.6.0, the drawing code left out; `LICENSE` unchanged | where the landing pad lies, after docking is granted (FIS, SHIP) |
 
 Origin, version and checksum are in the `SOURCE.md` next to each; the licence
 texts stay with the files (`LICENSE` / `LICENSE.txt` there, the header of
-`qrcodegen.py`). The names, the name fragments, the region map and the
-region names are Frontier's game data (see *Frontier's data* below).
+`qrcodegen.py`). The names, the name fragments, the region map, the
+region names and the landing pad layouts are Frontier's game data (see *Frontier's data* below).
+
+**Figures, not code:** the black-body temperature bands of the habitable
+zones (`habzone.py`) are the community's figures - CMDR Jackie Silver's
+Hab-Zone Calculator and the Frontier forums; the formula is plain physics.
+Checked against the developer's own journals; no code or text is taken.
 
 **Ideas, not code:** the [systematic-boxel-survey](https://github.com/Oberonmeister/systematic-boxel-survey)
 project by Oberonmeister documented that named sectors overlap procedural
@@ -837,9 +874,33 @@ absent. A name EDSM knows without a position is certain to exist: it
 becomes a flight target at the centre of its boxel (the galaxy map finds it
 by name).
 
+*Fuel stops (5.4).* This is the first request the fuel state starts on its
+own - not a survey shell, not a click, not the daily update check. It
+happens only for a ship without a fuel scoop, in two cases. **Low fuel:**
+the ship runs low (5 full-range jumps or fewer) and no station or carrier
+it can land at is known in reach from your own journal or the FIS's known
+carriers - at most once per low-fuel phase. **A plotted route:** a route
+of two jumps or more is one-way with everything known (no refuel stop
+beside it, no station behind you) - whatever the fuel, at most once per
+plotted route; the same route plotted again asks again only after 24 h. It
+is ONE Spansh `stations/search` for the 50 stations nearest to you within
+the fuel's reach (at most 500 ly) - for a route, those within two
+full-range jumps of its last safe point. The request has a service of its
+own in the gateway, `spansh_fuel`, with its own cap of 50 a UTC day, so it
+never uses up the survey's Spansh requests; it keeps Spansh's 1 s pause,
+and while Spansh asks the plugin to wait, it waits too. A low-fuel phase
+ends when you refuel or change ship; a failed request counts too. The
+answer is kept for 24 h per 50 ly cell and still counts after a jump into
+the next cell; a refuel stop it gives is always shown with its age in the
+panel, the log and the FIS. *fuel stops online* in the plugin's settings
+(on by default) switches it off; then neither the plugin nor
+the FIS shows an online answer. *offline*
+sends nothing; a stored answer is still shown.
+
 *Limits.* At most 50 requests per service and UTC day (a 50 ly survey needs
 about five), at most 20 Spansh pages (10 000 systems) per shell. The
-statistics window shows *external today: EDSM n of 50 · Spansh n of 50*.
+statistics window shows *external today: EDSM n of 50 · Spansh n of 50 ·
+Spansh fuel n of 50*.
 *offline* in the plugin's settings sends nothing at all - not even the
 update check.
 
@@ -1307,6 +1368,17 @@ FUEL CRITICAL - 1 full-range jumps left, scoop now
 fuel low - 4 full-range jumps left, find a KGBFOAM star
 ```
 
+A ship without a fuel scoop (5.4) is sent to a station or carrier with a
+pad it fits, never to a star. The stations and carriers you docked at,
+your own carrier and the FIS's known carriers come first; with WAYFINDER
+on, *in reach* means the NAV panel's 20 ly, in the plugin and the FIS
+alike. Only when none of them is in reach at 5 jumps or fewer does the
+plugin ask Spansh once - and once per plotted route that is one-way with
+what is known, at any fuel level - over its own capped service
+`spansh_fuel` (see *Fuel stops* in section 7). An answer with no station
+the ship fits says so: *no fitting station in the online
+answer (Spansh, n h ago)*.
+
 ### Tritium
 
 Tritium is mined from **icy rings**, so an icy ring is what makes a carrier
@@ -1582,6 +1654,7 @@ what changed in each release from 4.1 on.
 | 5.0.0 | finding unknown systems first: chance of a find per candidate, probes in the order that pays, proofs of absence, NEXT HOP; orbits in their parent's frame (94 % within 1 %), far companions and brown dwarfs drawn right; a reality check of every learnt model; faster pages; STATISTICS in sub-tabs, forecasts, GAIN / LOSS as a company's books, TRADE, CARRIER TRADE and JUMP PLAN; themes on every page; LIFE SUPPORT lamp; fixes |
 | 5.0.1 | fixes: in-system route reaches the best order; EDDiscovery's archive read in short pieces; false "lost in a crash" marks taken back; ships stored after the hangar list keep their place; FIS header, tables and BRIEFING readable at 1600 px; FIS hardening (token, writing calls, fis.ini) |
 | 5.1.0 | mining fields rated and their chance before mining, self-learning; SPOT in the overlay on a hotspot target; vouchers at stake; unexplained credits; statistics: records & atlas, play patterns, engineering, materials flow, trip report; carrier equipment; LEDGER and PLANET INFO as reports; source and age, codex region outlines, legend switches; 'not in the galaxy map' expires, phantoms; probe order from misses; first finds on a route; FIS answers 2-3x faster |
+| 5.4.0 | approach to a known settlement like an instrument approach (one path through the game's glide, glide slope and localizer scales, the speed after the glide from the sink rate learnt per ship type and gravity band, the pad block, pads learnt from your own dockings); threat warning and HAZARD LOG; TARGET BUILD from a Coriolis export; ROLE CHECK; DAILY P&L; fuel without a fuel scoop (own refuel points, one capped Spansh lookup, route check); a calmer low-fuel warning at scoop stars; CARRIER TRADE of someone else's carrier; carrier cooldown in the overlay; cockpit displays as an MFD (overview, situation pages, MINING, APPROACH, LANDING PAD, SYSTEM); the modules of Law & Disorder; load time; two compliance and security audits; fixes |
 | 5.3.0 | fuel management from the drive's own formula (modules and engineering, laden or empty, calibrating/calibrated, ships without a scoop, Loadouts EDMC did not pass on); the game's 4.5 Law & Disorder update (target bounty, CMDR STATUS); the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices; pause and return points; CG tab; colonisation candidates; the overlay follows the scene; planets where they are now |
 | 5.2.0 | fuel safety (warning at 5 jumps, fuel stop at 2), ONE-WAY? before a boosted jump, stars that hurt, QRH emergency lists and the Fuel Rats card; one learnt existence model, probes ordered by expected finds, the NAV panel as proof (panel sweep), NEXT HOP by expected value; WAYFINDER (experimental) with own permit marks; BIO TARGET, VALUABLE BIO, MOST BIO SIGNALS; the overlay's own window is the default; compliance and security audit; fixes |
 
@@ -1887,6 +1960,11 @@ on). Each on/off in the settings.
 *Preferences -> SHBOXSEARCH -> Overlay*: on/off, briefing on/off,
 the situation column's warnings, places and session tally each on/off,
 the "still out" line and the suit warning on/off,
+**landing pad (experimental)** on/off - after docking is granted one line
+(on top of the "still out" lines, until you are down) says where the pad lies ("Pad 23 · 11 o'clock, back", on carriers size,
+side and row of the deck as the FIS draws it; layouts from LandingPad by
+bgol, GPL; outposts and megaships: "Pad 3 · position not known"; at stations on
+the ground no pad line - the approach's pad block leads there, see below),
 position (four corners). The preferences show whether an overlay plugin was
 found. Without one nothing happens. The overlay is a separate transparent
 window drawn by the overlay plugin - it only displays, nothing is sent to the
@@ -2101,6 +2179,127 @@ version are read once more after the update, so earlier rigs appear too.
 many full rigs (12 t each) still fit. A rig only goes in whole, so with less
 than 12 t free the line turns amber: make room before you collect. Which
 rigs are out the game does not say - this is room, not a rig count.
+
+### Approach to a known settlement
+
+Target a settlement in the game whose place the plugin already knows (you
+approached it once before - `ApproachSettlement` records where it lies) and
+up to five lines on top of the surface compass fly you down like an
+instrument approach, coarse first, then fine:
+
+```
+APPROACH Demolition Unlimited
+GLIDE 30 DEG 20.0 km brg 358
+ALT ~13.0 km / 11.6 km  ON PATH
+GLIDE END ~6.4 km OUT  OK
+SINK 700 m/s ASK 681 m/s  GS 1.0 km/s
+G/S LO[----|-o--]HI LOC L[----|o---]R
+```
+
+The profile follows real approaches. One straight line of 30 degrees runs
+from orbital cruise to the settlement: it meets the game's glide at about
+25 km altitude, some 43 km out, nose down at the angle the glide likes, and
+carries on through the glide to where the glide ends - about 3.5 km up and
+6 km out at first, then the median of your own glides (the plugin learns
+where the game's glide really ended, "approach | glide end learnt ..." in the
+EDMC log).
+
+*In the glide* the angle to the settlement is held at 30 degrees, and the
+plugin works out where the glide will end at your sink rate: `GLIDE END ~6.4
+km OUT OK`, or `... PAST STEEPER` when it would carry you over the settlement,
+or `SHALLOWER` when it ends far short. *After the glide* there is no single
+right angle any more: any direct line to the pads between 15 and 55 degrees is
+fine (`DIRECT OK`), steeper is `TOO HIGH - CIRCLE`, flatter `LOW - HOLD ALT`.
+In the last kilometre: `FINAL - DOWN OVER THE PADS`.
+
+Each line is worked out from where you are: the altitude the profile asks for
+at your distance and your own (approximate: the game measures it from the
+ground below you, high up from the mean radius, and the settlement's own
+height is not known); the next gate (glide gate, glide end, pads) and the dive
+from here to it. ON PATH, HIGH, LOW - HOLD ALT (stay level and meet the path
+from below, as an airliner meets its glide slope) or TOO HIGH - EXTEND (the
+gate would need a dive over 60 degrees, which aborts the glide: fly a wider
+arc). The game reports no speed, so ground speed and sink rate come from your
+last positions, with the sink rate the dive asks for (ground speed x tan of
+the angle, the pilot's rule).
+
+*Speed after the glide.* After the glide the sink line gives way to the
+speed over ground and the speed that fits where you are:
+
+```
+GS 179 m/s  SLOW TO ~129  SINK 98 m/s
+```
+
+The speed that fits is the sink rate you hold times distance over height:
+at it the height is gone when the distance is, and you arrive over the pads,
+not above them. It is never more than the target in 15 s and 250 m/s. The
+sink rate starts at 100 m/s and is then learnt per ship type from your own
+approaches ("approach | sink rate learnt ..." in the EDMC log): from where the
+glide ends until you are over the station, the last kilometre and a hop to
+another pad left out. More than 20 %
+too fast is amber: `SLOW TO`. Far too slow is pale: `SPEED UP TO`. The pad
+block carries the same line, to the pad once an own docking taught where it
+lies.
+
+*Size and gravity of the body.* Distances run along the sphere and the
+altitude is the one over the ground, so the arrival needs no correction for
+the body's size. The path holds 30 degrees to the local horizon all the way;
+on a small moon that asks a little more height far out (25.6 instead of 25.0
+km at the glide gate on a 500 km moon). The gravity counts above 1 g, where
+the thrusters first carry the ship's weight before they can stop a descent.
+Below 1 g twenty own descents (0.06 to 0.64 g) showed no link between gravity
+and sink rate, so nothing changes there. The sink rate is learnt per gravity
+band (below 1 g, 1 to 2 g, above 2 g). In a band without own approaches the
+one learnt below 1 g is divided by the gravity, and the line shows it:
+`GS 179 m/s  SLOW TO ~39  2.3G` - an estimate until you have flown there.
+
+*Glide slope and localizer.* Where the glide began, the plugin locks the
+course to the settlement, like an instrument landing system's localizer, and
+measures how far you drift to its side. The last line shows both as scales:
+`G/S` where you are against the path (LO ... HI), `LOC` where you are against
+the course (L ... R). With EDMCModernOverlay or the plugin's own overlay
+window the scales are drawn instead, as on an airliner's display: the magenta
+diamond is the beam - below the middle when you are high, left of it when you
+are right of the course; fly towards the diamond. Status.json reports no
+pitch, so there is no tunnel to fly through.
+
+A coarse stage comes first, farther out - as soon as the game reports your
+position near the body: course and distance, and a pale line where the
+profile begins ("PATH FROM 200 km AT ~117 km"). A settlement on the body you
+approach for the first time gets one pale line, "not known yet". FIS PLANET
+shows the same as an APPROACH card with the two scales and the approach from
+the side (the corridor, the glide gate, the glide end, where your glide will
+end, the ship), and the corridor from above on the map: the locked course as
+a wedge narrowing to the settlement. The cockpit displays get the same as the
+page APPROACH, which the situation pages show by themselves during an
+approach. Read and display only: it flies nothing. Switched with the surface
+compass.
+
+*When it shows.* Once you are down at the target (within 10 km of it), the
+approach is done. Flying out of those 10 km ends it too, whatever the height -
+after the start, or an approach given up. For the same target it comes back
+only after you were 30 km away or 30 km up once; another target, or the target
+chosen anew, brings it at once. At 7.5 km - the game takes a docking request
+from there - a short call for 15 s: `IN RANGE - REQUEST DOCKING`. From the
+docking grant (a pad assigned, with or without the docking computer) the pad
+block takes its place until you are down:
+
+```
+PAD 5 - Demolition Unlimited
+ALT ~420 m  SINK 5 m/s
+PAD 340 m brg 040 30 >
+```
+
+*Pads learnt.* Every docking at a station on the ground (crater outposts and
+ports, settlements) leaves a pad mark where the ship stands: the pad number
+from the grant, the place from Status.json - or, in a journal replay, from the
+stored track. FIS PLANET draws each learnt pad over the flight paths as a box
+with its number and "Pad 5" beside it, clear of the vehicle labels (the mean of
+its dockings), and the pad block shows the way to it. A pad not learnt yet gets the
+way to the settlement's point and "pad position not known yet". On the ground
+the approach is the one source: the overlay's pad line stays away, the panel
+says "Pad 3 · no fixed layout - the approach leads", and the cockpit display
+does not switch to LANDING PAD by itself (opened by hand, it says the same).
 
 ### The Nomad
 
@@ -3301,9 +3500,50 @@ Every second release now gets an audit before its release commit (CONTRIBUTING �
 * **Mining block only in a mining ship:** a Pulse Wave Analyser alone (explorers fit it too) no longer makes a mining ship - an explorer with one and a cargo rack got the HOLD line. The block also moves below an ARRIVED card that is still on screen instead of covering its last line.
 * **WAYFINDER:** a route target or the same target picked again is no panel selection; the false "galaxy map blocked here?" in a trade loop is gone.
 * **SHIP lamps:** in supercruise the game's hardpoints flag means the analysis scanner (FSS, DSS) - no HARDPOINTS lamp and no *READY · ANALYSIS* for it any more.
+
 **New user files:** `FIS/return_points.json` (your return points). `FIS/fis.ini` gains `displays` (off) and `hint_off`.
 
 **Updating to 5.3.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Nothing to replay. The task flow and the cockpit displays stay off until you turn them on. One setting does switch on: the plugin's route plans with the bodies where they are now (Windows tab); a choice of "off" saved before 5.3 is not carried over - switch it off again to keep the positions at the scan.
+
+## What changed in 5.4
+
+* **Threat warning:** the plugin and the FIS warn when your journal shows that an attack is coming or under way. Level 2 (amber) comes from pirate messages and a cargo scan or a hostile bounty hunter; level 3 (red) from an interdiction, an attack on you, or your shields going down during a threat (a shield drop alone - an AFMU repair, a liftoff, a bump - warns of nothing). The warning says NPC or PLAYER with the name; ship and rank follow once you lock the target ("Lock target for details" until then), with your own shields and hull. Help reads as police on the way, the system's security, or "you are alone" in anarchy and criminal systems. A rough danger estimate gives its reasons, always "without guarantee", and uses no weapon or damage numbers. It shows in the overlay's situation column (the overlay is off by default), on the cockpit displays on every device, like other warnings, and in the FIS status bar. It ends 60 s after the last sign, at the next jump, on docking, at death or at a relog. SHIP › HAZARD LOG keeps one line per attack: escaped, damage with the repair cost, attacker destroyed (your kill reward closes it), or ship destroyed. Read only; nothing is asked online, and old journals replayed never raise a warning.
+* **TARGET BUILD (FIS):** in CARRIER › EQUIPMENT paste a Coriolis export (JSON) as the target of the ship you fly - one per ship, a different ship type is refused. The FIS compares it with your fitting: what fits, what is missing or wrong, what lies in storage, the engineering still open; the materials per roll against your stock (an estimate, without guarantee) and the engineers who did that blueprint for you, from your journals only. A missing module is bought through the export's own Coriolis link in your browser. Kept per ship in `FIS/target_builds.json`; nothing is sent anywhere.
+* **ROLE CHECK** in CARRIER › AIR WING (MY SHIPS without a carrier): per ship and role what is fitted and what is missing - required, recommended, useful - and where a missing module is: in storage, in another of your ships, or last seen for sale (Outfitting, and EDDiscovery's archive when switched on; older than 30 days grey). From your journals only, nothing asked online; hull-specific rules and power are not checked; without guarantee, as a first help.
+* **SEGMENTS** now assigns travel to the activity it serves: jumps with goods in the hold count as trade, with mined rock as mining, with an open mission as missions, and a fight gets its own short time of two minutes.
+* **DAILY P&L** is a new sub-tab of LEDGER: per UTC day every income and every expense stands in two separate lists with their sums and the day's balance. Goods count as an expense on the day they are bought (cash view); investments and transfers to or from the carrier are listed apart and stay out of the balance, and carrier upkeep shows every day, also on days not flown, marked "~" as an estimate. Each day also carries an activity balance (time, result, per hour) and a trade balance (time, bought, sold, fuel, repairs), with running costs going to the activity flown at the time. A month calendar coloured by the day's balance opens a day with a click, a year table shows the best and worst day, and the month shows how it reconciles with the INCOME STATEMENT.
+* **Carrier cooldown in the overlay:** after a jump of your own carrier the overlay shows `CARRIER COOLDOWN mm:ss`, dimmed, for the public 5 minutes until it can jump again. Aboard (docked or on foot) it counts from the jump itself; when you are not aboard it is an estimate from the announced departure and shown with a `~`. A cancelled jump or another commander clears it; another commander's carrier you ride on never starts it.
+* **A calmer low-fuel warning (overlay, task flow and FIS):** with a fuel scoop fitted, a low tank (3 to 5 full jumps) is shown dimmed ("scoop star ahead", no flicker, no alarm, the cockpit displays are not called up) while the star you are at or one of the next jumps of the plotted route is a scoop star (K, G, B, F, O, A or M); the FIS status bar's FUEL value and the FUEL and EMERGENCY pages follow. Without a scoop star in that window, without a scoop, without a plotted route (unless you are at a scoop star) or with no scoop known, the warning stays as it was, and 2 jumps or fewer is never dimmed.
+* **LEDGER:** mined goods are credited to the ship that mined them, also when another ship sells them; selling to your own carrier's market is a transfer from the carrier, not income.
+* **CARRIER TRADE of someone else's carrier (FIS):** in CARRIER › KNOWN CARRIERS a carrier's name opens a page of its own with everything your journals say about it - profile (last system, docking access, services, landing pads, distance from the arrival star, your visits), the last market you opened there with what you carry marked, and your sales and purchases there with totals and profit. Read only, nothing is asked online.
+* **Fuel without a fuel scoop:** a ship without a fuel scoop is sent to a station or carrier with a landing pad it fits, never to a star.
+  * **The pad:** each ship type needs its pad size; a ship the plugin does not know counts as large. Outposts have medium pads and carriers large ones; a station whose largest pad is unknown is never recommended.
+  * **Your own refuel points first:** the stations and carriers you docked at that sell fuel, your own carrier where it is parked now, and the FIS's known carriers. Another commander's carrier counts for 7 days after it was seen, and only if it is open to all or you docked there.
+  * **One Spansh lookup:** only when none of them is in reach at 5 full-range jumps or fewer, the plugin asks Spansh once per low-fuel phase, and once per plotted route that is one-way with what is known (at any fuel level), over its own capped service (50 a UTC day). The answer is kept for 24 h. *fuel stops online* in the plugin's settings (on by default) switches it off, and *offline* always wins. See *Fuel stops* in section 7.
+  * **Low fuel:** the overlay's fuel line reads `FUEL LOW ~5 JUMPS - REFUEL <system> <n> LY` (or FUEL CRITICAL); only the system name is shortened to fit. The station, its pad, the source and the age of an online answer are in the panel, the log and the FIS. At 2 jumps or fewer the refuel point is the flight target.
+  * **A plotted route** of two jumps or more, planned with a reserve of two full-range jumps: `FUEL OK`, `REFUEL before jump k` at a station or carrier within 20 ly of the route, `REFUEL FIRST` at one behind you, or `ONE-WAY: fuel ends at jump k`. Your own refuel points come first; a stored Spansh answer counts only when they give no stop beside the route. One-way, the plugin asks Spansh once for that route. The overlay's route line shows no age; the log line and the FIS show it.
+  * **FIS:** the QRH's FUEL LOW and STRANDED lists ask for a station or carrier with a fitting pad instead of a scoop star, and FUEL LOW ends with the plotted route. BRIEFING › NAVPOINTS shows the route's refuel stop or ONE-WAY, with the best alternative or the Fuel Rats. The cockpit displays' FUEL LOW list names the refuel point. The FIS never asks online: it reads your journals, the plugin's database and the known carriers, and shows the plugin's stored Spansh answers for up to 24 h (none while the plugin's switch is off).
+* **Approach to a known settlement** (overlay, FIS PLANET, cockpit displays): target a settlement whose place you know and the plugin flies you down like an instrument approach - one 30-degree path through the game's glide, where your glide will end at this sink rate, after the glide any direct line of 15 to 55 degrees, the glide end learnt from your own flights, and the course locked where the glide began. After the glide the speed that fits where you are (`SLOW TO ~129`), from the sink rate learnt per ship type and gravity band; the body's size and gravity taken in. Glide slope and localizer scales in the overlay (drawn with EDMCModernOverlay or the plugin's overlay window, as text otherwise), on FIS PLANET with the approach from the side and the corridor on the map, and on the cockpit displays' new page APPROACH. In range for a docking request a short call; from the grant the pad block, with pads learnt from your own dockings. Read and display only; see *Approach to a known settlement*.
+* **Cockpit displays (FIS) as an MFD** for a tablet or a phone:
+  * **Overview:** the ◂ OVERVIEW key shows an overview of the display's pages as tiles, each with its first lines and a red or amber border while a warning or caution is open; a tap opens the page, ALL PAGES lists every page.
+  * **Situation pages:** the display picks the page that fits the situation by itself - LANDING PAD from docking granted until you are down, LAMPS on a ship event, APPROACH during an approach to a known settlement, PLANET CLOSE when landed or in the SRV, MINING while mining, NEXT JUMP after a new jump target, TARGET once a selection has stood for 3 s (not in the FSS or DSS), else SYSTEM or TASKS - any page the device can show, not only those in its ring. A page it picked stays at least 8 s (a pad, a ship event, an approach or a landing comes at once); it pauses for 10 s after a touch - the overview too, which a situation page then closes - and never switches away from a warning or caution that called itself up; an advisory waits while a situation page is due and comes up afterwards. A fixed display is never switched, and while the ⚙ turns the pages by itself the situation pages pause. On by default on the game PC; on devices over the home network only when switched on in FIS › SETTINGS › COCKPIT DISPLAYS or in the device's ⚙. Warnings and cautions always come up, on every device.
+  * **Advisories no longer switch the page by default on devices over the home network** (they still do on the game PC): a tablet set up in 5.3 without a saved ⚙ profile now stays on its page; switch them on in its ⚙, or for all such devices in FIS › SETTINGS › COCKPIT DISPLAYS.
+  * **MINING:** the hold as one bar (limpets, ore, free), the rate per hour and the last prospected rock, as in MINING LIVE.
+  * **APPROACH:** the approach to a known settlement as an instrument approach - the glide slope and localizer scales with the beam in magenta, the approach from the side with the corridor, and below it the state, the altitude the path asks for, where your glide will end and the sink rate. The situation pages show it during an approach, under LAMPS and LANDING PAD, above PLANET CLOSE.
+  * **LANDING PAD:** from docking granted until you are down, the pad number large with the station's name and type, and SHIP's picture of where it lies - the clock position and row in a starport, the deck with your pad marked on a carrier; outposts and megaships show the number alone. At stations on the ground the approach leads (PLANET, overlay): the display does not switch to LANDING PAD there, and the page says so. The situation pages show it first, above LAMPS; warnings and cautions still come before it.
+  * **SYSTEM:** the SYSTEM tab's 3D map on tablets, framing your last position fix and the next stop of the route; it reads the system again only when the system or its records change (a scan, a jump or any other new entry in the database) and takes no input. Without WebGL, on a phone or with "3D off" in the ⚙ the page is left out and the display rests on TASKS.
+  * **German:** the pages' lines and the tiles show in the display's language.
+* **New modules of the game's 4.5 update (Law & Disorder):** EQUIPMENT names them (Scanner Scrambler, Manifest Scan Neutraliser, FSD Destabiliser Mine Launcher, Emissions Sink Stabiliser) and files the two scanners under utilities, not weapons.
+* **Smaller changes:**
+  * **BRIEFING:** an amber SECURITY row when the jump target was a criminal or anarchy system on your last visit there - no police help to expect. Where a pick gets no route, WAYFINDER is switched on right there ("out of the region") and off again.
+  * **Ship sync:** a ship known only from an older journal stays "ship unconfirmed" (panel, overlay, a "?" in the fuel warning) until the next login, and its jumps are not learnt; the FIS shows a banner when the overlay names another ship than the journal.
+  * **FIS user files:** one that cannot be read (locked by another program) is left alone and nothing is written to it; a broken one is set aside as `<name>.bad-<UTC time>` and never overwritten. `fis.ini` ignores network paths (`\\server\...`) for the plugin, database and journal folders.
+  * **FIS:** SHIP › TARGET and the display's target page explain the game's word *Hunter* (wanted across systems) in a tooltip; STATISTICS asks again every 30 s after a failed update.
+  * **Names:** EQUIPMENT and the other fleet lists say Enhanced, Mk II Agile and Mk II Gravity Thrusters and Large Cargo Rack, no longer plain "Thrusters" and "Cargo Rack".
+
+**New user files** (never in the download, keep them when updating): `FIS/target_builds.json` (the target build per ship) and `FIS/stats_last.json` (the last STATISTICS answer, for a quick start).
+
+**Updating to 5.4.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. On the first start the plugin replays your journals once in the background, to find the stations and carriers where you could refuel (fuel without a fuel scoop); the new tables are added by themselves. On devices over the home network advisories no longer switch the cockpit display's page; switch them on again in the device's ⚙ or in FIS › SETTINGS › COCKPIT DISPLAYS.
 
 ## Releasing (for whoever maintains this)
 

@@ -39,8 +39,10 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 if __package__:
     from .deepspace import is_scoopable
+    from .situation import LINE_MAX
 else:                                      # run on its own / from the FIS
     from deepspace import is_scoopable  # type: ignore
+    from situation import LINE_MAX  # type: ignore
 
 Line = Tuple[str, str]
 
@@ -49,10 +51,11 @@ STOP_JUMPS = 2            # the flight target becomes a fuel stop
 ONSET_S = 10.0            # s the warning stands out after it starts
 NEAR_R = 250.0            # ly searched at most around the ship
 FAR_LS = 20000.0          # this far from the arrival star, a jump out beats the supercruise back
+CALM_WHERE = "scoop star ahead"
 AMBER, RED, DIM = "#FFB000", "#FF4040", "#9A8A70"
 IN_SHIP, DOCKED, LANDED = 1 << 24, 1 << 0, 1 << 1
 
-__all__ = ["WARN_JUMPS", "STOP_JUMPS", "level_of", "one_jump_reach", "safe_range",
+__all__ = ["WARN_JUMPS", "STOP_JUMPS", "level_of", "scoop_ahead", "calm", "one_jump_reach", "safe_range",
            "scoop_rows", "nearest_scoop", "scoop_text", "masscode_share", "estimate_here", "FuelWatch",
            "fuel_stop", "overlay_lines"]
 
@@ -73,6 +76,29 @@ def level_of(jumps_left: Optional[int]) -> Optional[str]:
     if jumps_left <= WARN_JUMPS:
         return "low"
     return None
+
+
+def scoop_ahead(hops: Optional[Sequence[Optional[str]]], jumps_left: Optional[int]) -> Optional[bool]:
+    """KOMFORT: is a scoop star at hand? `hops` are the star classes of the
+    current system followed by the next route hops (NavRoute order, current
+    system first). True when the current star or any of the next
+    max(1, jumps_left - 1) hops is scoopable; False when the route covers
+    that many hops and none is; None when it cannot be told (no route, too
+    short, an unknown class in the window)."""
+    if not hops or jumps_left is None:
+        return None
+    window = list(hops[:1 + max(1, int(jumps_left) - 1)])
+    if any(is_scoopable(c) for c in window):
+        return True
+    if len(window) < 1 + max(1, int(jumps_left) - 1) or any(not c for c in window):
+        return None
+    return False
+
+
+def calm(level: Optional[str], scoop: Optional[bool], ahead: Optional[bool]) -> bool:
+    """KOMFORT: the low-fuel warning is shown dimmed - level "low" (never
+    "critical"), a fuel scoop fitted (known) and a scoop star at hand."""
+    return level == "low" and scoop is True and ahead is True
 
 
 def one_jump_reach(fs: Any, steps: int = 24) -> float:
@@ -217,13 +243,35 @@ def _where(near: Optional[Dict[str, Any]], est: Optional[Dict[str, Any]]) -> str
     return "NO KNOWN SCOOP STAR"
 
 
+def _no_scoop_where(level: Optional[str], p: Optional[Dict[str, Any]], room: int) -> str:
+    """NS3: the second half of the warning without a fuel scoop, at most
+    `room` characters: "REFUEL <sys> <d> LY" (only the system name is cut,
+    the distance always stays), "REFUEL HERE" in the point's system; without
+    a known refuel point the NS1 text (dock to refuel / dock now)."""
+    if not p:
+        return NO_SCOOP_CRIT if level == "critical" else NO_SCOOP_LOW
+    try:
+        d = float(p.get("dist") or 0.0)
+    except (TypeError, ValueError):
+        d = 0.0
+    if d < 0.05:
+        return "REFUEL HERE"
+    tail = " %.0f LY" % d
+    name = str(p.get("system") or p.get("name") or "")[:max(0, room - len("REFUEL ") - len(tail))].rstrip()
+    return "REFUEL %s%s" % (name, tail)
+
+
 def overlay_lines(level: Optional[str], jumps_left: Optional[int], near: Optional[Dict[str, Any]],
                   est: Optional[Dict[str, Any]], flags: Any, onset_age: float,
-                  scoop: Optional[bool] = None) -> List[Line]:
+                  scoop: Optional[bool] = None, refuel: Optional[Dict[str, Any]] = None,
+                  ahead: Optional[bool] = None) -> List[Line]:
     """The overlay's fuel line: amber when low, red when critical; in the
     ship and away from a pad only. In the first ONSET_S seconds the colour
     alternates every second (the only blinking), then it stays. NS1: a ship
-    without a fuel scoop (scoop False) is told to dock, never to scoop."""
+    without a fuel scoop (scoop False) is told to dock, never to scoop; NS3:
+    with a known refuel point (refuel), where to - "REFUEL <sys> <d> LY".
+    KOMFORT: a low warning with a scoop fitted and a scoop star ahead (calm)
+    is dim, without the onset flicker, and says so."""
     try:
         flags = int(flags or 0)
     except (TypeError, ValueError):
@@ -232,16 +280,19 @@ def overlay_lines(level: Optional[str], jumps_left: Optional[int], near: Optiona
         return []
     head = "FUEL CRITICAL %d JUMP%s" % (jumps_left, "" if jumps_left == 1 else "S") \
         if level == "critical" else "FUEL LOW ~%d JUMPS" % jumps_left
+    if calm(level, scoop, ahead):
+        return [(("%s - %s" % (head, CALM_WHERE))[:LINE_MAX], DIM)]
     col = RED if level == "critical" else AMBER
     if 0 <= onset_age < ONSET_S and int(onset_age) % 2 == 1:
         col = DIM
-    where = (NO_SCOOP_CRIT if level == "critical" else NO_SCOOP_LOW) if scoop is False else _where(near, est)
-    return [(("%s - %s" % (head, where))[:44], col)]
+    where = _no_scoop_where(level, refuel, LINE_MAX - len(head) - 3) if scoop is False else _where(near, est)
+    return [(("%s - %s" % (head, where))[:LINE_MAX], col)]
 
 
 class FuelWatch:
     """What the plugin knows between two checks: the level, when it began,
-    and the nearest scoop star the last background check found."""
+    the nearest scoop star the last background check found and (NS3, no
+    fuel scoop) the nearest refuel point it found."""
 
     def __init__(self) -> None:
         self.level: Optional[str] = None
@@ -250,6 +301,9 @@ class FuelWatch:
         self.est: Optional[Dict[str, Any]] = None
         self.pos: Optional[Tuple[float, float, float]] = None
         self.scoop: Optional[bool] = None       # NS1: fuel scoop fitted (FuelState.scoop)
+        self.refuel: Optional[Dict[str, Any]] = None    # NS3: nearest refuel point (refuelguard)
+        self.ahead: Optional[bool] = None       # KOMFORT: a scoop star within the next jumps (scoop_ahead)
+        self._calm = False                      # the last line was a calm one
 
     def update(self, jumps_left: Optional[int], now: float) -> bool:
         """Note the level; True when it just got worse (the onset)."""
@@ -264,10 +318,25 @@ class FuelWatch:
     def lines(self, jumps_left: Optional[int], flags: Any, now: float) -> List[Line]:
         """The overlay line for this moment."""
         self.update(jumps_left, now)
-        return overlay_lines(self.level, jumps_left, self.near, self.est, flags, now - self.since, self.scoop)
+        quiet = calm(self.level, self.scoop, self.ahead)
+        if self._calm and not quiet and self.level is not None:
+            self.since = now                    # the calm is over: an onset, like a worsening
+        self._calm = quiet
+        return overlay_lines(self.level, jumps_left, self.near, self.est, flags, now - self.since, self.scoop,
+                             self.refuel, self.ahead)
 
     def stop(self, jumps_left: Optional[int]) -> Optional[Dict[str, Any]]:
-        """The fuel stop now, if any - never a scoop star without a scoop (NS1)."""
+        """The fuel stop now, if any - never a scoop star without a scoop (NS1):
+        then the nearest refuel point (NS3), if one is known."""
         if self.scoop is False:
-            return None
+            return _refuel().stop_for(jumps_left, self.refuel)
         return fuel_stop(jumps_left, self.near)
+
+
+def _refuel() -> Any:
+    """The refuel module, imported late: it imports this one (STOP_JUMPS)."""
+    if __package__:
+        from . import refuel
+    else:                                  # run on its own / from the FIS
+        import refuel  # type: ignore
+    return refuel

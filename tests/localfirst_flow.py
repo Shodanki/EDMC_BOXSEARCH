@@ -107,6 +107,7 @@ ran = []
 uithread._run_async = lambda fn, *a, label="", **kw: ran.append(label) or fn(*a, **kw)
 ST = state.ST
 ST.net._factory = Sess
+ST.net.offline = False                 # online path, with the fake session (plugin_pkg starts offline)
 
 fails = 0
 
@@ -300,6 +301,9 @@ with tempfile.TemporaryDirectory() as d:
         def show_nav(self, lines, seconds=4):
             shown.append(list(lines))
             return True
+
+        def show_ils(self, res, seconds=4, text=None):     # 18.12.2026: the approach's scales (none here)
+            return False
 
     ST.overlay, ST.cur_id64, ST._nav_cache, ST._nav_shown = FakeOverlay(), 601, None, 0.0
     pos = {"body": "Nav Alpha 1", "lat": 0.0, "lon": 0.0, "heading": 0.0}

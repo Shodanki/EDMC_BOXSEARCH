@@ -53,11 +53,15 @@ def package() -> None:
 
 
 def import_plugin(stub: bool = True):
-    """Register the checkout as package SHBOXSEARCH and import its load.py."""
+    """Register the checkout as package SHBOXSEARCH and import its load.py.
+    The plugin's gateway starts offline (5.4 review): no test reaches the
+    internet; a test of the online path installs its own fake gateway."""
     if stub:
         stub_edmc()
     package()
-    return importlib.import_module(PKG + ".load")
+    load = importlib.import_module(PKG + ".load")
+    importlib.import_module(PKG + ".state").ST.net.offline = True
+    return load
 
 
 def use_settings(cfg: dict) -> None:

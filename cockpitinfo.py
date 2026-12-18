@@ -44,7 +44,6 @@ from . import miningfields
 from . import vouchers
 from . import shells
 from . import situation
-from .deepspace import scoop_line
 from .procgen import parse_name
 from .state import CFG, ST, cfg_bool, logger
 from .sysdb import CURRENT
@@ -74,7 +73,7 @@ _unsold_t = 0.0
 _carrier_dist: Optional[float] = None    # ly from the carrier to its destination
 _spot_dest: Optional[tuple] = None       # SP2: the ring hotspot last set as target
 
-GROUPS = {"warn": ("journal", "ship", "hazard", "risk"),
+GROUPS = {"warn": ("threat", "journal", "ship", "hazard", "risk"),
           "place": ("landing", "system", "spot", "ring", "boxel", "route", "carrier"),
           "session": ("session",)}
 
@@ -186,7 +185,16 @@ def _on_ring_signals(e: Dict[str, Any]) -> None:
 def _on_navroute(e: Dict[str, Any]) -> None:
     """A route plotted: the fuel along it."""
     hops = len(ST.navroute or []) - 1
-    _put("route", situation.route_lines(hops, scoop_line(cockpit._scoop_plan())), 25)
+    _put("route", situation.route_lines(hops, cockpit._route_fuel_line()), 25)
+
+
+def route_fuel_item() -> None:
+    """NS5 (worker, after the fuel worker planned the plotted route of a
+    ship without a fuel scoop - a new route or verdict): the ROUTE item
+    again, with the route plan's line instead of the NS1 one."""
+    lines = situation.route_lines(len(ST.navroute or []) - 1, cockpit._route_fuel_line())
+    if lines:
+        _put("route", lines, 25)
 
 
 def route_finds(hops: List[Any]) -> None:
@@ -205,7 +213,7 @@ def route_finds(hops: List[Any]) -> None:
                 unknown += 1
     extra = situation.route_find_line(unknown, len(hops) - 1)
     if extra:
-        base = situation.route_lines(len(hops) - 1, scoop_line(cockpit._scoop_plan()))
+        base = situation.route_lines(len(hops) - 1, cockpit._route_fuel_line())
         if not base:
             base = [("ROUTE  %d jumps plotted" % (len(hops) - 1), situation.COL["head"])]
         _put("route", base + extra, 60)
@@ -358,8 +366,9 @@ def _carrier_item(now: float, fresh: bool = False) -> None:
     """CARRIER item: the countdown; details for 30 s after the request and
     in the last two minutes (caller holds _lock)."""
     c = CARRIER
+    cool = situation.cooldown_lines(c.cooldown_left(now), c.cooldown_exact)
     if not c.pending(now):
-        BOARD.drop("carrier")
+        BOARD.put("carrier", cool, max(10.0, (c.cooldown_left(now) or 0) + 10), now)
         return
     left = c.departure - now
     detail = fresh or (c.requested is not None and now - c.requested < 30) or left < 120
@@ -367,7 +376,8 @@ def _carrier_item(now: float, fresh: bool = False) -> None:
     tri = situation.tritium_t(ly, c.used) if ly else None
     lines = situation.carrier_lines(c.dest or "?", c.departure, now, ly=ly, tritium=tri,
                                     tank=c.fuel if detail else None)
-    BOARD.put("carrier", lines if detail else lines[:1], max(10.0, left + 120), now)
+    cool = cool if left <= 0 else []                # the cooldown only once the departure is past
+    BOARD.put("carrier", (lines if detail else lines[:1]) + cool, max(10.0, left + 120), now)
 
 
 def _carrier_ly(dest: Optional[str]) -> Optional[float]:
@@ -547,7 +557,7 @@ def draw(now: Optional[float] = None) -> bool:
         return False
     now = time.time() if now is None else now
     with _lock:
-        if CARRIER.departure is not None:
+        if CARRIER.departure is not None or CARRIER.cooldown_until is not None:
             _carrier_item(now)
         lines = [(t[:situation.LINE_MAX], c) for t, c in BOARD.lines(now, enabled_keys())]
     if not lines:
@@ -587,7 +597,7 @@ def bootstrap() -> None:
             SCANS.body_count.setdefault(k, v)
         if SESSION.jumps == SESSION.scanned == SESSION.earned == 0:
             SESSION = session
-        if CARRIER.departure is None and carrier.pending(time.time()):
+        if CARRIER.departure is None and (carrier.pending(time.time()) or carrier.cooldown_left(time.time())):
             CARRIER = carrier
         elif CARRIER.fuel is None:
             CARRIER.fuel, CARRIER.used = carrier.fuel, carrier.used

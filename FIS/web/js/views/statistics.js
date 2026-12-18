@@ -9,7 +9,7 @@
 // period (the Statistics event from back then against the latest one).
 
 import { getJSON, postJSON } from "../api.js";
-import { el, frame, fmt, hbar, meter, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, hbar, journalsWait, meter, staleMark, staleRetryMs, staleWaits, withPopout } from "../ui.js";
 import { t, N_, lang, locale } from "../i18n.js";
 import { carrierMoneyRows } from "../carriermoney.js";
 import { colonyFrame, forget as forgetColony } from "./colony.js";
@@ -90,6 +90,7 @@ const CARDS = [
 ];
 
 let root = null, data = null, busy = false;
+let drawn = null;           // final review (5.4): the answer on screen (render), not the last one fetched
 let days = Number(localStorage.getItem("fis.stat.days") || "30");
 // 5.0 (night 18.11.): sub-tabs instead of one long page - current state,
 // then the course over time, then rates and times, then what the models
@@ -125,13 +126,40 @@ function driveText(m) {
 
 export function mount(r) { root = r; root.classList.add("stat-view"); }
 
+/** F7 review: the page is on screen (its view section not hidden). */
+function shown() { return !!(root && root.isConnected && !(root.closest(".view") || {}).hidden); }
+
+/** F7 review: the page shows stale numbers that wait for their rebuild (app.js's scan event). */
+export function waitsForRebuild() { return shown() && staleWaits(data); }
+
+/** Final review (5.4): a stale answer on the very part the page shows (the server's
+ *  stale_base) - its numbers wait for the same rebuild, drawing it again changes nothing. */
+function sameStaleBase(a, b) {
+  return !!(a && b && a.stale === true && b.stale === true && typeof a.stale_base === "string"
+    && a.stale_base === b.stale_base && (a.rebuild_failed === true) === (b.rebuild_failed === true));
+}
+
+/** Final review (5.4): a list, date or text field inside the page has the focus - a redraw
+ *  would close the open list or drop what was typed. */
+function editing() {
+  const a = typeof document !== "undefined" ? document.activeElement : null;
+  return !!(a && root && a !== root && root.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName || ""));
+}
+
 export async function update(ctx, reason) {
   if (!root || busy) return;
-  if (reason !== "show" && reason !== "data" && data) return;
+  if (reason !== "show" && reason !== "data" && reason !== "days" && data) return;
   if (reason === "show") forgetColony();          // Z2: read the scans again
   busy = true;
   try { data = await getJSON("/api/statistics" + (days ? "?days=" + days : "")); } catch (e) { data = null; }
   busy = false;
+  // final review (5.4): asked again while stale ("data") the page is drawn only for new
+  // numbers, never under an open list or a field being typed in - the answer is kept,
+  // drawn when asked again (sub-tabs draw it too)
+  if (reason === "data" && data && (sameStaleBase(drawn, data) || editing())) {
+    archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); }, staleRetryMs(data) || 4000);
+    return;
+  }
   render();
 }
 
@@ -149,6 +177,12 @@ function value(v, kind) {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  drawn = data;
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.append(journalsWait(t("STATISTICS")));
+    archiveRetry("statistics", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   if (!data || data.empty) {
     const none = frame(t("STATISTICS"), "", el("div", { class: "empty" }, t("NO STATISTICS YET"), el("br"),
       el("span", { class: "c-dim", text: t("The game writes them at every login.") })));
@@ -159,9 +193,14 @@ function render() {
     return;
   }
   const sel = el("select", { class: "lay-pick", onchange: (e) => {
-    days = Number(e.target.value); localStorage.setItem("fis.stat.days", String(days)); update(null, "data");
+    days = Number(e.target.value); localStorage.setItem("fis.stat.days", String(days)); update(null, "days");
   } }, ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   sel.value = String(days);
+  // F7: the last numbers while the new ones are built - the scan event (app.js) loads
+  // them; asked again meanwhile (F7 review: only while shown) in case the event came
+  // before this answer or the server's pause between two rebuilds turned it away
+  const ms = staleRetryMs(data);
+  if (ms) archiveRetry("statistics-stale", () => { if (shown()) update(null, "data"); }, ms);
   const since = data.since_ts ? new Date(data.since_ts * 1000).toLocaleDateString() : "";
   if (!PANES.some(([k]) => k === sub)) sub = "overview";
   const tabs = el("div", { class: "kc-tabs st-tabs" }, ...PANES.map(([k, label]) => el("button", { class: sub === k ? "on" : "",
@@ -169,7 +208,7 @@ function render() {
     onclick: () => { sub = k; localStorage.setItem("fis.stat.sub", k); render(); } })));
   const head = withPopout(frame(t("STATISTICS"), t("as of {d}", { d: new Date(data.ts * 1000).toLocaleString() }), [
     el("div", { class: "gal-row st-headrow" }, el("span", { class: "c-dim", text: t("Growth over") }), sel,
-      el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), tabs),
+      el("span", { class: "c-green small", text: since ? "+ " + t("since {d}", { d: since }) : "" }), staleMark(data), tabs),
     el("div", { class: "c-dim small", text: t("The game's own numbers, written at every login; the journals reach back to {d}.",
       { d: new Date(data.first_ts * 1000).toLocaleDateString() }) }),
   ], { cls: "st-head", appear: false }), "statistics");
@@ -763,6 +802,27 @@ function materialsFlow() {
 
 // ST14 (5.1.0, user 25.11.): the trip report - a span you pick, on one printable page
 let tripFrom = null, tripTo = null, tripData = null, tripBusy = false;
+// PoC A5: trips from sale to sale, offered as one-click spans
+let tripSpans = null;
+async function loadSpans() {
+  tripSpans = [];
+  try {
+    const r = await getJSON("/api/trip/spans");
+    tripSpans = (r && r.spans) || [];
+    if (archivePending(r)) archiveRetry("trip-spans", () => { tripSpans = null; if (root && root.isConnected && sub === "trip") render(); });
+  } catch (e) { tripSpans = []; }
+  if (root && root.isConnected && sub === "trip") render();
+}
+function spanRow() {
+  if (tripSpans === null) { loadSpans(); return null; }
+  if (!tripSpans.length) return null;
+  const day = (ts) => new Date(ts * 1000).toLocaleDateString();
+  return el("div", { class: "gal-row trip-spans" }, el("span", { class: "c-dim", text: t("Trips from sale to sale:") }),
+    ...tripSpans.slice(0, 6).map(S => el("button", { class: "linkish" + (S.from === tripFrom && S.to === tripTo ? " c-cyan" : ""),
+      text: t("{a} – {b} · {cr}", { a: day(S.start), b: day(S.end), cr: value(S.paid, "cr") }),
+      title: t("{d} days, the sale at the end paid {cr}", { d: fmt(S.days, 1), cr: value(S.paid, "cr") }),
+      onclick: () => { tripFrom = S.from; tripTo = S.to; tripData = null; loadTrip(); render(); } })));
+}
 const isoDay = (d) => d.toISOString().slice(0, 10);
 
 async function loadTrip() {
@@ -802,6 +862,10 @@ function tripReport() {
     el("span", { class: "c-dim", text: t("to") }), inp(tripTo, v => { tripTo = v; }),
     el("button", { class: "linkish", text: "⎙ " + t("print"), onclick: () => window.print() }));
   const D = tripData;
+  if (archivePending(D)) {          // F2: asked again once the journals are read
+    archiveRetry("trip", () => { if (archivePending(tripData)) tripData = null; if (root && root.isConnected && sub === "trip") render(); });
+    return frame(t("TRIP REPORT"), "", [head, journalsWait("")], { cls: "st-card trip-report", appear: false });
+  }
   if (!D) return frame(t("TRIP REPORT"), "", [head, el("div", { class: "c-dim", text: t("counting ...") })], { cls: "st-card trip-report", appear: false });
   if (D.error) return frame(t("TRIP REPORT"), "", [head, el("div", { class: "c-amber", text: t("Pick a span of up to ten years, the end after the start.") })], { cls: "st-card trip-report", appear: false });
   const W = D.way, F = D.finds, M = D.money;
@@ -825,7 +889,7 @@ function tripReport() {
     tripMap(W.route),
     el("div", { class: "c-dim small", text: t("From the journals: the way from your jumps, the finds from your scans, the money as GAIN / LOSS books it (sales, not data still unsold). The map looks down on the galaxy, north (towards the core) up; green the start, amber the end.") }),
   ];
-  return frame(t("TRIP REPORT"), day(D.first) + " – " + day(D.last), [head, ...body.filter(Boolean)], { cls: "st-card trip-report", appear: false });
+  return frame(t("TRIP REPORT"), day(D.first) + " – " + day(D.last), [spanRow(), head, ...body.filter(Boolean)], { cls: "st-card trip-report", appear: false });
 }
 
 // own-4 (17.11.): how long each system took and on what, against the route's

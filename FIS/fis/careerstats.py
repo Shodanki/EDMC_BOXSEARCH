@@ -106,8 +106,10 @@ def ships(evs: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for e in evs:
         ev, ts = e.get("event"), parse_ts(e.get("timestamp"))
         if ev == "Loadout" and e.get("ShipID") is not None:
-            cur = by.setdefault(e["ShipID"], {"id": e["ShipID"], "systems": set(), "jumps": 0, "ly": 0.0, "scans": 0,
-                                              "seconds": 0.0, "lost": 0})
+            # S4: the game reuses a ShipID for another ship: the type is part of the key
+            key = (e["ShipID"], (e.get("Ship") or "").lower())
+            cur = by.setdefault(key, {"id": e["ShipID"], "systems": set(), "jumps": 0, "ly": 0.0, "scans": 0,
+                                      "seconds": 0.0, "lost": 0})
             # a blank name (" ") counts as none: the ship type shows instead
             cur.update(name=(e.get("ShipName") or "").strip() or cur.get("name"), type=(e.get("Ship") or "").lower())
         if cur is None or ts is None:

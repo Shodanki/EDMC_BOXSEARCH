@@ -182,10 +182,11 @@ function unsoldRows() {
 // read only); the cockpit displays (view `display`) here.
 function flowRows() {
   const F = data.flow || {};
+  const ext = el("input", { type: "checkbox", checked: data.display_auto_external ? true : null });
   const onOff = (v) => el("span", { class: v ? "c-green" : "c-dim", text: v ? t("on") : t("off") });
   const box = el("input", { type: "checkbox", checked: data.displays ? true : null });
   const save = async () => {
-    try { data = await postJSON("/api/settings", { displays: box.checked }); flowMsg = t("Saved."); }
+    try { data = await postJSON("/api/settings", { displays: box.checked, display_auto_external: ext.checked }); flowMsg = t("Saved."); }
     catch (e) { flowMsg = t("Could not save: {e}", { e: e.message }); }
     render();
   };
@@ -200,6 +201,8 @@ function flowRows() {
       : t("Switched in EDMC: Settings › SHBOXSEARCH › Overlay › Task flow.") }),
     el("label", { class: "st-set" }, el("span", { text: t("Cockpit displays (tablet, own screen)") }), box),
     el("div", { class: "c-dim small", text: t("Pages for dedicated displays: tasks, next jump, fuel and more - with priority pages. Nothing opens by itself.") }),
+    data.displays ? el("label", { class: "st-set" }, el("span", { text: t("Situation pages on devices over the home network") }), ext) : null,
+    data.displays ? el("div", { class: "c-dim small", text: t("Warnings always come up") }) : null,
     el("button", { onclick: save, text: t("Save") }),
     flowMsg ? el("div", { class: "c-green small", text: flowMsg }) : null,
     // E7: the one profile hint, here too (the profile never changes by itself)

@@ -249,7 +249,11 @@ pages). For a tablet, switch on the home network first: the links then
 carry its address with the token, and **QR** shows each one as a code for
 the tablet camera. On the game PC, SETTINGS › COCKPIT can open a cockpit
 display in its own window on another screen (view COCKPIT DISPLAY, with
-the pages to show). The **⚙** button on a display sets its own ring, its role (main,
+the pages to show). Its ready sets: the main display, the side display
+(next jump · fuel · emergency), single pages (each a fixed page, since
+5.4.0 also lamps, target and planet close) and target · lamps · planet
+close (switch by hand) - a fixed page of three the commander turns like an
+MFD, never switched by itself. The **⚙** button on a display sets its own ring, its role (main,
 side or fixed page - a fixed page is never taken over), whether advisories
 switch pages, page turning (off by default) and keeping the screen awake
 (only on this PC or over HTTPS). This is kept in the device's browser,
@@ -279,14 +283,14 @@ folder is copied from the release ZIP again.
 | Key | View | What it shows |
 |---|---|---|
 | 1 | **BRIEFING** | the jump target: distance, star and scoopable, its codex region (and *new region* when the jump leaves yours), whether any database knows it - *in no database* only where a source was asked, *inhabited* or *not checked* otherwise -, what the neighbours in its boxel held, fuel after the jump, open boxel candidates, the plotted route; *carriers here*: your own carrier and your favourites last known in this system, with source and age |
-| 2 | **PLANET** | the surface of a body: your track (ship, SRV, on foot), finds, colony circles for exobiology sampling, where the SRV is parked or the ship waits, Rhino mining rigs (Rig 1, 2 ... per launch, with tonnes) |
+| 2 | **PLANET** | the surface of a body: your track (ship, SRV, on foot), finds, colony circles for exobiology sampling, where the SRV is parked or the ship waits, Rhino mining rigs (Rig 1, 2 ... per launch, with tonnes); APPROACH - the descent profile to a targeted settlement you visited before as an instrument approach (one 30-degree path through the glide, where your glide will end, 15 to 55 degrees direct after it, then the speed that fits; glide slope and localizer scales, a speed tape, the approach from the side, the corridor and a course line on the map); the landing pads learnt from own dockings at ground stations |
 | 3 | **SYSTEM** | the current system in 3D at its Kepler positions, the course line in the plugin's order with leg times, your last position fix, biology per body, points of interest from your own journals (stations, settlements with a ⌂ on their body, fleet carriers seen there - the latest eight, with *dockable* or *friends/squadron only* where their access is known, those that refuse you left out -, nav beacons); stations you docked at also in the map beside the body whose distance from the star matches theirs (the game names no parent body; with no match they stay in the list); your own carrier always where the game says it parks, your favourite carriers as long as their newest known position - your journal or the Spansh lookup - is this system (beside their body, else beside the main star), other carriers for a day after docking; *nav beacon scanned - all bodies known*; **Positions: scan time | now** (5.3) in the bar - *now* by default once the orbit model hits 90 %; a *Works well with* line (GRAVITAS, ORRERY) at the foot |
 | 4 | **GALAXY** | your flight path through the galaxy over time, the carrier's path and where it is now (with a pending jump), the plugin's plot suggestion as a corridor (where a route would run through the most boxels never probed - plotting stays yours), survey spheres with the status of every boxel, visited systems, notable finds; flat map or 3D with a replay of the flight path; starts on your system, a click moves the focus, a double click opens the system as a detail window; the focus names the codex region of a known system; *copy name* copies the focused system for the game's galaxy map (on a tablet over the home network the browser may refuse the clipboard - then the name shows selected, to copy by hand); **WAYFINDER (experimental)** - where the galaxy map shows systems as permit-locked and selects nothing: choose a goal (a system on the map, your carrier, or out of the region) and switch it on; NEXT HOP, the fuel stop and the overlay then work within the cockpit's NAV panel range, and it goes off by itself at the goal. It relies on the NAV panel and on regions where the galaxy map is blocked. Your own permit marks ("the galaxy map shows permit here", for a system or its sector; also "Report as permit locked" in the BRIEFING) shade the map and can be copied as a list for a bug report - nothing is sent |
 | 5 | **PLANET INFO** | datasheet of a body: gravity, temperature, atmosphere, volcanism, materials, rings and hotspots, signals, species, genus forecast; opens on the body of your last fix; under each ring what your prospected rocks held there and what rocks of rings like it held at such hotspots, your tonnes per hour there and what to expect at its hotspots; GROUND MINING: what your Rhino rigs yielded here and on bodies of the same class, tonnes per rig and rigs per hour |
 | 6 | **ATLAS** | everything found, by kind - ring hotspots, body signals, materials picked up, finds on the ground, bio signals - nearest first, within a chosen distance; SYSTEMS lists the survey sphere by state (not visited, visited, surveyed, known to no online source, checked and not existing) and exports it as CSV or JSON |
-| 7 | **SHIP** | status panel (warning / caution / advisory lamps), schematic cutaway, power by priority, modules with integrity and ammunition, damage and function report, cargo and fuel; unsold data with a risk level (low / moderate from 50 M / high from 100 M Cr - your own limits on the settings page, **UNSOLD DATA**), first discoveries and first-footfall species named apart; data lost with the ship to redo (with more than ten systems a LOST DATA tab: copy a name, hide systems, items or everything beyond 100-1000 ly from the list) |
+| 7 | **SHIP** | status panel (warning / caution / advisory lamps), schematic cutaway, power by priority, modules with integrity and ammunition, damage and function report, cargo and fuel; unsold data with a risk level (low / moderate from 50 M / high from 100 M Cr - your own limits on the settings page, **UNSOLD DATA**), first discoveries and first-footfall species named apart; data lost with the ship to redo (with more than ten systems a LOST DATA tab: copy a name, hide systems, items or everything beyond 100-1000 ly from the list); **LANDING PAD (experimental)** - from docking granted until you are down: the pad number large and where it lies, in a starport as a clock face seen from the entrance (front, middle, back), on fleet carriers, squadron carriers and colonisation ships as the deck from above; outposts the number alone; on the ground "no fixed pad layout here - the approach leads" (layouts from LandingPad by bgol, GPL) |
 | | **VEHICLE** | the SRV or Nomad out now, or the last trip: edition, state, its own tank and use (against the full tank once a refuel synthesis showed its size), cargo and refined tonnes, position and heading with distance and direction to the ship, switches, bio scans and landings; SYNTHESIS: refuel, ammunition and repair per tier as you made them (learnt from your own synthesis, nothing copied), with how often each can still be made from the materials on board and what limits it |
-| 8 | **CARRIER** | your fleet carrier as a ship's sheet: position and jumps, tritium and range (with the tritium in your ship and - from EDMC's Frontier data - in the carrier's hold, what you mined and the trip to your route's end), hold with its goods, finances, services - and the air wing: every ship in the hangar with role ratings (combat, mining, transport, exploration, passengers, search and rescue); docked at someone else's carrier: what its market buys (what you carry first, tritium next) and sells, from the market you opened; **known carriers** - also without a carrier of your own: the carriers you docked at, started a mission or community goal from, rode along with or saw in the FSS, with their last known system, how old that is and how far from you, what you started there and what their market bought when you last opened it. Mark the ones you want to find again with ☆ (and a note); favourites come first, get a ★ in SYSTEM's points of interest and on the GALAXY map. With a carrier of your own the known carriers have a tab of their own; each shows whether you may dock, the services it offered when you docked, its last market to unfold (with its date), the system name to copy - and *open system* when the plugin database knows that system's bodies |
+| 8 | **CARRIER** | your fleet carrier as a ship's sheet: position and jumps, tritium and range (with the tritium in your ship and - from EDMC's Frontier data - in the carrier's hold, what you mined and the trip to your route's end), hold with its goods, finances, services - and the air wing: every ship in the hangar with role ratings (combat, mining, transport, exploration, passengers, search and rescue); docked at someone else's carrier: what its market buys (what you carry first, tritium next) and sells, from the market you opened; **known carriers** - also without a carrier of your own: the carriers you docked at, started a mission or community goal from, rode along with or saw in the FSS, with their last known system, how old that is and how far from you, what you started there and what their market bought when you last opened it. Mark the ones you want to find again with ☆ (and a note); favourites come first, get a ★ in SYSTEM's points of interest and on the GALAXY map. With a carrier of your own the known carriers have a tab of their own; each shows whether you may dock, the services it offered when you docked, its last market to unfold (with its date), the system name to copy - and *open system* when the plugin database knows that system's bodies; a click on a known carrier's name opens its **CARRIER TRADE** page as a tab of its own (5.4): its profile (last known system and how it is known, docking access, services, landing pads, distance from the arrival star, your visits), the last market you opened there - what it buys, with what you carry marked green, and what it sells - and your own sales and purchases there, newest first, with totals and the profit where the game knew what you paid; only what your own journals say, nothing is asked online |
 | 9 | **MINING** | everything about mining, tritium first: the session (yield per hour, limpets, best and last rock), tritium for the carrier (tank, in your ship, mined, delivered), the best hotspots for you (nearby hotspots ranked by your own tonnes per hour), ring hotspots near you, mining ships, goods with what selling them earned against the carrier's upkeep, every session so far |
 | 0 | **STATISTICS** | COLONISATION (5.3): systems you scanned that would make good colonies, with the reasons; the game's own record of you (written at every login): ranks with progress, exploration, exobiology, mining, the carrier, wealth and time played - with the growth over 24 h, 7, 30 or 90 days; *learning status*: how many rocks, mining runs, rigs and analysed bodies the FIS has learnt from, and where it is still thin - with *Orbit model hits* (5.3): the Kepler orbits carried to every later scan of a body; *time per system* (5.0): how long each system took and on what (maps, species, landings), against the plugin's first route estimate after your FSS (kept from 5.0 on) |
 
@@ -295,105 +299,161 @@ names too (`/#system`, `/#planetinfo`, `/#stats`).
 
 ### Screenshots
 
-Demo data: a copy of a real plugin database with the commander's current
-area, carrier, earnings and surface tracks removed; commander and ship are
-called DEMO, with a short demo expedition (Byoomae sector) for the trip
-report and a demo stock of modules, materials and engineering. 1600 × 900,
-English, theme standard.
+Demo data, retaken for 5.4: a copy of real journals and a real plugin
+database, with commander, ships and carrier renamed DEMO, the current area,
+the carrier's position and the surface tracks removed and the balances
+shifted; the commander sits in the Col 132 sector. The 5.4 pages that need a
+situation (threat, landing pad, target build, fuel plan) come from small
+invented fixtures ("Testsys", "Fixture Hub"). 1600 × 900, English, theme
+standard.
+
+#### New in 5.3 and 5.4
+
+**Threat warning (cockpit display)** - an attack under way: NPC or player, your shields and hull, the help to expect, a rough danger estimate.
+
+![Threat warning (cockpit display)](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_threat_display.png)
+
+**SHIP › HAZARD LOG** - the warning in the status bar and one line per attack: escaped, damage with the repair cost, attacker destroyed, or ship destroyed.
+
+![SHIP › HAZARD LOG](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_threat_ship.png)
+
+**Cockpit display, PLANET CLOSE** - an MFD page for a tablet or a phone that comes up by itself when you land - here with the colony range of each species.
+
+![Cockpit display, PLANET CLOSE](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_display.png)
+
+**Cockpit display, LANDING PAD** - from docking granted until you are down: the pad number, its clock position and row.
+
+![Cockpit display, LANDING PAD](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_landing_pad.png)
+
+**BRIEFING with a fuel plan** - where the plotted route runs out of fuel, and which jumps go to stars you cannot scoop.
+
+![BRIEFING with a fuel plan](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_fuel_plan.png)
+
+**CARRIER › EQUIPMENT › TARGET BUILD** - a Coriolis export as the target of your ship: what fits, what is missing, the engineering and materials still open.
+
+![CARRIER › EQUIPMENT › TARGET BUILD](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_target_build.png)
+
+**CARRIER › AIR WING role check** - per ship and role what is fitted and what is missing - required, recommended, useful - and where the missing module is.
+
+![CARRIER › AIR WING role check](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_role_check.png)
+
+**CARRIER › JUMP PLAN** - your carrier's route jump by jump, with tritium and the time per jump.
+
+![CARRIER › JUMP PLAN](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_jump_plan.png)
+
+**LEDGER › DAILY P&L** - every income and expense per UTC day; the month calendar coloured by the day's balance.
+
+![LEDGER › DAILY P&L](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_daily_pnl.png)
+
+**ENGINEERS** - per module which engineer can roll it further, the shortest trip to the workshops, and a card per engineer with everything they did for you: each blueprint with its grade and rolls, the pin, the experimental effects.
+
+![ENGINEERS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_engineers.png)
+
+**STATISTICS › CMDR STATUS** - your legal state, crime record, smuggling and what the game's 4.5 update changed.
+
+![STATISTICS › CMDR STATUS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_cmdr_status.png)
+
+**STATISTICS › COLONISATION** - systems you scanned that would make good colonies, with the reasons.
+
+![STATISTICS › COLONISATION](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_colonisation.png)
+
+**STATISTICS › LEARNING STATUS** - every learnt model with its reality check: fuel, times, values, orbits.
+
+![STATISTICS › LEARNING STATUS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_learning.png)
+
+**MINING › PLACES** - the chance of a good field before you mine there.
+
+![MINING › PLACES](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_mining_places.png)
 
 #### New in 5.1
 
-**MINING > HISTORY** - every mining field rated (purity, prospectors per good rock, by-catch); PLACES shows the chance of a good field before you mine there.
+**MINING › HISTORY** - every mining field rated (purity, prospectors per good rock, by-catch).
 
-![MINING HISTORY with the fields rated](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_mining_history.png)
+![MINING › HISTORY](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_mining_history.png)
 
-**CARRIER > EQUIPMENT** - every module in storage, where it is, what it fits; module, class, engineering and place as choices.
+**CARRIER › EQUIPMENT** - every module in storage, where it is, what it fits.
 
-![CARRIER EQUIPMENT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_equipment.png)
+![CARRIER › EQUIPMENT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_equipment.png)
 
-**SHIP > MATERIALS** - everything collected, with the count.
+**SHIP › MATERIALS** - everything collected, with the count.
 
-![SHIP MATERIALS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_materials.png)
+![SHIP › MATERIALS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_materials.png)
 
-**STATISTICS > RECORDS & ATLAS** - records, the codex regions, stars and worlds, the way through the galaxy, ships compared, the bio catalogue.
+**STATISTICS › RECORDS & ATLAS** - records, the codex regions, stars and worlds, ships compared, the bio catalogue.
 
-![STATISTICS RECORDS & ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_records_atlas.png)
+![STATISTICS › RECORDS & ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_records_atlas.png)
 
-**STATISTICS > HISTORY** - travel per day, week and month, and PLAY PATTERNS: when you play, weekday by hour.
+**STATISTICS › HISTORY** - travel per day, week and month, and PLAY PATTERNS: when you play, weekday by hour.
 
-![STATISTICS HISTORY with play patterns](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_play_patterns.png)
+![STATISTICS › HISTORY](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_play_patterns.png)
 
-**STATISTICS > ENGINEERING** - the engineers' crafts and grades, and the materials flow.
+**STATISTICS › ENGINEERING** - the engineers' crafts and grades, and the materials flow.
 
-![STATISTICS ENGINEERING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_engineering.png)
+![STATISTICS › ENGINEERING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_engineering.png)
 
-**STATISTICS > TRIP REPORT** - pick a span: the way, the finds, the money, the route as a map; printable.
+**STATISTICS › TRIP REPORT** - pick a span: the way, the finds, the money, the route as a map; printable.
 
-![STATISTICS TRIP REPORT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_trip_report.png)
-
-LEDGER (in reading order, balanced columns), PLANET INFO (a report in reading
-order), GALAXY (codex region outlines, legend entries that switch their layer)
-and MINING > PLACES are shown below with the other pages.
+![STATISTICS › TRIP REPORT](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo51_trip_report.png)
 
 #### Every page, in the order of the tabs
 
 **BRIEFING** - the next target and the sphere ahead: what is left, the chance of a find, the time and value still to come.
 
-![BRIEFING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_briefing.png)
+![BRIEFING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_briefing.png)
 
 **PLANET** - the surface around you: bio finds, samples and their spacing.
 
-![PLANET view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planet.png)
+![PLANET](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planet.png)
 
 **SYSTEM** - the system in 3D with Kepler orbits, flight plan legs, bio and first-footfall marks, and a rule-based system report.
 
-![SYSTEM view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
+![SYSTEM](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 
-**GALAXY** - the survey sphere and its boxels in 3D, flight path, known systems, the next hop; the focus panel and flight log on the right.
+**GALAXY** - the survey sphere and its boxels in 3D, flight path, known systems, the next hop, WAYFINDER; the focus panel and flight log on the right.
 
-![GALAXY view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_galaxy.png)
+![GALAXY](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_galaxy.png)
 
 **PLANET INFO** - datasheet, science report, atmosphere and surface, biology of the selected body.
 
-![PLANET INFO view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planetinfo.png)
+![PLANET INFO](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_planetinfo.png)
 
 **ATLAS** - signals, rings, materials and finds of every known body, nearest first, with a top view around you.
 
-![ATLAS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_atlas.png)
+![ATLAS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_atlas.png)
 
 **SHIP** - the annunciator from `Status.json`, schematic cutaway, damage and function report, engineer view of power and module health.
 
-![SHIP view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ship.png)
+![SHIP](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ship.png)
 
 **VEHICLE** - SRV, Nomad and Scarab: tanks, cargo, synthesis.
 
-![VEHICLE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_vehicle.png)
+![VEHICLE](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_vehicle.png)
 
 **CARRIER** - your fleet carrier: position, tritium and range with the time per jump, jump plan, carrier trade, known carriers.
 
-![CARRIER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_carrier.png)
+![CARRIER](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_carrier.png)
 
 **MINING** - rocks, tonnes and limpets, learnt from your own runs.
 
-![MINING view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_mining.png)
+![MINING](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_mining.png)
 
 **STATISTICS** - overview, history, rates and times, and the learning status with the reality check of every model.
 
-![STATISTICS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_statistics.png)
+![STATISTICS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_statistics.png)
 
 **LEDGER** - gain and loss like a business statement: segments, balance, outlook.
 
-![LEDGER view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ledger.png)
+![LEDGER](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_ledger.png)
 
 **TRADE** - commodity trades against the galactic mean.
 
-![TRADE view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
+![TRADE](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_trade.png)
 
 **CG** - the community goals you joined: tier, contribution, time left (5.3).
 
 **SETTINGS** - three pages: GENERAL (language, unsold-data limits), DEVICES (home network with QR, display links, the app), COCKPIT.
 
-![SETTINGS view](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
+![SETTINGS](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_settings.png)
 
 ## Third-party parts
 
@@ -472,6 +532,67 @@ journal, live connections and the watchdog (reader alive, last poll, journal
 rewrites, restarts); `/api/config` the language and home-network
 addresses. Tests: `python -m unittest discover -s tests -t .` from this folder.
 
+### Someone else's carrier (5.4.0)
+
+`/api/carriers/visit?cs=<callsign>` - the CARRIER TRADE page of a carrier
+of KNOWN CARRIERS, read only from the journals, `favourites.json` and
+`Cargo.json`: `callsign`, `name`, `market_id`, `position` (`system`, `ts`,
+`how`), `profile` (only what the journals gave: `services`, `pads`,
+`dist_ls`, `access`), `visits` (`n`, `first`, `last`), `market` (the last
+market opened there, `buys` with `carry`, `sells`, each with `value`) and
+`trade` (`rows`, the newest 50 sales and purchases with `profit` where
+`AvgPricePaid` was known, and `totals` over all of them). The carrier is
+matched by its MarketID, else by its callsign. 400 for a bad callsign, 404
+for an unknown carrier or your own.
+
+### Fuel without a fuel scoop (5.4.0)
+
+For a ship without a fuel scoop, two answers carry the fuel plan. The rules
+are the plugin's (`refuel.py`); the FIS reads your journals, the plugin's
+database and the known carriers, and never asks online. A refuel point is
+`{"name", "system", "dist", "pad", "kind", "source", "age_s"}`. `kind` is
+`station` or `carrier`, and `source` is `journal` or `Spansh`. `age_s` is
+the age in seconds: of the Spansh answer for a Spansh station, else of the
+point's own time - the time of the last `Docked` for a journal station or
+carrier, the sighting for a Spansh carrier; `null` when unknown.
+
+- `/api/briefing` - `fuel_route.refuel` is the plan of the plotted route.
+  It is only there without a fuel scoop, with a route of two jumps or more,
+  and with plugin 5.4 or later. Its fields:
+  - `jumps` and `ok`;
+  - `arrive_t` and `jumps_left_end` (when `ok`);
+  - `critical` `{"n", "name", "idx"}`, the first jump that ends below the
+    reserve of two full-range jumps;
+  - `last_safe` `{"n", "pos", "idx"}`;
+  - `stops` `[{"n", "idx", "point", "detour_ly"}]` (at most 3), a refuel
+    point within 20 ly of the route before the critical jump; the jump
+    `n + 1` leaves its route point, and a stop's `point.dist` is measured
+    from that stop's route point (for `back` and `alt` from here);
+  - `back`, a refuel point within reach behind you when there is no stop;
+  - `one_way`, `alt` (the nearest of the points loaded for the plan - the
+    docked-at ones in the box along the route and within reach, the
+    journals', the known carriers and the stored online answers - at any
+    range) and `rats` (one-way with no point known).
+
+  `n` counts route points from here (0); `idx` is the route index the
+  `navroute` entries carry as `n`. A navpoint beside a stop has
+  `refuel_stop`. The stored Spansh answers join only when the local points
+  give no stop beside the route (one-way, or only a station behind you) -
+  the plugin plans the route in the same order.
+- `/api/shipstatus` - `emergency` holds the QRH. Without a fuel scoop the scoop
+  steps are swapped:
+  - `fuel.3n` and `stranded.3n` (check `refuel`) ask for a station or
+    carrier with a fitting pad;
+  - `fuel.4n` and `stranded.4n` change their wording;
+  - the FUEL LOW list ends with `fuel.6n` (check `route`). It answers from
+    `fuel_route.refuel` with `ok` (enough fuel, a refuel stop, a station
+    behind you), `bad` (one-way, with the best alternative or the Fuel Rats)
+    or `open` without a plan, saying why: no route plotted, not on it, fewer
+    than 2 jumps ahead, no fuel curve yet, or a plugin older than 5.4.
+
+  `stranded` is true only with no jump left and no such station or carrier
+  in reach.
+
 ### /api/display - schema v1
 
 The data of the cockpit displays, for the FIS's own view and for devices
@@ -495,21 +616,141 @@ Switched on, besides those:
 | `settings` | the task flow's settings as the plugin keeps them (read only) |
 | `system` | the current system's name |
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
-| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn |
+| `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system, pad, approach |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
+| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends), `approach` (an approach to a known settlement under way, closer than the profile's 200 km; false while a pad is granted) |
+| `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
 `causes` (`[{"key", "level"}]` - what raises it; one key per cause wherever
 it shows, e.g. `fuel` on `fuel` and on `nn`), `title` (`{"en", "de"}`) and
 `lines` - the page as plain English text, `[{"state", "mark", "text"}]`
 with `state` one of done ✓, active ▸, open ○, part ◔, na —, warn ▲. A
-device that only shows text needs nothing else. The page's own data follows
-under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`); its texts
-are templates (`{"t", "a"}`) the FIS translates.
+device that only shows text needs nothing else. Since 5.4.0 a line may also
+carry `msg`, the same text as a template the FIS translates: `{"t", "a"}`
+(the English template with `{name}` placeholders and its arguments), plus
+`"d"` (`{name: decimals}`) for a float argument and `"raw": true` for a name.
+`t` filled in with `a` gives exactly `text`. The change only adds a key, so
+the schema stays `"v": 1`. The page's own data follows
+under its id (`tasks`, `jump`, `fuel`, `plan`, `debrief`, `nn`, `lamps`, and
+`jump`, `ship`, `station`, `order` on `target`, `here`, `body`, `heading`,
+`near` on `surface`, `pad` on `pad`, `approach` on `approach`); its
+texts are templates (`{"t", "a"}`) the FIS translates.
+
+Since 5.4.0 there are more pages. They are added, nothing else changes, so
+the schema stays `"v": 1`; a device reads the pages it knows by their `id`.
+These pages always have `level` 0 and no `causes`: nothing calls them up,
+the commander switches to them.
+
+- `lamps` (LAMPS): the SHIP annunciator. `lamps` is
+  `[{"key", "level", "on", "probable"}]` in fixed order: every `warning`
+  lamp, every `caution` lamp, then the advisories `gear`, `hardpoints`,
+  `scoop`, `mass_locked`, `fsd_charging`, `scooping`, `autodock`,
+  `sc_assist`. `probable` marks a lamp the FIS only infers (life support).
+  A lit `fsd_charging` has `detail`: `jump` (Flags2 bit 19, the hyperdrive)
+  or `sc` (supercruise). `autodock` is lit while a docking computer is
+  fitted and on and the game plays its docking-computer music (the latest
+  Music event, with no Docked, Undocked, LoadGame, Died or Shutdown after
+  it); `sc_assist` is Flags2 bit 21. `live` is false until the game has
+  written Status.json; then all lamps are dark. The `lines` list only the lit
+  lamps, or "All clear.".
+- `target` (TARGET): what is selected, in up to three blocks, each `null`
+  when there is nothing. `order` lists the blocks that are there, the newest
+  selection first.
+  - `jump`: the jump target, with `name`, `ly`, `star_class`, `scoop` and
+    `remaining`. It also has what the commander knows of the system:
+    `visited`, `visited_ts`, `bodies`, `body_count` and `first` (bodies the
+    commander discovered).
+  - `ship`: the locked ship as far as it is scanned (`stage` 0-3). `kind` is
+    `cmdr` or `npc`. Shield, hull and subsystem health are 0-1. `fines` holds
+    the game 4.5 bounties and fines that are not zero, as `[{"key", "value"}]`.
+  - `station`: Status.json's destination. Its details come from the
+    commander's own docking history only. `known` tells whether there is any.
+    `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or
+    `place` (never docked there, with `body_id` when the destination has a
+    body), or `construction` (a colonisation construction site). The game
+    gives the PARENT body of a site, beacon, signal source or carrier, so
+    `body` is that destination's kind only when the names agree; a `place` or
+    `construction` with a known parent has its name in `body` ("place at"). A
+    drop at the destination with a MarketID makes it a station even when the
+    commander never docked there: `known` false, `market_id`, and `type` from
+    the signals the FSS found here. A station or carrier the FSS found here
+    under that exact name is a station as well (a carrier's name carries no
+    type: `FleetCarrier`, `SquadronCarrier`); a name ending in a carrier
+    callsign (`XXX-XXX`) without such a signal is a `place` with `type`
+    `carrier` ("carrier?"). `last_docked` is a unix time. `pad` is the landing
+    pad granted, as the SHIP view has it. `threat` comes from the drop at the
+    destination after it was picked; before the drop, from the signal sources
+    of that type found since the arrival, and only when they all agree. The
+    time of the pick is kept while the FIS runs: after a FIS restart the
+    destination counts as just picked. Every USS is named "Unidentified signal
+    source"; its type is only in the destination's key (`$USS_<Type>;`), so a
+    USS is a `signal` with `uss`, that type, when the FIS has a word for it,
+    and its threat is found by the key and the type the FSS saw under it.
+- `surface` (PLANET CLOSE): `here` is true on or near a body (Status.json
+  has its name and a latitude); then `body` (as PLANET names it), `heading`
+  and `near`, the nearest open bio mark: the closest earlier sample of a
+  species not analysed yet, as `{"species", "samples", "dist_m", "bearing",
+  "range_m", "ok"}` (`ok`: far enough for the next sample), or `null`. The
+  map is not in the page: the FIS's own display draws it from
+  `/api/surface`, the answer FIS PLANET draws, close up (1 km across a small
+  screen, 3 km on a tablet, 10 km on a large one), heading up. It asks for
+  the map again only when `sig` (the place and the database state) changed,
+  at most every 2 s.
+- `mining` (MINING): `mining` is `null` unless the mining gate is open (a
+  prospector report in the last minutes, or a hotspot as the target);
+  then `{"limpets", "ore", "free", "capacity", "per_hour", "last"}` (tonnes
+  and counts; `last`: `{"name", "content", "best", "pct"}` of the last
+  prospected rock, or `null`). A value the journal does not give is `null`.
+- `system` (SYSTEM): `sig` only, the system and the database state; the
+  display draws the system from the system record. The FIS's own display
+  shows it on tablets with WebGL as the SYSTEM tab's 3D map without
+  controls, and reads `/api/system/current` only while the page is shown
+  and `sig` changed.
+- `pad` (LANDING PAD): `pad` is the landing pad granted, from docking
+  granted until you are down or the permission ends (cancelled, timed out,
+  denied, undocked, a jump, supercruise, the ship lost, a relog or the game
+  closed), or `null`: as SHIP
+  has it, `{"pad", "station", "type", "ts", "where"}`. `where` is `null`
+  where the layout is not known (outposts, surface ports, megaships); in a
+  starport `{"kind": "starport", "clock", "row"}` (the clock position seen
+  from the entrance, the row `front`, `middle` or `back`); on a carrier
+  `{"kind", "deck", "box", "index"}` (`fleet`, `squadron` or
+  `colonisation`, the deck's pads as rectangles, yours at `index`). The
+  FIS's own display draws SHIP's picture of it large; the situation layer
+  shows the page while a pad is granted, before LAMPS (warnings and cautions
+  still come first). Without a grant the page asks to request docking.
+- `approach` (APPROACH, 18.12.2026): `approach` is the approach to the
+  targeted settlement as `/api/surface` has it, or `null` (not on or near a
+  body, no settlement targeted, or one whose place is not known). Besides
+  PLANET's keys (`name`, `dist_m`, `bearing`, `turn`, `phase` - `orbit`,
+  `glide` or `approach` (after the glide) -, `state`, `alt_m`,
+  `target_alt_m`, `angle_now_deg`, `gate`, `gate_dist_m`, `gate_alt_m`,
+  `need_deg`, `gs_ms`, `sink_ms`, `sink_ask_ms`) it has `gs_dots` (the glide
+  slope deviation in dots, + when the ship is high), `loc_deg` (degrees right
+  of the course locked where the glide began, `null` without one),
+  `loc_dot_deg`, `glided`, `faf_m` and `faf_alt_m` (where the glide ends:
+  the median of the plugin's learnt glide ends), `gate_m` and `gate_top_m`
+  (the glide gate), `glide_end_m` and `glide_end` (`ok`, `steeper` or
+  `shallower`: where the glide ends at this sink rate, in the glide only),
+  `glide_band_deg` and `direct_band_deg` (the corridor's edges),
+  `radius_m` (the body's: the path curves with it), and after the glide
+  `speed_want_ms` (the speed over ground that fits) and `speed` (`slow`,
+  `faster` or `ok` against `gs_ms`), with `sink_plan_ms` (the sink rate it
+  plans with: learnt per ship type and gravity band), `gravity_g` and
+  `sink_scaled` (above 1 g without own approaches there: divided by the
+  gravity, an estimate). The FIS's
+  own display draws the glide slope and localizer scales, the speed tape and
+  the approach from the side; the situation layer shows the page during an approach,
+  after LAMPS and LANDING PAD, before PLANET CLOSE.
 
 What a display does with the levels (rules 1-4: call up, go back, CLR,
 advisories only after 10 s untouched) is up to the device;
 `web/js/displayer.js` is the FIS's own, `systasks.Displayer` its reference.
+
+A display with one page has no page buttons (since 5.4.0, for the older
+one-page links too): a page's own link stays on its page. The ⚙ button, CLR
+and the keys still work there.
 
 **Not tested - feedback welcome:** real tablets and phones beyond the
 browser's emulation, e-ink panels, a Raspberry Pi kiosk browser, TV

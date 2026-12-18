@@ -13,8 +13,14 @@
 // 2. when the cause is over, back to the page before
 // 3. switching away acknowledges (CLR) until the level rises; a chip stays
 // 4. an advisory (1) only after IDLE_S untouched and with `auto` on
+// 5.4.0 (spec 5): while holdAdvisories is set (the situation layer wants a situation page)
+//    no advisory calls itself up, and a page called up by advisories only is released - not
+//    acknowledged and not marked seen, so it comes up again once the layer is back at its base page
 
-export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn"];
+// 5.4.0: + lamps, target, surface, mining, system, pad - switched to by the commander or the situation layer, never
+// raised (systasks.DISPLAY_PAGES)
+export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
+  "system", "pad", "approach"];       // 18.12.2026: + APPROACH
 export const IDLE_S = 10;
 
 export class Displayer {
@@ -31,6 +37,7 @@ export class Displayer {
     this.seen = new Set();       // advisories shown once
     this.touched = -Infinity;
     this.causes = {};
+    this.holdAdvisories = false;
   }
 
   takes(level) {
@@ -63,7 +70,7 @@ export class Displayer {
       for (const c of causes[page] || []) {
         const lv = c.level;
         if (page === this.cur || this.quiet(c) || !this.takes(lv) || lv <= here) continue;
-        if (lv === 1 && (!this.auto || t - this.touched < IDLE_S)) continue;
+        if (lv === 1 && (this.holdAdvisories || !this.auto || t - this.touched < IDLE_S)) continue;
         const rank = [lv, this.ring.includes(page) ? 1 : 0, -i];
         if (!best || cmp(rank, best.rank) > 0) best = { rank, page, level: lv };
       }
@@ -85,15 +92,27 @@ export class Displayer {
     if (this.pushed !== null && ![...this.pushed].some((k) => live.has(k))) {
       this.cur = this.back || this.ring[0]; this.back = null; this.pushed = null;
     }
+    const released = this.yieldAdvisories(live);
     const pick = this.pick(cs, t);
     if (pick) {
       if (this.pushed === null) this.back = this.cur;
       this.cur = pick.page;
       this.pushed = new Set(cs[pick.page].filter((c) => c.level === pick.level).map((c) => c.key));
     }
-    for (const c of cs[this.cur]) if (c.level === 1) this.seen.add(c.key);
+    for (const c of cs[this.cur]) if (c.level === 1 && !released.has(c.key)) this.seen.add(c.key);
     this.causes = cs;
     return { page: this.cur, back: this.back, chips: this.chips(cs) };
+  }
+
+  /** a page called up by advisories only gives way to the situation layer - released where it stands,
+   *  nothing acknowledged; the keys released (not marked seen in this tick) */
+  yieldAdvisories(live) {
+    if (this.holdAdvisories && this.pushed !== null && [...this.pushed].every((k) => live.get(k) === 1)) {
+      const out = this.pushed;
+      this.back = null; this.pushed = null;
+      return out;
+    }
+    return new Set();
   }
 
   chips(cs) {

@@ -46,6 +46,7 @@ if __package__:     # inside the plugin package (EDMC)
                           parse_name, star_pos)
     from .shells import INHABITED, inhabited_event
     from .biosig import open_bio
+    from . import refuel
 else:               # on its own: the FIS, plain imports
     from procgen import (SectorRegistry, boxel_index_of_coords,
                          boxel_labels, computed_sector_index, decode_id64,
@@ -53,6 +54,7 @@ else:               # on its own: the FIS, plain imports
                          parse_name, star_pos)
     from shells import INHABITED, inhabited_event
     from biosig import open_bio
+    import refuel  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -247,7 +249,8 @@ CREATE TABLE IF NOT EXISTS surface_marks (
     kind      TEXT NOT NULL,     -- touchdown, liftoff, srv_out, srv_in, disembark,
                                  -- srv_parked, embark, bio_log, bio_sample, bio_analyse,
                                  -- material, codex, settlement, screenshot,
-                                 -- refined (one tonne from a Rhino rig)
+                                 -- refined (one tonne from a Rhino rig),
+                                 -- pad (18.12.2026: docked at a ground station, "Pad 3")
     label     TEXT,
     detail    TEXT,              -- genus for bio marks, category for materials
     lat REAL, lon REAL,          -- NULL when the position is unknown
@@ -425,6 +428,7 @@ CREATE TABLE IF NOT EXISTS cmdr_bodies (
 );
 CREATE INDEX IF NOT EXISTS ix_cmdr_bod ON cmdr_bodies(sys_id64);
 """
+SCHEMA += refuel.SCHEMA_SQL         # 5.4 NS3: refuel_points, refuel_online (one source)
 
 # SM1: what a sold mark clears for one commander (open becomes sold)
 _SOLD_SQL = {
@@ -2097,6 +2101,22 @@ class SystemDB:
         return self.cx.execute("SELECT * FROM cmdr_systems WHERE fid=? AND sys_id64=?",
                                (fid, id64)).fetchone()
 
+    def logged_genera_rows(self, fid: Optional[str]) -> List[Tuple[int, str]]:
+        """PoC B1: (system id64, genus) of every species this commander
+        analysed - each was logged in the codex of its region."""
+        out: List[Tuple[int, str]] = []
+        for r in self.cx.execute("SELECT sys_id64, bio_species FROM cmdr_bodies WHERE fid=? "
+                                 "AND bio_species IS NOT NULL", (fid,)):
+            try:
+                species = json.loads(r["bio_species"])
+            except ValueError:
+                continue
+            if not isinstance(species, list):
+                continue
+            out.extend((r["sys_id64"], sp.get("genus") or sp.get("species") or "")
+                       for sp in species if isinstance(sp, dict))
+        return out
+
     def codex_species(self, sys_id64: int) -> Dict[int, List[str]]:
         """body id -> the organics its codex entries named (Brain Trees are
         kept per body as signals "codex:<species>")."""
@@ -2150,6 +2170,48 @@ class SystemDB:
                                      (str(key), None if ts is None else float(ts))).rowcount
         self.cx.commit()
         return n
+
+    def keep_refuel_point(self, p: Optional[dict]) -> int:
+        """NS3: store a refuel point (refuel.point_from_docked) - one row per
+        market, a newer Docked replaces an older one. A point without a
+        market id is skipped. Returns 1 when stored."""
+        if not p or p.get("market_id") is None:
+            return 0
+        cur = self.cx.execute(
+            "INSERT INTO refuel_points (market_id, name, kind, sys_id64, system, pad, refuel, services, ts) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(market_id) DO UPDATE SET name=excluded.name, "
+            "kind=excluded.kind, sys_id64=excluded.sys_id64, system=excluded.system, pad=excluded.pad, "
+            "refuel=excluded.refuel, services=excluded.services, ts=excluded.ts "
+            "WHERE refuel_points.ts IS NULL OR IFNULL(excluded.ts, 0) >= refuel_points.ts",
+            (int(p["market_id"]), p.get("name"), p.get("kind"), p.get("id64"), p.get("system"), p.get("pad"),
+             1 if p.get("refuel") else 0, json.dumps(list(p.get("services") or [])), p.get("ts")))
+        self.cx.commit()
+        return 1 if cur.rowcount > 0 else 0
+
+    def keep_refuel_online(self, cell: str, ts: float, ref: Sequence[float], radius: float,
+                           points: List[dict], keep: int = refuel.CACHE_CELLS) -> None:
+        """NS4: the answer of the online refuel lookup for its cache cell
+        (refuel.cell) - one row per cell, the newest wins; at most `keep`
+        rows stay, the oldest go first."""
+        self.cx.execute(
+            "INSERT OR REPLACE INTO refuel_online (cell, ts, ref_x, ref_y, ref_z, radius, rows) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (str(cell), float(ts), float(ref[0]), float(ref[1]), float(ref[2]), float(radius), json.dumps(points)))
+        self.cx.execute("DELETE FROM refuel_online WHERE cell NOT IN "
+                        "(SELECT cell FROM refuel_online ORDER BY ts DESC LIMIT ?)", (int(keep),))
+        self.cx.commit()
+
+    def refuel_online_fresh(self, now: float, limit: int = refuel.CACHE_CELLS) -> List[Tuple[float, str]]:
+        """NS4: (ts, rows_json) of every stored answer younger than
+        refuel.CACHE_S, newest first, at most `limit`."""
+        rows = self.cx.execute("SELECT ts, rows FROM refuel_online WHERE ts > ? ORDER BY ts DESC LIMIT ?",
+                               (float(now) - refuel.CACHE_S, int(limit))).fetchall()
+        return [(r[0], r[1]) for r in rows]
+
+    def refuel_online_get(self, cell: str) -> Optional[Tuple[float, float, str]]:
+        """NS4: (ts, radius, rows_json) of the stored answer for a cache cell, or None."""
+        row = self.cx.execute("SELECT ts, radius, rows FROM refuel_online WHERE cell = ?", (str(cell),)).fetchone()
+        return (row[0], row[1], row[2]) if row else None
 
     def has_own_scans(self, fid: Optional[str], sys_id64: int) -> bool:
         """True when this commander has scanned a body of the system."""
@@ -2358,7 +2420,7 @@ class SystemDB:
         self._pos = {"body": body, "lat": float(lat), "lon": float(lon),
                      "alt": st.get("Altitude"), "heading": st.get("Heading"),
                      "radius": st.get("PlanetRadius"), "mode": mode,
-                     "landed": bool(flags & 2), "t": now if now is not None else time.time(),
+                     "landed": bool(flags & 2), "docked": bool(flags & 1), "t": now if now is not None else time.time(),
                      "gt": _epoch(st.get("timestamp"))}     # game time of the fix
         return self._pos
 
@@ -2499,6 +2561,34 @@ class SystemDB:
             self._mark(e, "screenshot", e.get("Body"), e.get("Filename") or "",
                        lat=e.get("Latitude"), lon=e.get("Longitude"))
 
+    # 18.12.2026: stations on the ground - where their pads lie is learnt from own dockings
+    SURFACE_PORTS = ("CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
+                     "PlanetaryConstructionDepot")
+    PAD_END = ("Undocked", "DockingCancelled", "DockingTimeout", "DockingDenied", "FSDJump",
+               "SupercruiseEntry", "Died", "LoadGame", "Shutdown")
+
+    def _pad_event(self, ev: str, e: dict) -> None:
+        """18.12.2026: a docking at a station on the ground leaves a "pad"
+        mark (label "Pad 3", detail the station) where the ship stands - the
+        pad number from the DockingGranted before it, the place from the live
+        Status.json fix or, in a replay, the stored track (_pos_at). The FIS
+        map shows the pads learnt, the approach aid's pad block the way."""
+        if ev == "DockingGranted":
+            self._pad_grant = (e.get("MarketID"), e.get("StationName"), e.get("LandingPad"))
+            return
+        if ev in self.PAD_END:
+            self._pad_grant = None
+            return
+        grant = getattr(self, "_pad_grant", None)
+        if ev != "Docked" or not grant or e.get("StationType") not in self.SURFACE_PORTS:
+            return
+        self._pad_grant = None
+        mid, name, pad = grant
+        same = (mid == e.get("MarketID")) if mid is not None else name == e.get("StationName")
+        if same and isinstance(pad, int) and not isinstance(pad, bool):
+            self._mark(e, "pad", None, "Pad %d" % pad,
+                       detail=e.get("StationName_Localised") or e.get("StationName"))
+
     def _mark_landing(self, ev: str, e: dict) -> None:
         """Touchdown or Liftoff, and who landed: ship, SRV or an automatic flight."""
         # who landed: the flying Nomad writes Touchdown/Liftoff too, and a
@@ -2598,6 +2688,10 @@ class SystemDB:
             self._surface_event(ev, entry)
         except Exception:
             logger.debug("surface mark failed for %s", ev, exc_info=True)
+        try:
+            self._pad_event(ev, entry)
+        except Exception:
+            logger.debug("pad mark failed for %s", ev, exc_info=True)
         if inhabited_event(entry):
             n += self.mark_inhabited(entry.get("StarSystem"), entry.get("SystemAddress"))
         handler = _INGEST.get(ev)
@@ -2784,7 +2878,17 @@ class SystemDB:
         self.set_meta("carrier_name", entry.get("Name") or "")
         return 0
 
+    def _ing_refuel_point(self, entry: dict) -> int:
+        """NS3: the station or carrier of a Docked as a refuel point; never
+        raises (the own-carrier handling after it must still run)."""
+        try:
+            return self.keep_refuel_point(refuel.point_from_docked(entry, None))
+        except Exception:
+            logger.debug("refuel point not stored", exc_info=True)
+            return 0
+
     def _ing_docked(self, ev: str, entry: dict) -> int:
+        self._ing_refuel_point(entry)
         if not (entry.get("StationType") == "FleetCarrier"
                 and self._own_carrier_event(ev, entry)):
             return 0
@@ -3467,6 +3571,19 @@ class SystemDB:
             n += cur.rowcount
         self.cx.commit()
         return n
+
+    def star_class_of(self, sys_id64: Any) -> Optional[str]:
+        """KOMFORT: the class of a system's main star, read only: the system row's (journal, NavRoute, EDSM)
+        first, else the arrival star's scan; None when unknown."""
+        if not sys_id64:
+            return None
+        row = self.cx.execute("SELECT star_class FROM systems WHERE id64=? AND star_class IS NOT NULL "
+                              "AND star_class != '' LIMIT 1", (sys_id64,)).fetchone()
+        if row is None:
+            row = self.cx.execute("SELECT star_type FROM bodies WHERE sys_id64=? AND kind='Star' "
+                                  "AND star_type IS NOT NULL AND IFNULL(arrival_ls, 0) < 0.01 LIMIT 1",
+                                  (sys_id64,)).fetchone()
+        return row[0] if row else None
 
     def bodies_of(self, sys_id64: int) -> List[sqlite3.Row]:
         """The shared body rows of a system (no commander view)."""

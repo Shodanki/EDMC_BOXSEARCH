@@ -26,6 +26,7 @@ from .sysroute import (F_ALL, bodies_from_rows, map_projection, pace_ratio, plan
                        spread_points, start_at_body)
 from .state import CFG, ST, cfg_bool, cfg_set, cfg_str, get_filters, logger
 from . import cockpit
+from . import codexnew
 from . import fuelguard
 from . import maintenance
 from . import panel
@@ -141,7 +142,24 @@ def _route_bodies(rows) -> Dict[Any, Any]:
             b.bio_hint = model.hint(r) if r is not None else ""
     except Exception:
         logger.debug("bio hints failed", exc_info=True)
+    _mark_codex_new(bodies)
     return bodies
+
+
+def _mark_codex_new(bodies) -> None:
+    """PoC B1: genera not yet in the commander's codex of this region get "(new)"."""
+    if cockpit.regionmap is None or not any(b.bio_hint for b in bodies.values()):
+        return
+    try:
+        with ST.lock:
+            rows = ST.db.logged_genera_rows(ST.db.view_fid(CURRENT))
+        find = cockpit.regionmap.find_region_for_id64
+        logged = codexnew.logged_genera(rows, find)
+        region = codexnew.current_region(ST.cur_id64, find)
+        for b in bodies.values():
+            b.bio_hint = codexnew.mark_hint(b.bio_hint, region, logged)
+    except Exception:
+        logger.debug("codex marks failed", exc_info=True)
 
 
 def _route_start(bodies, skip_arrival: bool) -> Tuple[Tuple[float, float, float], bool]:

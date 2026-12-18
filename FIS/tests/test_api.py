@@ -5,8 +5,10 @@
 # Copyright (c) 2025-2026 Shodanki
 """Data layer, model and HTTP API (MVP item 1)."""
 
+import atexit
 import json
 import os
+import shutil
 import sqlite3
 import tempfile
 import threading
@@ -23,9 +25,23 @@ from fis.server import App, make_server
 from tests import fixtures as fx
 
 
+_INI_DIRS = []
+
+
+def _drop_ini_dirs():
+    for d in _INI_DIRS:
+        shutil.rmtree(d, True)
+
+
+atexit.register(_drop_ini_dirs)
+
+
 def make_cfg(db_path, journal_dir):
     cfg = Config()
-    cfg.ini_path = os.path.join(tempfile.gettempdir(), "fis-test-none.ini")
+    # F7 review (5.4): a folder of its own per call - the FIS files next to
+    # fis.ini (stats_last.json, favourites ...) never leak between tests
+    _INI_DIRS.append(tempfile.mkdtemp(prefix="fis-test-ini-"))
+    cfg.ini_path = os.path.join(_INI_DIRS[-1], "fis-test-none.ini")
     cfg.db_path = db_path
     cfg.journal_dir = journal_dir
     cfg.plugin_dir = fx.PLUGIN_DIR
@@ -625,6 +641,77 @@ class TestServer(_Base):
         c.close()
         st, h, _b = self.get("/api/health")
         self.assertEqual(h.get("Cache-Control"), "no-store")            # data never cached
+
+    def test_id64_beyond_range_is_400(self):
+        """Audit 5.4 S-B6: an id64 beyond SQLite's INTEGER (or "²") overflowed in sqlite3 - a 500 with a
+        stack trace in the console per request. Every route that takes an id64 answers 400."""
+        from unittest import mock
+        from fis import jsonsafe
+        big, huge = str(2 ** 63), "1" + "0" * 30
+        for path in ("/api/system/" + big, "/api/system/" + huge, "/api/body/%s/1" % huge, "/api/body/%d/%s"
+                     % (fx.SYS_ID, huge), "/api/surface?sys=" + huge, "/api/surface?sys=%C2%B2"):
+            with self.assertRaises(urllib.error.HTTPError, msg=path) as cm:
+                self.get(path)
+            self.assertEqual(cm.exception.code, 400, path)
+            cm.exception.close()
+        hdr = {"X-FIS-Settings": "1", "Origin": self.base, "Content-Type": "application/json"}
+
+        def post(path, body):
+            req = urllib.request.Request(self.base + path, data=json.dumps(body).encode(), method="POST",
+                                         headers=hdr)
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    return r.status
+            except urllib.error.HTTPError as e:
+                e.close()
+                return e.code
+        with mock.patch.object(self.app, "carrier_now", return_value={"pos": [0.0, 0.0, 0.0], "system": "X"}):
+            for path, body in (("/api/returnpoints", {"action": "add", "id64": huge}),
+                               ("/api/returnpoints", {"action": "add", "id64": int(huge)}),
+                               ("/api/returnpoints", {"action": "remove", "name": "x", "id64": 2 ** 63}),
+                               ("/api/permitmarks", {"action": "add", "scope": "system", "name": "x",
+                                                     "id64": int(huge)}),
+                               ("/api/jumpplan/plan", {"id64": int(huge)}),
+                               ("/api/wayfinder", {"action": "on", "goal": {"kind": "system", "id64": int(huge)}})):
+                self.assertEqual(post(path, body), 400, "%s %s" % (path, body))
+        self.assertEqual(self.getj("/api/system/%d" % fx.SYS_ID)[0], 200, "a real id64 as before")
+        self.assertEqual((jsonsafe.to_id64(fx.SYS_ID), jsonsafe.to_id64(str(fx.SYS_ID)), jsonsafe.to_id64(5.0)),
+                         (fx.SYS_ID, fx.SYS_ID, 5))
+        for bad in (2 ** 63, -1, "²", "١٢", "12a", "", 1.5, True, None, [1], "9" * 20):
+            self.assertIsNone(jsonsafe.to_id64(bad), repr(bad))
+        self.assertEqual(jsonsafe.to_id64(2 ** 63 - 1), 2 ** 63 - 1)
+
+    def test_no_framing_on_any_response(self):
+        """Audit 5.4 S-B3: another site could show the FIS in a hidden frame and lure clicks on its own
+        buttons (the frame is same-origin). Every response forbids framing - the 304 and errors too."""
+        import http.client
+        port = self.srv.server_address[1]
+        want = ("DENY", "frame-ancestors 'none'")
+
+        def ask(method, path, headers=None, body=None):
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request(method, path, body=body, headers=headers or {})
+            r = c.getresponse()
+            r.read()
+            c.close()
+            return r.status, (r.getheader("X-Frame-Options"), r.getheader("Content-Security-Policy"))
+        st, h = ask("GET", "/")
+        self.assertEqual((st, h), (200, want))
+        c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        c.request("GET", "/js/i18n.js")
+        r = c.getresponse()
+        r.read()
+        etag = r.getheader("ETag")
+        c.close()
+        for method, path, hdr, body, code in (("GET", "/api/health", None, None, 200),
+                                              ("GET", "/js/i18n.js", {"If-None-Match": etag}, None, 304),
+                                              ("GET", "/nope.html", None, None, 404),
+                                              ("HEAD", "/", None, None, 200),
+                                              ("POST", "/api/settings", {"Content-Type": "application/json"},
+                                               b"{}", 403),
+                                              ("BREW", "/", None, None, 501)):
+            st, h = ask(method, path, hdr, body)
+            self.assertEqual((st, h), (code, want), "%s %s" % (method, path))
 
     def test_sse(self):
         req = urllib.request.Request(self.base + "/api/events")

@@ -42,7 +42,7 @@ def seeded_at_start():
             later = gw.today("spansh")
         db.cx.close()
     assert not errors, errors
-    assert seeded == {"edsm": 3, "spansh": 5, "github": 0}, seeded
+    assert seeded == {"edsm": 3, "spansh": 5, "spansh_fuel": 0, "github": 0}, seeded
     assert later == 7, "the FIS's 2 later requests count too (%d)" % later
 
 

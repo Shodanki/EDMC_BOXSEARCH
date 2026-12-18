@@ -113,8 +113,20 @@ jobs:
         run: python tests/fuel_safety.py
       - name: NS7 - the tank after a ship swap is unknown until Status.json, LoadGame gives the level
         run: python tests/ship_swap_fuel.py
+      - name: calm low-fuel warning while a scoop star lies ahead - star class, hops, task flow (KOMFORT, 5.4)
+        run: python tests/fuel_calm.py
       - name: NS1 - no scoop advice for a ship without a fuel scoop (overlay, route, panel, task flow)
         run: python tests/no_scoop.py
+      - name: NS2 - pad size per ship and refuel points from Docked (5.4)
+        run: python tests/refuel.py
+      - name: NS3 - own refuel stops first (database, favourites, own carrier), overlay, fuel stop (5.4)
+        run: python tests/refuel_guard.py
+      - name: NS4 - one online refuel lookup at 5 jumps, own Spansh cap, cell cache (5.4)
+        run: python tests/refuel_online.py
+      - name: NS5 - plotted route without a fuel scoop - refuel stop, station behind, or one-way (5.4)
+        run: python tests/refuel_route.py
+      - name: no test reaches the internet - hook tests with a refusing requests module (NS4 review, 5.4)
+        run: python tests/no_network.py
       - name: main star types from EDDiscovery's file - scoop stars, nearest neutron star (NS1, 5.2.0)
         run: python tests/edd_stars.py
       - name: WAYFINDER - hops through the NAVIGATION panel <= 20 ly, rating a selection (NH2, 5.2.0)
@@ -159,12 +171,30 @@ jobs:
         run: python tests/route_finds.py
       - name: the task flow of one system - steps, modes, profiles, short forms (FL, 5.3.0)
         run: python tests/systasks.py
+      - name: Threat warning
+        run: python tests/threat_warn.py
+      - name: Threat warning in the plugin - situation column, emergency list (5.4)
+        run: python tests/threat_live.py
       - name: the task flow in the plugin - off by default, the add-on panel lines (FL, 5.3.0)
         run: python tests/taskstrip.py
       - name: pause a survey sphere and resume it unchanged; the return and the control hint (5.3)
         run: python tests/sphere_pause.py
       - name: the overlay shows what fits the scene - flight, docked, aboard on foot, surface (5.3)
         run: python tests/overlay_scene.py
+      - name: B3 - landing pad layouts from LandingPad (GPL) - clock and row, carrier decks, station kinds
+        run: python tests/landingpad_check.py
+      - name: B3 phase 2 - the granted pad in the overlay (on top until docked) and the panel, through the hook
+        run: python tests/pad_hint.py
+      - name: Approach aid - 6-degree glide path to the targeted settlement, overlay lines and hook
+        run: python tests/approach_aid.py
+      - name: PoC A2 - open DSS / bio when a hyperspace jump starts, once per visit
+        run: python tests/leave_check.py
+      - name: PoC A4 - the habitable zones of the arrival star
+        run: python tests/habzone_check.py
+      - name: PoC B1 - genera new in this region, from the commander's own analyses
+        run: python tests/codex_new.py
+      - name: PoC B6 - an arrival replayed through the hook, nothing failing in threads or the log
+        run: python tests/replay_check.py
       - name: the FIS starts from an argument list, no shell (M11)
         run: python tests/fis_launch.py
       - name: only the plugin's own settings in EDMC's config, journal folder its own setting (E-01, 5.2.0)
@@ -192,7 +222,7 @@ jobs:
       - name: complexity (EDMC's limit 15, every function of the plugin and the FIS)
         run: python tests/complexity.py
       - name: plain-python modules import without EDMC
-        run: python -c "import procgen, sysdb, sysroute, boxelplan, sources, deepspace, overlay, biopredict, surfacenav, miningstat, netgate, shells, journalscan, biosig, bodyvalue, situation, groundmine, learnreset, findodds, shipstate, suittemp, lifesupport, walkeeper, fuelsafe, deadend, systasks, edts_pgnames, regionmap; assert procgen._edts is not None; assert regionmap.find_region(0, 0, 0)[1] == 'Inner Orion Spur'; print('imports ok')"
+        run: python -c "import procgen, sysdb, sysroute, boxelplan, sources, deepspace, overlay, biopredict, surfacenav, miningstat, netgate, shells, journalscan, biosig, bodyvalue, situation, groundmine, learnreset, findodds, shipstate, suittemp, lifesupport, walkeeper, fuelsafe, deadend, systasks, threatwarn, edts_pgnames, regionmap; assert procgen._edts is not None; assert regionmap.find_region(0, 0, 0)[1] == 'Inner Orion Spur'; print('imports ok')"
       - name: FIS tests (flight information system)
         working-directory: FIS
         run: python -m unittest discover -s tests -t .

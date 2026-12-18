@@ -13,6 +13,7 @@ thread only.
 
 from __future__ import annotations
 
+import time
 import tkinter as tk
 from tkinter import ttk
 from typing import Optional
@@ -32,6 +33,8 @@ from . import fuelsafe
 from . import miningwin
 from . import overlayscene
 from . import probewin
+from . import refuel
+from . import refuelguard
 from . import routewin
 from . import skin
 from . import spherepause
@@ -70,6 +73,7 @@ _lbl_fuel = None
 _lbl_queue = None
 _lbl_route = None
 _btn_route: Optional[tk.Button] = None
+_btn_scoop: Optional[tk.Button] = None       # NS3: "refuel" while no fuel scoop is fitted
 _carrier_var: Optional[tk.IntVar] = None
 _btn_absent: Optional[tk.Button] = None
 _btn_skip: Optional[tk.Button] = None
@@ -96,7 +100,7 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
     global _btn_stats, _lbl_stats, _v_stats, _carrier_var
     global _btn_next, _v_route, _lbl_route, _btn_route
     global _v_fuel, _lbl_queue, _lbl_fuel, _v_update, _lbl_update, _v_files, _lbl_files
-    global _v_gap, _lbl_gap
+    global _v_gap, _lbl_gap, _btn_scoop
 
     _frame = tk.Frame(parent)
     _frame.columnconfigure(1, weight=1)
@@ -160,8 +164,9 @@ def plugin_app(parent: tk.Frame) -> tk.Frame:
               command=probewin._toggle_probe_window).pack(side=tk.LEFT, padx=(3, 0))
     tk.Button(bar, text="atlas", width=6,
               command=miningwin._toggle_mining_window).pack(side=tk.LEFT, padx=(3, 0))
-    tk.Button(bar, text="scoop", width=6,       # SG2: copies the nearest reachable scoop star
-              command=fuelguard.copy_scoop).pack(side=tk.LEFT, padx=(3, 0))
+    _btn_scoop = tk.Button(bar, text="scoop", width=6,     # SG2: copies the nearest reachable scoop star
+                           command=fuelguard.copy_scoop)    # NS3: or refuel point
+    _btn_scoop.pack(side=tk.LEFT, padx=(3, 0))
 
     # 5-7  optional lines, hidden unless switched on
     _lbl_route = tk.Label(_frame, textvariable=_v_route, anchor=tk.W,
@@ -244,6 +249,7 @@ def _refresh() -> None:
         _v_sys.set(_system_line())
         _refresh_queue()
         _refresh_fuel()
+        _refresh_scoop_button()
         _refresh_route_line()
         _refresh_optional_lines()
         _refresh_buttons()
@@ -323,13 +329,35 @@ def _refresh_queue() -> None:
             _v_queue.set("Start sets the sphere centre to your current position")
 
 
+def _fuel_text() -> str:
+    """The fuel warning ("" when fine), with where to scoop (SG2) - or,
+    without a fuel scoop (NS3), the refuel point: station, system, distance,
+    pad and the age of an online answer; NS4: or that the online answer
+    held no station the ship fits."""
+    warn = ST.fuel.warning(fuelguard.scoop_ahead_now()) or ""
+    here = fuelguard.WATCH.pos == ST.cur_pos
+    if not warn or not here:
+        return warn
+    head = warn.split(",")[0]
+    if getattr(ST.fuel, "scoop", None) is False:
+        p = fuelguard.WATCH.refuel
+        if p:
+            return "%s, no fuel scoop | refuel: %s" % (head, refuel.point_text(p, time.time()))
+        no_fit = refuelguard.no_fit_text(time.time())
+        return "%s, no fuel scoop | %s" % (head, no_fit) if no_fit else warn
+    near = fuelguard.WATCH.near
+    return "%s | %s" % (head, fuelsafe.scoop_text(near)) if near else warn
+
+
+def _refresh_scoop_button() -> None:
+    """NS3: the button says "refuel" while the ship has no fuel scoop."""
+    if _btn_scoop is not None:
+        _btn_scoop.config(text="refuel" if getattr(ST.fuel, "scoop", None) is False else "scoop")
+
+
 def _refresh_fuel() -> None:
     """Fuel: the warning always shows, the full line only if switched on."""
-    warn = ST.fuel.warning()
-    near = fuelguard.WATCH.near if fuelguard.WATCH.pos == ST.cur_pos else None
-    if warn and near:                    # SG2: where to scoop, right in the line
-        head = warn.split(",")[0]
-        warn = "%s | %s" % (head, fuelsafe.scoop_text(near))
+    warn = _fuel_text()
     if _v_fuel is not None:
         if warn:
             _v_fuel.set(warn)

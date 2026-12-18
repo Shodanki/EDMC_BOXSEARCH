@@ -125,7 +125,10 @@ MSG = {
     "fuel_below_one": "Less fuel than one full jump",
     "fuel_scoop_at": "Scoop star: {name} · {ly} ly",
     "fuel_scoop_any": "Scoop at a KGBFOAM star",
+    "fuel_scoop_ahead": "A scoop star lies ahead",
     "fuel_no_scoop": "No fuel scoop: refuel at a station or carrier",
+    "fuel_refuel_at": "Refuel: {name} · {system} · {ly} ly",
+    "fuel_refuel_none": "No refuel stop known in reach",
     "heat_damage": "Heat damage taken",
     "heat_warning": "The ship is overheating",
     "heat_distance": "More distance to the star cools the ship",
@@ -148,6 +151,7 @@ MSG = {
     "pj_fuel_ok": "Fuel for {n} jumps",
     "pj_fuel_one": "Fuel for the jump",
     "pj_fuel_short": "Fuel for {have} of {n} jumps",
+    "pj_fuel_short_scoop": "Fuel for {have} of {n} jumps · scoop star ahead",
     "pj_scoop_target": "The target star is scoopable",
     "pj_scoop_route": "A scoop star on the next {n} jumps",
     "pj_scoop_none": "No scoop star known on the next {n} jumps",
@@ -162,9 +166,10 @@ VALUE_LOW = 50_000                  # E4: below this a step "hardly pays" and is
 PLAN_MIN_N = 5                      # E3: fewer learnt systems and the time left is "–"
 HULL_LOW = 0.6                      # cockpitinfo.HULL_LOW - below it the hull counts as damaged
 HEAT_CLOSE_S = 60.0                 # the heat list closes this long after the last heat message
-NN_KEYS = ("fuel", "heat", "hull", "fsd", "loss")
+NN_KEYS = ("threat", "fuel", "heat", "hull", "fsd", "loss")
 # the levels of FIS hazards.LEVEL: HullDamage, JetConeDamage, Died danger; heat warn.
 # Fuel is danger when not even one full jump is left.
+CALM_MIN_JUMPS = 2        # a calm fuel list needs more jumps than fuelsafe.STOP_JUMPS (critical is never calm)
 NN_LEVEL = {"heat": "warn", "hull": "danger", "fsd": "danger", "loss": "danger"}
 LEVEL_RANK = {"danger": 0, "warn": 1}
 
@@ -385,8 +390,9 @@ def pre_checks(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
     have, need = _n(f.get("jumps_left")), max(1, _n(f.get("need")) or 1)
     if have is not None:
         ok_text = msg("pj_fuel_one") if need == 1 else msg("pj_fuel_ok", n=need)
-        out.append(_check("fuel", have >= need, ok_text if have >= need
-                          else msg("pj_fuel_short", have=max(0, have), n=need), warn=True))
+        calm = bool(f.get("calm"))       # KOMFORT: a scoop star lies ahead - short, but nothing to hurry for
+        short = msg("pj_fuel_short_scoop" if calm else "pj_fuel_short", have=max(0, have), n=need)
+        out.append(_check("fuel", have >= need, ok_text if have >= need else short, warn=not calm))
     sc = pj.get("scoop") if isinstance(pj.get("scoop"), dict) else {}
     if sc and not sc.get("full") and sc.get("fitted") is not False:      # NS1: no scoop, no scoop check
         n = max(1, _n(sc.get("n")) or 1)
@@ -602,14 +608,20 @@ class Alerts:
             return True
         return False
 
-    def facts(self, jumps_left: Any = None, scoop: Any = None) -> Dict[str, Any]:
-        """The facts["alerts"] of build(); scoop False: no fuel scoop fitted (NS1)."""
+    def facts(self, jumps_left: Any = None, scoop: Any = None, refuel: Any = None,
+              calm: bool = False) -> Dict[str, Any]:
+        """The facts["alerts"] of build(); scoop False: no fuel scoop fitted (NS1).
+        refuel (NS3, no scoop only): the nearest refuel point (a dict with
+        name, system, dist), False when the check found none, None when unknown.
+        calm (KOMFORT): the low warning is quiet - a scoop star lies ahead (fuelsafe.calm)."""
         out: Dict[str, Any] = {}
         n = _n(jumps_left)
         if self.low_fuel or (n is not None and n < 1):
             out["fuel"] = {"low": True, "jumps_left": n, "at": self.fuel_t if self.low_fuel else None}
             if scoop is False:
-                out["fuel"]["no_scoop"] = True
+                out["fuel"].update(_no_scoop_fact(refuel))
+            if calm:
+                out["fuel"]["calm"] = True
         if self.heat_t is not None:
             out["heat"] = {"at": self.heat_t, "damage": self.heat_damage, "scooping": self.scooping}
         if self.hull is not None:
@@ -621,14 +633,40 @@ class Alerts:
         return out
 
 
+def _no_scoop_fact(refuel: Any) -> Dict[str, Any]:
+    """NS1/NS3: the fuel facts of a ship without a fuel scoop - the refuel
+    point (only what the flow shows) or False when none was found."""
+    out: Dict[str, Any] = {"no_scoop": True}
+    if isinstance(refuel, dict) and refuel.get("name"):
+        out["refuel"] = {k: refuel.get(k) for k in ("name", "system", "dist", "pad", "kind", "source", "ts")}
+    elif refuel is False:
+        out["refuel"] = False
+    return out
+
+
+def _nn_no_scoop(a: Dict[str, Any], n: Optional[int]) -> List[Dict[str, Any]]:
+    """NS1/NS3: refuel at a station or carrier - the nearest known one, or
+    that none is known in reach. Never a scoop star."""
+    items = [msg("fuel_below_one") if n is not None and n < 1 else msg("fuel_jumps", n=n) if n is not None
+             else msg("fuel_no_scoop")]
+    p = a.get("refuel")
+    if isinstance(p, dict) and p.get("name"):
+        items.append(msg("fuel_refuel_at", name=p["name"], system=p.get("system") or "", ly=_ly(p.get("dist"))))
+        return items
+    if n is not None:
+        items.append(msg("fuel_no_scoop"))
+    if p is False:
+        items.append(msg("fuel_refuel_none"))
+    return items
+
+
 def _nn_fuel(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     n = _n(a.get("jumps_left"))
+    calm = bool(a.get("calm")) and n is not None and n > CALM_MIN_JUMPS     # critical is never calm
     if a.get("no_scoop"):          # NS1: a scoop star is no help without a scoop
-        items = [msg("fuel_below_one") if n is not None and n < 1 else msg("fuel_jumps", n=n) if n is not None
-                 else msg("fuel_no_scoop")]
-        if n is not None:
-            items.append(msg("fuel_no_scoop"))
-        return ("danger" if n is not None and n < 1 else "warn"), items
+        return ("danger" if n is not None and n < 1 else "warn"), _nn_no_scoop(a, n)
+    if calm:                       # KOMFORT: nothing to hurry for
+        return "calm", [msg("fuel_jumps", n=n), msg("fuel_scoop_ahead")]
     items = [msg("fuel_below_one") if n is not None and n < 1 else
              msg("fuel_jumps", n=n) if n is not None else msg("fuel_scoop_any")]
     sc = a.get("scoop") if isinstance(a.get("scoop"), dict) else None
@@ -672,7 +710,12 @@ def _nn_loss(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
     return NN_LEVEL["loss"], items
 
 
-NN_FN = {"fuel": _nn_fuel, "heat": _nn_heat, "hull": _nn_hull, "fsd": _nn_fsd, "loss": _nn_loss}
+def _nn_threat(a: Dict[str, Any]) -> Tuple[str, List[Dict[str, Any]]]:
+    """The threat list: its level and its lines come prepared in the facts (threatwarn.nn_facts)."""
+    return (a["level"] if a.get("level") in ("danger", "warn") else "warn"), list(a.get("items") or [])
+
+
+NN_FN = {"threat": _nn_threat, "fuel": _nn_fuel, "heat": _nn_heat, "hull": _nn_hull, "fsd": _nn_fsd, "loss": _nn_loss}
 
 
 def nn_lists(facts: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -691,9 +734,11 @@ def nn_lists(facts: Dict[str, Any], now: Optional[float] = None) -> Tuple[List[D
             continue
         level, items = NN_FN[key](a)
         rk = risk(facts)
-        if key in ("hull", "heat") and rk is not None:
+        if key in ("hull", "heat", "threat") and rk is not None:
             items = items + [rk["text"]]                  # E5: what is at stake, in the list
-        lists.append({"key": key, "level": level, "title": msg("nn_" + key), "items": items,
+        title = (a.get("title") if isinstance(a.get("title"), dict) else raw("THREAT")) if key == "threat" \
+            else msg("nn_" + key)
+        lists.append({"key": key, "level": level, "title": title, "items": items,
                       "at": a.get("at"), "_order": (LEVEL_RANK.get(level, 9), _f(a.get("at")), i)})
     lists.sort(key=lambda x: x["_order"])
     for x in lists:
@@ -774,9 +819,13 @@ def _build_list(facts: Dict[str, Any]) -> Dict[str, Any]:
 # first, then tasks, then information"): danger and caution are its warnings
 # (hazard, risk), advisory is a task changing, normal the rest.
 
-PRIO = {"danger": 3, "warn": 2, "fuel": 2, "risk": 2, "arrive": 1, "target": 1, "sphere_done": 1, "session_end": 1}
+PRIO = {"calm": 0, "danger": 3, "warn": 2, "fuel": 2, "risk": 2, "arrive": 1, "target": 1, "sphere_done": 1,
+        "session_end": 1}
 LEVEL_NAME = {3: "warning", 2: "caution", 1: "advisory", 0: "normal"}
-DISPLAY_PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn")
+# 5.4.0: + lamps, target, surface (PLANET CLOSE), mining, system and pad (LANDING PAD), pages the commander
+# or the situation layer switches to (MFD pages): no cause ever raises them, so page_causes keeps their lists empty
+DISPLAY_PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
+                 "system", "pad", "approach")     # 18.12.2026: + APPROACH
 IDLE_S = 10.0                       # rule 4: an advisory waits for a display left alone this long
 
 
@@ -800,8 +849,8 @@ def page_causes(res: Dict[str, Any], facts: Dict[str, Any], session_closed: Any 
             out["fuel"].append(c)
     jmp = next((s for s in res.get("steps") or [] if s.get("key") == "jump"), None) or {}
     if any(ch.get("key") == "fuel" and ch.get("state") == "open" and ch.get("warn") for ch in jmp.get("checks") or []) \
-            and not out["fuel"]:
-        out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # E2: not enough fuel for the route
+            and not any(c["level"] for c in out["fuel"]):
+        out["fuel"] = [_cause("fuel", PRIO["fuel"])]    # E2: not enough fuel for the route (a calm cause yields)
     if fuel_low and not out["fuel"]:
         out["fuel"].append(_cause("fuel", PRIO["fuel"]))          # few full jumps left in the tank
     rk = res.get("risk") or {}
@@ -839,6 +888,11 @@ class Displayer:
     4. An advisory (level 1) waits until the display was left alone IDLE_S,
        and only with `auto` on; caution and warning come at once.
 
+    5.4.0 (spec 5): while `hold_advisories` is set - the situation layer wants a
+    situation page - no advisory calls itself up, and a page called up by
+    advisories only is released (not acknowledged, not marked seen), so the layer
+    can turn and the advisory comes up again once the layer is back at its base.
+
     Times are passed in (seconds); nothing here reads a clock.
     """
 
@@ -853,6 +907,7 @@ class Displayer:
         self.seen: set = set()
         self.touched = float("-inf")
         self._causes: Dict[str, List[Dict[str, Any]]] = {}
+        self.hold_advisories = False
 
     def takes(self, level: int) -> bool:
         """Rule 1: which levels this display calls up."""
@@ -875,6 +930,11 @@ class Displayer:
         self.cur, self.back, self.pushed = page, None, None
         self.touch(t)
 
+    def turn(self, page: str) -> None:
+        """Page turning and the situation layer (displayer.js turn): no acknowledgement, never over a called-up page."""
+        if self.pushed is None:
+            self.cur = page
+
     def _quiet(self, c: Dict[str, Any]) -> bool:
         return c["key"] in self.acked or (c["level"] == 1 and c["key"] in self.seen)
 
@@ -886,7 +946,7 @@ class Displayer:
                 lv = c["level"]
                 if page == self.cur or self._quiet(c) or not self.takes(lv) or lv <= here:
                     continue
-                if lv == 1 and (not self.auto or t - self.touched < IDLE_S):
+                if lv == 1 and (self.hold_advisories or not self.auto or t - self.touched < IDLE_S):
                     continue
                 rank = (lv, 1 if page in self.ring else 0, -i, page)
                 if best is None or rank > best:
@@ -903,6 +963,7 @@ class Displayer:
         self.seen &= set(live)
         if self.pushed is not None and not (self.pushed & set(live)):
             self.cur, self.back, self.pushed = self.back or self.ring[0], None, None      # rule 2
+        released = self._yield_advisories(live)
         pick = self._pick(causes, t)
         if pick is not None:
             if self.pushed is None:
@@ -910,10 +971,19 @@ class Displayer:
             self.cur = pick[0]
             self.pushed = {c["key"] for c in causes[pick[0]] if c["level"] == pick[1]}
         for c in causes.get(self.cur) or []:
-            if c["level"] == 1:
+            if c["level"] == 1 and c["key"] not in released:
                 self.seen.add(c["key"])
         self._causes = causes
         return {"page": self.cur, "back": self.back, "chips": self.chips(causes)}
+
+    def _yield_advisories(self, live: Dict[str, int]) -> set:
+        """5.4.0: a page called up by advisories only gives way to the situation layer - released
+        where it stands, nothing acknowledged; the keys released (not marked seen in this tick)."""
+        if self.hold_advisories and self.pushed is not None and all(live.get(k) == 1 for k in self.pushed):
+            out = self.pushed
+            self.back, self.pushed = None, None
+            return out
+        return set()
 
     def chips(self, causes: Dict[str, List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
         """The edge chips: each caution or warning not on the page shown,
@@ -928,6 +998,178 @@ class Displayer:
                 if old is None or (page in self.ring and old["page"] not in self.ring):
                     out[c["key"]] = {"key": c["key"], "page": page, "level": c["level"]}
         return sorted(out.values(), key=lambda x: (-x["level"], x["key"]))
+
+
+DWELL_S = 8.0                       # the situation layer switches at most this often (DWELL_FREE excepted)
+DWELL_FREE = ("pad", "lamps", "approach", "surface")    # pages the layer shows at once, without the dwell
+TARGET_STABLE_S = 3.0               # a selection must be held this long before TARGET shows it
+
+
+class SituationLayer:
+    """
+    5.4.0: the page that fits the situation, below the Displayer (the reference of
+    web/js/situation.js; pure, times passed in). Rules in rank order: a landing pad granted
+    (pad, 5.4), lamps (level >= 2), an approach to a known settlement (approach, 18.12.2026),
+    surface, mining, a new FSD target (jump, DWELL_S), a stable new selection (target, not in
+    FSS/DSS), else base(). Gates: a called-up page, a touched display (IDLE_S), the page already
+    shown, a page not on the device, and the dwell since the layer's own last switch (pad, lamps,
+    approach and surface are exempt from the dwell).
+    """
+
+    def __init__(self, avail: Any = (), lamps: bool = True, tablet3d: bool = True) -> None:
+        self.avail = [p for p in avail or () if p in DISPLAY_PAGES]
+        self.lamps, self.tablet3d = bool(lamps), bool(tablet3d)
+        self._init = False
+        self._key: Optional[str] = None             # the selection now
+        self._key_t = 0.0                           # since when
+        self._ts: Any = None                        # the last fsd_target.ts seen
+        self._jump_t: Optional[float] = None        # when a new ts was first seen
+        self._switch_t = float("-inf")              # the layer's last switch
+        self._target_key: Optional[str] = None      # the selection the layer last switched to target for
+        self.busy = False                           # the last observation wants a situation page (not the base)
+        self.want: Optional[str] = None             # the page the last observation or decision wants
+        self._first = True                          # the last observation was the first call
+
+    def _has(self, page: str) -> bool:
+        return page in self.avail and (page != "system" or self.tablet3d)
+
+    def base(self) -> str:
+        """The page when nothing else applies: SYSTEM where it is available, else TASKS."""
+        return "system" if self._has("system") else "tasks"
+
+    def _track(self, sit: Dict[str, Any], t: float) -> None:
+        dest, lock = sit.get("destination"), sit.get("ship_locked")
+        key = (dest.get("key") if isinstance(dest, dict) else None) or lock or None
+        ft = sit.get("fsd_target")
+        ts = ft.get("ts") if isinstance(ft, dict) else None
+        if not self._init:                          # the first call: what is there is already seen
+            self._init, self._key, self._key_t, self._ts, self._target_key = True, key, t, ts, key
+            return
+        if key != self._key:
+            self._key, self._key_t = key, t
+        if ts is not None and ts != self._ts:
+            self._ts, self._jump_t = ts, t
+
+    def _wanted_target(self, sit: Dict[str, Any], t: float, cur: str) -> bool:
+        if self._key is None or t - self._key_t < TARGET_STABLE_S or sit.get("gui_focus") in (9, 10):
+            return False
+        return self._key != self._target_key or cur == "target"
+
+    def _wanted(self, sit: Dict[str, Any], t: float, cur: str) -> str:
+        if sit.get("pad"):
+            return "pad"
+        if self.lamps and (sit.get("lamps_level") or 0) >= 2:
+            return "lamps"
+        if sit.get("approach"):
+            return "approach"
+        if sit.get("surface"):
+            return "surface"
+        if sit.get("mining"):
+            return "mining"
+        if self._jump_t is not None and t - self._jump_t < DWELL_S:
+            return "jump"
+        if self._wanted_target(sit, t, cur):
+            return "target"
+        return self.base()
+
+    def observe(self, sit: Dict[str, Any], t: float, cur: str) -> None:
+        """What the situation is now: tracks the selection and the FSD target and sets `busy` - before
+        the Displayer's tick, so it holds advisories in the same tick."""
+        sit = sit if isinstance(sit, dict) else {}
+        self._first = not self._init
+        self._track(sit, t)
+        self.want = self._wanted(sit, t, cur)
+        self.busy = self.want != self.base() and self._has(self.want)     # the Displayer holds advisories meanwhile
+
+    def decide(self, sit: Dict[str, Any], t: float, cur: str, pushed: bool, touched: float) -> Optional[str]:
+        """The page to turn to now, or None (see the class doc for the gates) - after the Displayer's
+        tick, with the page it left; no tracking."""
+        sit = sit if isinstance(sit, dict) else {}
+        page = self.want = self._wanted(sit, t, cur)
+        if self._first or pushed or t - touched < IDLE_S:
+            return None
+        if page == cur or not self._has(page):
+            return None
+        if page not in DWELL_FREE and t - self._switch_t < DWELL_S:
+            return None
+        self._switch_t = t
+        if page == "target":
+            self._target_key = self._key
+        return page
+
+    def step(self, sit: Dict[str, Any], t: float, cur: str, pushed: bool, touched: float) -> Optional[str]:
+        """observe and decide in one: the page to turn to now, or None."""
+        self.observe(sit, t, cur)
+        return self.decide(sit, t, cur, pushed, touched)
+
+
+def layer_on(prof: Dict[str, Any]) -> bool:
+    """The situation layer runs on this display (situation.js layerOn): the profile's `sit`, never on
+    a fixed display - a fixed page is never taken over - and not while the pages turn by themselves
+    (`cycle`): the turning wins."""
+    return bool(prof and prof.get("sit") and prof.get("role") != "fixed" and not (prof.get("cycle") or 0) > 0)
+
+
+def new_view(overview: bool = False) -> Dict[str, Any]:
+    """The view state tick_display keeps across ticks (display.js newView): the overview open,
+    its list of all pages, the gear panel open, the pushed set last seen, the last page turning."""
+    return {"overview": bool(overview), "all_pages": False, "panel": False, "pushed_key": None, "last_cycle": 0.0}
+
+
+def _cycle_page(disp: Displayer, prof: Dict[str, Any], view: Dict[str, Any], t: float) -> None:
+    """The page turning (an option): the next page of the ring, never over a called-up page, not while touched."""
+    cycle = prof.get("cycle") or 0
+    if cycle <= 0 or disp.pushed is not None or t - view["last_cycle"] < cycle or t - disp.touched < cycle:
+        return
+    i = disp.ring.index(disp.cur) if disp.cur in disp.ring else -1
+    disp.turn(disp.ring[(i + 1) % len(disp.ring)])
+    view["last_cycle"] = t
+
+
+def _sync_overview(disp: Displayer, view: Dict[str, Any]) -> None:
+    """A page the Displayer calls up (a new pushed set) leaves the overview."""
+    key = tuple(sorted(disp.pushed)) if disp.pushed is not None else None
+    if key is not None and key != view["pushed_key"]:
+        view["overview"], view["all_pages"] = False, False
+    view["pushed_key"] = key
+
+
+def _layer_turn(disp: Displayer, layer: SituationLayer, view: Dict[str, Any], sit: Dict[str, Any], t: float) -> None:
+    """The layer's turn; over the overview only for a situation page (busy) after IDLE_S untouched
+    (spec 5) - then the overview closes, also when the page it wants is already the one below; the
+    base page alone keeps it."""
+    if view["overview"] and not (layer.busy and t - disp.touched >= IDLE_S):
+        return
+    p = layer.decide(sit, t, disp.cur, disp.pushed is not None, disp.touched)
+    if p:
+        disp.turn(p)
+    if view["overview"] and disp.pushed is None and (p or (not layer._first and layer.want == disp.cur)):
+        view["overview"], view["all_pages"] = False, False
+
+
+def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[str, Any], view: Dict[str, Any],
+                 sit: Dict[str, Any], causes: Dict[str, List[Dict[str, Any]]], t: float,
+                 clock: bool = False) -> Optional[Dict[str, Any]]:
+    """
+    One tick of a cockpit display, the reference of situation.js tickDisplay (pure; times in
+    seconds): on a clock tick the page turning, the layer's observation (busy now), the Displayer
+    (rules 1-4, advisories held while the layer is busy), the overview, then the situation layer's
+    turn - which closes the overview for a situation page after IDLE_S untouched. Nothing while the
+    gear panel is open (None). Returns the Displayer's page, back and chips after the turn.
+    """
+    if view.get("panel"):
+        return None
+    if clock:
+        _cycle_page(disp, prof, view, t)
+    on = layer is not None and layer_on(prof)
+    if on:
+        layer.observe(sit, t, disp.cur)
+    disp.hold_advisories = bool(on and layer.busy)
+    disp.tick(causes, t)
+    _sync_overview(disp, view)
+    if on:
+        _layer_turn(disp, layer, view, sit, t)
+    return {"page": disp.cur, "back": disp.back, "chips": disp.chips(disp._causes)}
 
 
 # ---------------------------------------------------------------------------
@@ -968,7 +1210,7 @@ def next_text(res: Dict[str, Any]) -> str:
     """The next action in English - while an emergency is open, its list."""
     nn = res.get("nn") or []
     if nn:
-        return "⚠ " + nn_text(nn[0])
+        return ("" if nn[0].get("level") == "calm" else "⚠ ") + nn_text(nn[0])
     nx = res.get("next") or {}
     text = render(nx.get("text"))
     return text + (" · " + render(nx["note"]) if nx.get("note") and text else "")
@@ -978,7 +1220,7 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
     """The add-on block AUFGABEN: head, strip, next action (colour keys of
     overlay.COL). An open emergency list replaces it (E1): its title, its
     items, the folded strip last while there is room."""
-    nn = res.get("nn") or []
+    nn = [x for x in res.get("nn") or [] if x.get("key") != "threat"]     # the situation column carries it
     if nn:
         return _nn_overlay(nn, strip_text(res))
     p = res.get("plan")
@@ -999,8 +1241,8 @@ def overlay_lines(res: Dict[str, Any]) -> List[Tuple[str, str]]:
 
 def _nn_overlay(nn: List[Dict[str, Any]], strip: str) -> List[Tuple[str, str]]:
     first = nn[0]
-    col = "alert" if first.get("level") == "danger" else "warn"
-    title = "⚠ " + render(first.get("title"))
+    col = "alert" if first.get("level") == "danger" else "dim" if first.get("level") == "calm" else "warn"
+    title = ("" if first.get("level") == "calm" else "⚠ ") + render(first.get("title"))
     if len(nn) > 1:
         title += "  +" + " ".join(render(x.get("title")) for x in nn[1:])
     out = [(title[:LINE_MAX], col)]

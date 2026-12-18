@@ -12,12 +12,13 @@
 // name slots, not positions), the engineer's column (power, modules, damage
 // and function report) and the loadmaster's column (cargo, fuel, locker).
 
-import { getJSON, postJSON, postJob } from "../api.js";
-import { blinkFor, el, frame, fmt, meter, withPopout, copyText } from "../ui.js";
+import { failText, getJSON, postJSON, postJob } from "../api.js";
+import { archiveLoading, archiveRetry, blinkFor, el, frame, fmt, journalsLine, journalsWait, meter, withPopout, copyText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
+import { padRows } from "./padmap.js";
 
-const LAMP = {
+export const LAMP = {
   hull_crit: N_("HULL CRITICAL"), life_support: N_("LIFE SUPPORT"), overheat: N_("OVERHEAT"), fuel_crit: N_("FUEL CRITICAL"),
   danger: N_("DANGER"), interdicted: N_("INTERDICTION"), canopy: N_("CANOPY BREACH"),
   shutdown: N_("SYSTEMS SHUTDOWN"), oxygen: N_("OXYGEN LOW"),
@@ -28,7 +29,14 @@ const LAMP = {
   scoop: N_("CARGO SCOOP"), hardpoints: N_("HARDPOINTS"), supercruise: N_("SUPERCRUISE"),
   scooping: N_("FUEL SCOOPING"), fsd_charging: N_("FSD CHARGING"), fsd_cooldown: N_("FSD COOLDOWN"),
   mass_locked: N_("MASS LOCK"), analysis: N_("ANALYSIS MODE"), docked: N_("DOCKED"), landed: N_("LANDED"),
+  autodock: N_("AUTODOCK"), sc_assist: N_("SC ASSIST"),
 };
+// 5.4.0: FSD CHARGING with its detail - a jump or supercruise (shipview._info_lamps)
+export const LAMP_DETAIL = { jump: N_("FSD CHARGING · JUMP"), sc: N_("FSD CHARGING · SUPERCRUISE") };
+/** A lamp's words, translated: the detail's when it has one (SHIP and the LAMPS page). */
+export function lampWord(p) {
+  return t(LAMP_DETAIL[p.detail] || LAMP[p.key] || p.key);
+}
 // R8: why DANGER is lit, as its tooltip
 const DANGER_WHY = { life_support: N_("probably life support off"), overheat: N_("overheating"),
   interdicted: N_("interdiction") };
@@ -44,7 +52,35 @@ const HAZ = {
   Died: N_("ship destroyed"), JetConeDamage: N_("jet cone damaged {m}"), JetConeBoost: N_("FSD supercharged ×{b}"),
   FighterDestroyed: N_("fighter destroyed"), SRVDestroyed: N_("SRV destroyed"),
   LifeSupportOff: N_("life support was off (AFMU repaired it)"),
+  // 5.4 threat warning: one line per attack (the plugin's out_* texts), picked by outcome and repair cost
+  EncounterEscaped: N_("Attack by {who} ({kind}): escaped"), EncounterDamaged: N_("Attack by {who} ({kind}): damage"),
+  EncounterRepaired: N_("Attack by {who} ({kind}): damage · repair {cr} cr"),
+  EncounterDestroyed: N_("Attack by {who} ({kind}): ship destroyed"),
+  EncounterWon: N_("Attack by {who} ({kind}): attacker destroyed"), EncounterWonRepaired: N_("Attack by {who} ({kind}): attacker destroyed · repair {cr} cr"),
 };
+const OUTCOME = { escaped: "EncounterEscaped", damaged: "EncounterDamaged", destroyed: "EncounterDestroyed",
+  won: "EncounterWon" };
+const REPAIRED = { damaged: "EncounterRepaired", won: "EncounterWonRepaired" };
+// the HAZ key of a row: an attack line by its outcome (with a known repair cost the "repaired" text), else the event
+function hazKey(it) {
+  if (it.kind !== "Encounter") return it.kind;
+  return (it.v.cost && REPAIRED[it.v.outcome]) || OUTCOME[it.v.outcome] || "EncounterEscaped";
+}
+// F1: an attack's attackers, each with its own kind - "A (NPC), B" plus the template's "({kind})" for the last
+function encWho(v) {
+  const kw = (player) => t(player ? "PLAYER" : "NPC");
+  const a = (Array.isArray(v.attackers) ? v.attackers : []).filter((x) => x && x.name);
+  if (!a.length) return { who: v.by || "?", kind: kw(v.player) };
+  const last = a[a.length - 1];
+  return { who: a.slice(0, -1).map((x) => x.name + " (" + kw(x.kind === "player") + ")").concat([last.name]).join(", "),
+    kind: kw(last.kind === "player") };
+}
+// the template arguments of a row
+function hazArgs(it) {
+  const enc = it.kind === "Encounter" ? encWho(it.v) : null;
+  return { by: it.v.by || "?", pct: it.v.pct, m: it.v.module || "", b: it.v.boost ? fmt(it.v.boost, 1) : "?",
+    who: enc ? enc.who : it.v.by || "?", kind: enc ? enc.kind : "", cr: it.v.cost ? fmt(it.v.cost, 0) : "" };
+}
 const REPORT = {
   module_damaged: N_("{w} at {v} %"), module_off: N_("{w} switched off"), ammo_empty: N_("{w}: ammunition empty"),
   ammo_low: N_("{w}: ammunition {v} %"), afmu: N_("AFMU repaired {w} to {v} %"),
@@ -107,6 +143,11 @@ function controlsFrame() {
         el("span", { class: "k", text: ACTION[a.action] ? t(ACTION[a.action]) : a.label }),
         el("span", { class: "v", text: a.keys.length ? a.keys.join(" · ") : t("not bound") })))));
   }
+  // PoC B2: one key, two actions in the same context
+  if (c.conflicts && c.conflicts.length) rows.push(el("details", { class: "sh-ctl" },
+    el("summary", { class: "c-amber", text: t("{n} key conflicts", { n: c.conflicts.length }) }),
+    ...c.conflicts.map(k => el("div", { class: "kv" }, el("span", { class: "k c-amber", text: k.keys }),
+      el("span", { class: "v", text: k.actions.join(" · ") + " (" + k.context + ")" })))));
   if (c.builtin && c.builtin.length) rows.push(el("div", { class: "c-dim small", text: t("Preset {p} comes with the game - its bindings are in the game folder, which the FIS does not read.", { p: c.builtin.join(", ") }) }));
   rows.push(el("div", { class: "c-dim small", text: t("From {f} - read only. What is in a fire group is in no game file the FIS reads.", { f: (c.files || []).join(", ") || "-" }) }));
   return frame(t("CONTROLS"), fg, rows, { appear: false });
@@ -123,6 +164,8 @@ function stamp(ts) {
 // and how often the materials on board make it again - learnt, not looked up
 function shipSynthesis() {
   const S = data.synthesis;
+  // F9 (5.4): your recipes come from your journals - "reading" until they are read
+  if (!S && archiveLoading(data)) return el("div", { class: "sh-grid" }, frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" }));
   const rows = [];
   for (const r of (S && S.recipes) || []) {
     const byKey = Object.fromEntries(r.materials.map((m) => [m.key, m]));
@@ -147,6 +190,8 @@ function shipSynthesis() {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  if (archiveLoading(data)) archiveRetry("ship", () => { if (root && root.isConnected) update(null, "data"); });
+  if (data && data.empty && archiveLoading(data)) { root.append(journalsWait(t("SHIP"))); return; }   // F9: no fitting yet
   if (!data || data.empty) {
     root.append(frame(t("SHIP"), "", el("div", { class: "empty" }, t("NO SHIP DATA"), el("br"),
       el("span", { class: "c-dim", text: t("Log in to the game – the fitting is written at start, docking and outfitting.") }))));
@@ -170,7 +215,7 @@ function render() {
   // list, which needs the room (user, 05.11.2026)
   root.append(el("div", { class: "sh-grid" },
     el("div", { class: "sh-col sh-left" }, cutaway(), logistics(), jumponium(), controlsFrame()),
-    el("div", { class: "sh-col sh-right" }, target(), unsold(), report(), hazards(), engineer())));
+    el("div", { class: "sh-col sh-right" }, padFrame(), target(), unsold(), report(), hazards(), engineer())));
 }
 
 // ------------------------------------------------------------ QRH (SG4, 5.2.0)
@@ -190,7 +235,13 @@ export const QRH_STEP = [N_("Stop jumping at full range - shorter hops burn far 
   N_("Oxygen timer showing? If yes: quit to the main menu now"), N_("Scoop star in reach"),
   N_("Synthesis: FSD injection - a longer jump to a scoop star"), N_("Carrier nearby that can come"),
   N_("Call the Fuel Rats (card below) - free, no strings"), N_("Do not jump with the FSD below 80 % unless you must"),
-  N_("AFMU: repair the frame shift drive"), N_("Synthesis: AFMU refill"), N_("Station or carrier with repair in reach")];
+  N_("AFMU: repair the frame shift drive"), N_("Synthesis: AFMU refill"), N_("Station or carrier with repair in reach"),
+  // NS6 (5.4): a ship without a fuel scoop - these replace the scoop steps
+  N_("Station or carrier with a fitting landing pad in reach - plot to it"),
+  N_("Dock, refuel, and check the tank is full before the next jump"),
+  N_("Station or carrier with a fitting landing pad in reach"),
+  N_("Synthesis: FSD injection - a longer jump to a station or carrier"),
+  N_("Plotted route: refuel stop or one-way")];
 const QRH_MARK = { ok: ["✓", "c-green"], bad: ["✗", "c-red"], open: ["○", "c-dim"] };
 // the server words its answers in English with numbers and names; each form
 // has its own translation here (names stay as the game writes them)
@@ -207,10 +258,31 @@ const QRH_PAT = [
   [/^no repair limpet controller \((\d+) limpets\)$/, (m) => t("no repair limpet controller ({n} limpets)", { n: m[1] })],
   [/^carrier (\d+) ly$/, (m) => t("carrier {d} ly", { d: m[1] })],
   [/^station in (.+) (\d+) ly \((.+)\)$/, (m) => t("station in {s} {d} ly ({w})", { s: m[1], d: m[2], w: m[3] })],
+  // NS6 (5.4): the plugin's refuel.point_text and why none fits
+  [/^(.+?) in (.+) (\d+) ly \(([SML]) pad\)$/, (m) => t("{st} in {s} {d} ly ({p} pad)", { st: m[1], s: m[2], d: m[3], p: m[4] })],
+  [/^(.+?) in (.+) (\d+) ly \(([SML]) pad, Spansh (\d+) h ago\)$/,
+    (m) => t("{st} in {s} {d} ly ({p} pad, Spansh {h} h ago)", { st: m[1], s: m[2], d: m[3], p: m[4], h: m[5] })],
+  [/^no station or carrier with an ([SML]) pad known in reach$/, (m) => t("no station or carrier with an {p} pad known in reach", { p: m[1] })],
+  [/^no fitting station in the online answer \(Spansh, (\d+) h ago\)$/,
+    (m) => t("no fitting station in the online answer (Spansh, {h} h ago)", { h: m[1] })],
+  // NS6 (5.4): the plotted route (step fuel.6n, emergency._route_check)
+  [/^Fuel enough – arrive with (\d+) t \((\d+) jumps left\)$/,
+    (m) => t("Fuel enough – arrive with {t} t ({n} jumps left)", { t: m[1], n: m[2] })],
+  [/^Refuel before jump (\d+): (.+?), (.+), \+(\d+) ly detour, ([SML]) pad$/,
+    (m) => t("Refuel before jump {k}: {station}, {system}, +{d} ly detour, {p} pad", { k: m[1], station: m[2], system: m[3], d: m[4], p: m[5] })],
+  [/^Refuel first: (.+?), (.+), (\d+) ly back$/,
+    (m) => t("Refuel first: {station}, {system}, {d} ly back", { station: m[1], system: m[2], d: m[3] })],
+  [/^ONE-WAY: fuel ends at jump (\d+)$/, (m) => t("ONE-WAY: fuel ends at jump {k}", { k: m[1] })],
+  [/^Best alternative: (.+?), (.+), (\d+) ly$/,
+    (m) => t("Best alternative: {station}, {system}, {d} ly", { station: m[1], system: m[2], d: m[3] })],
+  [/^Spansh (\d+) h ago$/, (m) => t("Spansh {h} h ago", { h: m[1] })],
 ];
 const QRH_FIXED = [N_("no fuel data yet"), N_("no known scoop star in reach"), N_("no AFMU fitted"),
   N_("no fuel scoop fitted - refuel at a station or carrier"),
-  N_("no recipe for this made yet"), N_("nothing known nearby - ask online")];
+  N_("no recipe for this made yet"), N_("nothing known nearby - ask online"),
+  N_("No refuel stop known – the Fuel Rats help for free"), N_("no route plotted"),
+  N_("no route of 2 or more jumps ahead"), N_("not on the plotted route"), N_("no fuel curve yet"),
+  N_("no route plan (plugin older than 5.4)")];
 
 function qrhAnswer(text) {
   return String(text || "").split(" · ").map((part) => {
@@ -231,7 +303,7 @@ async function askOnline() {
     const c = list[0];
     onlineHelp = c ? t("online: {n} carriers within {r} ly, nearest {d} ly", { n: list.length, r: r.radius || "?", d: fmt(c.distance, 0) })
       : t("online: no carrier within {r} ly", { r: r.radius || "?" });
-  } catch (e) { onlineHelp = t("Online lookup failed: {e}", { e: e.message || e }); }
+  } catch (e) { onlineHelp = failText(e, "Online lookup failed: {e}"); }
   render();
 }
 const asked = new Set();              // checks whose answer was asked this session
@@ -271,6 +343,7 @@ function qrhStep(L, s, ticks) {
 
 function qrhView() {
   const E = data.emergency;
+  if (!E && archiveLoading(data)) return frame(t("QRH"), "", journalsLine());       // F9 (5.4)
   if (!E) return frame(t("QRH"), "", el("div", { class: "c-dim", text: t("no data yet") }));
   const out = [];
   for (const L of E.lists) {
@@ -298,7 +371,9 @@ function ratsCard(inQrh) {
     R.nearest_system_ly != null ? t("nearest known system {d} ly", { d: fmt(R.nearest_system_ly, 1) }) : t("no known system nearby"),
     R.carrier_ly != null ? t("carrier {d} ly", { d: fmt(R.carrier_ly, 0) }) : t("no carrier known nearby")].filter(Boolean).join(" · ");
   const body = [
-    el("div", { class: "c-red", text: t("No jump left and no scoop star in reach. The Fuel Rats bring fuel for free.") }),
+    el("div", { class: "c-red", text: R.scoop === false
+      ? t("No jump left and no station or carrier with a fitting landing pad in reach. The Fuel Rats bring fuel for free.")
+      : t("No jump left and no scoop star in reach. The Fuel Rats bring fuel for free.") }),
     el("div", { class: "c-amber", text: t("Is an oxygen timer showing in the top right? If yes: quit to the main menu NOW, then call them.") }),
     copyRow(t("CMDR name"), R.cmdr), copyRow(t("System name"), R.system), copyRow(t("Platform"), R.platform),
     copyRow(t("For the chat"), extra),
@@ -348,6 +423,7 @@ function lastLoss(U) {
 
 function unsold() {
   const U = data.unsold;
+  if (!U && archiveLoading(data)) return frame(t("UNSOLD DATA"), "", journalsLine(), { cls: "sh-unsold", appear: false });   // F9 (5.4)
   if (!U) return null;
   const B = U.bio, X = U.exploration;
   // after a crash nothing is unsold any more - the lost systems still show
@@ -411,7 +487,7 @@ async function markSold(body) {
     await postJSON("/api/unsold/sold", body);
     soldMsg = "";
     data = await getJSON("/api/shipstatus");
-  } catch (e) { soldMsg = t("Could not save: {e}", { e: e.message }); }
+  } catch (e) { soldMsg = failText(e, "Could not save: {e}"); }
   render();
 }
 
@@ -472,7 +548,7 @@ async function sendLost(body) {
     await postJSON("/api/ship/lost_hidden", body);
     lostMsg = "";
     data = await getJSON("/api/shipstatus");
-  } catch (e) { lostMsg = t("Could not save: {e}", { e: e.message }); }
+  } catch (e) { lostMsg = failText(e, "Could not save: {e}"); }
   render();
 }
 
@@ -519,7 +595,17 @@ function lostData() {
 // ------------------------------------------------------------ target (E5)
 // What is selected in the game right now: destination (Status.json), FSD
 // target (galaxy map) and the locked ship as far as it is scanned.
-const LEGAL_BAD = new Set(["Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid"]);
+export const LEGAL_BAD = new Set(["Wanted", "WantedEnemy", "Enemy", "Hunter", "Thargoid"]);
+// the game's word stays; the tooltip says what it means (L&D 4.5)
+export const LEGAL_TIP = { Hunter: N_("Hunter: wanted across systems (global bounty)") };
+// B3: the landing pad granted, large, and where it lies (padmap.js, the one renderer -
+// the cockpit display's LANDING PAD page draws the same picture)
+function padFrame(P = data && data.pad) {
+  if (!P) return null;
+  // user 09.12.: an experimental feature until it is tried in the game - said in the title
+  return frame(t("LANDING PAD (experimental)"), P.station || "", padRows(P), { cls: "sh-pad", appear: false });
+}
+
 function target() {
   const T = data.target || {};
   const rows = [];
@@ -537,7 +623,8 @@ function target() {
   if (sh) {
     rows.push(line(t("Locked"), sh.ship + (sh.pilot ? " · " + sh.pilot : "") + (sh.rank ? " (" + sh.rank + ")" : ""), "c-amber"));
     const bits = [];
-    if (sh.legal) bits.push(el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-red" : sh.legal === "Unknown" ? "c-dim" : "c-green", text: sh.legal }));
+    if (sh.legal) bits.push(el("span", { class: LEGAL_BAD.has(sh.legal) ? "c-red" : sh.legal === "Unknown" ? "c-dim" : "c-green", text: sh.legal,
+      title: LEGAL_TIP[sh.legal] ? t(LEGAL_TIP[sh.legal]) : null }));
     if (sh.bounty) bits.push(el("span", { class: "c-amber", text: " · " + t("bounty {n} Cr", { n: fmt(sh.bounty, 0) }) }));
     // game 4.5: GlobalFine and the local unconfirmed values (fis/live.py _target_bounties)
     if (sh.fine) bits.push(el("span", { class: "c-amber", text: " · " + t("fine {n} Cr", { n: fmt(sh.fine, 0) }) }));
@@ -564,8 +651,8 @@ function annunciator() {
   const bands = ["warning", "caution", "advisory"].map(lv => el("div", { class: "ann-band " + lv },
     el("div", { class: "ab-k", text: t(LEVEL[lv]) }),
     el("div", { class: "ab-lamps" }, ...data.panel.filter(p => p.level === lv).map(p =>
-      el("div", { class: "lamp " + lv + (p.on ? " on" : ""), text: t(LAMP[p.key] || p.key) + (p.probable ? "?" : ""),
-        title: t(LAMP[p.key] || p.key) + (p.why ? " – " + t(DANGER_WHY[p.why] || p.why) : "") })))));
+      el("div", { class: "lamp " + lv + (p.on ? " on" : ""), text: lampWord(p) + (p.probable ? "?" : ""),
+        title: lampWord(p) + (p.why ? " – " + t(DANGER_WHY[p.why] || p.why) : "") })))));
   const id = el("div", { class: "ann-id" },
     el("div", { class: "c-cyan sh-name", text: (s.name || s.type || "?") }),
     el("div", { class: "c-dim", text: [s.type, s.ident].filter(Boolean).join(" · ") }),
@@ -717,6 +804,7 @@ function report() {
 // nearest bodies where you measured it
 function jumponium() {
   const J = data.jumponium;
+  if (!J && archiveLoading(data)) return frame(t("JUMPONIUM"), "", journalsLine(), { cls: "sh-jump", appear: false });   // F9 (5.4)
   if (!J) return null;
   const mat = (k) => t(MAT[k] || k);
   const have = Object.fromEntries(J.materials.map(m => [m.key, m]));
@@ -742,6 +830,7 @@ function jumponium() {
 // ------------------------------------------------------------ hazard log (B7)
 function hazards() {
   const H = data.hazards;
+  if (!H && archiveLoading(data)) return frame(t("HAZARD LOG"), "", journalsLine(), { appear: false });   // F9 (5.4)
   if (!H) return null;
   const c = H.counts || {};
   const tag = (c.danger ? c.danger + " ▲ " : "") + (c.warn ? c.warn + " △" : "");
@@ -749,7 +838,7 @@ function hazards() {
   const items = H.items.slice(0, 14).map(it => el("div", { class: "hz-row " + it.level },
     el("span", { class: "c-dim", text: new Date(it.t * 1000).toDateString() === new Date().toDateString()
       ? new Date(it.t * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" }) : stamp(it.t) }),
-    el("span", { text: t(HAZ[it.kind] || it.kind, { by: it.v.by || "?", pct: it.v.pct, m: it.v.module || "", b: it.v.boost ? fmt(it.v.boost, 1) : "?" })
+    el("span", { text: t(HAZ[hazKey(it)] || it.kind, hazArgs(it))
       + (it.n > 1 ? "  ×" + it.n : "") + (it.kind === "UnderAttack" && it.v.target && it.v.target !== "You" ? " (" + it.v.target + ")" : "") }),
     el("span", { class: "c-dim small", text: short(it) })));
   return frame(t("HAZARD LOG"), tag || t("this session"), items.length ? items

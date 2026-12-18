@@ -58,6 +58,7 @@ RETRY_S = 30.0           # one look per ship this often at most
 NOFIND_S = 5.0           # after a look that found nothing, the next this soon
 WAIT_S = 2.0             # the worker waits this long: a Loadout EDMC passes on arrives meanwhile
 META_KEY = "edmc_loadout_lost"
+SHIP_KEY = "plugin_ship"   # H3: the ship the plugin applied last, for the FIS's cross-check
 BOARD_S = 120.0          # s the overlay warning stays
 
 Apply = Callable[[Dict[str, Any]], None]
@@ -73,6 +74,13 @@ class Sync:
         self.asked: Dict[Any, float] = {}
         self.lost = 0                   # Loadouts EDMC did not pass on, since the last it did
         self.ship = ""                  # the ship of the last lost one
+        self.unconfirmed = ""           # S2: journal time of a ship taken from an older file, "" = confirmed
+
+    def confirm(self) -> bool:
+        """A LoadGame or Loadout confirms the ship. True when it was unconfirmed."""
+        was = bool(self.unconfirmed)
+        self.unconfirmed = ""
+        return was
 
     def event(self, entry: Dict[str, Any]) -> None:
         """Every event EDMC passes on: the first one's time."""
@@ -137,9 +145,23 @@ def newest_loadout(events: Iterable[Dict[str, Any]], sid: Any) -> Optional[Dict[
     return best
 
 
-def note_text(lost: int, ship: str) -> str:
-    """H1: the panel line while EDMC loses Loadouts, else ""."""
+def unconfirmed_since(newest: Iterable[Dict[str, Any]], ship: Any, ship_ts: str) -> Optional[str]:
+    """S2: ship_ts when a ship is known (ship) but the newest journal holds
+    neither LoadGame nor Loadout - it came from an older file - else None."""
+    if ship is None:
+        return None
+    if any(e.get("event") in ("LoadGame", "Loadout") for e in newest):
+        return None
+    return ship_ts or None
+
+
+def note_text(lost: int, ship: str, unconfirmed: str = "") -> str:
+    """H1: the panel line while EDMC loses Loadouts; H2: while the ship is
+    unconfirmed; else ""."""
     if not lost:
+        if unconfirmed:
+            return ("ship unconfirmed - the journal started without LoadGame, ship taken from %s; "
+                    "relog to confirm" % unconfirmed)
         return ""
     return ("EDMC did not pass on the loadout of %s (%dx) - read from the journal. "
             "EDMC Settings > Output: 'Ship Loadout' on without a folder?" % (ship, lost))
@@ -158,6 +180,8 @@ def journal(ev: str, entry: Dict[str, Any], state: Any, apply: Apply) -> None:
     Never raises."""
     try:
         SYNC.event(entry)
+        if ev in ("LoadGame", "Loadout"):
+            _confirm()
         if ev == "Loadout":
             if SYNC.delivered(entry):
                 logger.info("ship | EDMC passes on Loadouts again")
@@ -216,6 +240,7 @@ def _take(lo: Dict[str, Any], apply: Apply, forced: bool) -> None:
     how = SYNC.accept(lo, _plugin_sid())
     name = str(lo.get("ShipName") or "").strip() or lo.get("Ship")
     if how is None:
+        _confirm()              # the newest journal's Loadout is the ship the plugin has: confirmed
         if forced:
             logger.info("ship | the newest Loadout is %s, the ship the plugin has - the jump stays "
                         "unexplained", name)
@@ -227,30 +252,68 @@ def _take(lo: Dict[str, Any], apply: Apply, forced: bool) -> None:
     else:
         logger.info("ship | Loadout of %s (%s) taken from the journal", name, lo.get("timestamp"))
     apply(lo)
+    _confirm()
     if how == "lost":
+        _show()
+
+
+def mark_unconfirmed(since: str) -> None:
+    """S2 (main thread): the fuel bootstrap took the ship from an older
+    journal, the newest holds no LoadGame - unconfirmed until the next
+    LoadGame or Loadout."""
+    if ST.fuel is not None and ST.fuel.ship_ts != since:
+        return                  # a newer LoadGame/Loadout was fed meanwhile
+    SYNC.unconfirmed = since
+    if ST.fuel is not None:
+        ST.fuel.unconfirmed = True
+    logger.info("ship | the newest journal has no LoadGame - ship taken from %s, unconfirmed until the next login",
+                since)
+    _show()
+
+
+def _confirm() -> None:
+    """Main thread: a LoadGame or Loadout ends the unconfirmed state."""
+    if SYNC.confirm():
+        if ST.fuel is not None:
+            ST.fuel.unconfirmed = False
+        logger.info("ship | confirmed")
         _show()
 
 
 def _show() -> None:
     """Main thread: the panel line, the overlay lines and the FIS note -
     or none of them once EDMC passes Loadouts on again."""
-    ST.ship_note = note_text(SYNC.lost, SYNC.ship)
+    ST.ship_note = note_text(SYNC.lost, SYNC.ship, SYNC.unconfirmed)
     if SYNC.lost:
         cockpitinfo._put("ship", situation.loadout_lost_lines(SYNC.ship), BOARD_S)
+    elif SYNC.unconfirmed:
+        cockpitinfo._put("ship", situation.unconfirmed_lines(SYNC.unconfirmed), BOARD_S)
     else:
         cockpitinfo._put("ship", [], 1.0)
     panel._refresh()
     doc = json.dumps({"ts": time.time(), "n": SYNC.lost, "ship": SYNC.ship}) if SYNC.lost else ""
-    uithread._run_async(_store_note, doc, label="ship note")
+    uithread._run_async(_store_meta, META_KEY, doc, label="ship note")
 
 
-def _store_note(doc: str) -> None:
-    """Worker: the FIS's note (meta META_KEY; "" = none)."""
+def publish_ship(lo: Dict[str, Any]) -> None:
+    """H3 (main thread): the ship of a Loadout the plugin applied, for the
+    FIS (meta SHIP_KEY) - it compares it with the Loadout it read itself.
+    The database is written by a worker. Never raises."""
+    try:
+        doc = {"id": lo.get("ShipID"), "type": str(lo.get("Ship") or "").lower(),
+               "name": str(lo.get("ShipName") or "").strip(), "ts": time.time()}
+        uithread._run_async(_store_meta, SHIP_KEY, json.dumps(doc), label="ship note")
+    except Exception:
+        logger.exception("ship | publishing the ship failed")
+
+
+def _store_meta(key: str, doc: str) -> None:
+    """Worker: a note for the FIS in the database's meta table ("" = none)."""
     if ST.db is None:
         return
     with ST.lock:
-        ST.db.set_meta(META_KEY, doc)
+        ST.db.set_meta(key, doc)
 
 
-__all__: List[str] = ["Sync", "SYNC", "newest_loadout", "note_text", "journal", "foreign_jump",
-                      "ANY", "META_KEY", "SWAP_EVENTS"]
+__all__: List[str] = ["Sync", "SYNC", "newest_loadout", "unconfirmed_since", "mark_unconfirmed", "note_text",
+                      "journal", "foreign_jump", "publish_ship", "ANY", "META_KEY", "SHIP_KEY", "SWAP_EVENTS"]

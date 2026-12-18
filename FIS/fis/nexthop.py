@@ -68,12 +68,15 @@ def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
     return list(best.values())
 
 
-def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Optional[float] = None,
+def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, Any]]] = None,
+                  fav: Optional[Dict[str, Any]] = None, limit: int = LIMIT, since: Optional[float] = None,
                   marked: Any = None) -> Dict[str, Any]:
     """{from, range_ly, rows: [{name, ly, level, approx, odds, star_class,
     value, gain, dead_end, scoop, permit_mark, beyond_panel}], total, value,
     best, why}. since: the "exist" reset mark of LEARNING STATUS (LN1), for
-    the hop values (LN3); marked: own permit marks (WF4)."""
+    the hop values (LN3); marked: own permit marks (WF4); evs and fav (the
+    archive's events, the favourites) go to the fuel check (NS6), so the
+    fuel stop of a ship without a scoop is the QRH's."""
     from .learn import target_odds
     from .model import Q_ESTIMATE, info_level
     cur = (live or {}).get("system") or {}
@@ -96,7 +99,7 @@ def build_nexthop(db: Any, live: Dict[str, Any], limit: int = LIMIT, since: Opti
                      "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"]),
                      "_pos": (r["x"], r["y"], r["z"]), "_rank": LEVEL_RANK.get(level, 9)})
     rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), h["_rank"], h["ly"]))
-    _fuel_stop(db, live or {}, out)
+    _fuel_stop(db, live or {}, out, evs, fav)
     done = _done(db)
     out["value"] = _value(db, rows, pos, rng, wide, done, out, cur, since, marked)
     for h in rows:
@@ -163,11 +166,13 @@ def _done(db: Any) -> set:
     return {r["key"] for r in db.query("SELECT key FROM boxels WHERE complete=1")} if db.has_table("boxels") else set()
 
 
-def _fuel_stop(db: Any, live: Dict[str, Any], out: Dict[str, Any]) -> None:
-    """SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first."""
+def _fuel_stop(db: Any, live: Dict[str, Any], out: Dict[str, Any], evs: Optional[List[Dict[str, Any]]] = None,
+               fav: Optional[Dict[str, Any]] = None) -> None:
+    """SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first
+    (NS6: without a fuel scoop a station or carrier with a fitting pad)."""
     from .fuelsafety import fuel_safety
     try:
-        fs = fuel_safety(db, live)
+        fs = fuel_safety(db, live, evs, fav)
     except Exception:            # never lose the list over the fuel check
         return
     if fs.get("stop"):

@@ -52,6 +52,25 @@ def safe(obj: Any) -> Any:
     return obj
 
 
+# audit 5.4 S-B6: the largest id64 a request may name - SQLite's INTEGER
+# (a larger one overflowed in sqlite3: 500); every real id64 lies far below
+ID64_MAX = 2 ** 63 - 1
+
+
+def to_id64(v: Any) -> Any:
+    """An id64 from a request: an int (a whole float too) or its decimal
+    text (ASCII digits) in 0..ID64_MAX -> int; anything else -> None, which
+    the routes answer with 400."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, float):
+        v = int(v) if v.is_integer() else None
+    elif isinstance(v, str):
+        v = v.strip()
+        v = int(v) if v.isascii() and v.isdigit() and len(v) <= 19 else None
+    return v if isinstance(v, int) and 0 <= v <= ID64_MAX else None
+
+
 def as_id64(v: Any) -> Any:
     """An id64 the page sent back: an int, or the decimal text of one beyond
     MAX_SAFE (only those leave as text) -> int; anything else -> None."""

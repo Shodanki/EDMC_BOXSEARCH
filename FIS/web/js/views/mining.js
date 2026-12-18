@@ -9,7 +9,7 @@
 // mining ships. Right: ring hotspots nearby, goods and income, all sessions.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, withPopout, C } from "../ui.js";
+import { archiveLoading, archivePending, archiveRetry, el, frame, fmt, journalsLine, journalsWait, withPopout, C } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 
@@ -65,6 +65,11 @@ function render() {
   if (!root) return;
   root.replaceChildren();
   if (!data) { root.append(frame(t("MINING"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.append(journalsWait(t("MINING")));
+    archiveRetry("mining", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   const tb = (k, label) => el("button", { class: tab === k ? "on" : "", "aria-pressed": tab === k ? "true" : "false", text: label,
     onclick: () => { tab = k; try { localStorage.setItem("fis.mine.tab", k); } catch (e) { /* private window */ } render(); } });
   root.append(el("div", { class: "kc-tabs" }, tb("live", t("LIVE")), tb("history", t("HISTORY")), tb("places", t("PLACES"))));
@@ -94,6 +99,19 @@ function counter(n) {
   return el("span", { class: "mh-count", title: String(n) }, ...String(n).split("").map(d => el("b", { text: d })));
 }
 
+// how far cargo space and limpets go - F9 (5.4): learnt from your sessions, so
+// "reading" while the journals are read
+function reach(L) {
+  if (archiveLoading(L)) return journalsLine();
+  const est = [];
+  if (L.full_in_min !== undefined) est.push(t("full in ~{m} min at this rate", { m: fmt(L.full_in_min, 0) }));
+  const short = L.limpets_for_t !== null && L.limpets_for_t !== undefined && L.room_t !== undefined && L.limpets_for_t < L.room_t;
+  if (L.room_t !== undefined)
+    est.push(short ? t("limpets last for ~{t} t - room for {f} t", { t: fmt(L.limpets_for_t, 0), f: fmt(L.room_t, 0) })
+      : t("room for ~{f} t, limpets last for ~{t} t - enough", { f: fmt(L.room_t, 0), t: fmt(L.limpets_for_t, 0) }));
+  return est.length ? el("div", { class: "small " + (short ? "c-amber" : "c-dim"), text: est.join(" · ") }) : null;
+}
+
 function liveStatus() {
   const L = live;
   if (!L || !L.capacity) return frame(t("MINING STATUS"), "", el("div", { class: "c-dim", text: t("no data yet") }), { appear: false });
@@ -121,14 +139,8 @@ function liveStatus() {
   if (O && O.p !== null && O.p !== undefined)            // MP4: before the first laser shot
     rows.push(el("div", { class: "small " + (O.thin ? "c-dim" : ODDS_CLS[O.verdict] || ""), title: oddsTitle(O),
       text: t("{r}: {p} % chance of a good field ({n} fields)", { r: O.ring.replace(/^.* Sector /, ""), p: fmt(100 * O.p, 0), n: O.n }) }));
-  // how far cargo space and limpets go
-  const est = [];
-  if (L.full_in_min !== undefined) est.push(t("full in ~{m} min at this rate", { m: fmt(L.full_in_min, 0) }));
-  const short = L.limpets_for_t !== null && L.limpets_for_t !== undefined && L.room_t !== undefined && L.limpets_for_t < L.room_t;
-  if (L.room_t !== undefined)
-    est.push(short ? t("limpets last for ~{t} t - room for {f} t", { t: fmt(L.limpets_for_t, 0), f: fmt(L.room_t, 0) })
-      : t("room for ~{f} t, limpets last for ~{t} t - enough", { f: fmt(L.room_t, 0), t: fmt(L.limpets_for_t, 0) }));
-  if (est.length) rows.push(el("div", { class: "small " + (short ? "c-amber" : "c-dim"), text: est.join(" · ") }));
+  const re = reach(L);
+  if (re) rows.push(re);
   // ML1: collectors out - how long waves were seen working so far
   const CL = L.collectors;
   if (CL && CL.life && CL.last_wave_ago !== null && CL.last_wave_ago !== undefined) {

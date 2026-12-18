@@ -110,7 +110,7 @@ class Wayfind(unittest.TestCase):
             self.assertIn("edd=app.edd_stars()", f.read())
         with open(os.path.join(FIS, "web", "js", "views", "briefing.js"), encoding="utf-8") as f:
             js = f.read()
-        self.assertIn("wayfinderRow(b.wayfinder)", js)
+        self.assertIn("wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx)", js)
         for key in ("{a}{c} ly closer ({l} to go)", "leads away {a}{c} ly", "class {c}, scoopable",
                     "beyond the panel's {p} ly"):
             self.assertIn('t("%s"' % key, js, key)   # worded in the FIS language, not the plugin's English

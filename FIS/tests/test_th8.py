@@ -81,7 +81,8 @@ class TH8Test(unittest.TestCase):
             self.assertIn(tok, block)
         self.assertNotIn("--cyan:", block)
         self.assertIn('root.style.setProperty("--cyan", accent', _read("js", "theme-boot.js"))
-        self.assertIn("const COL = { ship: C.cyan", _read("js", "views", "surface.js"))
+        # 5.4.0: the drawing moved to surfacedraw.js (PLANET and PLANET CLOSE share it)
+        self.assertIn("export const COL = { ship: C.cyan", _read("js", "surfacedraw.js"))
 
     def test_planet_info_short_frames_and_station_sheet(self):
         js = _read("js", "views", "planet.js")

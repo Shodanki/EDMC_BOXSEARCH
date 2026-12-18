@@ -9,7 +9,7 @@
 // (fis/trade.py). The hold and mined goods come first.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, fmt, journalsWait, withPopout } from "../ui.js";
 import { toolLinks } from "../toollinks.js";
 import { t, N_ } from "../i18n.js";
 
@@ -58,6 +58,11 @@ function cells(r) {
 function render() {
   if (!root) return;
   root.replaceChildren();
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.append(journalsWait(t("TRADE")));
+    archiveRetry("trade", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   const rows = (data && data.rows) || [];
   const M = data && data.market;
   const heads = [[N_("commodity"), ""], [N_("in hold"), ""], [N_("your price"), "Cr/t"], [N_("range"), "Cr/t"], [N_("sales"), ""],

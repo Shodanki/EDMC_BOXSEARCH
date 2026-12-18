@@ -6,6 +6,7 @@
 """SHIP -> LOST DATA: hiding crash losses from the list (FIS/lost_hidden.json),
 the distance caps and the locks of the write endpoint."""
 
+import glob
 import json
 import os
 import tempfile
@@ -15,10 +16,12 @@ import urllib.error
 import urllib.request
 
 from fis import losthidden as lh
+from fis import userfile
 from fis.losthidden import LostHiddenStore
 from fis.server import App, make_server
 from tests.test_api import _Base, fed_tracker
 from tests.test_favourites import _journal
+from tests.test_userfile import busy, snapshot
 
 T1, T2 = "2026-11-07T10:00:00Z", "2026-11-11T19:27:41Z"
 
@@ -94,7 +97,20 @@ class TestStore(unittest.TestCase):
         with open(self.path, "w") as fh:
             fh.write("{nope")
         self.assertEqual(LostHiddenStore(self.path).get("F1"), [])
-        self.assertTrue(os.path.exists(self.path + ".bad"))
+        self.assertEqual(len(glob.glob(self.path + ".bad-*")), 1)
+
+    def test_busy_file_untouched_and_nothing_written(self):
+        LostHiddenStore(self.path).hide("F1", [(1, "scan")], lost())
+        before = snapshot(self.path)
+        fresh = LostHiddenStore(self.path)
+        with busy(self.path):
+            with self.assertRaises(userfile.FileBusy):
+                fresh.get("F1")
+            with self.assertRaises(userfile.FileBusy):
+                fresh.reset("F1")
+        self.assertEqual(snapshot(self.path), before)
+        self.assertEqual(os.listdir(os.path.dirname(self.path)), ["lost_hidden.json"], "no .tmp, no .bad")
+        self.assertEqual([h["id64"] for h in fresh.get("F1")], [1], "nothing was cached as empty")
 
 
 class _Api(_Base):

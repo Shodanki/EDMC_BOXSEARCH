@@ -31,12 +31,15 @@ import os
 import time
 from typing import Any, Dict, Optional
 
+from . import jsonsafe
+
 FILE_NAME = "wayfinder_mode.json"
 KINDS = ("system", "carrier", "region")
 NOTE_S = 600.0              # "goal reached" is shown this long
 WATCH = 2                   # picks without a route: the galaxy map seems blocked (wayfind.WATCH)
+OFFER_PICKS = 1             # BRIEFING offers the switch after this many picks without a route
 
-__all__ = ["FILE_NAME", "state", "write", "goal_from", "blocked"]
+__all__ = ["FILE_NAME", "state", "write", "goal_from", "blocked", "offer"]
 
 
 def _load(path: str) -> Dict[str, Any]:
@@ -79,6 +82,12 @@ def write(path: str, cmdr: Optional[str], active: bool, goal: Optional[Dict[str,
 def blocked(live: Optional[Dict[str, Any]]) -> bool:
     """WATCH picks without a plotted route: the galaxy map seems blocked here."""
     return ((live or {}).get("unrouted") or 0) >= WATCH
+
+
+def offer(live: Optional[Dict[str, Any]], active: bool, marked: bool) -> bool:
+    """5.4: BRIEFING offers the one-click switch ("out of the region") while
+    WAYFINDER is off and a pick got no route, or the system is marked by hand."""
+    return (not active) and (((live or {}).get("unrouted") or 0) >= OFFER_PICKS or bool(marked))
 
 
 def _reached(goal: Dict[str, Any], ts: float, live: Dict[str, Any], plugin_reached: float) -> bool:
@@ -144,10 +153,9 @@ def goal_from(body: Any, db: Any = None) -> Dict[str, Any]:
     if kind == "region":
         return {"kind": "region", "name": None, "id64": None, "pos": None}
     name = str(body.get("name") or "")[:80] or None
-    try:
-        id64 = int(body["id64"]) if body.get("id64") is not None else None
-    except (TypeError, ValueError):
-        id64 = None
+    id64 = jsonsafe.to_id64(body["id64"]) if body.get("id64") is not None else None
+    if body.get("id64") is not None and id64 is None and str(body["id64"]).strip().isdigit():
+        return {"error": "id64"}            # audit 5.4 S-B6: beyond SQLite's range (was a 500)
     pos = body.get("pos")
     pos = [_num(v) for v in pos] if isinstance(pos, (list, tuple)) and len(pos) == 3 else None
     if pos is not None and None in pos:

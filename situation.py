@@ -38,10 +38,13 @@ MAX_LINES = 9
 LINE_MAX = 44            # characters, as the other overlay blocks
 
 # what goes first: warnings, then tasks, then information
-PRIORITY = {"journal": 2, "ship": 3, "hazard": 5, "risk": 8, "carrier": 20, "route": 25, "landing": 30, "system": 50,
-            "spot": 52, "ring": 55, "boxel": 60, "session": 70}
+PRIORITY = {"threat": 1, "journal": 2, "ship": 3, "hazard": 5, "risk": 8, "carrier": 20, "route": 25, "landing": 30,
+            "system": 50, "spot": 52, "ring": 55, "boxel": 60, "session": 70}
 COL = {"head": "#3EF2E0", "data": "#7CFF6B", "warn": "#FFB23E", "alert": "#FF4D4D",
        "new": "#B57CFF", "dim": "#8FA3A6"}
+COOLDOWN_S = 300         # a carrier jumps again 5 minutes after landing; as FIS/fis/jumpplan.py COOLDOWN_MIN
+LAND_S = 55              # the jump lands about a minute after DepartureTime (journals: 51 s on foot, 60 s docked)
+JUMP_BEFORE_S, JUMP_AFTER_S = 30, 180   # a CarrierJump without MarketID this close to the departure is yours
 HIGH_G, VERY_HIGH_G = 2.0, 3.0          # as the FIS's PLANET INFO
 HOT_K, COLD_K = 800.0, 60.0
 G0 = 9.80665
@@ -133,6 +136,14 @@ def loadout_lost_lines(ship: str) -> List[Line]:
             ("  Settings > Output > Ship Loadout", COL["warn"])]
 
 
+def unconfirmed_lines(since: str) -> List[Line]:
+    """5.4 (S2/H2): the ship comes from an older journal - the newest holds
+    no LoadGame - so it may not be the ship flown now."""
+    return [("? SHIP UNCONFIRMED", COL["warn"]),
+            (("  taken from the journal of %s" % since[:16].replace("T", " "))[:LINE_MAX], COL["dim"]),
+            ("  relog to confirm", COL["dim"])]
+
+
 def hazard_lines(star_type: Optional[str]) -> List[Line]:
     """The arrival star can hurt: neutron star, white dwarf, black hole."""
     st = star_type or ""
@@ -191,6 +202,14 @@ def carrier_lines(dest: str, departure: Optional[float], now: float, ly: Optiona
         short = tritium is not None and tank is not None and tritium > tank
         out.append(("         " + " · ".join(bits), COL["alert"] if short else COL["dim"]))
     return out
+
+
+def cooldown_lines(left: Optional[float], exact: bool) -> List[Line]:
+    """The carrier's cooldown after a jump (dim): mm:ss, "~" when estimated."""
+    if left is None or left <= 0:
+        return []
+    sec = int(math.ceil(left))
+    return [("CARRIER COOLDOWN %s%02d:%02d" % ("" if exact else "~", sec // 60, sec % 60), COL["dim"])]
 
 
 def route_lines(jumps: int, fuel_line: Optional[Tuple[str, str]]) -> List[Line]:
@@ -512,8 +531,9 @@ class Scans:
 
 
 class CarrierWatch:
-    """Your carrier's next jump (CarrierJumpRequest) and what it carries
-    (CarrierStats: tritium in the tank, used capacity)."""
+    """Your carrier's next jump (CarrierJumpRequest), what it carries
+    (CarrierStats: tritium in the tank, used capacity) and the cooldown
+    after a jump (5.4)."""
 
     def __init__(self) -> None:
         self.dest: Optional[str] = None
@@ -521,10 +541,53 @@ class CarrierWatch:
         self.requested: Optional[float] = None
         self.fuel: Optional[int] = None
         self.used: Optional[int] = None
+        self.own_id: Optional[int] = None         # CarrierID of your carrier (= its MarketID)
+        self.cooldown_until: Optional[float] = None
+        self.cooldown_exact = False               # True: seen as CarrierJump aboard, False: estimated
+        self.cmdr: Optional[str] = None
+
+    def _forget(self) -> None:
+        """Another commander: nothing of the old one stays."""
+        self.__init__()                           # type: ignore[misc]
+
+    def _known_id(self, e: Dict[str, Any]) -> None:
+        """Your carrier's ID, from the events that carry it."""
+        if e.get("event") in ("CarrierStats", "CarrierLocation", "CarrierJumpRequest") and e.get("CarrierID"):
+            if e.get("CarrierType", "FleetCarrier") == "FleetCarrier":
+                self.own_id = e["CarrierID"]
+
+    def _is_own_jump(self, e: Dict[str, Any], t: Optional[float]) -> bool:
+        """Yours? With a MarketID it must be your carrier's; on foot the
+        journal has none, then it counts when it lands in the window around
+        the departure of your pending request."""
+        mid = e.get("MarketID")
+        if mid:
+            return self.own_id is not None and mid == self.own_id
+        if self.departure is None or t is None:
+            return False
+        return self.departure - JUMP_BEFORE_S <= t <= self.departure + JUMP_AFTER_S
+
+    def _jumped(self, e: Dict[str, Any]) -> bool:
+        """CarrierJump: yours starts the cooldown; a stranger's carrier
+        you ride on does nothing. True when the pending jump is done."""
+        t = iso_time(e.get("timestamp"))
+        own = self._is_own_jump(e, t)
+        if own and t is not None:
+            self.cooldown_until, self.cooldown_exact = t + COOLDOWN_S, True
+        if self.departure is None or not own:
+            return False
+        self.dest = self.departure = self.requested = None
+        return True
 
     def feed(self, e: Dict[str, Any]) -> bool:
         """True when the jump changed (set, cancelled, done)."""
         ev = e.get("event")
+        if ev == "LoadGame":
+            if self.cmdr is not None and e.get("Commander") not in (None, self.cmdr):
+                self._forget()
+            self.cmdr = e.get("Commander") or self.cmdr
+            return False
+        self._known_id(e)
         if ev == "CarrierStats":
             self.fuel = e.get("FuelLevel")
             su = e.get("SpaceUsage") or {}
@@ -535,11 +598,23 @@ class CarrierWatch:
             self.dest = e.get("SystemName")
             self.departure = iso_time(e.get("DepartureTime"))
             self.requested = iso_time(e.get("timestamp"))
+            self.cooldown_until = None if self.departure is None else self.departure + LAND_S + COOLDOWN_S
+            self.cooldown_exact = False
             return True
-        if ev in ("CarrierJumpCancelled", "CarrierJump") and self.departure is not None:
-            self.dest = self.departure = self.requested = None
-            return True
+        if ev == "CarrierJump":
+            return self._jumped(e)
+        if ev == "CarrierJumpCancelled":
+            self.cooldown_until = None
+            if self.departure is not None:
+                self.dest = self.departure = self.requested = None
+                return True
         return False
+
+    def cooldown_left(self, now: float) -> Optional[float]:
+        """Seconds until the carrier can jump again; None when it can."""
+        if self.cooldown_until is None or self.cooldown_until <= now:
+            return None
+        return self.cooldown_until - now
 
     def pending(self, now: float) -> bool:
         """A jump is announced and not long past."""

@@ -25,7 +25,9 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from . import activity
 from . import combat
+from . import pads
 
 
 def star_pos(v: Any) -> Optional[List[float]]:
@@ -120,6 +122,8 @@ class Hub:
 # State
 # ---------------------------------------------------------------------------
 
+APPROACH_FIXES = 6       # 18.12.2026: Status.json fixes kept for the approach's speed
+GLIDE_BIT = 1 << 12      # Status.json Flags2: glide mode (plugin approach.GLIDE_BIT)
 FILL_WINDOW_S = 15.0     # V1b: Status.json after a refuel synthesis = the full tank
 SCAN_EVENTS = {"Scan", "FSSDiscoveryScan", "FSSAllBodiesFound", "SAAScanComplete",
                "FSSBodySignals", "SAASignalsFound", "ScanOrganic", "ScanBaryCentre",
@@ -127,6 +131,15 @@ SCAN_EVENTS = {"Scan", "FSSDiscoveryScan", "FSSAllBodiesFound", "SAAScanComplete
 FIX_EVENTS = {"ApproachBody", "SupercruiseExit", "Touchdown", "Liftoff",
               "SAAScanComplete", "ScanOrganic", "Disembark", "Embark",
               "ApproachSettlement", "LeaveBody"}
+
+
+def on_surface(status: Dict[str, Any]) -> bool:
+    """On the ground with a position (the live status's flags, flags2, lat): landed (Flags bit 1),
+    in the SRV (bit 26) or on foot (Flags2 bit 0) - the surface map applies. Gliding or orbital
+    cruise is not on the ground."""
+    st = status or {}
+    flags, flags2 = int(st.get("flags") or 0), int(st.get("flags2") or 0)
+    return bool(st.get("lat") is not None and (flags & 2 or flags & (1 << 26) or flags2 & 1))
 
 
 def _populated(e: Dict[str, Any]) -> bool:
@@ -144,6 +157,21 @@ def legal_extra(st: Dict[str, Any]) -> Dict[str, Any]:
     """CMDR STATUS (5.3.0): Status.json keys about crime the FIS does not
     read yet (anything but LegalState) - shown as "new data seen"."""
     return {k: v for k, v in st.items() if k != "LegalState" and _LEGAL_KEY.search(k)}
+
+
+# 5.4.0: game 4.5's bounties and fines of a scanned ship, by scope (ShipTargeted:
+# the local unconfirmed ones from stage 2, the global ones from stage 3); the
+# older Bounty field is gone since 4.5 and is read only should it still come
+SHIP_TARGET_45 = (("global_bounty", "GlobalBounty"), ("global_fine", "GlobalFine"),
+                  ("unconfirmed_faction_bounty", "LocalUnconfirmedFactionBounty"),
+                  ("unconfirmed_faction_fine", "LocalUnconfirmedFactionFine"),
+                  ("unconfirmed_power_bounty", "LocalUnconfirmedPowerBounty"),
+                  ("unconfirmed_power_fine", "LocalUnconfirmedPowerFine"))
+
+
+# A1: events after which the docking computer's music no longer counts - a docking,
+# a launch, a new game session, a death, the game shut down (review 1)
+MUSIC_END = ("Docked", "Undocked", "LoadGame", "Died", "Shutdown")
 
 
 def empty_state() -> Dict[str, Any]:
@@ -167,12 +195,18 @@ def empty_state() -> Dict[str, Any]:
         "status": {},           # Status.json, decoded
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
         "jumping": None,        # StartJump hyperspace until FSDJump
+        "pad": None,            # PoC B3: DockingGranted until down (fis/pads.py)
+        "approach_fixes": [],   # 18.12.2026: the last Status.json fixes on a body (approach speed, sink rate)
+        "approach_leg": {},     # 18.12.2026: where the game's glide began and ended (plugin approach.leg_edge)
+        "activity": None,       # PoC B4: exploration / mining / trade / combat (fis/activity.py)
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
         "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
         "calib": None,          # CAL1 (5.3): the plugin's CalibrationBook state + "key", None without it
         "loadout": None,        # last Loadout event, full (modules, health, ammo)
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
+        "music": None,          # A1 (5.4.0): the latest Music track, until Docked / Undocked
+        "threat": None,         # 5.4: the plugin's threatwarn.Watch snapshot, None without it
         "journal": None,        # file being followed
         "last_event": None, "last_event_ts": None,
     }
@@ -245,6 +279,17 @@ def _calibration_book() -> Any:
         return None
 
 
+def _threat_watch() -> Any:
+    """5.4: a new threatwarn.Watch of the plugin, None where the plugin's
+    modules are not loaded or older than 5.4."""
+    try:
+        from .model import plugin
+        mod = getattr(plugin(), "threatwarn", None)
+        return mod.Watch() if mod is not None else None
+    except Exception:          # no plugin folder configured (tests, a broken install)
+        return None
+
+
 def _jump_point(ship: Dict[str, Any], d: float, u: float, level_after: Any) -> List[float]:
     """One jump for the fuel model: [ly, t] and, with the Loadout's unladen
     mass, the ship's mass before the jump (unladen + fuel before + cargo, SK2)."""
@@ -285,6 +330,7 @@ class LiveTracker:
         self.poll_s = poll_s
         self._lock = threading.RLock()
         self.state = empty_state()
+        self.activity = activity.Activity()     # PoC B4
         self._file: Optional[str] = None
         self._offset = 0
         self._partial = b""
@@ -297,6 +343,10 @@ class LiveTracker:
         self._jumps_by_ship: Dict[Any, List[Any]] = {}     # fuel model per ship
         self._drive_by_ship: Dict[Any, List[Any]] = {}     # 5.3: [drive signature, jumps since]
         self._jump_ship: Any = None
+        self.threat: Any = _threat_watch()     # 5.4: the threat warning's state machine, None without it
+        self._threat_last: Optional[float] = None   # BW16: time of the last event fed (a re-read is skipped)
+        self._threat_mark: Optional[float] = None   # BW19: set only while a rewritten journal is re-read
+        self._threat_fid: Any = None                # BW17: the commander the Watch has seen
         self._book: Any = False            # CAL1: the CalibrationBook, made at the first Loadout
         # SK3: fuel model resets by ship key (learnreset.fuel_since), set
         # before prime(); jumps before a ship's reset are not learnt
@@ -413,6 +463,11 @@ class LiveTracker:
             handler = _FEED.get(ev)
             if handler is not None:
                 out = handler(self, s, e, ev, ts)
+            if pads.feed(s, ev, e, ts) and out is None:
+                out = "status"
+            if self.activity.feed(ev, e, ts):
+                s["activity"] = self.activity.state(ts or time.time())
+                out = out or "status"
             out = self._after_event(s, e, ev, ts, out)
         if out:
             self._emit(out, {"event": ev, "ts": ts,
@@ -433,9 +488,39 @@ class LiveTracker:
             if fx:
                 s["last_fix"] = fx
                 out = out or "status"
+        if ev in MUSIC_END and s.get("music"):
+            s["music"] = None      # A1: a docking, a launch or a new session ends the music before it
+            out = out or "status"
+        if self._threat_feed(s, e, ev, ts):
+            out = out or "status"
         if ev in SCAN_EVENTS:
             out = "scan"
         return out
+
+    def _threat_feed(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
+        """5.4: one event for the threat Watch; True when its snapshot changed (caller holds the lock).
+        While a rewritten journal is re-read (BW19), events older than the mark were fed before and are
+        skipped; live tailing never drops one (the PC clock may step back). Another commander's LoadGame
+        starts a fresh Watch, so the history is the current commander's."""
+        if self.threat is None or ts is None:
+            return False
+        if self._threat_mark is not None and ts < self._threat_mark:
+            return False
+        if ev == "LoadGame":
+            self._threat_commander(e.get("FID"))
+        self._threat_last = ts if self._threat_last is None else max(self._threat_last, ts)
+        changed = self.threat.feed(ev, e, ts)
+        if changed or ev == "LoadGame":
+            s["threat"] = self.threat.snapshot()      # a LoadGame resets hull and shields
+        return changed
+
+    def _threat_commander(self, fid: Any) -> None:
+        """A LoadGame's FID: a different commander gets a fresh Watch and a fresh time guard."""
+        if fid is not None and self._threat_fid is not None and fid != self._threat_fid:
+            self.threat = _threat_watch()
+            self._threat_last = self._threat_mark = None
+        if fid is not None:
+            self._threat_fid = fid
 
     def _on_commander(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """The commander's name."""
@@ -480,7 +565,13 @@ class LiveTracker:
         out: Optional[str] = None
         new_id = e.get("SystemAddress")
         changed = new_id != s["system"].get("id64")
-        s["system"] = {"name": e.get("StarSystem"), "id64": new_id,
+        jp = s.get("jumping") or {}
+        # KOMFORT: only a hyperspace jump's StartJump names the arrival star (same address); the
+        # FSDJump, Location and CarrierJump events carry no StarClass
+        star_class = jp.get("star_class") if ev == "FSDJump" and jp.get("id64") == new_id else None
+        if not star_class and not changed:
+            star_class = s["system"].get("star_class")          # a Location in the same system keeps it
+        s["system"] = {"name": e.get("StarSystem"), "id64": new_id, "star_class": star_class or None,
                        "pos": star_pos(e.get("StarPos")), "ts": ts,
                        "populated": _populated(e),        # FL (5.3.0): the bubble needs no tasks
                        # CMDR STATUS (5.3.0): the game's own words for the security and government
@@ -592,6 +683,15 @@ class LiveTracker:
                 v["landings"] += 1
         out = "status"
         return out
+
+    def _on_music(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """A1: the latest music track - "DockingComputer" while the docking
+        computer flies the ship (SHIP / LAMPS: AUTODOCK)."""
+        track = e.get("MusicTrack")
+        if s.get("music") == track:
+            return None
+        s["music"] = track
+        return "status"
 
     def _on_ship_targeted(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """A ship locked and scanned, stage by stage."""
@@ -715,15 +815,25 @@ class LiveTracker:
     @staticmethod
     def _ship_target(e: Dict[str, Any], prev: Optional[Dict[str, Any]],
                      ts: Optional[float]) -> Optional[Dict[str, Any]]:
-        """ShipTargeted -> what the scan has revealed so far. The game sends
-        one event per scan stage (0: ship, 1: pilot and rank, 2: shield and
-        hull, 3: faction, legal state, bounty, subsystem); later stages of
-        the same ship keep what earlier ones told."""
+        """ShipTargeted -> what the scan has revealed so far. Game 4.5 sends
+        one event per scan stage:
+
+          1  the ship and its Faction
+          2  shield and hull, LegalStatus, LocalUnconfirmedFaction{Fine,Bounty}
+             (police may give the PilotName here already)
+          3  PilotName, PilotRank, GlobalFine, GlobalBounty
+
+        The older Bounty field is gone. Later stages of the same ship keep
+        what earlier ones told; a lower stage is another ship (T4)."""
         if not e.get("TargetLocked"):
             return None
         ship_key = e.get("Ship")
+        # T4 (live flight 11.12.): a lower scan stage than the one kept is a
+        # new target - a second ship of the same type, not the first one again
+        stage, kept = e.get("ScanStage"), (prev or {}).get("stage")
+        fresh = isinstance(stage, int) and isinstance(kept, int) and stage < kept
         out: Dict[str, Any] = {}
-        if prev and prev.get("ship_key") == ship_key and \
+        if prev and not fresh and prev.get("ship_key") == ship_key and \
                 (e.get("PilotName") is None or prev.get("pilot_key") in (None, e.get("PilotName"))):
             out.update(prev)
         out.update({"ship_key": ship_key, "ts": ts,
@@ -741,6 +851,9 @@ class LiveTracker:
         for key, src in (("shield", "ShieldHealth"), ("hull", "HullHealth")):
             if e.get(src) is not None:
                 out[key] = float(e.get(src)) / 100.0       # journal: 0..100
+        for key, src in SHIP_TARGET_45:                    # game 4.5: by scope, stages 2 and 3
+            if isinstance(e.get(src), (int, float)) and not isinstance(e.get(src), bool):
+                out[key] = e.get(src)
         if e.get("Subsystem"):
             out["subsystem"] = e.get("Subsystem_Localised") or e.get("Subsystem")
             out["subsystem_health"] = (float(e["SubsystemHealth"]) / 100.0
@@ -777,6 +890,25 @@ class LiveTracker:
                 for h in route]
 
     # ------------------------------------------------------------ status
+    @staticmethod
+    def _approach_motion(s: Dict[str, Any], prev: Optional[Dict[str, Any]], new: Dict[str, Any]) -> None:
+        """18.12.2026: what the approach aid needs of the motion - the FIS keeps
+        no plugin state: the last APPROACH_FIXES fixes on a body (the plugin's
+        approach.Track makes ground speed and sink rate of them) and where the
+        game's glide (Flags2 GLIDE_BIT) began and ended, as approach.leg_edge
+        keeps it - its beginning starts a new leg. Times are when the FIS read
+        Status.json (its own timestamp has whole seconds only)."""
+        fix = None
+        if new.get("body_name") and None not in (new.get("lat"), new.get("lon"), new.get("alt")):
+            fix = {"body": new["body_name"], "lat": new["lat"], "lon": new["lon"], "alt": new["alt"],
+                   "t": time.time()}
+            s["approach_fixes"] = (s.get("approach_fixes") or [])[1 - APPROACH_FIXES:] + [fix]
+        else:
+            s["approach_fixes"] = []
+        on = bool(new.get("flags2", 0) & GLIDE_BIT)
+        if on != bool(int((prev or {}).get("flags2") or 0) & GLIDE_BIT):
+            s["approach_leg"] = {"begin": fix, "end": None} if on else dict(s.get("approach_leg") or {}, end=fix)
+
     def feed_status(self, st: Dict[str, Any]) -> Optional[str]:
         """Apply a parsed Status.json."""
         if not st or st.get("event") != "Status":
@@ -794,7 +926,9 @@ class LiveTracker:
                    "body_name": st.get("BodyName"),
                    "radius": st.get("PlanetRadius"),
                    "destination": ({"system": dest.get("System"), "body": dest.get("Body"),
-                                    "name": dest.get("Name_Localised") or dest.get("Name")}
+                                    "name": dest.get("Name_Localised") or dest.get("Name"),
+                                    # T3: the raw key - a USS's type is only there ("$USS_<Type>;")
+                                    "name_key": dest.get("Name")}
                                    if dest else None),
                    "legal": st.get("LegalState"), "legal_extra": legal_extra(st),
                    "pips": st.get("Pips"), "cargo": st.get("Cargo"),
@@ -814,7 +948,10 @@ class LiveTracker:
                                   "radius": new["radius"], "landed": bool(new["flags"] & 2), "ts": ts}
             if s.get("srv") and new["flags2"] & 1:
                 s["srv"]["on_foot"] = True        # left the vehicle (Nomad: sampling on foot)
+            self._approach_motion(s, prev, new)
             s["status"] = new
+            if self.threat is not None and self.threat.status(new["flags"]):
+                s["threat"] = self.threat.snapshot()
             if new["body_name"] and new["lat"] is not None:
                 fx = s.get("last_fix") or {}
                 same = fx.get("body") == new["body_name"]
@@ -824,15 +961,13 @@ class LiveTracker:
                                  "event": "Status", "ts": ts,
                                  "lat": new["lat"], "lon": new["lon"], "alt": new["alt"]}
             dest_changed = (prev.get("destination") != new["destination"])
+            # 5.4.0: when the destination was picked (Status.json has no own time for it)
+            new["dest_ts"] = (ts if new["destination"] else None) if dest_changed else prev.get("dest_ts")
         fx = self.state.get("last_fix") or {}
         self._emit("status", {"ts": ts, "gui_focus": new["gui_focus"], "flags": new["flags"],
                               "fuel": dict(self.state["fuel"]),
                               "fix": fx.get("body") or fx.get("body_id"),
-                              # landed (Flags bit 1), in the SRV (bit 26) or on foot
-                              # (Flags2 bit 0) with a position: the surface map applies
-                              "on_surface": bool(new["lat"] is not None and (
-                                  new["flags"] & 2 or new["flags"] & (1 << 26)
-                                  or new["flags2"] & 1))})
+                              "on_surface": on_surface(new)})
         if dest_changed:
             self._emit("target", {"ts": ts, "destination": new["destination"]})
         return "status"
@@ -1032,7 +1167,11 @@ class LiveTracker:
                 self._offset = 0
                 self._partial = b""
                 self._head = self._head_of(self._file)
-            self._offset = self._read_lines(self._file, self._offset)
+                self._threat_mark = self._threat_last      # BW19: what is older was fed before
+            try:
+                self._offset = self._read_lines(self._file, self._offset)
+            finally:
+                self._threat_mark = None
         self._read_status()
         self._read_navroute()
         self.last_poll = time.time()
@@ -1095,6 +1234,7 @@ _FEED = {
     "Touchdown": LiveTracker._on_srv_event,
     "Liftoff": LiveTracker._on_srv_event,
     "ShipTargeted": LiveTracker._on_ship_targeted,
+    "Music": LiveTracker._on_music,
     "SupercruiseEntry": LiveTracker._on_target_gone,
     "Died": LiveTracker._on_target_gone,
     "Shutdown": LiveTracker._on_target_gone,

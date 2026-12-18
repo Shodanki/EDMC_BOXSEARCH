@@ -100,9 +100,10 @@ def _active_hours(stamps: List[float]) -> float:
     return s / 3600.0
 
 
-def materials(evs: Iterable[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
-    """ST10: per material collected (where, when last) and used; the pace
-    of the last RECENT_S per hour of play."""
+def collect(evs: Iterable[Dict[str, Any]], now: Optional[float] = None
+            ) -> Tuple[Dict[str, Dict[str, Any]], int, float]:
+    """One pass over the journal for ST10: (the material rows by journal symbol - ``from`` still
+    the counts per source -, the amount collected in the last RECENT_S, the hours played in it)."""
     mats: Dict[str, Dict[str, Any]] = {}
     in_srv = ring = False
     stamps: List[float] = []
@@ -135,10 +136,27 @@ def materials(evs: Iterable[Dict[str, Any]], now: Optional[float] = None) -> Dic
                 m["used"] += n
                 m["out"][why] = m["out"].get(why, 0) + n
     now = now or last_ts or 0.0
-    hours = _active_hours([t for t in stamps if t >= now - RECENT_S])
+    return mats, recent, _active_hours([t for t in stamps if t >= now - RECENT_S])
+
+
+def _ranked(mats: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The rows, most collected first, each ``from`` reduced to its main source."""
     rows = sorted(mats.values(), key=lambda m: -m["got"])
     for m in rows:
         m["from"] = max(m["from"], key=m["from"].get) if m["from"] else None
+    return rows
+
+
+def material_rows(evs: Iterable[Dict[str, Any]], now: Optional[float] = None) -> List[Dict[str, Any]]:
+    """Every material row of ST10 (``materials`` shows only the first TOP_MATERIALS)."""
+    return _ranked(collect(evs, now)[0])
+
+
+def materials(evs: Iterable[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
+    """ST10: per material collected (where, when last) and used; the pace
+    of the last RECENT_S per hour of play."""
+    mats, recent, hours = collect(evs, now)
+    rows = _ranked(mats)
     return {"kinds": len(rows), "collected": sum(m["got"] for m in rows), "used": sum(m["used"] for m in rows),
             "recent": recent, "recent_hours": round(hours, 1),
             "per_hour": round(recent / hours, 1) if hours >= 1 else None, "rows": rows[:TOP_MATERIALS]}

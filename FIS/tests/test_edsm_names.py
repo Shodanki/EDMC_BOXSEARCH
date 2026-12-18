@@ -57,7 +57,9 @@ class EdsmNames(unittest.TestCase):
 
     def test_wired(self):
         with open(os.path.join(FIS, "fis", "server.py"), encoding="utf-8") as f:
-            self.assertIn('out["learning"]["edsm_names"] = learn.edsm_names(app.db)', f.read())
+            src = f.read()                  # F6c (5.4): kept with STATISTICS' cached part
+        self.assertIn('return learn.edsm_names(self.app.db)', src)
+        self.assertIn('L["edsm_names"] = kept("edsm_names")', src)
         with open(os.path.join(FIS, "web", "js", "views", "statistics.js"), encoding="utf-8") as f:
             self.assertIn("edsmNameRows(L.edsm_names, head)", f.read())
 

@@ -8,7 +8,7 @@
 // which kind, so every goal is shown the same way (cgcard.js) and nothing is
 // guessed. Read from the journal only; nothing is sent anywhere.
 
-import { el, frame, withPopout } from "../ui.js";
+import { archivePending, archiveRetry, el, frame, journalsWait, withPopout } from "../ui.js";
 import { t } from "../i18n.js";
 import { fetchGoals, cgFrame, cgNote } from "./cgcard.js";
 
@@ -35,6 +35,11 @@ function empty() {
 
 function render() {
   if (!root) return;
+  if (archivePending(data)) {       // F2: the journals are still read
+    root.replaceChildren(journalsWait(t("COMMUNITY GOALS")));
+    archiveRetry("cg", () => { if (root && root.isConnected) update(null, "data"); });
+    return;
+  }
   root.replaceChildren(el("div", { class: "stat-wrap solo" }, el("div", { class: "stat-grid scroll cg-grid" },
     withPopout(cgFrame(data) || empty(), "cg"))));
 }

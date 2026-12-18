@@ -7,6 +7,7 @@
 route over your own systems and EDDiscovery's, tritium per jump, the plan
 file and ticking off by the carrier's position."""
 
+import glob
 import json
 import os
 import tempfile
@@ -15,9 +16,10 @@ import unittest
 import urllib.error
 import urllib.request
 
-from fis import jumpplan
+from fis import jumpplan, userfile
 from fis.server import App, make_server
 from tests.test_api import _Base, fed_tracker
+from tests.test_userfile import busy, snapshot
 
 
 def _req(ts, dep, to):
@@ -191,10 +193,25 @@ class StoreAndTickTest(unittest.TestCase):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("{broken")
             self.assertIsNone(st.get("F1")["plan"])
-            self.assertTrue(os.path.exists(path + ".bad"))
+            self.assertEqual(len(glob.glob(path + ".bad-*")), 1)
             st.set_plan("F1", None)
             with open(path, encoding="utf-8") as fh:
                 self.assertIn("cmdrs", json.load(fh))
+
+    def test_busy_plan_file_untouched_and_nothing_written(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "jump_plan.json")
+            jumpplan.PlanStore(path).set_plan("F1", {"hops": [1]})
+            before = snapshot(path)
+            st = jumpplan.PlanStore(path)
+            with busy(path):
+                with self.assertRaises(userfile.FileBusy):
+                    st.get("F1")
+                with self.assertRaises(userfile.FileBusy):
+                    st.set_plan("F1", None)
+            self.assertEqual(snapshot(path), before)
+            self.assertEqual(os.listdir(d), ["jump_plan.json"], "no .tmp, no .bad")
+            self.assertEqual(st.get("F1")["plan"], {"hops": [1]})
 
     def test_tick_off_in_order_after_the_plan(self):
         hops = [{"name": "A"}, {"name": "B"}, {"name": "C"}]
@@ -449,6 +466,19 @@ class ApiTest(_Base):
         self.assertEqual(self._post("/api/jumpplan/import", big, w)[0], 200)
         self.assertEqual(self._post("/api/jumpplan/clear", {}, w)[0], 200)
         self.assertIsNone(self._get()["plan"])
+
+
+class JumpPlanPageTest(unittest.TestCase):
+    def test_clear_sets_the_message_in_every_case(self):
+        """5.4: 'clear plan' replaces an old message (success clears it, failure says why)."""
+        base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(base, "web", "js", "views", "jumpplan.js"), encoding="utf-8") as fh:
+            js = fh.read()
+        with open(os.path.join(base, "web", "js", "i18n.js"), encoding="utf-8") as fh:
+            i18n = fh.read()
+        self.assertIn('msg = journalsBusy(r.data) ? t("Reading your journals …") : r.status === 200 ? "" : '
+                      't("Could not clear the plan: {e}"', js)
+        self.assertIn('"Could not clear the plan: {e}": "Plan konnte nicht gelöscht werden: {e}"', i18n)
 
 
 if __name__ == "__main__":

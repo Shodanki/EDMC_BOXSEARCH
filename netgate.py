@@ -26,6 +26,11 @@ plugin makes goes through one Gateway, which keeps them polite:
 * at most DAILY_CAP requests per service and UTC day (EDSM, Spansh: 50 -
   a 50 ly survey needs about 5; GitHub's update check: 50 too, though it
   asks once a day); then the service rests until midnight UTC;
+* NS4 (5.4): "spansh_fuel", the one automatic lookup (refuel stops for a
+  ship without a fuel scoop), has its own cap of 50 but shares Spansh's
+  pace (PACE_WITH): one Spansh server, one pause between two requests, and
+  a rest Spansh asked for (Retry-After, rate limit) holds both - the
+  daily-cap rest and a rest until the restart stay each service's own;
 * an offline switch: nothing is sent at all;
 * every attempt is recorded (time, service, endpoint, HTTP status, ok,
   duration) for the call log in the database.
@@ -52,7 +57,7 @@ except ImportError:  # pragma: no cover
 REPO_URL = "https://github.com/Shodanki/EDMC_BOXSEARCH"
 
 # minimum seconds between two requests to the same service
-MIN_INTERVAL = {"edsm": 2.0, "spansh": 1.0, "github": 60.0}
+MIN_INTERVAL = {"edsm": 2.0, "spansh": 1.0, "spansh_fuel": 1.0, "github": 60.0}
 DEFAULT_INTERVAL = 2.0
 JITTER = 0.2              # pause * (1 .. 1.2)
 MAX_ATTEMPTS = 3          # tries on 429 / 503
@@ -62,7 +67,17 @@ MAX_REST = 3600.0         # a rate-limit reset further away than this is capped
 RETRY_STATUS = (429, 503)
 SESSION_REST = float("inf")
 # requests per UTC day (user, 10.11.); every service with a pause has a cap (V-03, audit 05.12.)
-DAILY_CAP = {"edsm": 50, "spansh": 50, "github": 50}
+DAILY_CAP = {"edsm": 50, "spansh": 50, "spansh_fuel": 50, "github": 50}
+# NS4 (5.4): services that keep the pause of another one (the same server); their caps stay apart
+PACE_WITH = {"spansh_fuel": "spansh"}
+
+
+CAP_WHY = "daily cap"       # the reason of the daily-cap rest (never shared, see _shared_rest)
+
+
+def _pace_key(service: str) -> str:
+    """The key of the pause clock (_next_ok) a service waits on."""
+    return PACE_WITH.get(service, service)
 
 
 def user_agent(version: str, base: str = "") -> str:
@@ -142,7 +157,24 @@ class Gateway:
         return self._factory is not None
 
     def resting(self, service: str) -> Optional[str]:
-        """Why the service is resting, or None when it may be asked."""
+        """Why the service is resting, or None when it may be asked - its own
+        rest, or a timed rest of a service it shares the pace with (PACE_WITH)."""
+        return self._own_rest(service) or self._shared_rest(service)
+
+    def _shared_rest(self, service: str) -> Optional[str]:
+        """A timed rest (not the daily cap, not until restart) of another
+        service on the same pace clock, e.g. Spansh's Retry-After."""
+        key = _pace_key(service)
+        for other in [s for s in list(self._rest_until) if s != service and _pace_key(s) == key]:
+            if self._rest_until.get(other) == SESSION_REST or self._rest_why.get(other, "").startswith(CAP_WHY):
+                continue
+            why = self._own_rest(other)
+            if why:
+                return "%s: %s" % (other, why)
+        return None
+
+    def _own_rest(self, service: str) -> Optional[str]:
+        """Why the service itself is resting, or None."""
         until = self._rest_until.get(service)
         if until is None:
             return None
@@ -287,8 +319,8 @@ class Gateway:
             self._rest(service, now + spread, "rate limit nearly used up")
             return
         if spread > MIN_INTERVAL.get(service, DEFAULT_INTERVAL):
-            self._next_ok[service] = max(self._next_ok.get(service, 0.0),
-                                         now + spread)
+            self._next_ok[_pace_key(service)] = max(self._next_ok.get(_pace_key(service), 0.0),
+                                                    now + spread)
 
     # ----------------------------------------------------------- request
     def request(self, service: str, method: str, url: str, endpoint: str = "",
@@ -315,7 +347,7 @@ class Gateway:
             with self._lock:
                 if self._stop.is_set() or self.resting(service) or self._capped(service):
                     return None
-                due = self._next_ok.get(service, 0.0)
+                due = self._next_ok.get(_pace_key(service), 0.0)
                 gap = due - self._clock()
                 if gap <= 0 or due == waited_for:
                     waited_for = None
@@ -334,7 +366,7 @@ class Gateway:
             self._take_others(service)
         if cap and self.today(service) >= cap:
             midnight = (int(self._clock() // 86400) + 1) * 86400.0
-            self._rest(service, midnight, "daily cap of %d requests reached" % cap)
+            self._rest(service, midnight, "%s of %d requests reached" % (CAP_WHY, cap))
             return True
         return False
 
@@ -345,7 +377,7 @@ class Gateway:
         set in _next_ok."""
         started = self._clock()
         pause = MIN_INTERVAL.get(service, DEFAULT_INTERVAL)
-        self._next_ok[service] = started + pause * (1.0 + JITTER * self._rand())
+        self._next_ok[_pace_key(service)] = started + pause * (1.0 + JITTER * self._rand())
         try:
             resp = self._session(service).request(method, url, **kw)
         except Exception as e:
@@ -371,5 +403,5 @@ class Gateway:
             return True, None, attempt
         logger.info("%s: HTTP %d, waiting %.0f s (try %d of %d)",
                     service, status, wait, attempt + 1, MAX_ATTEMPTS)
-        self._next_ok[service] = self._clock() + wait
+        self._next_ok[_pace_key(service)] = self._clock() + wait
         return False, None, attempt

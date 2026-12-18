@@ -116,5 +116,17 @@ class GalaxyTest(unittest.TestCase):
         self.assertEqual(g["you"]["name"], g["path"][-1]["name"])
 
 
+class GalaxyPageTest(unittest.TestCase):
+    def test_bio_target_kept_while_loading(self):
+        """F9: update() asks again while the journals load, but never nulls the BIO TARGET box."""
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        with open(os.path.join(web, "js", "views", "galaxy.js"), encoding="utf-8") as fh:
+            g = fh.read()
+        start = g.index("export async function update")
+        body = g[start:g.index("\n}\n", start)]
+        self.assertIn("if (archiveLoading(bioT)) loadBio();", body)
+        self.assertNotIn("bioT = null", body)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -75,12 +75,17 @@ def flight_path(archive: fl.Archive, since: Optional[float] = None) -> List[Dict
 
 def _positions(archive: fl.Archive, db: Optional[Database] = None):
     """name -> (x, y, z): from the journals, else from the plugin database
-    (systems the carrier went to without you)."""
-    pos: Dict[str, Any] = {}
-    for e in archive.events():
-        p = star_pos(e.get("StarPos"))
-        if p and e.get("StarSystem"):
-            pos[e["StarSystem"]] = p
+    (systems the carrier went to without you). F8 (5.4): the journal's
+    positions are read once per journal state (Archive.positions); the
+    database is asked anew by every finder, as before."""
+    if hasattr(archive, "positions"):
+        pos: Dict[str, Any] = archive.positions()
+    else:                                              # a stand-in archive (tests)
+        pos = {}
+        for e in archive.events():
+            p = star_pos(e.get("StarPos"))
+            if p and e.get("StarSystem"):
+                pos[e["StarSystem"]] = p
 
     def find(name: Optional[str]):
         if not name:
@@ -88,7 +93,8 @@ def _positions(archive: fl.Archive, db: Optional[Database] = None):
         if name not in pos and db is not None:
             rows = db.query("SELECT x, y, z FROM systems WHERE name = ? AND x IS NOT NULL LIMIT 1", (name,))
             pos[name] = [rows[0]["x"], rows[0]["y"], rows[0]["z"]] if rows else None
-        return pos.get(name)
+        p = pos.get(name)
+        return list(p) if p is not None else None       # the remembered list stays as it is
     return find
 
 
@@ -235,24 +241,24 @@ def corridor(db: Database, now: float) -> Optional[Dict[str, Any]]:
                         for t in doc["targets"][:3] if t.get("x") is not None]}
 
 
+# F9 (5.4): the layers GALAXY draws from the journal archive - None until it is loaded
+ARCHIVE_PARTS = ("path", "carrier", "carrier_now", "stats")
+
+
 def build_galaxy(db: Database, archive: fl.Archive, live: Dict[str, Any],
                  mc: Optional[int] = None, days: Optional[float] = None,
-                 now: Optional[float] = None) -> Dict[str, Any]:
+                 now: Optional[float] = None, loading: bool = False) -> Dict[str, Any]:
     """The GALAXY view: jump path, carrier, survey spheres, boxels of one mass
     code and known systems (see the module docstring), optionally only the
-    last days."""
+    last days. loading (F9, 5.4): the archive is still read - its layers
+    (ARCHIVE_PARTS) are None, "you" only from the live position."""
     now = time.time() if now is None else now
-    since = now - days * 86400 if days else None
     out: Dict[str, Any] = {"generated": now, "days": days}
-    path = flight_path(archive, since)
-    out["path"] = path
-    out["carrier"] = carrier_path(archive, db)
-    out["carrier_now"] = carrier_now(archive, db, now)
-    jumps = [p for p in path if p["kind"] == "jump"]
-    out["stats"] = {"jumps": len(jumps), "ly": _r(sum(p["ly"] or 0 for p in jumps), 0),
-                    "systems": len({p["name"] for p in path}),
-                    "first": path[0]["t"] if path else None, "last": path[-1]["t"] if path else None}
-    out["you"] = _you(live.get("system") or {}, path, archive)
+    if loading:
+        out.update({k: None for k in ARCHIVE_PARTS})
+        out["you"] = _you(live.get("system") or {}, [], None)
+    else:
+        _journal_layers(out, db, archive, live, days, now)
     out["corridor"] = corridor(db, now)                 # H3 #2
     out["navroute"] = [{"name": h.get("name"), "x": _r(h["pos"][0]), "y": _r(h["pos"][1]),
                         "z": _r(h["pos"][2])} for h in live.get("navroute") or [] if h.get("pos")]
@@ -271,12 +277,43 @@ def build_galaxy(db: Database, archive: fl.Archive, live: Dict[str, Any],
     return out
 
 
-def _you(sysl: Dict[str, Any], path: List[Dict[str, Any]], archive: fl.Archive) -> Optional[Dict[str, Any]]:
-    """Where you are: live, or the last system of the log (FIS started before the game)."""
+def at_time(out: Dict[str, Any], db: Database, archive: fl.Archive, now: float) -> Dict[str, Any]:
+    """F6 review (5.4): a kept build_galaxy answer (not the loading one)
+    at ``now`` - the parts that move with the clock built again: the time
+    of the answer, where the carrier is (a jump's departure passes) and the
+    plot corridor (its age, the find odds). The rest of the answer is keyed
+    on what it reads (fis/server.py, _get_galaxy); ``out`` stays as it is."""
+    out = dict(out, generated=now)
+    out["carrier_now"] = carrier_now(archive, db, now)
+    out["corridor"] = corridor(db, now)
+    return out
+
+
+def _journal_layers(out: Dict[str, Any], db: Database, archive: fl.Archive, live: Dict[str, Any],
+                    days: Optional[float], now: float) -> None:
+    """The layers from the journal archive: your path, the carrier's path and
+    where it is now, the flight log's numbers - and where you are."""
+    since = now - days * 86400 if days else None
+    path = flight_path(archive, since)
+    out["path"] = path
+    out["carrier"] = carrier_path(archive, db)
+    out["carrier_now"] = carrier_now(archive, db, now)
+    jumps = [p for p in path if p["kind"] == "jump"]
+    out["stats"] = {"jumps": len(jumps), "ly": _r(sum(p["ly"] or 0 for p in jumps), 0),
+                    "systems": len({p["name"] for p in path}),
+                    "first": path[0]["t"] if path else None, "last": path[-1]["t"] if path else None}
+    out["you"] = _you(live.get("system") or {}, path, archive)
+
+
+def _you(sysl: Dict[str, Any], path: List[Dict[str, Any]], archive: Optional[fl.Archive]) -> Optional[Dict[str, Any]]:
+    """Where you are: live, or the last system of the log (FIS started before
+    the game); without the archive (F9: still read) only live."""
     pos = sysl.get("pos")
     if pos:
         return {"name": sysl.get("name"), "id": sysl.get("id64"), "live": True,
                 "x": _r(pos[0]), "y": _r(pos[1]), "z": _r(pos[2])}
+    if archive is None:
+        return None
     # FIS started before the game: the last system of the log is where we are
     last = (path or flight_path(archive, None))[-1:]
     return ({"name": last[0]["name"], "id": last[0]["id64"], "live": False, "t": last[0]["t"],

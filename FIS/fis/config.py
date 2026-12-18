@@ -11,11 +11,14 @@ needs command-line parameters."""
 from __future__ import annotations
 
 import configparser
+import logging
 import os
 import secrets
 import sys
 import threading
 from typing import Any, Dict, List, Optional
+
+log = logging.getLogger("fis.config")
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INI_PATH = os.path.join(ROOT, "fis.ini")
@@ -60,6 +63,23 @@ def _path(raw: str) -> str:
     return p if os.path.isabs(p) else os.path.normpath(os.path.join(ROOT, p))
 
 
+def is_network_path(raw: str) -> bool:
+    """S-B1: True for a UNC or device path (``\\\\server``, ``//server``, ``\\\\?\\UNC``) after
+    %VARS% and ~ are expanded. The FIS never reads its database, journals or
+    plugin code from a share. Drive letters and relative paths are local."""
+    p = os.path.expanduser(os.path.expandvars((raw or "").strip()))
+    return p.replace("/", "\\").startswith("\\\\")
+
+
+def _local_path(key: str, raw: str, default: str) -> str:
+    """A path from fis.ini: the default (and a warning naming only the key)
+    for a network path, else the expanded path."""
+    if is_network_path(raw):
+        log.warning("fis.ini: %s is a network path - ignored, the default is used", key)
+        return default
+    return _path(raw or default)
+
+
 _SAVE_LOCK = threading.Lock()     # A3: one writer of fis.ini at a time
 
 
@@ -73,6 +93,20 @@ def _read_ini(path: str) -> configparser.ConfigParser:
         except (configparser.Error, UnicodeDecodeError, OSError):
             cp = configparser.ConfigParser(interpolation=None)
     return cp
+
+
+_LINE_BREAKS = str.maketrans("", "", "\r\n\x00")
+
+
+def _ini_value(v: Any) -> str:
+    """A value for fis.ini without line breaks (audit 5.4 S-B1):
+    configparser writes a carriage return raw, and reading it back starts a
+    new line - a new key such as plugin_dir, or a file that no longer
+    parses. Only \\r and \\n split a line when it is read (universal
+    newlines), plus NUL; every other character stays - a folder name may
+    hold a no-break or ideographic space. The strict check of what a page
+    sends is at the entry (server._hint_class)."""
+    return str(v).translate(_LINE_BREAKS)
 
 
 def _port(raw: Any, default: int) -> int:
@@ -113,6 +147,7 @@ class Config:
         # Options\Bindings only while on; off by default
         self.show_controls = False
         self.displays = False       # FL (5.3.0): the cockpit displays (view `display`), off by default
+        self.display_auto_external = False   # 5.4.0: advisories + situation pages on other devices (off by default)
         self.hint_off: List[str] = []   # E7 (5.3.0): planet classes whose profile hint is "don't ask again"
         # 5.0: learn from the older journals EDDiscovery keeps (EDDUser.sqlite,
         # read only, fis/eddarchive.py); off by default
@@ -193,9 +228,9 @@ class Config:
         self.port = _port(s.get("port"), self.port)
         self.lan = _bool(s.get("lan", "false"))
         self.token = (s.get("token", "") or "").strip()
-        self.db_path = _path(s.get("db_path", "") or self.db_path)
-        self.journal_dir = _path(s.get("journal_dir", "") or self.journal_dir)
-        self.plugin_dir = _path(s.get("plugin_dir", "") or self.plugin_dir)
+        self.db_path = _local_path("db_path", s.get("db_path", ""), self.db_path)
+        self.journal_dir = _local_path("journal_dir", s.get("journal_dir", ""), self.journal_dir)
+        self.plugin_dir = _local_path("plugin_dir", s.get("plugin_dir", ""), self.plugin_dir)
         self.route_filters = s.get("route_filters", self.route_filters) or DEFAULT_FILTERS
         src = (s.get("route_source", "") or "plugin").strip().lower()
         self.route_source = src if src in ("plugin", "ini") else "plugin"
@@ -208,6 +243,7 @@ class Config:
         self.set_unsold_limits({k: s.get("unsold_" + k) for k in UNSOLD_LIMITS})
         self.show_controls = _bool(s.get("show_controls", "false"))
         self.displays = _bool(s.get("displays", "false"))
+        self.display_auto_external = _bool(s.get("display_auto_external", "false"))
         self.hint_off = [c.strip() for c in s.get("hint_off", "").split("|") if c.strip()]
         self.edd_archive = _bool(s.get("edd_archive", "false"))
         if self.lan:
@@ -277,15 +313,22 @@ class Config:
         vals.update({"unsold_" + k: str(v) for k, v in self.unsold.items()})
         vals["show_controls"] = "true" if self.show_controls else "false"
         vals["displays"] = "true" if self.displays else "false"
+        vals["display_auto_external"] = "true" if self.display_auto_external else "false"
         vals["hint_off"] = "|".join(self.hint_off)
         vals["edd_archive"] = "true" if self.edd_archive else "false"
         for k, v in vals.items():
-            cp.set("fis", k, v)
+            cp.set("fis", k, _ini_value(v))
         for k, v, d in (("db_path", self.db_path, DEFAULT_DB),
                         ("journal_dir", self.journal_dir, DEFAULT_JOURNAL),
                         ("plugin_dir", self.plugin_dir, DEFAULT_PLUGIN)):
+            if is_network_path(v):
+                log.warning("fis.ini: %s is a network path - ignored, the default is used", k)
+                v = d
+                setattr(self, k, d)
             if os.path.normcase(os.path.normpath(v)) != os.path.normcase(os.path.normpath(d)):
-                cp.set("fis", k, v)
+                cp.set("fis", k, _ini_value(v))
+            elif is_network_path(cp.get("fis", k, fallback="")):
+                cp.remove_option("fis", k)
         tmp = "%s.%d.tmp" % (self.ini_path, os.getpid())
         try:
             with open(tmp, "w", encoding="utf-8") as fh:

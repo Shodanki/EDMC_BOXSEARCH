@@ -15,6 +15,7 @@ work to worker threads.
 from __future__ import annotations
 
 import calendar
+import json
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -45,12 +46,17 @@ from .state import CFG, POSITION_EVENTS, ST, cfg_bool, logger
 from . import cockpit
 from . import cockpitinfo
 from . import taskstrip
+from . import threatlive
 from . import eddcheck
 from . import findlog
 from . import panel
 from . import planning
 from . import routewin
 from . import spherepause
+from . import padhint
+from . import approach
+from . import leavecheck
+from . import habzone
 from . import survey
 from . import uithread
 
@@ -106,8 +112,15 @@ def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) 
         if ev == "FSDJump":
             wayfinderlive.on_jump(ST.fuel.max_jump if ST.fuel else None, panel._set_status)
         cockpitinfo.journal(ev, entry)       # 4.12: the overlay's situation column
+        threat = threatlive.journal(ev, entry)   # 5.4: the threat warning (its column item, its emergency list)
         taskstrip.journal(ev, entry)         # 5.3.0 (FL): the task flow add-on lines / block
+        if threat and ev not in taskstrip.EVENTS and (taskstrip.panel_on() or taskstrip.overlay_on()):
+            taskstrip.request()              # 5.4: the threat list only when the warning changed
         spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
+        padhint.journal(ev, entry)           # B3: where the granted landing pad lies
+        _approach_docking(ev, entry)         # 18.12.2026: grant -> pad block, end -> approach
+        leavecheck.journal(ev, entry)        # PoC A2: open DSS / bio when the FSD starts a jump
+        habzone.journal(ev, entry)           # PoC A4: the arrival star's habitable zones
     except Exception:
         logger.exception("journal_entry(%s) failed", ev)
 
@@ -310,9 +323,9 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
     eddcheck.backfill()                  # FX4: once per session, local
     fuelguard.request()                  # SG2: the nearest scoop star, in its own thread
     findlog.warm()                       # FX5: the briefing's find odds
+    _note_star_class(ev, entry)           # KOMFORT: before the briefing and the fuel warning use it
     if ev == "FSDJump":
-        cockpit._overlay_briefing("arrival", ST.cur_system, ST.cur_id64,
-                                  entry.get("StarClass") or None)
+        cockpit._overlay_briefing("arrival", ST.cur_system, ST.cur_id64, ST.cur_star_class)
         findlog.on_jump(entry)           # FX3: V0 prediction of a find
         if ST.active:
             threading.Thread(target=planning._update_route_targets, daemon=True,
@@ -354,6 +367,7 @@ def _on_loadout(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         ST.fuel.feed(entry, cmdr)
     except (TypeError, ValueError, AttributeError):
         pass
+    shipsync.publish_ship(entry)         # H3: the FIS compares it with its own Loadout
     mj = entry.get("MaxJumpRange")
     if mj:
         ST.max_jump = float(mj)
@@ -370,6 +384,7 @@ def _on_startup(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
         if pos:
             ST.cur_pos = pos
         ST.awaiting_position = False
+        ST.cur_star_class = _lookup_star_class()
     _restart_route_clock()
     if not ST.awaiting_position:
         uithread._run_async(survey._recheck_route, "game restart", label="route recheck")
@@ -410,6 +425,39 @@ def _on_body_scan(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, An
     uithread._ui(panel._refresh)
 
 
+def _lookup_star_class() -> Optional[str]:
+    """The current system's main star class from the plugin database (read only); None when unknown."""
+    try:
+        with ST.lock:
+            return ST.db.star_class_of(ST.cur_id64) if ST.db is not None else None
+    except Exception:
+        logger.debug("star class lookup failed", exc_info=True)
+        return None
+
+
+def _note_star_class(ev: str, entry: Dict[str, Any]) -> None:
+    """KOMFORT: the new current system's main star class. The journal's FSDJump, Location and CarrierJump
+    carry none, the Hyperspace StartJump before the jump does: used for the FSDJump with the same
+    SystemAddress, never for another system. Else the database (NavRoute, EDSM, scans) knows it, or nothing."""
+    cls = entry.get("StarClass") or None
+    js, ST.jump_star = ST.jump_star, None
+    if not cls and ev == "FSDJump" and js and js[0] == entry.get("SystemAddress"):
+        cls = js[1]
+    ST.cur_star_class = cls or _lookup_star_class()
+
+
+def _on_start_jump(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
+    """StartJump: a hyperspace jump names the destination star's class and address (KOMFORT)."""
+    if entry.get("JumpType") == "Hyperspace":
+        ST.jump_star = (entry.get("SystemAddress"), entry.get("StarClass") or None)
+
+
+def _on_load_game(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
+    """LoadGame: a class of before is dropped; the database may know the system's (KOMFORT)."""
+    ST.jump_star = None
+    ST.cur_star_class = _lookup_star_class()
+
+
 def _on_fsd_target(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDTarget: the briefing for the selected system; a probe target
     selected in the galaxy map is confirmed."""
@@ -443,6 +491,8 @@ _HANDLERS = {
     "CarrierJump": _on_arrival,      # also refreshes the carrier (see there)
     "CarrierLocation": _on_carrier,
     "CarrierStats": _on_carrier,
+    "StartJump": _on_start_jump,
+    "LoadGame": _on_load_game,
     "Docked": _on_docked,
     "ApproachBody": _on_approach,
     "Touchdown": _on_approach,
@@ -475,14 +525,18 @@ def _surface_status(entry: Dict[str, Any]) -> None:
         return
     with ST.lock:
         pos = ST.db.note_status(entry)
+    ST.status_dest = entry.get("Destination") or None     # the approach aid's target
+    _glide_watch(entry, pos)
     if not pos or not ST.cur_id64:
         ST.last_track = None
+        ST.approach_track.reset()
         _surface_left()
         return
     radius = float(pos.get("radius") or 0.0)
     alt = pos.get("alt")
     low = pos["landed"] or pos["mode"] != "ship" or (alt is not None and alt < TRACK_MAX_ALT)
     now = time.time()
+    ST.approach_track.feed(pos, radius, now)      # only real fixes: the keep-alive redraw repeats the last
     _surface_route(pos["landed"] or pos["mode"] != "ship")
     if low and radius > 0:
         last = ST.last_track
@@ -501,6 +555,114 @@ def _surface_status(entry: Dict[str, Any]) -> None:
     ST._nav_args = (pos, radius, low) if low and radius > 0 else None
     if ST._nav_args:
         _nav_keep_start()
+
+
+def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
+    """18.12.2026: log where the game's glide begins and ends (Status.json
+    Flags2), with the distance to the approach target; keep both ends as the
+    approach's leg (the localizer's course, whether the glide is over) and
+    learn the glide end from those near the target (approach.learn_glide_end).
+    The glide's end opens the window for the sink rates (_sink_note)."""
+    glide = bool(int(entry.get("Flags2") or 0) & approach.GLIDE_BIT)
+    if glide == ST._glide:
+        return
+    ST._glide = glide
+    ST.approach_leg = approach.leg_edge(ST.approach_leg, glide, pos, time.time())
+    ST.sink_open = not glide                       # the sink rates count from the glide's end on ...
+    if glide:
+        ST.sink_samples = []                       # ... of a new approach
+    target = ST._approach_target
+    res = approach.solve(pos, target, pos.get("radius"), end_alt=_glide_end_alt()) if pos and target else None
+    logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
+    if not glide and res:
+        _learn_glide_end((pos or {}).get("alt"), res["dist_m"])
+
+
+def _glide_end_alt() -> float:
+    """The learnt glide end height (database meta, read once)."""
+    if ST.glide_ends is None:
+        try:
+            with ST.lock:
+                raw = ST.db.get_meta(approach.GLIDE_END_KEY) if ST.db else None
+            ST.glide_ends = [float(v) for v in json.loads(raw)] if raw else []
+        except (ValueError, TypeError):
+            ST.glide_ends = []
+    return approach.glide_end_alt(ST.glide_ends)
+
+
+def _sink_book() -> Dict[str, Any]:
+    """The learnt sink rates after the glide per ship type and gravity band (database meta, read once)."""
+    if ST.sink_book is None:
+        try:
+            with ST.lock:
+                raw = ST.db.get_meta(approach.SINK_KEY) if ST.db else None
+            book = json.loads(raw) if raw else {}
+            ST.sink_book = book if isinstance(book, dict) else {}
+        except (ValueError, TypeError):
+            ST.sink_book = {}
+    return ST.sink_book
+
+
+def _ship_type() -> Optional[str]:
+    return getattr(ST.fuel, "ship_type", None) if ST.fuel else None
+
+
+def _sink_plan() -> Dict[str, Any]:
+    """The sink rate to plan with on this body (approach.sink_plan)."""
+    return approach.sink_plan(_sink_book(), _ship_type(), ST.approach_g)
+
+
+def _sink_note(res: Optional[Dict[str, Any]]) -> None:
+    """One more sink rate of this approach when the fix teaches (approach.sink_samples):
+    only from the glide's end until over the station (the final, the last km) -
+    18.12.2026: the way down there and a hop to another pad without a glide
+    made the learnt rate too low."""
+    if not ST.sink_open:
+        return
+    if res and res.get("state") == "final":
+        ST.sink_open = False
+        return
+    v = approach.sink_samples(res)
+    if v is not None:
+        ST.sink_samples.append(v)
+
+
+def _learn_sink() -> None:
+    """Down after an approach: its sink rates after the glide teach the ship
+    type's gravity band (database meta, the FIS reads it too)."""
+    samples, ST.sink_samples = ST.sink_samples, []
+    book = approach.learn_sink(_sink_book(), _ship_type(), samples, ST.approach_g)
+    if book is None or not ST.db:
+        return
+    ST.sink_book = book
+    with ST.lock:
+        ST.db.set_meta(approach.SINK_KEY, json.dumps(book))
+    plan = _sink_plan()
+    logger.info("approach | sink rate learnt: %.0f m/s for %s, gravity band %s (%s here, %d approaches)",
+                plan["sink"], _ship_type() or "?", plan["band"],
+                "?" if ST.approach_g is None else "%.2f g" % ST.approach_g, plan["n"])
+
+
+def _sink_down(pos: Dict[str, Any]) -> None:
+    """Down: the window for sink rates closes until the next glide's end, and
+    the approach's sink rates teach (_learn_sink)."""
+    if pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship":
+        ST.sink_open = False
+        if ST.sink_samples:
+            _learn_sink()
+
+
+def _learn_glide_end(alt: Any, dist: float) -> None:
+    """One more glide end near the target: kept in the database's meta (the FIS reads it too)."""
+    before = _glide_end_alt()
+    ends = approach.learn_glide_end(ST.glide_ends, alt, dist)
+    if ends is None or not ST.db:
+        return
+    ST.glide_ends = ends
+    with ST.lock:
+        ST.db.set_meta(approach.GLIDE_END_KEY, json.dumps(ends))
+    logger.info("approach | glide end learnt: %.1f km (was %.1f km, from %d glides)",
+                approach.glide_end_alt(ends) / 1000.0, before / 1000.0, len(ends))
 
 
 NAV_KEEP_MS = 2000        # compass redraw while near a body and Status.json is quiet
@@ -583,11 +745,13 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
     if c is None or c[0] != key:
         with ST.lock:
             marks = [dict(m) for m in ST.db.marks_of(ST.cur_id64, pos["body"])]
-            r = ST.db.cx.execute("SELECT body_id, sig_bio, genuses FROM bodies WHERE "
+            r = ST.db.cx.execute("SELECT body_id, sig_bio, genuses, gravity, mass_em FROM bodies WHERE "
                                  "sys_id64=? AND name=?", (ST.cur_id64, pos["body"])).fetchone()
             lost = _nav_lost(ST.cur_id64, r["body_id"] if r else None)
         genera = [g for g in ((r["genuses"] if r else None) or "").split(",") if g]
-        c = ST._nav_cache = (key, marks, r["sig_bio"] if r else None, genera, lost)
+        c = ST._nav_cache = (key, marks, r["sig_bio"] if r else None, genera, lost, r["body_id"] if r else None)
+        # 18.12.: the gravity for the approach's sink rate - the scan's, else from the body's size
+        ST.approach_g = approach.body_gravity_g(r["gravity"] if r else None, radius, r["mass_em"] if r else None)
         _bio_resume(pos["body"], marks)
     if surfacenav.hover_gone(c[1], pos, radius):
         # 4.12: the SRV went too far - the hovering ship has flown off now
@@ -601,8 +765,78 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
     lines = surfacenav.compass_lines(pos, c[1], radius, sig_bio=c[2], genera=c[3],
                                      colours=overlay.COL, orbit=not low, lost=c[4], now=now,
                                      hide_done=cfg_bool(CFG["overlay_bio_hide_done"], False))
+    lines = _approach_lines(pos, radius, c[1], c[5]) + lines
     if lines:
         ov.show_nav(lines, seconds=4)
+    ov.show_ils(ST._approach_res, 4, approach.ils_text(ST._approach_res))   # 18.12.: the G/S and LOC scales
+
+
+def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_id: Any) -> List[Any]:
+    """17.12.2026: the descent profile to the targeted settlement on this body
+    (approach.py) - up to five lines on top of the compass; one pale line when
+    the target is a settlement here whose place is not known yet. 18.12.:
+    shown only while armed (approach.Arming: not again after landing there
+    or leaving its area until 30 km away or up), the call at 7.5 km, and from
+    the docking grant the pad block instead."""
+    arm = ST.approach_arm
+    dest = ST.status_dest or {}
+    name = dest.get("Name_Localised") or dest.get("Name")
+    ST._approach_target = ST._approach_res = None
+    _sink_down(pos)
+    if arm.grant is not None:
+        return _pad_block(pos, radius, marks, name)
+    if not name or str(name).startswith("$") or name == pos.get("body"):
+        arm.target(None)
+        return []
+    arm.target(name)
+    target = approach.find_target(marks, name)
+    down = pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"
+    if target is None:
+        here = body_id is not None and dest.get("Body") == body_id and dest.get("System") == ST.cur_id64
+        return approach.unknown_line(name, overlay.COL) if here and not down else []
+    ST._approach_target = target
+    now = time.time()
+    d = surface_distance_m(pos["lat"], pos["lon"], target["lat"], target["lon"], radius) if radius > 0 else None
+    called = arm.called
+    if d is None or not arm.update(d, pos.get("alt"), bool(down), now):
+        return []
+    if arm.called and not called:
+        logger.info("approach | %s in reach (%.1f km) - docking can be requested", target["name"], d / 1000.0)
+    res = ST._approach_res = approach.solve(pos, target, radius, ST.approach_track.speed(now), ST.approach_leg,
+                                            _glide_end_alt(), now, _sink_plan())
+    _sink_note(res)
+    lines = approach.lines(res, pos.get("heading"), overlay.COL)
+    if lines and arm.calling(now):
+        lines.insert(1, approach.call_line(overlay.COL))
+    return lines
+
+
+def _pad_block(pos: Dict[str, Any], radius: float, marks: List[Any], name: Any) -> List[Any]:
+    """18.12.2026: from the docking grant until down - the pad, the altitude,
+    the way to the pad when an own docking taught where it lies, else to the
+    settlement's point (approach.pad_lines), and the speed for the way there."""
+    grant = ST.approach_arm.grant or {}
+    if pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship":
+        return []
+    place = approach.pad_place(marks, grant.get("station"), grant.get("pad"))
+    target = approach.find_target(marks, grant.get("station")) or approach.find_target(marks, name)
+    now = time.time()
+    speed = ST.approach_track.speed(now)
+    aim = place or target                          # 18.12.: the speed hint to the pad, else the settlement
+    res = approach.solve(pos, {"name": aim.get("label") or aim.get("name"), "lat": aim["lat"], "lon": aim["lon"]},
+                         radius, speed, ST.approach_leg, _glide_end_alt(), now, _sink_plan()) if aim else None
+    _sink_note(res)
+    return approach.pad_lines(grant, pos, radius, place, target, speed, overlay.COL, res)
+
+
+def _approach_docking(ev: str, entry: Dict[str, Any]) -> None:
+    """18.12.2026: the docking grant hands the approach over to the pad block;
+    docked, cancelled, timed out, denied or gone hands it back."""
+    if ev == "DockingGranted":
+        ST.approach_arm.granted(entry.get("LandingPad"), entry.get("StationName_Localised")
+                                or entry.get("StationName"))
+    elif ev in padhint.END_EVENTS:
+        ST.approach_arm.ended()
 
 
 MINE_EVERY_S = 5.0
@@ -751,6 +985,8 @@ def dashboard_entry(cmdr: str, is_beta: bool, entry: Dict[str, Any]) -> None:
         ST.mine.status(entry)                # target hotspot -> material
         ST.ground.status(entry)              # 4.12: the Rhino's load between events
         cockpitinfo.dashboard(entry)         # 4.12: danger - unsold data at stake
+        if threatlive.dashboard(entry) and (taskstrip.panel_on() or taskstrip.overlay_on()):
+            taskstrip.request()              # 5.4: the threat list closes when it is quiet
         taskstrip.dashboard(entry)           # 5.3.0 (FL): emergency lists
         journalgap.status_tick()             # 4.12.1: EDMC quiet, the journal not?
         panelsweep.check_fis_file()          # WF2: "panel checked" from the FIS

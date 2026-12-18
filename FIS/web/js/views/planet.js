@@ -6,7 +6,7 @@
 // PLANET – datasheet of one body.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText } from "../ui.js";
+import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText, archiveLoading, journalsLine } from "../ui.js";
 import { t, N_, lang } from "../i18n.js";
 
 let root = null;
@@ -233,6 +233,7 @@ function render(ctx) {
   if (b.dss) extra.push(el("div", { class: "pl-line " + (b.dss.efficient ? "c-green" : "") },
     el("span", { class: "c-dim", text: "DSS " }), t("{p} probes, target {target}", { p: b.dss.probes, target: b.dss.target })
       + (b.dss.efficient ? " · " + t("efficient") : "") + (b.dss.ts ? " · " + b.dss.ts.slice(0, 10) : "")));
+  else if (archiveLoading(b)) extra.push(journalsLine("DSS · "));   // F9 (5.4): DSS, sale values, rings follow
   if (b.visits) extra.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Your visits") + " " }),
     t("{l} landings · {m} marks · last {d}", { l: b.visits.landings, m: b.visits.marks, d: b.visits.last || "–" })));
   // user 25.11.: one report in reading order; the frames flow into balanced

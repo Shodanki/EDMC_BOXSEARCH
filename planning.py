@@ -276,13 +276,13 @@ def _fetch_shell(todo: List[str], center, a: float, b: float) -> Optional[int]:
 
 
 def _external_today_line() -> str:
-    """'external today: EDSM 2 of 50 · Spansh 3 of 50' (+ offline / EDD)."""
+    """'external today: EDSM 2 of 50 · Spansh 3 of 50 · Spansh fuel 0 of 50' (+ offline / EDD)."""
     if ST.net.offline:
         line = "external today: offline mode - nothing is sent"
     else:
         line = "external today: " + " · ".join(
             "%s %d of %d" % (name, ST.net.today(k), netgate.DAILY_CAP[k])
-            for k, name in (("edsm", "EDSM"), ("spansh", "Spansh")))
+            for k, name in (("edsm", "EDSM"), ("spansh", "Spansh"), ("spansh_fuel", "Spansh fuel")))
     if ST.edd_pending:
         line += " | EDDiscovery busy - read again later"
     elif _edd_holds("spansh"):
@@ -752,6 +752,7 @@ def _commander_switched() -> None:
     ST.cur_system = None
     ST.cur_id64 = None
     ST.cur_pos = None
+    ST.cur_star_class = ST.jump_star = None
     ST.route = None
     ST.route_lines = []
     ST.route_done = set()

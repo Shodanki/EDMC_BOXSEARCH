@@ -5,18 +5,22 @@
 # Copyright (c) 2025-2026 Shodanki
 """K2: carrier favourites - the store, the API and its locks (invented names)."""
 
+import glob
 import json
 import os
 import tempfile
 import threading
 import unittest
 import urllib.error
+from unittest import mock
 import urllib.request
 
+from fis import userfile
 from fis.favourites import FavouriteStore, MAX_NOTE
 from fis.server import App, Handler, make_server
 from tests.test_api import _Base, fed_tracker
 from tests.test_carriers import EVS
+from tests.test_userfile import busy, snapshot
 
 
 def _journal(d, fid="F7", name="Tester"):
@@ -44,6 +48,31 @@ class TestStore(unittest.TestCase):
         self.assertEqual(FavouriteStore(self.path).get("F1")["favourites"], {})
         self.assertFalse(os.path.exists(self.path + ".tmp"))
 
+    def test_save_retries_while_the_plugin_reads(self):
+        """Final review M9: on Windows os.replace fails with PermissionError while the
+        plugin (refuelguard) has the file open; the store tries again shortly."""
+        from unittest import mock
+        from fis import favourites as favmod
+        real, calls = os.replace, []
+
+        def busy(src, dst):
+            calls.append(dst)
+            if len(calls) <= 2:
+                raise PermissionError(13, "The process cannot access the file", dst)
+            return real(src, dst)
+        st = FavouriteStore(self.path)
+        with mock.patch.object(favmod.os, "replace", busy), mock.patch.object(favmod.time, "sleep", lambda s: None):
+            st.set_favourite("F1", "Q2W-3ER", True, info={"system": "Test Beta", "pos": [1, 2, 3]})
+        self.assertEqual(len(calls), 3)
+        self.assertIn("Q2W-3ER", FavouriteStore(self.path).get("F1")["favourites"])
+
+        def always(src, dst):
+            raise PermissionError(13, "busy", dst)
+        with mock.patch.object(favmod.os, "replace", always), mock.patch.object(favmod.time, "sleep", lambda s: None):
+            with self.assertRaises(PermissionError):           # still busy: the old file stays, the error is told
+                st.set_favourite("F1", "Q2W-3ER", False)
+        self.assertIn("Q2W-3ER", FavouriteStore(self.path).get("F1")["favourites"])
+
     def test_bad_input(self):
         st = FavouriteStore(self.path)
         for cs in ("", "Q2W3ER", "../x", "q2w-3er"):
@@ -55,7 +84,21 @@ class TestStore(unittest.TestCase):
             fh.write("{not json")
         st = FavouriteStore(self.path)
         self.assertEqual(st.get("F1")["favourites"], {})
-        self.assertTrue(os.path.exists(self.path + ".bad"))
+        self.assertEqual(len(glob.glob(self.path + ".bad-*")), 1)
+        self.assertFalse(os.path.exists(self.path))
+
+    def test_busy_file_untouched_and_nothing_written(self):
+        FavouriteStore(self.path).set_favourite("F1", "Q2W-3ER", True, note="keep")
+        before = snapshot(self.path)
+        fresh = FavouriteStore(self.path)
+        with busy(self.path):
+            with self.assertRaises(userfile.FileBusy):
+                fresh.get("F1")
+            with self.assertRaises(userfile.FileBusy):
+                fresh.set_favourite("F1", "ABC-123", True)
+        self.assertEqual(snapshot(self.path), before)
+        self.assertEqual(os.listdir(self.d), ["favourites.json"], "no .tmp, no .bad")
+        self.assertEqual(list(fresh.get("F1")["favourites"]), ["Q2W-3ER"], "nothing was cached as empty")
 
     def test_online_positions_newest_and_not_older_than_90_days(self):
         st = FavouriteStore(self.path)
@@ -137,6 +180,22 @@ class TestApiLocal(TestApi):
                                            "Origin": "http://evil.example:%d" % self.port}), 403)
         self.assertEqual(self._code({"callsign": "nope"}, {"X-FIS-Settings": "1"}), 400)
 
+    def test_busy_file_answers_503_and_stays_untouched(self):
+        hdr = {"X-FIS-Settings": "1", "Origin": self.base}
+        self.assertEqual(self._code({"callsign": "Q2W-3ER", "on": True, "note": "keep"}, hdr), 200)
+        path = self.app.favourites.path
+        before = snapshot(path)
+        self.app.favourites._data = None                        # as after a restart
+        with busy(path):
+            self.assertEqual(self._code({"callsign": "ABC-123", "on": True}, hdr), 503)
+            with self.assertRaises(urllib.error.HTTPError) as got:
+                self._known()
+            got.exception.close()
+            self.assertEqual(got.exception.code, 503)
+        self.assertEqual(snapshot(path), before)
+        self.assertEqual([i["callsign"] for i in self._known()["favourites"]], ["Q2W-3ER"])
+        self.assertEqual(self._code({"callsign": "Q2W-3ER", "on": False}, hdr), 200)
+
     def test_star_and_list(self):
         k = self._known()
         self.assertEqual(k["commander"], "Tester")
@@ -180,7 +239,10 @@ class TestMarketSnapshot(TestApi):
                                  "StationType": "FleetCarrier", "MarketID": 4711, "StarSystem": "Test Alpha",
                                  "SystemAddress": 1}) + "\n")
         self.app.archive.refresh(force=True)
-        self.assertTrue(self.app.snapshot_market(docked))
+        with mock.patch.object(self.app.favourites, "note_market", side_effect=userfile.FileBusy("x")):
+            with self.assertRaises(userfile.FileBusy):
+                self.app.snapshot_market(docked)
+        self.assertTrue(self.app.snapshot_market(docked), "a busy file: this docking is tried again")
         self.assertFalse(self.app.snapshot_market(docked))                  # nothing new
         snap = self.app.favourites.get("F7")["markets"]["Q2W-3ER"]
         self.assertEqual(([b["key"] for b in snap["buys"]], [s["key"] for s in snap["sells"]]),

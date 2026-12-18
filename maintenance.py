@@ -106,8 +106,10 @@ def _first_run_migration() -> None:
 # maps, first discoveries and species analysed sorted by FID
 # upgrade_48_lost: what each commander carries unsold, and what a lost ship
 # took with it (marked, planned again)
+# upgrade_54_refuel (NS3): the refuel points of every Docked (refuel_points)
 REPLAY_TAGS = ("upgrade_41", "upgrade_43", "upgrade_44", "upgrade_44b",
-               "upgrade_46_rigs", CMDR_READY, LOSS_REPLAY)
+               "upgrade_46_rigs", CMDR_READY, LOSS_REPLAY,
+               "upgrade_54_refuel")
 
 
 def _upgrade_replay() -> None:

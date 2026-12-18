@@ -165,6 +165,10 @@ class FleetTest(unittest.TestCase):
         self.assertIn("SRV Rhino", m["why"]["mining"])
         self.assertEqual(r(base, 50.0, ["SRV Rhino"])["roles"]["mining"], 0)   # no hangar now
 
+    def test_module_name_size_zero_class_zero(self):
+        self.assertEqual(fl.module_name("int_detailedsurfacescanner_size0_class0"), "Detailed Surface Scanner")
+        self.assertEqual(fl.module_name("int_detailedsurfacescanner_size1_class0"), "Detailed Surface Scanner 10")
+
     def test_module_names(self):
         self.assertEqual(fl.module_name("int_shieldgenerator_size6_class2"), "Shield Generator 6D")
         self.assertEqual(fl.module_name("hpt_pulselaser_fixed_small"), "Pulse Laser (F) S")
@@ -310,6 +314,16 @@ class FleetTest(unittest.TestCase):
                  "Modules": [{"Slot": "Slot01_Size5", "Item": "int_dronecontrol_collection_size5_class5"}]}
         self.assertEqual(fl.rate_loadout(miner)["roles"]["sar"], 0)
 
+    def test_mkii_passenger_cabins(self):
+        # FDevIDs outfitting.csv 12.12.2026: Int_MkII_PassengerCabin_Size2..6_Class1/2
+        self.assertEqual(fl.module_name("int_mkii_passengercabin_size6_class2"), "Mk II Passenger Cabin 6D")
+        lo = {"Ship": "dolphin", "CargoCapacity": 0, "FuelCapacity": {"Main": 16.0},
+              "Modules": [{"Slot": "Slot01_Size5", "Item": "int_mkii_passengercabin_size5_class1"},
+                          {"Slot": "Slot02_Size4", "Item": "int_passengercabin_size4_class2"}]}
+        r = fl.rate_loadout(lo)
+        self.assertEqual(r["why"]["passengers"], "2 cabins")
+        self.assertEqual(r["roles"]["passengers"], 3)
+
     def test_limpet_functions_per_controller(self):
         # Elite Dangerous Wiki, read 05.12.2026 (the user asked for the combinations)
         f = fl.limpet_functions
@@ -356,6 +370,42 @@ class FleetTest(unittest.TestCase):
         self.assertIn("supercruise", lamps(ship | hp | 1 << 4))
         self.assertIn("hardpoints", lamps(ship | hp))          # normal space: weapons out
 
+    def test_autodock_lamp(self):
+        """A1 (user 11.12.): AUTODOCK - a docking computer fitted and on, and
+        the docking-computer music the latest track (live.music)."""
+        now = time.time()
+        dc = {"Slot": "Slot09_Size2", "Item": "int_dockingcomputer_advanced", "On": True}
+
+        def lit(music, *mods):
+            live = {"status": {"ts": now, "flags": 1 << 24 | 1 << 3, "flags2": 0}, "ship": {"hull": 1.0},
+                    "alerts": [], "music": music, "loadout": {"Modules": list(mods)}}
+            return {p["key"] for p in shipview.build_panel(live, self.ar, self.tmp.name, now=now)["panel"] if p["on"]}
+        self.assertIn("autodock", lit("DockingComputer", dc))
+        self.assertIn("autodock", lit("DockingComputer", dict(dc, Item="int_dockingcomputer_standard")))
+        self.assertNotIn("autodock", lit("DockingComputer", dict(dc, On=False)), "switched off")
+        self.assertIn("autodock", lit("DockingComputer", {k: v for k, v in dc.items() if k != "On"}),
+                      "review 1: no On is on, as _ship_modules reads it")
+        self.assertNotIn("autodock", lit("DockingComputer"), "none fitted")
+        self.assertNotIn("autodock", lit("Starport", dc), "another track came after it")
+        self.assertNotIn("autodock", lit(None, dc), "Docked / Undocked ended it")
+        self.assertEqual([lv for k, lv in shipview.PANEL if k in ("autodock", "sc_assist")], ["advisory", "advisory"])
+
+    def test_sc_assist_and_fsd_charging_detail(self):
+        """5.4.0: SC ASSIST from Flags2 bit 21; FSD CHARGING (Flags bit 17)
+        for a jump with Flags2 bit 19, else for supercruise."""
+        now = time.time()
+
+        def panel(flags2, charging=True):
+            flags = 1 << 24 | 1 << 3 | (1 << 17 if charging else 0)
+            live = {"status": {"ts": now, "flags": flags, "flags2": flags2}, "ship": {"hull": 1.0}, "alerts": []}
+            return {p["key"]: p for p in shipview.build_panel(live, self.ar, self.tmp.name, now=now)["panel"]}
+        self.assertTrue(panel(1 << 21)["sc_assist"]["on"])
+        self.assertFalse(panel(0)["sc_assist"]["on"])
+        self.assertEqual(panel(1 << 19)["fsd_charging"]["detail"], "jump")
+        self.assertEqual(panel(0)["fsd_charging"]["detail"], "sc")
+        self.assertNotIn("detail", panel(1 << 19, charging=False)["fsd_charging"], "not charging: no detail")
+        self.assertEqual(dict(shipview.PANEL)["danger"], "warning", "DANGER stays an alarm")
+
     def test_thrusters_on_after_liftoff(self):
         # own-1: the Loadout after DockSRV on the ground has the thrusters
         # off and no new one follows Liftoff - flying, they count as on
@@ -369,11 +419,56 @@ class FleetTest(unittest.TestCase):
             self.assertIs(g["optional"][0]["on"], False)
         self.assertFalse(shipview._flying({}, ship))
 
+    def test_modulesinfo_of_another_ship_is_ignored(self):
+        # 17.12.2026: ModulesInfo.json still held the previous ship (8A plant, 7B thrusters) after a swap
+        # to an Eagle - its power must not land on the Eagle's slots
+        lo = {"Modules": [{"Slot": "PowerPlant", "Item": "int_powerplant_size2_class5"},
+                          {"Slot": "MainEngines", "Item": "int_engine_size3_class5"},
+                          {"Slot": "Radar", "Item": "Int_Sensors_Size2_Class1"}]}
+        info = {"Modules": [{"Slot": "PowerPlant", "Item": "int_powerplant_size8_class5", "Power": 0.0},
+                            {"Slot": "MainEngines", "Item": "int_engine_size7_class4", "Power": 9.196},
+                            {"Slot": "Radar", "Item": "int_sensors_size2_class1", "Power": 0.18, "Priority": 2}]}
+        g, _ = shipview._ship_modules(lo, info, self.ar)
+        core = {m["slot"]: m for m in g["core"]}
+        self.assertIsNone(core["MainEngines"]["power"])
+        self.assertIsNone(core["PowerPlant"]["power"])
+        self.assertEqual(core["Radar"]["power"], 0.18, "same module (any case): its power counts")
+        self.assertEqual(core["Radar"]["priority"], 3)
+
     def test_overheat_is_warning(self):
         live = {"status": {"ts": time.time(), "flags": (1 << 24) | (1 << 20) | (1 << 3), "flags2": 0},
                 "ship": {"hull": 1.0}, "alerts": []}
         s = shipview.build_shipstatus(live, self.ar, self.tmp.name)
         self.assertEqual(s["master"], "warning")
+
+    def test_panel_alone_is_the_sheets_panel(self):
+        """5.4.0: the cockpit display's LAMPS page reads the annunciator alone -
+        the very lamps SHIP shows, without the rest of the sheet."""
+        now = time.time()
+        lives = [{"status": {"ts": now, "flags": (1 << 24) | (1 << 8) | (1 << 4) | (1 << 2), "flags2": 0},
+                  "ship": {"hull": 0.9, "fuel_capacity": 32}, "fuel": {"main": 20},
+                  "alerts": [{"event": "HeatWarning", "ts": now - 10}]},
+                 {"status": {"ts": now, "flags": (1 << 24) | (1 << 20) | (1 << 3), "flags2": 0},
+                  "ship": {"hull": 0.4}, "alerts": [], "fuel_warning": "Fuel critical"}]
+        for live in lives:
+            want = shipview.build_shipstatus(live, self.ar, self.tmp.name, now=now)
+            got = shipview.build_panel(live, self.ar, self.tmp.name, now=now)
+            self.assertEqual(got, {"panel": want["panel"], "live": True})
+        self.assertIs(shipview.build_panel({}, self.ar, self.tmp.name, now=now)["live"], False, "no Status.json yet")
+        with tempfile.TemporaryDirectory() as empty:
+            gear_shields = {"status": {"ts": now, "flags": (1 << 2) | (1 << 3)}}
+            bare = shipview.build_panel(gear_shields, fl.Archive(empty), empty, now=now)
+        self.assertEqual([p["key"] for p in bare["panel"] if p["on"]], ["gear"], "no Loadout: the flags still light")
+
+
+class SlimSecurityTest(unittest.TestCase):
+    def test_slim_position_keeps_security(self):
+        sym = "$GALAXY_MAP_SECURITY_low_criminal;"
+        a = fl._slim_position({"event": "FSDJump", "SystemSecurity": "".join([sym[:5], sym[5:]])})
+        b = fl._slim_position({"event": "FSDJump", "SystemSecurity": "".join([sym[:7], sym[7:]])})
+        self.assertEqual(a["SystemSecurity"], sym)
+        self.assertIs(a["SystemSecurity"], b["SystemSecurity"], "interned")
+        self.assertNotIn("SystemSecurity", fl._slim_position({"event": "FSDJump"}))
 
 
 class FsdHintTest(unittest.TestCase):
