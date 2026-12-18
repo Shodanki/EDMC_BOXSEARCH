@@ -13,6 +13,15 @@ from unittest import mock
 from fis.config import DEFAULT_DB, DEFAULT_JOURNAL, DEFAULT_PLUGIN, ROOT, Config
 
 
+def native(path):
+    """A Windows test path as an absolute path of this platform: the GitHub
+    CI runs on Linux, where ``C:\\x`` is a relative name and the FIS joins
+    it to its own folder (18.12.2026)."""
+    if os.name == "nt":
+        return path
+    return "/" + path[2:].replace("\\", "/").lstrip("/")
+
+
 class TestPluginFilters(unittest.TestCase):
     """The FIS routes with the plugin's own filters (EDMC config.toml, read only)."""
 
@@ -181,9 +190,9 @@ class TestConfig(unittest.TestCase):
         d = tempfile.mkdtemp()
         ini = os.path.join(d, "fis.ini")
         c = Config().load(ini)
-        names = {"db_path": "D:\\Spiel\u3000Daten\\shboxsearch.sqlite",
-                 "journal_dir": "D:\\Saved\u00a0Games\\Frontier Developments",
-                 "plugin_dir": "D:\\EDMC\\plug\u00adins\\SHBOX\u200dSEARCH"}
+        names = {"db_path": native("D:\\Spiel\u3000Daten\\shboxsearch.sqlite"),
+                 "journal_dir": native("D:\\Saved\u00a0Games\\Frontier Developments"),
+                 "plugin_dir": native("D:\\EDMC\\plug\u00adins\\SHBOX\u200dSEARCH")}
         for k, v in names.items():
             setattr(c, k, v)
         c.save()
@@ -246,8 +255,8 @@ class TestConfig(unittest.TestCase):
         d = tempfile.mkdtemp()
         ini = os.path.join(d, "fis.ini")
         c = Config().load(ini)
-        names = {"db_path": "C:\\x\\db.sqlite", "journal_dir": "D:/games/journal",
-                 "plugin_dir": "D:\\EDMC\\plug\u00adins\\SHBOX\u3000SEARCH"}
+        names = {"db_path": native("C:\\x\\db.sqlite"), "journal_dir": native("D:/games/journal"),
+                 "plugin_dir": native("D:\\EDMC\\plug\u00adins\\SHBOX\u3000SEARCH")}
         for k, v in names.items():
             setattr(c, k, v)
         c.save()
