@@ -8,6 +8,11 @@
 import os
 import sqlite3
 import tempfile
+import json
+import shutil
+import subprocess
+import pathlib
+import math
 import unittest
 
 from tests import fixtures as fx
@@ -107,6 +112,8 @@ class Planet3DTest(unittest.TestCase):
         low = planet3d.position(dict(st, flags=0, alt=300.0), 1000000.0)
         self.assertFalse(low["exact"])
         self.assertEqual(low["alt_from"], "ground")
+        self.assertFalse(low["down"])
+        self.assertTrue(planet3d.position(dict(st, flags=2, alt=0.0), 1e6)["down"])     # landed
         self.assertIsNone(planet3d.position({"lat": None, "lon": 2.0}, 1e6))
         below = planet3d.position(dict(st, alt=-500.0), 1000000.0)     # deep ground under the mean radius
         self.assertEqual(below["centre_m"], 999500.0)
@@ -161,3 +168,60 @@ class Planet3DTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+WEB = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "views"
+NODE_RUN = r'''
+import fs from "node:fs";
+const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+const stubs = "const C = {}; const alpha = () => ''; const fmt = (v, d) => Number(v).toFixed(d);"
+  + "const t = (s) => s; const N_ = (s) => s; const ICON = {}; const TONE = {};"
+  + "const COLOURS = { icy: 'I', rocky: 'R', rockyice: 'RI', metal: 'M', other: 'O', elw: 'E', water: 'W', ammonia: 'A', gas: 'G' };";
+const mode = new Function(stubs + strip(fs.readFileSync(process.argv[1], "utf8")) + "; return { autoMode, markName, missionText };")();
+const g = new Function(stubs + "const LAYERS = []; const markName = () => null; const missionText = () => '';"
+  + strip(fs.readFileSync(process.argv[2], "utf8")) + "; return { unit, headingDir, bodyColour, places, clusters };")();
+const auto = { to_2d_below_m: 5000, to_3d_above_m: 8000 };
+const at = (alt, extra) => Object.assign({ here: true, globe: { auto, me: { alt_m: alt } } }, extra || {});
+console.log(JSON.stringify({
+  modes: [mode.autoMode(null), mode.autoMode({ globe: { auto } }), mode.autoMode(at(20000)), mode.autoMode(at(3000)),
+    mode.autoMode(at(6500), "2d"), mode.autoMode(at(6500), "3d"), mode.autoMode(at(9000), "2d"),
+    mode.autoMode(at(20000, { me: { mode: "srv" } })),
+    mode.autoMode({ here: true, globe: { auto, me: { alt_m: 20000, down: true } } }),
+    mode.autoMode(Object.assign(at(3000), { here: false }))],
+  names: [mode.markName({ kind: "material", detail: "Encoded" }), mode.markName({ kind: "material", detail: "Raw" }),
+    mode.missionText("open"), mode.missionText("completed"), mode.missionText(null)],
+  north: g.unit(90, 0), east: g.unit(0, 90), zero: g.unit(0, 0),
+  hdgN: g.headingDir(0, 0, 0), hdgE: g.headingDir(0, 0, 90),
+  colours: [g.bodyColour("Icy body"), g.bodyColour("Rocky ice body"), g.bodyColour("Metal rich body"),
+    g.bodyColour("High metal content body"), g.bodyColour("", "Rock")],
+  places: g.places({ marks: [{ kind: "settlement", label: "A", lat: 1, lon: 2, mission: "open" },
+    { kind: "bio_log", label: "B", lat: 1, lon: 2 }, { kind: "codex", label: "no position", lat: null },
+    { kind: "disembark", lat: 1, lon: 1 }], parked: { lat: 3, lon: 4, label: "SRV" } },
+    new Set(["places", "vehicles", "codex"])).map((p) => p.kind),
+  groups: g.clusters([{ x: 1, y: 1, kind: "touchdown" }, { x: 5, y: 5, kind: "settlement" }, { x: 8, y: 2, kind: "bio_log" },
+    { x: 200, y: 200, kind: "codex" }], 22).map((c) => [c.top.kind, c.n]),
+}));
+'''
+
+
+class TestGlobeScript(unittest.TestCase):
+    """globemode.js and planet3d.js: when Auto shows 3D, and the sphere's arithmetic (the WebGL drawing is
+    checked in the browser pane)."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_modes_and_sphere(self):
+        r = subprocess.run(["node", "--input-type=module", "-e", NODE_RUN, str(WEB / "globemode.js"),
+                            str(WEB / "planet3d.js")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got["modes"], ["2d", "3d", "3d", "2d", "2d", "3d", "3d", "2d", "2d", "3d"],
+                         "2D below 5 km, 3D above 8 km, between the view holds; SRV and landed go 2D; away is 3D")
+        self.assertEqual(got["names"], ["Data point", None, "MISSION", "mission ended", ""])
+        for a, b in ((got["north"], [0, 1, 0]), (got["zero"], [1, 0, 0]), (got["east"], [0, 0, -1]),
+                     (got["hdgN"], [0, 1, 0]), (got["hdgE"], [0, 0, -1])):
+            for x, y in zip(a, b):
+                self.assertAlmostEqual(x, y, places=9)
+        self.assertEqual(got["colours"], ["I", "RI", "M", "M", "R"])
+        self.assertEqual(got["places"], ["settlement", "srv"], "unpositioned, hidden and unknown kinds stay off")
+        self.assertEqual(got["groups"], [["settlement", 3], ["codex", 1]], "a crowd shows its most telling mark")
+        self.assertTrue(math.isfinite(sum(got["north"])))

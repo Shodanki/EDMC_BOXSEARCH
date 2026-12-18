@@ -103,10 +103,12 @@ def position(st: Dict[str, Any], radius: Optional[float]) -> Optional[Dict[str, 
     if st.get("lat") is None or st.get("lon") is None:
         return None
     alt = st.get("alt")
-    mean = bool(int(st.get("flags") or 0) & FLAG_ALT_MEAN)
+    flags = int(st.get("flags") or 0)
+    mean = bool(flags & FLAG_ALT_MEAN)
     out: Dict[str, Any] = {"lat": float(st["lat"]), "lon": float(st["lon"]), "heading": st.get("heading"),
                            "alt_m": None if alt is None else round(float(alt), 1),
-                           "alt_from": "mean" if mean else "ground", "exact": mean}
+                           "alt_from": "mean" if mean else "ground", "exact": mean,
+                           "down": bool(flags & 3)}          # docked (bit 0) or landed (bit 1)
     if alt is not None and radius:
         h = float(alt)
         out["centre_m"] = round(float(radius) + h, 1)

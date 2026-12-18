@@ -13,6 +13,7 @@ import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 import { drawMap, COL, ICON, TONE, vehicleLabel } from "../surfacedraw.js";
 import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, speedWords, km, PHASE, GATE } from "./approachmap.js";
+import { autoMode, LAYERS, markName, missionText } from "./globemode.js";
 
 let root = null, cv = null, g = null, data = null, info = null, list = null;
 let view = { zoom: null, panX: 0, panY: 0 };
@@ -22,6 +23,12 @@ let drag = null;
 let follow = (() => { try { return localStorage.getItem("fis.surface.follow") !== "0"; } catch (e) { return true; } })();
 let lastCenter = null;          // the centre of the previous answer (lat, lon, body)
 let btn = {};
+// 5.6 PLANET 3D: the globe (planet3d.js, loaded on first use), the view shown
+// ("3d" / "2d"), the choice ("auto" or the view picked by hand - it holds
+// until you leave the body) and the layer chips
+let globe = null, globeBox = null, globeLoading = null, shown = "2d", choice = { mode: "auto", body: null };
+let layerBar = null, wasHere = false;
+const LAYER_KEY = "fis.globe.layers";
 
 const KIND = { touchdown: N_("Touchdown"), liftoff: N_("Lift-off"), srv_out: N_("SRV out"), srv_in: N_("SRV in"),
   disembark: N_("On foot"), embark: N_("Boarded"), srv_parked: N_("SRV parked"), bio_log: N_("Bio 1/3"),
@@ -39,8 +46,15 @@ export function mount(r) {
   btn.me = el("button", { onclick: () => focusOn(0, 0), text: t("Me"), title: t("Centre on your position") });
   btn.ship = el("button", { onclick: () => focusVehicle("ship"), text: t("Ship"), title: t("Centre on the ship") });
   btn.srv = el("button", { onclick: () => focusVehicle("parked"), text: t("SRV"), title: t("Centre on the parked SRV") });
-  const box = el("div", { class: "sf-mapbox" }, cv,
-    el("div", { class: "sf-bar" }, btn.follow, btn.me, btn.ship, btn.srv));
+  btn.v3 = el("button", { onclick: () => choose("3d"), text: "3D", title: t("Show the body as a globe") });
+  btn.v2 = el("button", { onclick: () => choose("2d"), text: "2D", title: t("Show the close map") });
+  btn.auto = el("button", { onclick: () => choose("auto"), text: t("Auto"),
+    title: t("3D above 8 km, 2D below 5 km and on the ground") });
+  globeBox = el("div", { class: "sf-globe", hidden: true });
+  layerBar = el("div", { class: "sf-layers", hidden: true });
+  const box = el("div", { class: "sf-mapbox" }, cv, globeBox,
+    el("div", { class: "sf-bar" }, el("span", { class: "sf-seg" }, btn.v3, btn.v2, btn.auto),
+      btn.follow, btn.me, btn.ship, btn.srv), layerBar);
   wrap.append(box, el("div", { class: "sf-side" }, info, list));
   root.append(frame(t("PLANET · SURFACE"), "", wrap, { cls: "sf-frame" }));
   g = cv.getContext("2d");
@@ -60,21 +74,80 @@ export function mount(r) {
   window.addEventListener("resize", () => draw());
 }
 
+// ------------------------------------------------------------ 5.6 3D / 2D
+function choose(mode) {
+  choice = { mode, body: data ? data.body : null };
+  apply(true);
+  bar();
+}
+
+function wantMode() {
+  if (!data || !data.globe) return "2d";
+  return choice.mode === "auto" ? autoMode(data, shown) : choice.mode;
+}
+
+function loadGlobe() {
+  if (globe || globeLoading) return globeLoading;
+  globeLoading = import("./planet3d.js").then((mod) => {
+    globe = mod.createGlobe(globeBox);
+    try { const s = JSON.parse(localStorage.getItem(LAYER_KEY) || "null"); if (Array.isArray(s)) globe.layers = new Set(s); } catch (e) { /* private window */ }
+    globe.onFollow = (on) => { follow = on; bar(); };
+    globe.onPick = (c) => { if (c.n > 1) globe.lookAt(c.top.lat, c.top.lon); };
+    layers();
+    globe.setData(data);
+  }).catch(() => { globeLoading = null; });
+  return globeLoading;
+}
+
+// show the view wanted; going down from 3D to 2D is a short flight to you first
+function apply(byHand) {
+  const want = wantMode();
+  if (want === shown) { if (shown === "3d" && globe) globe.setData(data); return; }
+  const to2d = () => { shown = "2d"; globeBox.hidden = true; layerBar.hidden = true; cv.style.visibility = ""; bar(); render(); };
+  if (want === "2d") {
+    if (globe && !globeBox.hidden && !byHand) globe.dive(to2d); else to2d();
+    return;
+  }
+  shown = "3d";
+  globeBox.hidden = false; layerBar.hidden = false; cv.style.visibility = "hidden";
+  loadGlobe().then(() => { if (globe) { globe.follow = follow; globe.setData(data); globe.redraw(); } });
+  render();
+}
+
+function layers() {
+  if (!layerBar) return;
+  layerBar.replaceChildren(...LAYERS.map(([key, name]) => {
+    const on = !globe || globe.layers.has(key);
+    return el("button", { class: on ? "on" : "", "aria-pressed": on ? "true" : "false", text: t(name),
+      onclick: () => {
+        if (!globe) return;
+        if (globe.layers.has(key)) globe.layers.delete(key); else globe.layers.add(key);
+        try { localStorage.setItem(LAYER_KEY, JSON.stringify([...globe.layers])); } catch (e) { /* private window */ }
+        layers(); globe.redraw();
+      } });
+  }));
+}
+
 function zoomBy(f) { view.zoom = Math.max(0.002, Math.min(50, (view.zoom || 0.1) * f)); draw(); }
 
 function setFollow(on, recentre = true) {
   follow = on;
   try { localStorage.setItem("fis.surface.follow", on ? "1" : "0"); } catch (e) { /* private window */ }
   if (on && recentre && data && data.me) { view.panX = 0; view.panY = 0; }
+  if (globe && shown === "3d") { if (on) globe.centreMe(); else globe.follow = false; }
   bar(); draw();
 }
 
-function focusOn(x, y) { view.panX = x; view.panY = y; draw(); }
+function focusOn(x, y) {
+  if (shown === "3d" && globe) { if (x === 0 && y === 0) globe.centreMe(); return; }
+  view.panX = x; view.panY = y; draw();
+}
 
 function focusVehicle(key) {
   const v = data && data[key];
   if (!v) return;
   setFollow(false, false);                          // else the next update centres on you again
+  if (shown === "3d" && globe && v.lat !== undefined) { globe.lookAt(v.lat, v.lon); return; }
   focusOn(v.x, v.y);
 }
 
@@ -82,6 +155,15 @@ function bar() {
   if (!btn.follow) return;
   btn.follow.textContent = (follow ? "◉ " : "○ ") + t("Follow");
   btn.follow.setAttribute("aria-pressed", follow ? "true" : "false");
+  const has3d = !!(data && data.globe);
+  for (const [b, m] of [[btn.v3, "3d"], [btn.v2, "2d"], [btn.auto, "auto"]]) {
+    b.hidden = !has3d;
+    const on = choice.mode === m;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  if (has3d && choice.mode === "auto") btn.auto.textContent = t("Auto") + " · " + shown.toUpperCase();
+  else btn.auto.textContent = t("Auto");
   btn.me.hidden = !(data && data.me);
   btn.ship.hidden = !(data && data.ship);
   btn.srv.hidden = !(data && data.parked);
@@ -107,7 +189,11 @@ function recentre() {
 export async function update(ctx, reason) {
   if (!root) return;
   try { data = await getJSON("/api/surface"); } catch (e) { data = null; }
+  // a view picked by hand holds until you leave the body
+  if (choice.mode !== "auto" && (!data || data.body !== choice.body || (wasHere && !data.here))) choice = { mode: "auto", body: null };
+  wasHere = !!(data && data.here);
   recentre();
+  apply(false);
   bar();
   render();
 }
@@ -185,6 +271,61 @@ function approachCard(a) {
   if (a.state !== "final") rows.push(el("div", { class: "sf-appr-pic" }, ilsSvg(a), profileSvg(a)));
   rows.push(el("div", { class: "small c-dim", text: t("altitude approximate – the settlement's own height is not known") }));
   return el("div", { class: "sf-approach" }, ...rows);
+}
+
+// 5.6 PLANET 3D: a feel for the size - what it orbits, how it ranks among your
+// landable bodies, and three discs to scale (this body, the Moon, the Earth)
+const TIER = [N_("very small body"), N_("small body"), N_("medium-sized body"), N_("large body"), N_("very large body")];
+function sizeDiscs(gl) {
+  const items = [[gl.radius_m, t("this body"), C.cyan]];
+  if (gl.parent && gl.parent.kind === "planet" && gl.parent.radius_m) items.push([gl.parent.radius_m, t("its planet"), C.dim]);
+  items.push([gl.compare.moon_m, t("Moon"), C.text], [gl.compare.earth_m, t("Earth"), C.blue]);
+  const W = 260, H = 92, max = Math.max(...items.map(i => i[0]));
+  const c = el("canvas", { class: "sf-size", width: String(W * 2), height: String(H * 2) });
+  c.style.width = W + "px"; c.style.height = H + "px";
+  const x = c.getContext("2d");
+  x.scale(2, 2);
+  const slot = W / items.length;
+  items.forEach(([r, name, colr], i) => {
+    const rr = Math.max(1.5, (r / max) * 30), cx = slot * i + slot / 2;
+    x.fillStyle = colr; x.globalAlpha = 0.85;
+    x.beginPath(); x.arc(cx, 38, rr, 0, Math.PI * 2); x.fill(); x.globalAlpha = 1;
+    x.font = "10px monospace"; x.textAlign = "center"; x.fillStyle = C.dim;
+    x.fillText(name, cx, 80, slot - 6);          // squeezed, never over its neighbour
+  });
+  return el("div", { class: "sf-size-box", title: t("to scale") }, c);
+}
+
+function sizeCard(d) {
+  const gl = d.globe, rows = [];
+  const p = gl.parent;
+  const where = !p ? "" : p.kind === "planet" ? t("Moon of {p}", { p: p.name || "?" })
+    : p.kind === "star" ? t("Planet of {s}", { s: p.name || "?" }) : t("orbits a barycentre (a pair)");
+  rows.push(el("div", { class: "sf-park c-cyan", text: "◍ " + t("SIZE") + (where ? " · " + where : "") }));
+  rows.push(el("div", { class: "small", text: t("radius {r} km · {x} × Moon · {g} g",
+    { r: fmt(gl.radius_m / 1000, 0), x: fmt(gl.compare.moon_x, 2), g: gl.gravity_g === null ? "–" : fmt(gl.gravity_g, 2) }) }));
+  if (gl.rank) rows.push(el("div", { class: "small", text: t("{tier} – larger than {p} % of your {n} landable bodies",
+    { tier: t(TIER[gl.rank.tier]), p: gl.rank.pct, n: fmt(gl.rank.n, 0) }) }));
+  rows.push(sizeDiscs(gl));
+  rows.push(el("div", { class: "small c-dim", text: t("circumference {c} km · 1° = {k} km",
+    { c: fmt(gl.circumference_m / 1000, 0), k: fmt(gl.km_per_deg, 1) }) }));
+  const me = gl.me;
+  if (me && me.alt_m !== null && me.alt_m !== undefined) {
+    const a = (me.alt_m < 0 ? "−" : "") + km(Math.abs(me.alt_m));
+    rows.push(el("div", { class: "small", text: (me.exact ? t("altitude {a} above the mean radius", { a })
+      : t("altitude ~{a} above the ground", { a })) + (me.horizon_m ? " · " + t("horizon {h}", { h: km(me.horizon_m) }) : "") }));
+  }
+  rows.push(el("div", { class: "small c-dim", text: t("Surface drawn plain: the game's data hold no terrain and not where day and night are.") }));
+  return el("div", { class: "sf-sizecard" }, ...rows);
+}
+
+function kindText(m) {
+  return markName(m) || (KIND[m.kind] ? t(KIND[m.kind]) : m.kind);
+}
+
+function pickRow(m) {
+  if (shown === "3d" && globe && m.lat !== undefined && m.lat !== null) { globe.lookAt(m.lat, m.lon); bar(); return; }
+  if (m.x !== null && m.x !== undefined) { setFollow(false, false); focusOn(m.x, m.y); }
 }
 
 // B5: suit oxygen, health and temperature while on foot (Status.json)
@@ -343,6 +484,7 @@ function render() {
   info.append(el("div", { class: "sf-title" }, el("span", { class: "c-cyan", text: data.short || data.body }),
     el("span", { class: "c-dim", text: " · " + (data.system || "") + (data.gravity_g !== undefined && data.gravity_g !== null ? " · " + fmt(data.gravity_g, 2) + " g" : "") })));
   info.append(el("div", { class: "c-dim small", text: data.here ? t("LIVE · you are here") : t("last visit – not live") }));
+  if (shown === "3d" && data.globe) info.append(sizeCard(data));
   if (data.here && data.me && data.me.vehicle) info.append(el("div", { class: "small c-amber", text: t("in the {v}", { v: data.me.vehicle }) }));
   if (data.here && data.rhino) info.append(rhinoHold(data.rhino));
   if (data.life) info.append(lifeSupport(data.life));
@@ -365,10 +507,11 @@ function render() {
   info.append(...bioRows(data));
   const ms = [...data.marks].reverse().slice(0, 60);
   for (const m of ms) {
-    list.append(el("div", { class: "sf-row" },
+    list.append(el("div", { class: "sf-row" + (m.x === null ? "" : " sf-pick"), onclick: () => pickRow(m),
+      title: m.x === null ? "" : t("show on the map") },
       el("span", { class: "sf-ic", text: ICON[m.kind] || "·", style: { color: TONE[m.kind] || "" } }),
-      el("span", { class: "sf-k", text: KIND[m.kind] ? t(KIND[m.kind]) : m.kind }),
-      el("span", { class: "sf-l", text: m.label || "" }),
+      el("span", { class: "sf-k", text: kindText(m) }),
+      el("span", { class: "sf-l", text: (m.label || "") + (m.mission ? " · " + missionText(m.mission) : "") }),
       el("span", { class: "sf-d c-dim", text: m.dist_m !== undefined ? fmt(m.dist_m, 0) + " m · " + fmt(m.bearing, 0) + "°" : (m.x === null ? t("no position") : "") })));
   }
   draw();

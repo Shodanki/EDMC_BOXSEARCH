@@ -1,0 +1,330 @@
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.
+// SPDX-License-Identifier: MPL-2.0
+// Copyright (c) 2025-2026 Shodanki
+// 5.6 PLANET 3D – the body as a globe beside the 2D close view (surface.js).
+//
+// The /api/surface answer carries every known place with its latitude and
+// longitude and the globe's facts (fis/planet3d.py). Drawn here:
+// * the body to scale (radius 1), north up, a grid of latitude and
+//   longitude, coloured by its class; a thin veil for an atmosphere and the
+//   scan's rings. No terrain (in no game file) and no day and night (the
+//   rotation phase is not in the data either): an even light;
+// * every known place on the surface, grouped where they crowd, in layers;
+// * you at your real altitude over your point, a stalk to the ground, the
+//   heading; during an approach a thin line to the target - no flown tracks.
+// Labels and marks live on a 2D overlay over the WebGL canvas, as in SYSTEM.
+
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { C, alpha, fmt } from "../ui.js";
+import { t } from "../i18n.js";
+import { LAYERS, markName, missionText } from "./globemode.js";
+import { ICON, TONE } from "../surfacedraw.js";
+import { COLOURS } from "./scene.js";
+
+const D2R = Math.PI / 180;
+
+/** Latitude/longitude to a point on the unit sphere: north is +y, longitude 0 is +x, east turns to -z. */
+export function unit(lat, lon) {
+  const a = lat * D2R, b = lon * D2R;
+  return [Math.cos(a) * Math.cos(b), Math.sin(a), -Math.cos(a) * Math.sin(b)];
+}
+
+/** The direction along the ground for a heading (degrees from north, clockwise) at lat/lon. */
+export function headingDir(lat, lon, hdg) {
+  const a = lat * D2R, b = lon * D2R, h = (hdg || 0) * D2R;
+  const n = [-Math.sin(a) * Math.cos(b), Math.cos(a), Math.sin(a) * Math.sin(b)];
+  const e = [-Math.sin(b), 0, -Math.cos(b)];
+  return [0, 1, 2].map(i => n[i] * Math.cos(h) + e[i] * Math.sin(h));
+}
+
+/** The body's colour from its class (the same physical colours as SYSTEM). */
+export function bodyColour(cls, main) {
+  const c = String(cls || "").toLowerCase();
+  const key = c.includes("earth") ? "elw" : c.includes("water") ? "water" : c.includes("ammonia") ? "ammonia"
+    : c.includes("gas") ? "gas" : c.includes("rocky ice") ? "rockyice" : c.includes("icy") ? "icy"
+      : c.includes("metal") ? "metal" : c.includes("rocky") ? "rocky"
+        : main === "Ice" ? "icy" : main === "Metal" ? "metal" : main === "Rock" ? "rocky" : "other";
+  return COLOURS[key] || COLOURS.other;
+}
+
+const LAYER_OF = { settlement: "places", pad: "places", touchdown: "landings", liftoff: "landings",
+  bio_log: "bio", bio_sample: "bio", bio_analyse: "bio", codex: "codex", rig: "mining", material: "mining",
+  screenshot: "shots" };
+// what wins in a group: the most telling kind
+const RANK = { settlement: 9, pad: 8, rig: 7, bio_analyse: 6, bio_sample: 5, bio_log: 5, codex: 4, material: 4,
+  screenshot: 3, touchdown: 2, liftoff: 1 };
+
+/** The places the globe can show: positioned marks of a shown layer, plus the parked SRV and the ship. */
+export function places(d, layers) {
+  const out = [];
+  for (const m of d.marks || []) {
+    const layer = LAYER_OF[m.kind];
+    if (!layer || !layers.has(layer) || m.lat === undefined || m.lat === null) continue;
+    out.push({ kind: m.kind, label: m.label, detail: m.detail, mission: m.mission, lat: m.lat, lon: m.lon });
+  }
+  if (layers.has("vehicles")) {
+    if (d.parked && d.parked.lat !== undefined) out.push({ kind: "srv", label: d.parked.label || "SRV", lat: d.parked.lat, lon: d.parked.lon });
+    if (d.ship && d.ship.lat !== undefined) out.push({ kind: "ship", label: t("Ship"), lat: d.ship.lat, lon: d.ship.lon });
+  }
+  return out;
+}
+
+/** Group screen points closer than `cell` px: the group keeps its most telling member and the count. */
+export function clusters(pts, cell) {
+  const bins = new Map();
+  for (const p of pts) {
+    const key = Math.floor(p.x / cell) + ":" + Math.floor(p.y / cell);
+    const b = bins.get(key);
+    if (!b) bins.set(key, { top: p, n: 1, x: p.x, y: p.y });
+    else {
+      b.n += 1;
+      if ((RANK[p.kind] || 0) > (RANK[b.top.kind] || 0) || p.kind === "ship" || p.kind === "srv") b.top = p;
+    }
+  }
+  return [...bins.values()];
+}
+
+export function createGlobe(box) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  renderer.domElement.className = "sf-gl";
+  const over = document.createElement("canvas");
+  over.className = "sf-gl-over";
+  box.append(renderer.domElement, over);
+  const g2 = over.getContext("2d");
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(40, 1, 0.0002, 200);
+  camera.position.set(0, 0.8, 3.2);
+  scene.add(camera);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const head = new THREE.DirectionalLight(0xffffff, 0.75);   // a headlight: roundness, not a sun
+  head.position.set(0.4, 0.6, 1);
+  camera.add(head);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enablePan = false;
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.12;
+  controls.minDistance = 1.0015;
+  controls.maxDistance = 14;
+  const world = new THREE.Group();
+  scene.add(world);
+  const api = { layers: new Set(LAYERS.map(l => l[0])), follow: true, onPick: null };
+  let W = 1, H = 1, dirty = true, running = true, tween = null, d = null, bodyKey = null, pts = [];
+  const meGroup = new THREE.Group();
+  scene.add(meGroup);
+
+  function disposeAll(group) {
+    for (const o of [...group.children]) {
+      group.remove(o);
+      o.traverse((n) => { if (n.geometry) n.geometry.dispose(); if (n.material) n.material.dispose(); });
+    }
+  }
+
+  function line(points, colour, opacity) {
+    const geo = new THREE.BufferGeometry().setFromPoints(points.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+    return new THREE.Line(geo, new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity }));
+  }
+
+  function circle(fn, steps) {
+    const p = [];
+    for (let i = 0; i <= steps; i++) p.push(fn(i / steps));
+    return p;
+  }
+
+  function buildBody(gl) {
+    disposeAll(world);
+    const col = new THREE.Color(bodyColour(gl.look.cls, gl.look.main));
+    world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64),
+      new THREE.MeshLambertMaterial({ color: col })));
+    const grid = new THREE.Color(C.cyan);
+    for (let lat = -75; lat <= 75; lat += 15) {
+      world.add(line(circle(k => unit(lat, k * 360).map(v => v * 1.0008), 120), grid, lat === 0 ? 0.55 : 0.16));
+    }
+    for (let lon = 0; lon < 360; lon += 15) {
+      world.add(line(circle(k => unit(-90 + k * 180, lon).map(v => v * 1.0008), 90), grid, lon === 0 ? 0.55 : 0.16));
+    }
+    if (gl.look.atmo) {
+      world.add(new THREE.Mesh(new THREE.SphereGeometry(1.03, 64, 40),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(C.blue), transparent: true, opacity: 0.12,
+          side: THREE.BackSide, depthWrite: false })));
+    }
+    for (const r of gl.rings || []) {
+      const ring = new THREE.Mesh(new THREE.RingGeometry(r.inner_m / gl.radius_m, r.outer_m / gl.radius_m, 128, 1),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(C.dim), transparent: true, opacity: 0.22,
+          side: THREE.DoubleSide, depthWrite: false }));
+      ring.rotation.x = -Math.PI / 2;            // in the equator's plane (~: the game names no ring tilt)
+      world.add(ring);
+    }
+  }
+
+  // you: a stalk from the ground to your altitude, and during an approach a line to the target
+  function buildMe() {
+    disposeAll(meGroup);
+    const me = d && d.globe && d.globe.me;
+    if (!me) return;
+    const u = unit(me.lat, me.lon), r = (me.centre_m || d.globe.radius_m) / d.globe.radius_m;
+    meGroup.add(line([u, u.map(v => v * Math.max(1.0001, r))], new THREE.Color(C.white), 0.8));
+    const a = d.approach;
+    if (a && a.target_lat !== undefined && a.target_lat !== null) {
+      const v0 = new THREE.Vector3(...u), v1 = new THREE.Vector3(...unit(a.target_lat, a.target_lon));
+      const ang = v0.angleTo(v1), pts3 = [];
+      for (let i = 0; i <= 48; i++) {
+        const k = i / 48, s = Math.sin(ang) || 1;
+        const w0 = ang > 1e-6 ? Math.sin((1 - k) * ang) / s : 1 - k, w1 = ang > 1e-6 ? Math.sin(k * ang) / s : k;
+        const rr = Math.max(1.0004, r + (1.0004 - r) * k);
+        pts3.push([0, 1, 2].map(j => (v0.getComponent(j) * w0 + v1.getComponent(j) * w1) * rr));
+      }
+      meGroup.add(line(pts3, new THREE.Color(C.cyan), 0.9));
+    }
+  }
+
+  function look(u, dist, instant) {
+    const to = new THREE.Vector3(...u).normalize().multiplyScalar(dist);
+    if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      tween = null; camera.position.copy(to); controls.update(); dirty = true; return;
+    }
+    tween = { t0: performance.now(), a: camera.position.clone(), b: to, ms: 650, done: null };
+  }
+
+  api.lookAt = (lat, lon) => { api.follow = false; look(unit(lat, lon), Math.max(1.25, camera.position.length())); };
+  api.centreMe = () => {
+    const me = d && d.globe && d.globe.me;
+    api.follow = true;
+    if (me) look(unit(me.lat, me.lon), Math.max(1.2, camera.position.length()));
+  };
+  api.overview = () => look(camera.position.clone().normalize().toArray(), 3.6);
+  // the change to 2D: a short flight down to you, then `done`
+  api.dive = (done) => {
+    const me = d && d.globe && d.globe.me;
+    if (!me || matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+    tween = { t0: performance.now(), a: camera.position.clone(), b: new THREE.Vector3(...unit(me.lat, me.lon)).multiplyScalar(1.01),
+      ms: 600, done };
+  };
+
+  api.setData = (data) => {
+    d = data;
+    const gl = d && d.globe;
+    if (!gl) { disposeAll(world); disposeAll(meGroup); bodyKey = null; dirty = true; return; }
+    const key = d.id64 + "/" + d.body;
+    if (key !== bodyKey) {
+      bodyKey = key;
+      buildBody(gl);
+      const me = gl.me;
+      const first = me ? unit(me.lat, me.lon) : (places(d, api.layers)[0] ? unit(places(d, api.layers)[0].lat, places(d, api.layers)[0].lon) : [0.3, 0.5, 1]);
+      look(first, me ? 3.2 : 3.6, true);
+    } else if (api.follow && gl.me && !tween) {
+      look(unit(gl.me.lat, gl.me.lon), camera.position.length(), true);
+    }
+    buildMe();
+    dirty = true;
+  };
+  api.redraw = () => { dirty = true; };
+
+  // a point is seen when it lies on the camera's side of the horizon
+  const cam = new THREE.Vector3(), pv = new THREE.Vector3();
+  function project(p, r) {
+    pv.set(p[0] * r, p[1] * r, p[2] * r);
+    const seen = pv.dot(cam) > 1.0;
+    pv.project(camera);
+    return { x: (pv.x + 1) / 2 * W, y: (1 - pv.y) / 2 * H, seen: seen && pv.z < 1 };
+  }
+
+  function overlay() {
+    g2.setTransform(over.width / W, 0, 0, over.height / H, 0, 0);
+    g2.clearRect(0, 0, W, H);
+    if (!d || !d.globe) return;
+    cam.copy(camera.position);
+    const list = [];
+    for (const p of places(d, api.layers)) {
+      const s = project(unit(p.lat, p.lon), 1);
+      if (s.seen) list.push(Object.assign(s, p));
+    }
+    pts = clusters(list, 22);
+    g2.textBaseline = "middle";
+    for (const c of pts) {
+      const p = c.top;
+      const colr = p.kind === "ship" ? C.cyan : p.kind === "srv" ? C.amber : p.mission === "open" ? C.gold : TONE[p.kind] || C.text;
+      g2.font = "bold 13px monospace"; g2.textAlign = "center";
+      g2.fillStyle = alpha("panel", 0.7); g2.beginPath(); g2.arc(c.x, c.y, 8, 0, Math.PI * 2); g2.fill();
+      g2.fillStyle = colr;
+      g2.fillText(p.kind === "ship" ? "▼" : p.kind === "srv" ? "◆" : ICON[p.kind] || "·", c.x, c.y + 1);
+      g2.textAlign = "left"; g2.font = "11px monospace";
+      let label = c.n > 1 ? "×" + c.n : "";
+      if (p.kind === "settlement" || p.kind === "ship" || p.kind === "srv" || c.n === 1) {
+        const name = markName(p) || p.label || "";
+        label = name + (p.mission ? " · " + missionText(p.mission) : "") + (c.n > 1 ? " ×" + c.n : "");
+      }
+      if (label) {
+        g2.fillStyle = alpha("panel", 0.75); g2.fillRect(c.x + 10, c.y - 7, g2.measureText(label).width + 6, 14);
+        g2.fillStyle = colr; g2.fillText(label, c.x + 13, c.y);
+      }
+    }
+    const me = d.globe.me;
+    if (me) {
+      const r = (me.centre_m || d.globe.radius_m) / d.globe.radius_m;
+      const u = unit(me.lat, me.lon), s = project(u, Math.max(1.0001, r));
+      if (s.seen) {
+        const h = headingDir(me.lat, me.lon, me.heading), ahead = project(u.map((v, i) => v + h[i] * 0.02), Math.max(1.0001, r));
+        const ang = Math.atan2(ahead.y - s.y, ahead.x - s.x);
+        g2.save(); g2.translate(s.x, s.y); g2.rotate(ang + Math.PI / 2);
+        g2.fillStyle = C.white; g2.beginPath(); g2.moveTo(0, -10); g2.lineTo(6, 7); g2.lineTo(0, 3); g2.lineTo(-6, 7); g2.closePath(); g2.fill();
+        g2.restore();
+        const alt = me.alt_m === null || me.alt_m === undefined ? "" : (me.exact ? "" : "~") + (Math.abs(me.alt_m) >= 1000 ? fmt(me.alt_m / 1000, 1) + " km" : fmt(me.alt_m, 0) + " m");
+        g2.font = "bold 11px monospace"; g2.textAlign = "left";
+        const txt = t("YOU") + (alt ? " · " + alt : "");
+        g2.fillStyle = alpha("panel", 0.8); g2.fillRect(s.x + 12, s.y - 18, g2.measureText(txt).width + 6, 14);
+        g2.fillStyle = C.white; g2.fillText(txt, s.x + 15, s.y - 11);
+      }
+    }
+  }
+
+  function resize() {
+    W = Math.max(1, box.clientWidth); H = Math.max(1, box.clientHeight);
+    renderer.setSize(W, H, false);
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    over.width = W * dpr; over.height = H * dpr;
+    camera.aspect = W / H; camera.updateProjectionMatrix();
+    dirty = true;
+  }
+
+  controls.addEventListener("start", () => { api.follow = false; api.onFollow && api.onFollow(false); });
+  controls.addEventListener("change", () => {
+    const dist = camera.position.length();
+    controls.rotateSpeed = Math.min(1, Math.max(0.02, (dist - 1) * 0.9));   // near the ground the globe turns slower
+    dirty = true;
+  });
+  renderer.domElement.addEventListener("click", (e) => {
+    const rc = renderer.domElement.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+    const hit = pts.find(c => Math.hypot(c.x - x, c.y - y) < 12);
+    if (hit && api.onPick) api.onPick(hit);
+  });
+
+  function loop(now) {
+    if (!running) return;
+    if (tween) {
+      const k = Math.min(1, (now - tween.t0) / tween.ms), e = 1 - Math.pow(1 - k, 3);
+      const la = tween.a.length(), lb = tween.b.length();
+      const dir = tween.a.clone().normalize().lerp(tween.b.clone().normalize(), e).normalize();
+      camera.position.copy(dir.multiplyScalar(la * Math.pow(lb / la, e)));
+      dirty = true;
+      if (k >= 1) { const done = tween.done; tween = null; if (done) done(); }
+    }
+    controls.update();
+    if (dirty && !document.hidden && box.offsetParent !== null) {
+      renderer.render(scene, camera);
+      overlay();
+      dirty = false;
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+  const ro = new ResizeObserver(resize);
+  ro.observe(box);
+  resize();
+  api.destroy = () => { running = false; ro.disconnect(); disposeAll(world); disposeAll(meGroup); renderer.dispose();
+    renderer.forceContextLoss(); renderer.domElement.remove(); over.remove(); };
+  return api;
+}

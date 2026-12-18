@@ -514,6 +514,24 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .sf-list { flex: 1; min-height: 0; overflow: auto; }
 .sf-row { display: grid; grid-template-columns: 18px 90px 1fr auto; gap: 6px; font-size: 12px; padding: 2px 0; border-bottom: 1px solid rgba(var(--cyan-rgb), .06); }
 @media (max-width: 1100px) { .sf-wrap { grid-template-columns: 1fr; } .sf-mapbox { height: 55vh; } }
+/* 5.6 PLANET 3D: the globe over the map's place, the view switch, the layers, the size card */
+.sf-globe { position: absolute; inset: 0; border: 1px solid var(--line-dim, rgba(var(--cyan-rgb), .2)); background: rgba(var(--bg-rgb), .6); }
+.sf-globe[hidden], .sf-layers[hidden] { display: none; }
+.sf-gl, .sf-gl-over { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sf-gl { cursor: grab; touch-action: none; }
+.sf-gl-over { pointer-events: none; }
+.sf-seg { display: inline-flex; margin-right: 6px; }
+.sf-seg button { border-radius: 0; }
+.sf-seg button:first-child { border-radius: 3px 0 0 3px; }
+.sf-seg button:last-child { border-radius: 0 3px 3px 0; }
+.sf-bar button.on, .sf-layers button.on { color: var(--cyan); border-color: var(--cyan); background: rgba(var(--cyan-rgb), .14); }
+.sf-layers { position: absolute; left: 6px; bottom: 6px; right: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.sf-layers button { font-size: 11px; padding: 2px 8px; background: rgba(var(--bg-rgb), .8); opacity: .6; }
+.sf-layers button.on { opacity: 1; }
+.sf-sizecard { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 6px; border-bottom: 1px solid rgba(var(--cyan-rgb), .1); }
+.sf-size-box { margin: 2px 0; }
+.sf-pick { cursor: pointer; }
+.sf-pick:hover { background: rgba(var(--cyan-rgb), .08); }
 
 /* SYSTEM bio list, PLANET parked vehicle */
 .bio-box { max-height: 34vh; }
