@@ -2843,7 +2843,7 @@ class TestSystemPage(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         with open(os.path.join(root, "README.md"), encoding="utf-8") as fh:
             doc = fh.read()
-        sec = doc[doc.index("## What changed in 5.4"):doc.index("## What changed in 5.3")]
+        sec = doc.split("## What changed in 5.4", 1)[1].split("\n## ", 1)[0]
         for word in ("situation", "SYSTEM", "MINING", "overview"):
             self.assertIn(word, sec)
         self.assertNotIn("only after a scan or a jump", sec, "SYSTEM reads again whenever the database changed")

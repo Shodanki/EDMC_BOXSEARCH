@@ -52,6 +52,24 @@ class ReadmeTop(unittest.TestCase):
             self.assertIn(page, between)
             self.assertIn(page.lower(), nav, page)
 
+    def test_version_history_oldest_first(self):
+        """18.12.2026: "What changed in 5.4" stood before 5.3; the history reads oldest first,
+        and every release since 5.3 has a short line at the top that links to its section."""
+        found = [tuple(int(x) for x in v.split(".")) for v in re.findall(r"\n## What changed in (\d+\.\d+)\n", self.md)]
+        self.assertGreater(len(found), 10)
+        self.assertEqual(found, sorted(found))
+        self.assertEqual(len(found), len(set(found)))
+        head = self.md[:self.md.index("\n## What you get\n")]
+        for ver in ("53", "54", "55"):
+            self.assertIn("(#what-changed-in-%s)" % ver, head)
+
+    def test_approach_shots_in_the_fis_readme(self):
+        fis = _read("FIS", "README.md")
+        for name in ("demo54_approach.png", "demo54_approach_display.png"):
+            self.assertIn("main/FIS/docs/screenshots/" + name, fis)
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "FIS", "docs", "screenshots", name)))
+            self.assertNotIn(name, _read("SHBOXSEARCH.manifest"))
+
 
 class AuditNotes(unittest.TestCase):
     """Audit 05.12.2026: S-01 - the FIS README says what the token does not

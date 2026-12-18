@@ -304,9 +304,9 @@ Demo data, retaken for 5.4: a copy of real journals and a real plugin
 database, with commander, ships and carrier renamed DEMO, the current area,
 the carrier's position and the surface tracks removed and the balances
 shifted; the commander sits in the Col 132 sector. The 5.4 pages that need a
-situation (threat, landing pad, target build, fuel plan) come from small
-invented fixtures ("Testsys", "Fixture Hub"). 1600 × 900, English, theme
-standard.
+situation (threat, landing pad, target build, fuel plan, approach) come from
+small invented fixtures ("Testsys", "Fixture Hub", "Fixture Camp"). 1600 × 900,
+English, theme standard.
 
 #### New in 5.3 and 5.4
 
@@ -325,6 +325,14 @@ standard.
 **Cockpit display, LANDING PAD** - from docking granted until you are down: the pad number, its clock position and row.
 
 ![Cockpit display, LANDING PAD](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_landing_pad.png)
+
+**PLANET with an approach** - a settlement you know as the target, after the game's glide and too fast: the speed tape with the speed that fits in magenta (`slow to ~129 m/s`), glide slope and localizer, the path from the side with the corridor, and the learnt pads on the map.
+
+![PLANET with an approach](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_approach.png)
+
+**Cockpit display, APPROACH** - the same approach as an MFD page for a tablet or a phone; it comes up by itself during an approach.
+
+![Cockpit display, APPROACH](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo54_approach_display.png)
 
 **BRIEFING with a fuel plan** - where the plotted route runs out of fuel, and which jumps go to stars you cannot scoop.
 
