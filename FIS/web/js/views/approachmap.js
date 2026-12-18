@@ -133,7 +133,8 @@ function speedTape(add, a, cy) {
   const by = cy - off;
   add("polygon", { points: `${x + w},${by} ${x + w + 8},${by - 6} ${x + w + 8},${by + 6}`, class: "appr-bug" });
   add("rect", { x: x - 1, y: cy - 10, width: w + 2, height: 20, class: "appr-gsbox " + (a.speed === "slow" ? "warn" : "") });
-  add("text", { x: x + w / 2, y: cy + 5, class: "appr-gs" }, fmt(gs, 0));
+  const txt = fmt(gs, 0);            // right after the glide four digits for a moment: smaller, inside the box
+  add("text", { x: x + w / 2, y: cy + 5, class: "appr-gs" + (txt.length > 3 ? " long" : "") }, txt);
 }
 
 /** The approach from the side (viewBox 320 x 170): one scale for both axes, the settlement at the right. */

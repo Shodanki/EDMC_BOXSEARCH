@@ -2218,6 +2218,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .appr-ils .appr-gsbox { fill: var(--bg); stroke: var(--green); stroke-width: 1.4; }
 .appr-ils .appr-gsbox.warn { stroke: var(--amber); }
 .appr-ils .appr-gs { fill: var(--text); font-size: 13px; text-anchor: middle; font-family: var(--font-mono); }
+.appr-ils .appr-gs.long { font-size: 9.5px; }
 .appr-prof .appr-ground { stroke: rgba(var(--cyan-rgb), .45); stroke-width: 1; }
 .appr-prof .appr-gate { stroke: rgba(var(--cyan-rgb), .5); stroke-width: 1; stroke-dasharray: 2 3; }
 .appr-prof .appr-tag { fill: var(--dim); font-size: 9px; text-anchor: middle; }

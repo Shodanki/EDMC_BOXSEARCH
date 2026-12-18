@@ -258,6 +258,11 @@ console.log(JSON.stringify({ alt: [[43300, 30, 500000], [43300, 30, 0], [200000,
         js = (WEB / "views" / "approachmap.js").read_text(encoding="utf-8")
         self.assertIn("const y = cy + clampDots(a.gs_dots) * dot;", js)
         self.assertIn("const x = lx - clampDots(a.loc_deg / (a.loc_dot_deg || 5)) * dot;", js)
+        # the speed tape: faster up, and four digits (right after the glide) in a smaller font inside the box
+        self.assertIn("const off = Math.max(-half, Math.min(half, (a.speed_want_ms - gs) * k));", js)
+        self.assertIn('class: "appr-gs" + (txt.length > 3 ? " long" : "")', js)
+        css = (WEB.parent / "css" / "fis.css").read_text(encoding="utf-8")
+        self.assertIn(".appr-ils .appr-gs.long {", css)
         for page in ("display.js", "surface.js"):
             src = (WEB / "views" / page).read_text(encoding="utf-8")
             self.assertIn('from "./approachmap.js"', src, "one renderer: " + page)
