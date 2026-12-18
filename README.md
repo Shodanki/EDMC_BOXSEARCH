@@ -2233,8 +2233,9 @@ PAD 340 m brg 040 30 >
 *Pads learnt.* Every docking at a station on the ground (crater outposts and
 ports, settlements) leaves a pad mark where the ship stands: the pad number
 from the grant, the place from Status.json - or, in a journal replay, from the
-stored track. FIS PLANET draws each learnt pad (▣ "Pad 5", the mean of its
-dockings), and the pad block shows the way to it. A pad not learnt yet gets the
+stored track. FIS PLANET draws each learnt pad over the flight paths as a box
+with its number and "Pad 5" beside it, clear of the vehicle labels (the mean of
+its dockings), and the pad block shows the way to it. A pad not learnt yet gets the
 way to the settlement's point and "pad position not known yet".
 
 ### The Nomad

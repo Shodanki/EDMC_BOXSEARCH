@@ -569,6 +569,7 @@ const DE = /*DE*/{
   "recall it": "zurückrufen",
   "Mining rig": "Mining-Rig",
   "Landing pad": "Landepad",
+  "Pad {n}": "Pad {n}",
   "POINTS OF INTEREST": "ORTE",
   "DOCKED AT A CARRIER": "AN EINEM TRÄGER ANGEDOCKT",
   "IT BUYS": "ER KAUFT",

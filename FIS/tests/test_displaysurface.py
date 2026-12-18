@@ -209,6 +209,11 @@ if (mode === "planet") {
   src = stubs + "\n" + strip(fs.readFileSync(drawJs, "utf8"))
     + "\nconst fix = " + JSON.stringify(FIX) + "; fix.me.heading = 0;"
     + " drawMap(globalThis.__rec, fix, { zoom: 1, panX: 0, panY: 0 }, 400, 300, { headingUp: true, rot: 0 });";
+} else if (mode === "pads") {
+  src = stubs + "\n" + strip(fs.readFileSync(drawJs, "utf8"))
+    + "\nconst fix = " + JSON.stringify(FIX) + ";"
+    + " fix.marks.push({ kind: 'pad', x: 300, y: 150, label: 'Pad 3' }, { kind: 'pad', x: -100, y: 100, label: 'Pad 7' });"
+    + " drawMap(globalThis.__rec, fix, { zoom: 1, panX: 0, panY: 0 }, 800, 600, {});";
 } else {
   src = stubs + "\n" + strip(fs.readFileSync(drawJs, "utf8"))
     + "\nconst W = 400, H = 300, fix = " + JSON.stringify(FIX) + ";"
@@ -279,6 +284,27 @@ class TestSurfaceDraw(unittest.TestCase):
         self.assertEqual(rot, [["rotate", 0]], "you point up")
         self.assertIn("N", [c[1] for c in texts], "a north mark")
         self.assertFalse(any("N ↑" in str(c[1]) for c in texts), "no 'north up' in the scale")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_pads_numbered_over_the_paths(self):
+        """18.12.2026: a learnt pad is a box with its number, drawn over the
+        track, labelled "Pad N" clear of the ship's label on the same spot."""
+        calls = run_draw("", str(WEB / "surfacedraw.js"), "pads")
+        texts = [c for c in calls if c[0] == "fillText"]
+        self.assertIn("3", [c[1] for c in texts], "the number inside the box")
+        self.assertIn("7", [c[1] for c in texts])
+        self.assertFalse(any(c[1] in ("▣",) for c in texts), "no small icon any more")
+        boxes = [c for c in calls if c[0] == "strokeRect"]
+        self.assertEqual(len(boxes), 2)
+        first_box = next(i for i, c in enumerate(calls) if c[0] == "fillRect")
+        track_end = next(i for i, c in enumerate(calls) if c[0] == "stroke" and i > 0)
+        self.assertGreater(first_box, track_end, "the pads come after the track: on top")
+        pad3 = next(c for c in texts if str(c[1]) == 'Pad {n}{"n":"3"}')   # the test stub of t() shows its args
+        ship = next(c for c in texts if "SHIP" in str(c[1]))
+        ship_w = len(ship[1]) * 7
+        overlap = (pad3[2] < ship[2] + ship_w and ship[2] < pad3[2] + len(pad3[1]) * 7
+                   and abs(pad3[3] - ship[3]) < 13)
+        self.assertFalse(overlap, "Pad 3's label does not sit on the ship label: %r %r" % (pad3, ship))
 
 
 if __name__ == "__main__":
