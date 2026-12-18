@@ -40,6 +40,7 @@ check(refuel.pad_for("PantherMkII") == "L", "case does not matter")
 check(refuel.pad_for("mandalay") == "M" and refuel.pad_for("type8") == "M", "mandalay, type8: M")
 check(refuel.pad_for("dolphin") == "S" and refuel.pad_for("smallcombat01_nx") == "S", "dolphin, kestrel mk ii: S")
 check(refuel.pad_for("explorer_nx") == "L", "explorer_nx: L")
+check(refuel.pad_for("mediumtransport01") == "M", "mediumtransport01 (Lynx Highliner): M")
 check(refuel.pad_for(None) == "L" and refuel.pad_for("brand_new_ship") == "L", "unknown ship: L")
 
 print("max_pad")

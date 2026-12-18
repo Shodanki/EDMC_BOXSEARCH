@@ -91,7 +91,8 @@ def _ship_pads() -> Dict[str, str]:
                   "diamondbackxl empire_eagle empire_courier vulture dolphin smallcombat01_nx kestrel_mkii"),
             ("M", "asp asp_scout independant_trader federation_dropship federation_dropship_mkii "
                   "federation_gunship ferdelance mamba python python_nx krait_mkii krait_light "
-                  "type6 type8 typex typex_2 typex_3 mandalay corsair"),
+                  "type6 type8 typex typex_2 typex_3 mandalay corsair "
+                  "mediumtransport01"),                     # Lynx Highliner (user 18.12.2026)
             ("L", "anaconda cutter federation_corvette type9 type9_military belugaliner orca panthermkii "
                   "empire_trader type7")):
         for name in names.split():
