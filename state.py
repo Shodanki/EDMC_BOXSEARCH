@@ -220,6 +220,7 @@ class State:
         self._nav_cache: Optional[Tuple[Any, ...]] = None   # (key, marks, sig_bio, genera, lost, body_id)
         self.status_dest: Optional[Dict[str, Any]] = None   # 17.12.2026: Status.json Destination (approach aid)
         self.approach_track = _approach_mod.Track()          # 18.12.2026: ground speed and sink rate
+        self.approach_arm = _approach_mod.Arming()           # 18.12.2026: when the approach shows
         self._approach_target: Optional[Dict[str, Any]] = None  # the settlement approached (glide log)
         self._glide = False                                   # Status.json Flags2 glide bit, last seen
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last

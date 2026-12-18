@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 332 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 333 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 991 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 1032 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -258,7 +258,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 3881 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `sysdb.py` | 3914 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 958 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 782 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
@@ -278,7 +278,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 330 | Descent profile to the targeted settlement, coarse then fine: 30 degrees through the glide gate, 20 degrees final, next gate and dive, sink rate (overlay and FIS) | `surfacenav` |
+| `approach.py` | 474 | Descent profile to the targeted settlement, coarse then fine: 30 degrees through the glide gate, 20 degrees final, next gate and dive, sink rate; when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -2214,6 +2214,28 @@ and distance, and a pale line where the profile begins ("PATH FROM 200 km AT
 pale line, "not known yet". FIS PLANET shows the same as an APPROACH card
 (without speed) and a dashed course line to the settlement. Read and display
 only: it flies nothing. Switched with the surface compass.
+
+*When it shows.* Once you are down at the target (within 10 km of it), the
+approach is done. Flying out of those 10 km ends it too, whatever the height -
+after the start, or an approach given up. For the same target it comes back
+only after you were 30 km away or 30 km up once; another target, or the target
+chosen anew, brings it at once. At 7.5 km - the game takes a docking request
+from there - a short call for 15 s: `IN RANGE - REQUEST DOCKING`. From the
+docking grant (a pad assigned, with or without the docking computer) the pad
+block takes its place until you are down:
+
+```
+PAD 5 - Demolition Unlimited
+ALT ~420 m  SINK 5 m/s
+PAD 340 m brg 040 30 >
+```
+
+*Pads learnt.* Every docking at a station on the ground (crater outposts and
+ports, settlements) leaves a pad mark where the ship stands: the pad number
+from the grant, the place from Status.json - or, in a journal replay, from the
+stored track. FIS PLANET draws each learnt pad (▣ "Pad 5", the mean of its
+dockings), and the pad block shows the way to it. A pad not learnt yet gets the
+way to the settlement's point and "pad position not known yet".
 
 ### The Nomad
 

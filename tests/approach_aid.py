@@ -18,6 +18,7 @@ compass block.
 import math
 import os
 import sys
+import calendar
 import tempfile
 import time
 import logging
@@ -169,6 +170,64 @@ check(approach.glide_note(True, 24800, res).startswith("approach | glide began a
                                                        "Demolition Unlimited (profile: glide gate 25.0 km at 46.3 km")
       and approach.glide_note(False, None, None) == "approach | glide ended at ? altitude", "the glide log lines")
 
+print("when the approach shows (18.12.2026)")
+A = approach.Arming()
+A.target("Demolition Unlimited")
+check(A.update(60000, 30000, False, 0) and A.update(12000, 4000, False, 1), "a new target: shown on the way in")
+check(A.update(8000, 2900, False, 2) and not A.calling(2), "inside the area, not yet in docking reach")
+check(A.update(7000, 2500, False, 3) and A.calling(3) and A.calling(17.9) and not A.calling(18.1),
+      "7.5 km: the call to ask for docking, for 15 s")
+A.update(6000, 2000, False, 20)
+check(not A.calling(20), "the call comes once")
+check(not A.update(300, 0, True, 30), "landed at the target: gone")
+check(not A.update(500, 300, False, 40) and not A.update(15000, 8000, False, 50),
+      "after the start: not back, also out of the area")
+check(A.update(31000, 12000, False, 60), "30 km away once: back")
+A.update(8000, 3000, False, 70)
+check(not A.update(11000, 3000, False, 80), "an approach given up: out of the 10 km area - gone, whatever the height")
+check(not A.update(20000, 12000, False, 90) and A.update(9000, 31000, False, 100), "back only 30 km up (or away)")
+A.update(9000, 4000, False, 101)
+A.update(9500, 4000, True, 110)
+A.target("Other Place")
+check(A.update(9000, 3000, False, 111), "another target: at once")
+A.target(None)
+A.target("Other Place")
+check(A.update(9000, 3000, False, 112), "the target chosen anew: at once")
+B = approach.Arming()
+B.target("Demolition Unlimited")
+B.update(9000, 3000, False, 0)
+B.update(20000, 5000, True, 1)
+check(B.update(9000, 3000, False, 2), "landed elsewhere, far from the target: not done")
+B.granted(3, "Demolition Unlimited")
+check(not B.update(7000, 2000, False, 3) and not B.calling(3), "a docking grant: no approach, no call - the pad block")
+B.ended()
+check(B.update(7000, 2000, False, 4), "the grant cancelled: the approach is back")
+
+print("landing pads learnt from own dockings")
+pm = [{"kind": "pad", "label": "Pad 3", "detail": "Demolition Unlimited", "lat": 9.080, "lon": -148.896, "ts": "a"},
+      {"kind": "pad", "label": "Pad 3", "detail": "Demolition Unlimited", "lat": 9.082, "lon": -148.898, "ts": "b"},
+      {"kind": "pad", "label": "Pad 5", "detail": "Demolition Unlimited", "lat": 9.0998, "lon": -148.8896, "ts": "c"},
+      {"kind": "pad", "label": "Pad 1", "detail": "Other Port", "lat": 1.0, "lon": 1.0, "ts": "d"},
+      {"kind": "pad", "label": "Pad 2", "detail": "Demolition Unlimited", "lat": None, "lon": None, "ts": "e"},
+      dict(SET)]
+ps = approach.pads(pm, "demolition  unlimited")
+check([(p["pad"], p["n"]) for p in ps] == [(3, 2), (5, 1)] and abs(ps[0]["lat"] - 9.081) < 1e-9
+      and abs(ps[0]["lon"] + 148.897) < 1e-9, "one per pad, the mean of its dockings, without a place left out")
+check(len(approach.pads(pm)) == 3 and approach.pad_place(pm, "Demolition Unlimited", 5)["lat"] == 9.0998
+      and approach.pad_place(pm, "Demolition Unlimited", 8) is None, "every station; one pad; a pad not learnt")
+grant = {"pad": 5, "station": "Demolition Unlimited"}
+here = south(1200, 420, heading=0.0)
+pl = approach.pad_lines(grant, here, R, approach.pad_place(pm, "Demolition Unlimited", 5), t, {"gs": 40.0, "sink": 5.0},
+                        COL)
+check(pl[0] == ("PAD 5 - Demolition Unlimited", COL["head"]) and pl[1] == ("ALT ~420 m  SINK 5 m/s", COL["data"])
+      and pl[2][0].startswith("PAD ") and "brg" in pl[2][0] and len(pl) == 3, "a pad learnt: the way to it %r" % pl)
+pu = approach.pad_lines({"pad": 8, "station": "Demolition Unlimited"}, here, R, None, t, None, COL)
+check(pu[2][0].startswith("SETTLEMENT 1.2 km brg 000") and pu[3] == ("pad position not known yet", COL["dim"]),
+      "a pad not learnt: the settlement's point, and say so %r" % pu)
+check(approach.pad_lines({"pad": None, "station": None}, south(1200, None), R, None, None)
+      == [("PAD ?", "#3EF2E0"), ("pad position not known yet", "#8FA3A6")], "nothing known: the bare block")
+check(all(ord(ch) < 128 for text, _c in pl + pu for ch in text), "pad block: plain characters only")
+
 print("a descent through the EDMC hooks")
 
 
@@ -259,6 +318,58 @@ glides = [m for m in seen if m.startswith("approach | glide")]
 check(len(glides) == 2 and glides[0].startswith("approach | glide began at 24.0 km altitude")
       and glides[1].startswith("approach | glide ended at 3.1 km altitude, 9.0 km from Demolition Unlimited"),
       "glide begins and ends logged once each: %r" % glides)
+
+print("arming, the call and the pad block through the hooks")
+ST.approach_arm = approach.Arming()
+ST.approach_track.reset()
+shown = status(9000, 3000)
+check(shown[0] == "APPROACH Demolition Unlimited" and not any("REQUEST DOCKING" in x for x in shown), "9 km: approach")
+shown = status(7000, 2500)
+check(shown[1] == "IN RANGE - REQUEST DOCKING", "7 km: the call under the name %r" % shown[:2])
+check(any("docking can be requested" in m for m in seen), "the call logged")
+journal._approach_docking("DockingGranted", {"event": "DockingGranted", "LandingPad": 5,
+                                             "StationName": "Demolition Unlimited", "StationType": "CraterOutpost"})
+shown = status(5000, 1500)
+check(shown[0] == "PAD 5 - Demolition Unlimited" and shown[1].startswith("ALT ~1.5 km")
+      and shown[2].startswith("SETTLEMENT 5.0 km") and shown[3] == "pad position not known yet"
+      and not any(x.startswith("APPROACH") for x in shown), "granted: the pad block instead %r" % shown[:4])
+journal._approach_docking("Docked", {"event": "Docked"})
+status(300, 0, flags=IN_SHIP | 1)
+check(not any(x.startswith(("APPROACH", "PAD ")) for x in status(800, 400)), "after docking and the start: quiet")
+check(any(x.startswith("APPROACH") for x in status(32000, 15000)), "30 km out: the approach again")
+
+print("a docking at a ground station teaches the pad")
+db = ST.db
+db.ingest_journal_event({"timestamp": "2026-12-18T07:04:00Z", "event": "ApproachSettlement", "SystemAddress": EURYBIA,
+                         "Name": "Demolition Unlimited", "BodyName": "Makalu", "Latitude": SET["lat"],
+                         "Longitude": SET["lon"]})
+db.ingest_journal_event({"timestamp": "2026-12-18T07:04:10Z", "event": "DockingGranted", "LandingPad": 4,
+                         "MarketID": 3700000001, "StationName": "Demolition Unlimited",
+                         "StationType": "CraterOutpost"})
+with db.cx:
+    db.cx.execute("INSERT INTO surface_track(sys_id64,body_name,ts,lat,lon,alt,heading,mode) VALUES (?,?,?,?,?,?,?,?)",
+                  (EURYBIA, "Makalu", calendar.timegm((2026, 12, 18, 7, 4, 28, 0, 0, 0)), 9.091333, -148.876099,
+                   82.0, 272.0, "ship"))
+db._pos = None
+db.ingest_journal_event({"timestamp": "2026-12-18T07:04:33Z", "event": "Docked", "MarketID": 3700000001,
+                         "StationName": "Demolition Unlimited", "StationType": "CraterOutpost",
+                         "SystemAddress": EURYBIA, "StarSystem": "Eurybia"})
+row = db.cx.execute("SELECT label, detail, lat, lon FROM surface_marks WHERE kind='pad'").fetchall()
+check([tuple(r) for r in row] == [("Pad 4", "Demolition Unlimited", 9.091333, -148.876099)],
+      "Docked after DockingGranted: a pad mark from the track %r" % [tuple(r) for r in row])
+db.ingest_journal_event({"timestamp": "2026-12-18T08:00:00Z", "event": "DockingGranted", "LandingPad": 9,
+                         "MarketID": 1, "StationName": "Jameson Memorial", "StationType": "Orbis"})
+db.ingest_journal_event({"timestamp": "2026-12-18T08:01:00Z", "event": "Docked", "MarketID": 1,
+                         "StationName": "Jameson Memorial", "StationType": "Orbis", "SystemAddress": EURYBIA})
+db.ingest_journal_event({"timestamp": "2026-12-18T08:10:00Z", "event": "DockingGranted", "LandingPad": 2,
+                         "MarketID": 3700000001, "StationName": "Demolition Unlimited",
+                         "StationType": "CraterOutpost"})
+db.ingest_journal_event({"timestamp": "2026-12-18T08:11:00Z", "event": "DockingCancelled", "MarketID": 3700000001})
+db.ingest_journal_event({"timestamp": "2026-12-18T08:12:00Z", "event": "Docked", "MarketID": 3700000001,
+                         "StationName": "Demolition Unlimited", "StationType": "CraterOutpost",
+                         "SystemAddress": EURYBIA})
+check(db.cx.execute("SELECT COUNT(*) FROM surface_marks WHERE kind='pad'").fetchone()[0] == 1,
+      "an orbital station, or a docking after the grant was cancelled: no pad mark")
 
 print("approach aid: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

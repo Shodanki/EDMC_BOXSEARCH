@@ -25,7 +25,7 @@ let btn = {};
 const KIND = { touchdown: N_("Touchdown"), liftoff: N_("Lift-off"), srv_out: N_("SRV out"), srv_in: N_("SRV in"),
   disembark: N_("On foot"), embark: N_("Boarded"), srv_parked: N_("SRV parked"), bio_log: N_("Bio 1/3"),
   bio_sample: N_("Bio 2/3"), bio_analyse: N_("Bio 3/3"), material: N_("Material"), codex: N_("Codex"),
-  settlement: N_("Settlement"), screenshot: N_("Screenshot"), rig: N_("Mining rig") };
+  settlement: N_("Settlement"), screenshot: N_("Screenshot"), rig: N_("Mining rig"), pad: N_("Landing pad") };
 
 export function mount(r) {
   root = r;

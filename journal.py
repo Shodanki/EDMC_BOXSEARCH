@@ -117,6 +117,7 @@ def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) 
             taskstrip.request()              # 5.4: the threat list only when the warning changed
         spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
         padhint.journal(ev, entry)           # B3: where the granted landing pad lies
+        _approach_docking(ev, entry)         # 18.12.2026: grant -> pad block, end -> approach
         leavecheck.journal(ev, entry)        # PoC A2: open DSS / bio when the FSD starts a jump
         habzone.journal(ev, entry)           # PoC A4: the arrival star's habitable zones
     except Exception:
@@ -674,20 +675,60 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
 def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_id: Any) -> List[Any]:
     """17.12.2026: the descent profile to the targeted settlement on this body
     (approach.py) - up to five lines on top of the compass; one pale line when
-    the target is a settlement here whose place is not known yet."""
+    the target is a settlement here whose place is not known yet. 18.12.:
+    shown only while armed (approach.Arming: not again after landing there
+    or leaving its area until 30 km away or up), the call at 7.5 km, and from
+    the docking grant the pad block instead."""
+    arm = ST.approach_arm
     dest = ST.status_dest or {}
     name = dest.get("Name_Localised") or dest.get("Name")
     ST._approach_target = None
+    if arm.grant is not None:
+        return _pad_block(pos, radius, marks, name)
     if not name or str(name).startswith("$") or name == pos.get("body"):
+        arm.target(None)
         return []
+    arm.target(name)
     target = approach.find_target(marks, name)
+    down = pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"
     if target is None:
         here = body_id is not None and dest.get("Body") == body_id and dest.get("System") == ST.cur_id64
-        down = pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"
         return approach.unknown_line(name, overlay.COL) if here and not down else []
     ST._approach_target = target
-    return approach.lines(approach.solve(pos, target, radius, ST.approach_track.speed(time.time())),
-                          pos.get("heading"), overlay.COL)
+    now = time.time()
+    d = surface_distance_m(pos["lat"], pos["lon"], target["lat"], target["lon"], radius) if radius > 0 else None
+    called = arm.called
+    if d is None or not arm.update(d, pos.get("alt"), bool(down), now):
+        return []
+    if arm.called and not called:
+        logger.info("approach | %s in reach (%.1f km) - docking can be requested", target["name"], d / 1000.0)
+    lines = approach.lines(approach.solve(pos, target, radius, ST.approach_track.speed(now)),
+                           pos.get("heading"), overlay.COL)
+    if lines and arm.calling(now):
+        lines.insert(1, approach.call_line(overlay.COL))
+    return lines
+
+
+def _pad_block(pos: Dict[str, Any], radius: float, marks: List[Any], name: Any) -> List[Any]:
+    """18.12.2026: from the docking grant until down - the pad, the altitude,
+    the way to the pad when an own docking taught where it lies, else to the
+    settlement's point (approach.pad_lines)."""
+    grant = ST.approach_arm.grant or {}
+    if pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship":
+        return []
+    place = approach.pad_place(marks, grant.get("station"), grant.get("pad"))
+    target = approach.find_target(marks, grant.get("station")) or approach.find_target(marks, name)
+    return approach.pad_lines(grant, pos, radius, place, target, ST.approach_track.speed(time.time()), overlay.COL)
+
+
+def _approach_docking(ev: str, entry: Dict[str, Any]) -> None:
+    """18.12.2026: the docking grant hands the approach over to the pad block;
+    docked, cancelled, timed out, denied or gone hands it back."""
+    if ev == "DockingGranted":
+        ST.approach_arm.granted(entry.get("LandingPad"), entry.get("StationName_Localised")
+                                or entry.get("StationName"))
+    elif ev in padhint.END_EVENTS:
+        ST.approach_arm.ended()
 
 
 MINE_EVERY_S = 5.0

@@ -19,9 +19,9 @@ export const COL = { ship: C.cyan, srv: C.amber, foot: C.green, grid: alpha("cya
   dim: C.dim, violet: C.violet, red: C.red, text: C.text };
 export const ICON = { touchdown: "▼", liftoff: "▲", srv_out: "◆", srv_in: "◇", disembark: "●", embark: "○",
   bio_log: "✚", bio_sample: "✚", bio_analyse: "✔", material: "■", codex: "★", settlement: "⌂", screenshot: "◉",
-  srv_parked: "◆", rig: "⬢" };
+  srv_parked: "◆", rig: "⬢", pad: "▣" };
 export const TONE = { bio_log: C.amber, bio_sample: C.amber, bio_analyse: C.green, material: C.violet,
-  codex: C.cyan, settlement: C.text, touchdown: C.cyan, liftoff: C.dim, rig: C.gold };
+  codex: C.cyan, settlement: C.text, touchdown: C.cyan, liftoff: C.dim, rig: C.gold, pad: C.cyan };
 
 export function niceStep(m) {
   const p = Math.pow(10, Math.floor(Math.log10(m)));
@@ -136,7 +136,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   }
   if (view.zoom > 0.05) {
     for (const m of [...data.marks].reverse()) {
-      if (m.x === null || !["bio_log", "bio_sample", "codex", "settlement", "material", "rig"].includes(m.kind)) continue;
+      if (m.x === null || !["bio_log", "bio_sample", "codex", "settlement", "material", "rig", "pad"].includes(m.kind)) continue;
       const txt = (m.label || "").slice(0, 26);
       const [px, py] = P(m.x, m.y);
       const key = txt + "@" + Math.round(px / 24) + "," + Math.round(py / 24);
