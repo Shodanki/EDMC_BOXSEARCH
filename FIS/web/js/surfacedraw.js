@@ -151,6 +151,18 @@ function drawPads(g, data, P, view, placed) {
   });
 }
 
+// where the approach label goes (above right of the target's diamond) and the box it takes
+function approachLabel(g, data, P) {
+  const ap = data.approach;
+  if (!ap || !data.me || ap.x === null || ap.x === undefined) return null;
+  const [px, py] = P(ap.x, ap.y), txt = t("APPROACH") + " " + ap.name;
+  const font = g.font;
+  g.font = "bold 13px monospace";
+  const w = g.measureText(txt).width;
+  g.font = font;
+  return { txt, x: px + 14, y: py - 14, box: { x: px + 14, y: py - 26, w, h: 15 } };
+}
+
 export function drawMap(g, data, view, W, H, opt = {}) {
   const turned = !!opt.headingUp, rot = turned ? (opt.rot || 0) : 0, cs = Math.cos(rot), sn = Math.sin(rot);
   const P = turned ? (x, y) => {
@@ -200,6 +212,10 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   g.font = "12px monospace";
   const placed = [], seen = new Set();
   const hit = (r) => placed.some((q) => r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h);
+  // B1 (5.6): the approach label names the targeted settlement - its place is
+  // kept free first, and the settlement's own label is left out
+  const apAt = approachLabel(g, data, P);
+  if (apAt) placed.push(apAt.box);
   for (const m of data.marks) {
     if (m.x === null || m.kind === "pad") continue;      // pads: drawn on top, below (drawPads)
     const [px, py] = P(m.x, m.y);
@@ -214,6 +230,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   if (view.zoom > 0.05) {
     for (const m of [...data.marks].reverse()) {
       if (m.x === null || !["bio_log", "bio_sample", "codex", "settlement", "material", "rig"].includes(m.kind)) continue;
+      if (apAt && m.kind === "settlement" && m.label === data.approach.name) continue;
       const txt = (m.label || "").slice(0, 26);
       const [px, py] = P(m.x, m.y);
       const key = txt + "@" + Math.round(px / 24) + "," + Math.round(py / 24);
@@ -260,7 +277,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
     g.setLineDash([]); g.globalAlpha = 1; g.lineWidth = 2;
     g.beginPath(); g.moveTo(px, py - 12); g.lineTo(px + 12, py); g.lineTo(px, py + 12); g.lineTo(px - 12, py); g.closePath(); g.stroke();
     g.fillStyle = colr; g.font = "bold 13px monospace";
-    g.fillText(t("APPROACH") + " " + ap.name, px + 14, py - 14);   // above: vehicle labels sit at the right
+    g.fillText(apAt.txt, apAt.x, apAt.y);   // above: vehicle labels sit at the right
   }
   // you
   if (data.me) {

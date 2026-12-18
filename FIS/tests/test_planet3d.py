@@ -237,3 +237,51 @@ class TestPlanetLayout(unittest.TestCase):
         wrap = next(line for line in css.splitlines() if line.startswith(".sf-wrap {"))
         self.assertIn("flex: 1 1 auto", wrap)
         self.assertNotIn("height: 100%", wrap)
+
+
+B1_RUN = r'''
+import fs from "node:fs";
+const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+const stubs = "const C = { bg: '#000', amber: 'a', cyan: 'c', green: 'g', violet: 'v', text: 't', dim: 'd', red: 'r' };"
+  + "const alpha = () => 'x'; const fmt = (v, d) => Number(v).toFixed(d);"
+  + "const t = (s, o) => o ? s.replace(/\\{(\\w+)\\}/g, (_, k) => o[k]) : s;";
+const drawMap = new Function(stubs + strip(fs.readFileSync(process.argv[1], "utf8")) + "; return drawMap;")();
+const texts = [];
+const g = new Proxy({ font: "12px monospace" }, {
+  get(o, k) {
+    if (k === "fillText") return (s, x, y) => texts.push({ s: String(s), x, y, size: parseInt(/(\d+)px/.exec(o.font)[1], 10) });
+    if (k === "measureText") return (s) => ({ width: String(s).length * parseInt(/(\d+)px/.exec(o.font)[1], 10) * 0.6 });
+    if (k in o) return o[k];
+    return () => {};
+  },
+  set(o, k, v) { o[k] = v; return true; },
+});
+const data = { marks: [{ kind: "settlement", label: "Fixture Camp", x: 0, y: 100 },
+  { kind: "pad", label: "Pad 5", x: 30, y: 100 }], track: [], bio: [], active: null,
+  me: { heading: 0, mode: "ship" }, approach: { name: "Fixture Camp", x: 0, y: 100, state: "on" } };
+drawMap(g, data, { zoom: 1, panX: 0, panY: 0 }, 800, 600);
+console.log(JSON.stringify(texts));
+'''
+
+
+class TestB1Labels(unittest.TestCase):
+    """B1 (5.6, user 18.12.): in PLANET 2D the settlement's name and "APPROACH name" printed over each other."""
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_approach_label_stands_alone(self):
+        js = pathlib.Path(__file__).resolve().parent.parent / "web" / "js" / "surfacedraw.js"
+        r = subprocess.run(["node", "--input-type=module", "-e", B1_RUN, str(js)],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        texts = json.loads(r.stdout)
+        words = [x["s"] for x in texts]
+        self.assertIn("APPROACH Fixture Camp", words)
+        self.assertNotIn("Fixture Camp", words, "the approach label already names the settlement")
+
+        def box(x):
+            return (x["x"], x["y"] - x["size"], x["x"] + len(x["s"]) * x["size"] * 0.6, x["y"])
+
+        ap = box(next(x for x in texts if x["s"].startswith("APPROACH")))
+        pad = box(next(x for x in texts if x["s"] == "Pad 5"))
+        apart = pad[2] <= ap[0] or ap[2] <= pad[0] or pad[3] <= ap[1] or ap[3] <= pad[1]
+        self.assertTrue(apart, "the pad's label keeps clear of the approach label: %r %r" % (pad, ap))
