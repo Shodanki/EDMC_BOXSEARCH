@@ -294,9 +294,17 @@ class StaleTest(_F7App):
     def test_failure_tried_once_per_state(self):
         """I2: a failing rebuild is logged once and not tried again at the
         same state - the answer says so and the page stops asking; a new
-        state (after the pause) tries once more."""
+        state (after the pause) tries once more. 18.12.2026: the failing
+        build waits at a gate - on a fast machine (GitHub's Linux runner) it
+        failed before the answer was made, which then rightly said failed."""
         self.now = T0 + 31
-        with mock.patch.object(Handler, "_statistics", side_effect=ValueError("broken")) as b:
+        gate = threading.Event()
+        gate.set()
+
+        def broken(*_a, **_k):
+            gate.wait(30)
+            raise ValueError("broken")
+        with mock.patch.object(Handler, "_statistics", side_effect=broken) as b:
             with self.assertLogs("fis.server", "ERROR") as logs:
                 first = ask(self.app, days=30)
                 self.idle()
@@ -312,8 +320,10 @@ class StaleTest(_F7App):
             pub.assert_not_called()
             append(self.tmp, JOURNAL, JUMP)
             self.app.archive.refresh(force=True)
+            gate.clear()                          # the new state's build fails only after the answer
             with self.assertLogs("fis.server", "ERROR"):
                 self.assertNotIn("rebuild_failed", ask(self.app, days=30))
+                gate.set()
                 self.idle()
             self.assertEqual(b.call_count, 2, "a new state is tried once")
         self.cool_down()
