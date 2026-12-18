@@ -40,7 +40,7 @@ import { SituationLayer, tickDisplay } from "../situation.js";
 import { systemAvailable, hasWebGL, mount as mountSystem } from "./displaysystem.js";
 import { lampWord, LEGAL_BAD, LEGAL_TIP } from "./ship.js";
 import { padRows, padWhere } from "./padmap.js";
-import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHASE } from "./approachmap.js";
+import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHASE, speedWords } from "./approachmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
@@ -124,6 +124,7 @@ export const LINE_TEMPLATES = [
   // APPROACH (18.12.2026): displayapproach.msg_lines - the state words, the gates, where the glide ends
   N_("{dist} km"), N_("ORBITAL CRUISE"), N_("altitude {alt} km"), N_("angle {deg}°"), N_("glide ends {d} km out"),
   N_("glide ends {d} km past"), N_("next: glide gate at {d} km"), N_("next: glide end at {d} km"),
+  N_("speed {gs} m/s"), N_("{g} g – sink rate estimated"),
   // threat warning (5.4): threatwarn.MSG, the argument words (kind) and the reason parts
   N_("THREAT"), N_("UNDER ATTACK"), N_("Pirate \"{name}\" ({kind}) scanning cargo"),
   N_("Pirate \"{name}\" ({kind}) is hunting you"), N_("Pirate \"{name}\" ({kind}) starts an interdiction"),
@@ -896,7 +897,9 @@ export function approachPage(page) {
     rows.push(el("div", { text: t("altitude ~{a} · path asks {p}", { a: km(Math.max(0, a.alt_m)), p: km(a.target_alt_m) }) }));
   const end = glideEndWords(a);
   if (end) rows.push(el("div", { class: a.glide_end === "ok" ? "c-green" : "c-amber", text: end }));
-  if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final")
+  const sp = speedWords(a);          // 18.12.: after the glide the speed that fits, in place of the sink line
+  if (sp) rows.push(el("div", { class: sp.tone, text: sp.text }));
+  else if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final")
     rows.push(el("div", { class: "c-dim", text: t("sink {s} m/s · asked {k} · ground {g} m/s", { s: fmt(a.sink_ms, 0),
       k: a.sink_ask_ms === null || a.sink_ask_ms === undefined ? "–" : fmt(a.sink_ask_ms, 0) + " m/s", g: fmt(a.gs_ms, 0) }) }));
   return el("div", { class: "disp-appr" },

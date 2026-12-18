@@ -12,7 +12,7 @@ import { el, frame, fmt, C, alpha, archiveLoading, journalsLine } from "../ui.js
 import { t, N_ } from "../i18n.js";
 import { rhinoHold } from "./rhino.js";
 import { drawMap, COL, ICON, TONE, vehicleLabel } from "../surfacedraw.js";
-import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE, GATE } from "./approachmap.js";
+import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, speedWords, km, PHASE, GATE } from "./approachmap.js";
 
 let root = null, cv = null, g = null, data = null, info = null, list = null;
 let view = { zoom: null, panX: 0, panY: 0 };
@@ -180,6 +180,8 @@ function approachCard(a) {
     const how = a.state === "low" || a.need_deg < 0 ? t("hold the altitude") : t("dive {n}°", { n: fmt(a.need_deg, 0) });
     rows.push(el("div", { class: "small " + (a.state === "steep" ? "c-amber" : ""), text: where + " · " + how }));
   }
+  const sp = speedWords(a);          // 18.12.: after the glide the speed that fits
+  if (sp) rows.push(el("div", { class: "small " + sp.tone, text: sp.text }));
   if (a.state !== "final") rows.push(el("div", { class: "sf-appr-pic" }, ilsSvg(a), profileSvg(a)));
   rows.push(el("div", { class: "small c-dim", text: t("altitude approximate – the settlement's own height is not known") }));
   return el("div", { class: "sf-approach" }, ...rows);

@@ -88,7 +88,7 @@ class SurfaceTest(unittest.TestCase):
         a = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": st})["approach"]
         self.assertEqual(a["name"], "Demolition Unlimited")
         self.assertAlmostEqual(a["dist_m"], 10000, delta=5)
-        self.assertAlmostEqual(a["target_alt_m"], 5774, delta=2)     # 18.12.: one 30-degree path
+        self.assertAlmostEqual(a["target_alt_m"], 5790, delta=2)     # 18.12.: 30 degrees to the horizon (R 1000 km; flat 5774)
         self.assertEqual(a["state"], "low")
         self.assertEqual((a["phase"], a["gate"]), ("glide", "faf"))
         self.assertIsNone(a["sink_ask_ms"])                         # no fixes in the live state: no speed
@@ -136,6 +136,41 @@ class SurfaceTest(unittest.TestCase):
         live["approach_leg"]["end"] = fix(9, 4800, now - 5)
         b = self.model.build_surface(self.db, dict(live, status=dict(st, lat=0.1 - 7 * km, alt=4000)))["approach"]
         self.assertEqual((b["phase"], b["glided"], b["state"]), ("approach", True, "on"))
+
+    def test_approach_speed_learnt_sink_and_gravity(self):
+        """18.12.2026: the speed after the glide plans with the plugin's learnt sink rate for this
+        ship type and the body's gravity band; above 1 g without own approaches there the low
+        band's divided by the gravity (an estimate)."""
+        cx = sqlite3.connect(self.path)
+        cx.execute("INSERT INTO surface_marks VALUES ('2026-12-14T19:59:00Z',1,'Sys 1 a','settlement',"
+                   "'Demolition Unlimited','',0.1,0)")
+        cx.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+        cx.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('approach_sinks', '{\"python\": {\"low\": [60]}}')")
+        cx.execute("UPDATE bodies SET gravity=6.27 WHERE name='Sys 1 a'")
+        cx.commit()
+        cx.close()
+        km = 1000 / (math.pi / 180 * 1e6)
+        now = time.time()
+        fix = lambda d, alt, t: {"body": "Sys 1 a", "lat": 0.1 - d * km, "lon": 0.0, "alt": alt, "t": t}  # noqa: E731
+        st = {"body_name": "Sys 1 a", "lat": 0.1 - 3 * km, "lon": 0.0, "radius": 1000000.0, "heading": 0,
+              "alt": 2500, "flags": 1 << 24, "flags2": 0,
+              "destination": {"system": 1, "body": 5, "name": "Demolition Unlimited"}}
+        live = {"system": {"id64": 1}, "status": st, "ship": {"type": "Python"},
+                "approach_fixes": [fix(3.4, 2600, now - 2), fix(3, 2500, now)]}
+        a = self.model.build_surface(self.db, live)["approach"]
+        self.assertEqual((a["speed"], a["sink_plan_ms"], a["sink_scaled"]), ("slow", 60, False))
+        self.assertAlmostEqual(a["speed_want_ms"], 72, delta=0.5)                 # 60 x 3 / 2.5
+        self.assertEqual(a["gravity_g"], 0.6)                                    # 6.27 m/s2, rounded
+        other = self.model.build_surface(self.db, dict(live, ship={"type": "Anaconda"}))["approach"]
+        self.assertEqual(other["sink_plan_ms"], 100)                             # not learnt for that ship
+        cx = sqlite3.connect(self.path)
+        cx.execute("UPDATE bodies SET gravity=22.5 WHERE name='Sys 1 a'")       # 2.3 g
+        cx.commit()
+        cx.close()
+        h = self.model.build_surface(self.db, live)["approach"]
+        self.assertTrue(h["sink_scaled"])
+        self.assertAlmostEqual(h["sink_plan_ms"], 60 / 2.294, delta=0.2)
+        self.assertAlmostEqual(h["radius_m"], 1000000.0)
 
     def test_learnt_pads_on_the_map(self):
         """18.12.2026: pads learnt from own dockings - one per pad, the mean of its dockings."""

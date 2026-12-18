@@ -1746,19 +1746,23 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
                               "srv" if (st.get("flags") or 0) & (1 << 26) else "ship")}
         if out["me"]["mode"] == "srv":
             out["me"]["vehicle"] = live.get("vehicle")      # "SRV Rhino", "Nomad" (M2)
-        out["approach"] = _surface_approach(p, st, marks, radius, xy, live, db)
+        out["approach"] = _surface_approach(p, st, marks, radius, xy, live, db, brow)
     return out
 
 
 def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any,
-                      live: Optional[Dict[str, Any]] = None, db: Any = None) -> Optional[Dict[str, Any]]:
+                      live: Optional[Dict[str, Any]] = None, db: Any = None,
+                      brow: Any = None) -> Optional[Dict[str, Any]]:
     """17.12.2026: the glide path to the targeted settlement on this body
     (plugin approach.py), with the settlement's place on the local map;
     None without a target whose place is known, or when down. 18.12.: with
     the ground speed and sink rate of the last fixes, the glide's leg (the
     live state's approach_fixes / approach_leg) and the learnt glide end
     (the database's meta, written by the plugin); the course's start on the
-    map (course_x/course_y) for the corridor."""
+    map (course_x/course_y) for the corridor; with the sink rate to plan
+    with after the glide (the plugin's learnt one for this ship type and the
+    body's gravity band - meta approach_sinks - and the body's gravity: the
+    scan's, else from its size) for the speed target."""
     ap = getattr(p, "approach", None)
     dest = st.get("destination") or {}
     if ap is None or not dest.get("name"):
@@ -1772,7 +1776,7 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
            "mode": "foot" if flags2 & 1 else "srv" if flags & (1 << 26) else "ship"}
     now = time.time()
     res = ap.solve(pos, target, radius, _approach_speed(ap, live, radius, now), (live or {}).get("approach_leg"),
-                   _glide_end(ap, db), now)
+                   _glide_end(ap, db), now, _sink_plan(ap, db, live, brow, radius))
     if res is None:
         return None
     x, y = xy(target["lat"], target["lon"])
@@ -1793,6 +1797,20 @@ def _approach_speed(ap: Any, live: Optional[Dict[str, Any]], radius: float, now:
     for fx in (live or {}).get("approach_fixes") or []:
         tr.feed(fx, radius, fx.get("t") or 0.0)
     return tr.speed(now)
+
+
+def _sink_plan(ap: Any, db: Any, live: Optional[Dict[str, Any]], brow: Any, radius: float) -> Dict[str, Any]:
+    """The sink rate to plan with after the glide (plugin approach.sink_plan): the
+    learnt book (meta approach_sinks), the ship type, the body's gravity."""
+    try:
+        row = db.one("SELECT v FROM meta WHERE k=?", (ap.SINK_KEY,)) if db is not None else None
+        book = json.loads(row["v"]) if row and row["v"] else {}
+    except (ValueError, TypeError, AttributeError, sqlite3.Error):
+        book = {}
+    keys = brow.keys() if brow is not None else ()
+    g = ap.body_gravity_g(brow["gravity"] if "gravity" in keys else None, radius,
+                          brow["mass_em"] if "mass_em" in keys else None)
+    return ap.sink_plan(book, ((live or {}).get("ship") or {}).get("type"), g)
 
 
 def _glide_end(ap: Any, db: Any) -> float:

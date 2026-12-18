@@ -567,6 +567,8 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
         return
     ST._glide = glide
     ST.approach_leg = approach.leg_edge(ST.approach_leg, glide, pos, time.time())
+    if glide:
+        ST.sink_samples = []                       # a new approach: its sink rates from the glide's end on
     target = ST._approach_target
     res = approach.solve(pos, target, pos.get("radius"), end_alt=_glide_end_alt()) if pos and target else None
     logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
@@ -584,6 +586,51 @@ def _glide_end_alt() -> float:
         except (ValueError, TypeError):
             ST.glide_ends = []
     return approach.glide_end_alt(ST.glide_ends)
+
+
+def _sink_book() -> Dict[str, Any]:
+    """The learnt sink rates after the glide per ship type and gravity band (database meta, read once)."""
+    if ST.sink_book is None:
+        try:
+            with ST.lock:
+                raw = ST.db.get_meta(approach.SINK_KEY) if ST.db else None
+            book = json.loads(raw) if raw else {}
+            ST.sink_book = book if isinstance(book, dict) else {}
+        except (ValueError, TypeError):
+            ST.sink_book = {}
+    return ST.sink_book
+
+
+def _ship_type() -> Optional[str]:
+    return getattr(ST.fuel, "ship_type", None) if ST.fuel else None
+
+
+def _sink_plan() -> Dict[str, Any]:
+    """The sink rate to plan with on this body (approach.sink_plan)."""
+    return approach.sink_plan(_sink_book(), _ship_type(), ST.approach_g)
+
+
+def _sink_note(res: Optional[Dict[str, Any]]) -> None:
+    """One more sink rate of this approach when the fix teaches (approach.sink_samples)."""
+    v = approach.sink_samples(res)
+    if v is not None:
+        ST.sink_samples.append(v)
+
+
+def _learn_sink() -> None:
+    """Down after an approach: its sink rates after the glide teach the ship
+    type's gravity band (database meta, the FIS reads it too)."""
+    samples, ST.sink_samples = ST.sink_samples, []
+    book = approach.learn_sink(_sink_book(), _ship_type(), samples, ST.approach_g)
+    if book is None or not ST.db:
+        return
+    ST.sink_book = book
+    with ST.lock:
+        ST.db.set_meta(approach.SINK_KEY, json.dumps(book))
+    plan = _sink_plan()
+    logger.info("approach | sink rate learnt: %.0f m/s for %s, gravity band %s (%s here, %d approaches)",
+                plan["sink"], _ship_type() or "?", plan["band"],
+                "?" if ST.approach_g is None else "%.2f g" % ST.approach_g, plan["n"])
 
 
 def _learn_glide_end(alt: Any, dist: float) -> None:
@@ -679,11 +726,13 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
     if c is None or c[0] != key:
         with ST.lock:
             marks = [dict(m) for m in ST.db.marks_of(ST.cur_id64, pos["body"])]
-            r = ST.db.cx.execute("SELECT body_id, sig_bio, genuses FROM bodies WHERE "
+            r = ST.db.cx.execute("SELECT body_id, sig_bio, genuses, gravity, mass_em FROM bodies WHERE "
                                  "sys_id64=? AND name=?", (ST.cur_id64, pos["body"])).fetchone()
             lost = _nav_lost(ST.cur_id64, r["body_id"] if r else None)
         genera = [g for g in ((r["genuses"] if r else None) or "").split(",") if g]
         c = ST._nav_cache = (key, marks, r["sig_bio"] if r else None, genera, lost, r["body_id"] if r else None)
+        # 18.12.: the gravity for the approach's sink rate - the scan's, else from the body's size
+        ST.approach_g = approach.body_gravity_g(r["gravity"] if r else None, radius, r["mass_em"] if r else None)
         _bio_resume(pos["body"], marks)
     if surfacenav.hover_gone(c[1], pos, radius):
         # 4.12: the SRV went too far - the hovering ship has flown off now
@@ -714,6 +763,8 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
     dest = ST.status_dest or {}
     name = dest.get("Name_Localised") or dest.get("Name")
     ST._approach_target = ST._approach_res = None
+    if ST.sink_samples and (pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"):
+        _learn_sink()                              # down: the approach's sink rates teach
     if arm.grant is not None:
         return _pad_block(pos, radius, marks, name)
     if not name or str(name).startswith("$") or name == pos.get("body"):
@@ -734,7 +785,8 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
     if arm.called and not called:
         logger.info("approach | %s in reach (%.1f km) - docking can be requested", target["name"], d / 1000.0)
     res = ST._approach_res = approach.solve(pos, target, radius, ST.approach_track.speed(now), ST.approach_leg,
-                                            _glide_end_alt(), now)
+                                            _glide_end_alt(), now, _sink_plan())
+    _sink_note(res)
     lines = approach.lines(res, pos.get("heading"), overlay.COL)
     if lines and arm.calling(now):
         lines.insert(1, approach.call_line(overlay.COL))
@@ -744,13 +796,19 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
 def _pad_block(pos: Dict[str, Any], radius: float, marks: List[Any], name: Any) -> List[Any]:
     """18.12.2026: from the docking grant until down - the pad, the altitude,
     the way to the pad when an own docking taught where it lies, else to the
-    settlement's point (approach.pad_lines)."""
+    settlement's point (approach.pad_lines), and the speed for the way there."""
     grant = ST.approach_arm.grant or {}
     if pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship":
         return []
     place = approach.pad_place(marks, grant.get("station"), grant.get("pad"))
     target = approach.find_target(marks, grant.get("station")) or approach.find_target(marks, name)
-    return approach.pad_lines(grant, pos, radius, place, target, ST.approach_track.speed(time.time()), overlay.COL)
+    now = time.time()
+    speed = ST.approach_track.speed(now)
+    aim = place or target                          # 18.12.: the speed hint to the pad, else the settlement
+    res = approach.solve(pos, {"name": aim.get("label") or aim.get("name"), "lat": aim["lat"], "lon": aim["lon"]},
+                         radius, speed, ST.approach_leg, _glide_end_alt(), now, _sink_plan()) if aim else None
+    _sink_note(res)
+    return approach.pad_lines(grant, pos, radius, place, target, speed, overlay.COL, res)
 
 
 def _approach_docking(ev: str, entry: Dict[str, Any]) -> None:

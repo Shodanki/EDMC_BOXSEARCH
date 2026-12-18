@@ -83,7 +83,7 @@ def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def surface_now(app: Any, live: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Optional[list]]:
     """(model.build_surface of the body below you, the map's sig) - (None, None)
-    off a body. Built once per place, height, target, glide leg, speed fixes and database state; the
+    off a body. Built once per place, height, target, glide leg, speed fixes, ship and database state; the
     sig (place and database) says when the display fetches the map again.
     18.12.2026: also the APPROACH page's source (displayapproach)."""
     st = (live or {}).get("status") or {}
@@ -95,7 +95,8 @@ def surface_now(app: Any, live: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict
                         int(st.get("flags") or 0), int(st.get("flags2") or 0),
                         json.dumps(st.get("destination"), sort_keys=True, default=str),
                         json.dumps(live.get("approach_leg"), sort_keys=True, default=str),
-                        json.dumps(live.get("approach_fixes"), sort_keys=True, default=str))
+                        json.dumps(live.get("approach_fixes"), sort_keys=True, default=str),
+                        str((live.get("ship") or {}).get("type") or ""))
     return app.cached("display_surface", key, lambda: app.model.build_surface(app.db, live)), sig
 
 
