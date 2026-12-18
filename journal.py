@@ -524,14 +524,17 @@ def _surface_status(entry: Dict[str, Any]) -> None:
     with ST.lock:
         pos = ST.db.note_status(entry)
     ST.status_dest = entry.get("Destination") or None     # the approach aid's target
+    _glide_watch(entry, pos)
     if not pos or not ST.cur_id64:
         ST.last_track = None
+        ST.approach_track.reset()
         _surface_left()
         return
     radius = float(pos.get("radius") or 0.0)
     alt = pos.get("alt")
     low = pos["landed"] or pos["mode"] != "ship" or (alt is not None and alt < TRACK_MAX_ALT)
     now = time.time()
+    ST.approach_track.feed(pos, radius, now)      # only real fixes: the keep-alive redraw repeats the last
     _surface_route(pos["landed"] or pos["mode"] != "ship")
     if low and radius > 0:
         last = ST.last_track
@@ -550,6 +553,19 @@ def _surface_status(entry: Dict[str, Any]) -> None:
     ST._nav_args = (pos, radius, low) if low and radius > 0 else None
     if ST._nav_args:
         _nav_keep_start()
+
+
+def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
+    """18.12.2026: log where the game's glide begins and ends (Status.json
+    Flags2), with the distance to the approach target - the profile's gate
+    heights are estimates until own flights set them."""
+    glide = bool(int(entry.get("Flags2") or 0) & approach.GLIDE_BIT)
+    if glide == ST._glide:
+        return
+    ST._glide = glide
+    target = ST._approach_target
+    res = approach.solve(pos, target, pos.get("radius")) if pos and target else None
+    logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
 
 
 NAV_KEEP_MS = 2000        # compass redraw while near a body and Status.json is quiet
@@ -656,11 +672,12 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
 
 
 def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_id: Any) -> List[Any]:
-    """17.12.2026: the glide path to the targeted settlement on this body
-    (approach.py) - three lines on top of the compass; one pale line when
+    """17.12.2026: the descent profile to the targeted settlement on this body
+    (approach.py) - up to five lines on top of the compass; one pale line when
     the target is a settlement here whose place is not known yet."""
     dest = ST.status_dest or {}
     name = dest.get("Name_Localised") or dest.get("Name")
+    ST._approach_target = None
     if not name or str(name).startswith("$") or name == pos.get("body"):
         return []
     target = approach.find_target(marks, name)
@@ -668,7 +685,9 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
         here = body_id is not None and dest.get("Body") == body_id and dest.get("System") == ST.cur_id64
         down = pos.get("landed") or pos.get("docked") or pos.get("mode") != "ship"
         return approach.unknown_line(name, overlay.COL) if here and not down else []
-    return approach.lines(approach.solve(pos, target, radius), pos.get("heading"), overlay.COL)
+    ST._approach_target = target
+    return approach.lines(approach.solve(pos, target, radius, ST.approach_track.speed(time.time())),
+                          pos.get("heading"), overlay.COL)
 
 
 MINE_EVERY_S = 5.0

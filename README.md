@@ -242,9 +242,9 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 179 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 328 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 332 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 114 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 972 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 991 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -278,7 +278,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 196 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0) | — |
 | `biopredict.py` | 206 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 399 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 166 | Glide path to the targeted settlement, coarse then fine: distance, course, asked altitude, high / low / final (overlay and FIS) | `surfacenav` |
+| `approach.py` | 330 | Descent profile to the targeted settlement, coarse then fine: 30 degrees through the glide gate, 20 degrees final, next gate and dive, sink rate (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 261 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 169 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -2176,26 +2176,44 @@ rigs are out the game does not say - this is room, not a rig count.
 
 Target a settlement in the game whose place the plugin already knows (you
 approached it once before - `ApproachSettlement` records where it lies) and
-three lines on top of the surface compass fly you down like
-an instrument approach on a 6-degree glide path, coarse first, then fine:
+up to five lines on top of the surface compass fly you down like an
+instrument approach, coarse first, then fine:
 
 ```
 APPROACH Demolition Unlimited
-GLIDE 6 DEG  12.4 km brg 284 < 12
-ALT ~4.1 km / 1.3 km  HIGH - DESCEND +2.8 km
+GLIDE 30 DEG 20.0 km brg 284 < 12
+ALT ~13.0 km / 9.8 km  HIGH +3.2 km
+NEXT FAF 2.9 km AT 8.0 km  DIVE 40
+SINK 610 m/s ASK 689 m/s  GS 820 m/s
 ```
 
-Farther out - as soon as the game reports your position near the body - a
-coarse stage comes first: course and distance, and a pale line where the path
-begins ("PATH FROM 200 km AT ~21.0 km"). Then, from 200 km, the fine stage:
-the altitude the path asks for at your distance, your own (approximate: the
-game measures it from the ground below you, high up from the mean radius,
-and the settlement's own height is not known), and ON GLIDE PATH, HIGH -
-DESCEND or LOW - CLIMB; under 2 km FINAL - PADS AHEAD. A settlement on the
-body you approach for the first time gets one pale line, "not known yet".
-FIS PLANET shows the same as an APPROACH card and a dashed course line to the
-settlement. Read and display only: it flies nothing. Switched with the
-surface compass.
+The profile follows real approaches. One steady descent of 30 degrees from
+orbital cruise meets the game's glide at about 25 km altitude, some 46 km
+out, nose down at the angle the glide likes, and carries on through the glide
+to the final approach fix: 8 km out, about 2.9 km up. From there the final is
+20 degrees, like the Space Shuttle's outer glide slope (an airliner's 3
+degrees would make a ship crawl for minutes). Under 2 km: FINAL - PADS AHEAD.
+
+Each line is worked out from where you are: the altitude the profile asks for
+at your distance and your own (approximate: the game measures it from the
+ground below you, high up from the mean radius, and the settlement's own
+height is not known); the next gate (glide gate, final approach fix, pads)
+and the dive from here to it. ON PATH, HIGH, LOW - HOLD ALT (stay level and
+meet the path from below, as an airliner meets its glide slope) or TOO HIGH -
+EXTEND (the gate would need a dive over 60 degrees, which aborts the glide:
+fly a wider arc). The game reports no speed, so ground speed and sink rate
+come from your last positions, with the sink rate the dive asks for (ground
+speed x tan of the angle, the pilot's rule).
+
+The gate heights are estimates from players' reports; the EDMC log notes
+where the game's glide really began and ended ("approach | glide began at
+...") so they can be set from your own flights. Farther out - as soon as the
+game reports your position near the body - a coarse stage comes first: course
+and distance, and a pale line where the profile begins ("PATH FROM 200 km AT
+~114 km"). A settlement on the body you approach for the first time gets one
+pale line, "not known yet". FIS PLANET shows the same as an APPROACH card
+(without speed) and a dashed course line to the settlement. Read and display
+only: it flies nothing. Switched with the surface compass.
 
 ### The Nomad
 

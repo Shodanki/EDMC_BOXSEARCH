@@ -5,24 +5,42 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (c) 2025-2026 Shodanki
 """
-approach.py - a glide path to a known settlement (17.12.2026)
-=============================================================
+approach.py - a descent profile to a known settlement (17./18.12.2026)
+=====================================================================
 When the game's target (Status.json ``Destination``) is a settlement whose
 place the plugin already knows - an earlier ``ApproachSettlement`` left a
 surface mark with its latitude and longitude - this module works out, from
-where the ship is, the way down like an instrument approach:
+where the ship is, the way down like an instrument approach.
+
+The profile (18.12.2026, after real approaches): one continuous descent of
+SLOPE_DEG (30) from orbital cruise through the game's glide - the ship meets
+the glide gate (GATE_ALT_M, where the game starts its glide) nose down at
+the angle the game likes - down to the final approach fix (FAF_M); from
+there FINAL_SLOPE_DEG (20), like the Space Shuttle's outer glide slope;
+under FINAL_M the pads are in sight. An airliner's 3 degrees would make a
+ship crawl for minutes; the old single 6-degree path sent it into the glide
+some 240 km short of the settlement.
+
+For each fix:
 
 * distance and course to the settlement and the turn to it;
-* the altitude a fixed glide path (SLOPE_DEG) asks for at that distance;
-* how far above or below that path the ship is, and the angle it sees now;
-* a state: ``on`` the path, ``high``, ``low``, or ``final`` in the last
-  FINAL_M metres; farther out than SHOW_M (as soon as the game reports a
-  position, up to COARSE_M) ``coarse``: course and distance only, and the
-  altitude to meet the path at SHOW_M - coarse first, then fine (17.12.2026).
+* the altitude the profile asks for at that distance and the deviation;
+* the next gate (glide gate, final approach fix, pads) and the dive angle
+  from here to it - relative to where the ship is, not only high or low;
+* a state: ``on``, ``high``, ``steep`` (too high to make the gate below
+  MAX_DIVE_DEG - extend), ``low`` (hold the altitude and meet the path from
+  below, as an airliner meets its glide slope), ``final`` in the last
+  FINAL_M, ``coarse`` farther than SHOW_M (course, distance and where the
+  profile begins only);
+* with a ground speed from Track: the sink rate now and the one the dive
+  asks for (ground speed x tan(angle), the pilot's rule).
 
-Read and display only - it gives numbers, it flies nothing. The altitude is
-approximate: Status.json measures from the ground below the ship (from the
-mean radius high up), and the settlement's own elevation is not known.
+The gate heights are estimates (players' reports, ohne Gewaehr); the plugin
+logs where the game's glide really begins and ends (glide_note) so they can
+be set from own flights. Read and display only - it gives numbers, it flies
+nothing. The altitude is approximate: Status.json measures from the ground
+below the ship (from the mean radius high up), and the settlement's own
+elevation is not known.
 
 The result is plain numbers so the overlay, the FIS PLANET view and later a
 3D planet view can draw it each their own way. No EDMC imports.
@@ -38,17 +56,27 @@ if __package__:
 else:                                      # run on its own / from the FIS
     from surfacenav import bearing_deg, course_text, fmt_dist, relative_deg, surface_distance_m  # type: ignore
 
-__all__ = ["SLOPE_DEG", "SHOW_M", "COARSE_M", "FINAL_M", "find_target", "solve", "lines", "unknown_line"]
+__all__ = ["SLOPE_DEG", "FINAL_SLOPE_DEG", "GATE_ALT_M", "GATE_M", "FAF_M", "FAF_ALT_M", "SHOW_M", "COARSE_M",
+           "FINAL_M", "MAX_DIVE_DEG", "GLIDE_BIT", "profile_alt", "find_target", "solve", "lines",
+           "unknown_line", "Track", "glide_note"]
 
 Line = Tuple[str, str]
 
-SLOPE_DEG = 6.0           # the glide path; steeper than an airliner's 3, a ship sinks fast
-SHOW_M = 200000.0         # the glide path is judged from this distance on
-COARSE_M = 5000000.0      # before that only course and distance (COARSE), up to here
+SLOPE_DEG = 30.0          # orbital cruise and glide: the game's glide wants the nose 30-45 degrees down
+FINAL_SLOPE_DEG = 20.0    # final approach: the Space Shuttle's outer glide slope was 18-20 degrees
+GATE_ALT_M = 25000.0      # the game starts its glide about here (estimate; glide_note logs the real one)
+FAF_M = 8000.0            # final approach fix: the 20-degree final begins here
 FINAL_M = 2000.0          # the last part: the pads are in sight, the path no longer matters
+FAF_ALT_M = FAF_M * math.tan(math.radians(FINAL_SLOPE_DEG))                       # ~2.9 km
+GATE_M = FAF_M + (GATE_ALT_M - FAF_ALT_M) / math.tan(math.radians(SLOPE_DEG))     # ~46 km
+SHOW_M = 200000.0         # the profile is judged from this distance on
+COARSE_M = 5000000.0      # before that only course and distance (COARSE), up to here
+MAX_DIVE_DEG = 60.0       # a steeper dive aborts the glide (emergency drop): extend instead
+LOOK_M = 1000.0           # this close to a gate the next one is the aim
 TOL_FRAC = 0.2            # "on the path" within this share of the asked altitude ...
 TOL_MIN_M = 100.0         # ... and never closer than this
 LINE_MAX = 44             # like the other overlay blocks
+GLIDE_BIT = 1 << 12       # Status.json Flags2: glide mode
 
 
 def _num(v: Any) -> Optional[float]:
@@ -57,6 +85,26 @@ def _num(v: Any) -> Optional[float]:
     except (TypeError, ValueError):
         return None
     return f if math.isfinite(f) else None
+
+
+def profile_alt(d: float) -> float:
+    """The altitude (m) the profile asks for `d` metres from the settlement."""
+    d = max(0.0, d)
+    if d <= FAF_M:
+        return d * math.tan(math.radians(FINAL_SLOPE_DEG))
+    return FAF_ALT_M + (d - FAF_M) * math.tan(math.radians(SLOPE_DEG))
+
+
+def _gate(d: float) -> Tuple[str, str, float, float, float]:
+    """(phase, next gate, gate distance, gate altitude, slope) for distance
+    d. Closer than LOOK_M to a gate the one after it counts: right at a
+    gate the dive to it would say nothing (0 degrees)."""
+    phase, slope = ("orbit", SLOPE_DEG) if d > GATE_M else ("glide", SLOPE_DEG) if d > FAF_M \
+        else ("approach", FINAL_SLOPE_DEG)
+    for name, gd, galt in (("glide", GATE_M, GATE_ALT_M), ("faf", FAF_M, FAF_ALT_M)):
+        if d - gd >= LOOK_M:
+            return phase, name, gd, galt, slope
+    return phase, "pads", 0.0, 0.0, slope
 
 
 def find_target(marks: Iterable[Any], name: Optional[str]) -> Optional[Dict[str, Any]]:
@@ -78,13 +126,27 @@ def find_target(marks: Iterable[Any], name: Optional[str]) -> Optional[Dict[str,
     return best
 
 
-def solve(pos: Dict[str, Any], target: Optional[Dict[str, Any]], radius: Any) -> Optional[Dict[str, Any]]:
+def _state(d: float, dev: Optional[float], tol: float, need: Optional[float], coarse: bool) -> str:
+    if coarse:
+        return "coarse"
+    if d < FINAL_M:
+        return "final"
+    if dev is None:
+        return "unknown"
+    if dev > tol:
+        return "steep" if need is not None and need > MAX_DIVE_DEG else "high"
+    return "low" if dev < -tol else "on"
+
+
+def solve(pos: Dict[str, Any], target: Optional[Dict[str, Any]], radius: Any,
+          speed: Optional[Dict[str, float]] = None) -> Optional[Dict[str, Any]]:
     """The approach from `pos` (lat, lon, alt, heading, landed, mode as the
     plugin keeps Status.json) to `target` (find_target) on a body of
     `radius` metres. None when there is nothing to show: no target, no
     position, landed or docked, out of the ship, or farther than COARSE_M.
     Between SHOW_M and COARSE_M the state is "coarse" and target_alt_m is
-    the altitude where the path begins (at SHOW_M), with no deviation."""
+    the altitude where the profile begins (at SHOW_M), with no deviation.
+    `speed` (Track.speed) adds the sink rate now and the one asked for."""
     r = _num(radius)
     lat, lon = _num(pos.get("lat")), _num(pos.get("lon"))
     if not target or not r or r <= 0 or lat is None or lon is None:
@@ -97,64 +159,101 @@ def solve(pos: Dict[str, Any], target: Optional[Dict[str, Any]], radius: Any) ->
     brg = bearing_deg(lat, lon, target["lat"], target["lon"])
     hdg, alt = _num(pos.get("heading")), _num(pos.get("alt"))
     coarse = d > SHOW_M
-    want = min(d, SHOW_M) * math.tan(math.radians(SLOPE_DEG))
+    phase, gate, gd, galt, slope = _gate(d)
+    want = profile_alt(min(d, SHOW_M))
     dev = None if alt is None or coarse else alt - want
-    tol = max(TOL_MIN_M, TOL_FRAC * want)
-    if coarse:
-        state = "coarse"
-    elif d < FINAL_M:
-        state = "final"
-    elif dev is None:
-        state = "unknown"
-    else:
-        state = "high" if dev > tol else "low" if dev < -tol else "on"
+    # the dive from here to the next gate; below it the ship holds (negative)
+    need = None if alt is None or coarse else math.degrees(math.atan2(alt - galt, max(d - gd, 1.0)))
+    state = _state(d, dev, max(TOL_MIN_M, TOL_FRAC * want), need, coarse)
+    gs = (speed or {}).get("gs")
+    ask = None
+    if gs is not None and need is not None and state not in ("final", "low"):
+        ask = gs * math.tan(math.radians(min(max(need, 0.0), MAX_DIVE_DEG)))
     return {"name": target["name"], "lat": target["lat"], "lon": target["lon"],
             "dist_m": d, "bearing": brg, "turn": None if hdg is None else relative_deg(brg, hdg),
-            "slope_deg": SLOPE_DEG, "target_alt_m": want, "alt_m": alt, "dev_m": dev,
+            "phase": "coarse" if coarse else phase, "slope_deg": slope, "target_alt_m": want,
+            "alt_m": alt, "dev_m": dev,
             "angle_now_deg": None if alt is None else math.degrees(math.atan2(alt, max(d, 1.0))),
-            "state": state}
+            "gate": gate, "gate_dist_m": gd, "gate_alt_m": galt, "need_deg": need,
+            "gs_ms": gs, "sink_ms": (speed or {}).get("sink"), "sink_ask_ms": ask, "state": state}
 
 
-_SAY = {"on": "ON GLIDE PATH", "high": "HIGH - DESCEND", "low": "LOW - CLIMB",
+_SAY = {"on": "ON PATH", "high": "HIGH", "low": "LOW - HOLD ALT", "steep": "TOO HIGH - EXTEND",
         "final": "FINAL - PADS AHEAD", "unknown": "ALTITUDE NOT KNOWN"}
+_PHASE = {"orbit": "ORBIT", "glide": "GLIDE", "approach": "APPR", "coarse": "ORBIT"}
+_GATE = {"glide": "GLIDE", "faf": "FAF", "pads": "PADS"}
 
 
 def _signed(m: float) -> str:
     return ("+" if m >= 0 else "-") + fmt_dist(abs(m))
 
 
+def _speed_text(m: float) -> str:
+    return "%.1f km/s" % (m / 1000.0) if abs(m) >= 1000 else "%.0f m/s" % m
+
+
+def _gate_line(res: Dict[str, Any]) -> str:
+    """NEXT GLIDE 25.0 km AT 46.3 km  DIVE 34 - the gate and the way to it."""
+    g = res["gate"]
+    where = "NEXT PADS" if g == "pads" else \
+        "NEXT %s %s AT %s" % (_GATE[g], fmt_dist(res["gate_alt_m"]), fmt_dist(res["gate_dist_m"]))
+    need = res["need_deg"]
+    # low: hold the altitude and meet the path from below, as on an ILS
+    how = "HOLD ALT" if need is None or need < 0 or res["state"] == "low" else "DIVE %.0f" % need
+    return "%s  %s" % (where, how)
+
+
+def _sink_line(res: Dict[str, Any]) -> Optional[str]:
+    """SINK 52 m/s ASK 58  GS 160 m/s - only with a ground speed."""
+    if res["gs_ms"] is None or res["state"] in ("coarse", "final"):
+        return None
+    sink = res["sink_ms"]
+    text = "SINK %s" % ("-" if sink is None else _speed_text(sink))
+    if res["sink_ask_ms"] is not None:
+        text += " ASK %s" % _speed_text(res["sink_ask_ms"])
+    return "%s  GS %s" % (text, _speed_text(res["gs_ms"]))
+
+
 def lines(res: Optional[Dict[str, Any]], heading: Any = None,
           colours: Optional[Dict[str, str]] = None) -> List[Line]:
-    """Three overlay lines (LINE_MAX wide) for a solve() result:
+    """Overlay lines (LINE_MAX wide) for a solve() result:
 
         APPROACH Demolition Unlimited
-        GLIDE 6 DEG  12.4 km brg 284 < 12
-        ALT ~4.1 km / 1.3 km  HIGH - DESCEND +2.8 km
+        GLIDE 30 DEG 20.0 km brg 284 < 12
+        ALT ~13.0 km / 9.8 km  HIGH +3.2 km
+        NEXT FAF 2.9 km AT 8.0 km  DIVE 40
+        SINK 610 m/s ASK 689 m/s  GS 820 m/s
 
-    Farther than SHOW_M (coarse) the third line, pale, says where the path
-    begins: "PATH FROM 200 km AT ~21.0 km"."""
+    Farther than SHOW_M (coarse) the third line, pale, says where the
+    profile begins: "PATH FROM 200 km AT ~114 km"; the sink line only with
+    a ground speed (Track)."""
     if not res:
         return []
     col = colours or {}
     c_head, c_data = col.get("head", "#3EF2E0"), col.get("data", "#7CFF6B")
-    c_warn = col.get("warn", "#FFB23E")
+    c_warn, c_dim = col.get("warn", "#FFB23E"), col.get("dim", "#8FA3A6")
     hdg = _num(heading)
     head = ("APPROACH %s" % res["name"])[:LINE_MAX]
-    glide = "GLIDE %g DEG" % res["slope_deg"]
-    way = ("%-12s %7s %s" % (glide, fmt_dist(res["dist_m"]), course_text(res["bearing"], hdg)))[:LINE_MAX]
+    seg = "%s %g DEG" % (_PHASE.get(res["phase"], "GLIDE"), res["slope_deg"])
+    way = ("%-12s %7s %s" % (seg, fmt_dist(res["dist_m"]), course_text(res["bearing"], hdg)))[:LINE_MAX]
     state = res["state"]
+    out = [(head, c_head), (way, c_data)]
     if state == "coarse":
-        tail = "PATH FROM %s AT ~%s" % (fmt_dist(SHOW_M), fmt_dist(res["target_alt_m"]))
-    elif state == "final" or res["alt_m"] is None:
-        tail = _SAY[state]
-    else:
-        tail = "ALT ~%s / %s  %s" % (fmt_dist(max(res["alt_m"], 0.0)), fmt_dist(res["target_alt_m"]), _SAY[state])
-        if state in ("high", "low") and len(tail) + 1 + len(_signed(res["dev_m"])) <= LINE_MAX:
-            tail += " " + _signed(res["dev_m"])
-    c_dim = col.get("dim", "#8FA3A6")
-    colour = c_warn if state in ("high", "low") else c_head if state == "final" else \
-        c_dim if state == "coarse" else c_data
-    return [(head, c_head), (way, c_data), (tail[:LINE_MAX], colour)]
+        out.append(("PATH FROM %s AT ~%s" % (fmt_dist(SHOW_M), fmt_dist(res["target_alt_m"])), c_dim))
+        return out
+    if state == "final" or res["alt_m"] is None:
+        out.append((_SAY[state], c_head if state == "final" else c_data))
+        return out
+    tail = "ALT ~%s / %s  %s" % (fmt_dist(max(res["alt_m"], 0.0)), fmt_dist(res["target_alt_m"]), _SAY[state])
+    if state == "high" and len(tail) + 1 + len(_signed(res["dev_m"])) <= LINE_MAX:
+        tail += " " + _signed(res["dev_m"])
+    colour = c_warn if state in ("high", "low", "steep") else c_data
+    out.append((tail[:LINE_MAX], colour))
+    out.append((_gate_line(res)[:LINE_MAX], c_warn if state == "steep" else c_data))
+    sink = _sink_line(res)
+    if sink:
+        out.append((sink[:LINE_MAX], c_dim))
+    return out
 
 
 def unknown_line(name: Optional[str], colours: Optional[Dict[str, str]] = None) -> List[Line]:
@@ -164,3 +263,68 @@ def unknown_line(name: Optional[str], colours: Optional[Dict[str, str]] = None) 
         return []
     dim = (colours or {}).get("dim", "#8FA3A6")
     return [("APPROACH %s - not known yet" % str(name)[:LINE_MAX - 25], dim)]
+
+
+class Track:
+    """Ground speed and sink rate from successive Status.json fixes (the
+    game reports no speed). Fixes closer than MIN_DT seconds wait for the
+    next; a gap over MAX_DT, another body or a missing altitude starts over;
+    a value older than STALE_S is not given."""
+
+    MIN_DT = 0.8
+    MAX_DT = 10.0
+    STALE_S = 6.0
+    SMOOTH = 0.5            # share of the newest sample
+
+    def __init__(self) -> None:
+        self.last: Optional[Dict[str, Any]] = None
+        self.gs: Optional[float] = None
+        self.sink: Optional[float] = None
+        self.t: Optional[float] = None
+
+    def reset(self) -> None:
+        """Forget the fixes: a new body, a gap, no position."""
+        self.last = self.gs = self.sink = self.t = None
+
+    def feed(self, pos: Dict[str, Any], radius: Any, now: float) -> None:
+        """One fix (lat, lon, alt, body) at monotonic or wall time `now`."""
+        r, alt = _num(radius), _num(pos.get("alt"))
+        lat, lon = _num(pos.get("lat")), _num(pos.get("lon"))
+        if not r or lat is None or lon is None or alt is None:
+            self.reset()
+            return
+        fix = {"body": pos.get("body"), "lat": lat, "lon": lon, "alt": alt, "t": now}
+        last = self.last
+        if last is None or last["body"] != fix["body"] or not 0 <= now - last["t"] <= self.MAX_DT:
+            self.reset()
+            self.last = fix
+            return
+        dt = now - last["t"]
+        if dt < self.MIN_DT:
+            return
+        gs = surface_distance_m(last["lat"], last["lon"], lat, lon, r) / dt
+        sink = (last["alt"] - alt) / dt
+        k = self.SMOOTH
+        self.gs = gs if self.gs is None else k * gs + (1 - k) * self.gs
+        self.sink = sink if self.sink is None else k * sink + (1 - k) * self.sink
+        self.t, self.last = now, fix
+
+    def speed(self, now: float) -> Optional[Dict[str, float]]:
+        """{"gs": m/s over ground, "sink": m/s down (negative = climbing)}."""
+        if self.t is None or self.gs is None or self.sink is None or now - self.t > self.STALE_S:
+            return None
+        return {"gs": self.gs, "sink": self.sink}
+
+
+def glide_note(on: bool, alt: Any, res: Optional[Dict[str, Any]]) -> str:
+    """The log line when the game's glide begins or ends (Status.json
+    Flags2 GLIDE_BIT), with the distance to the target when one is known -
+    so the gate heights can be set from own flights."""
+    a = _num(alt)
+    height = "?" if a is None else fmt_dist(max(a, 0.0))
+    text = "approach | glide %s at %s altitude" % ("began" if on else "ended", height)
+    if res:
+        text += ", %s from %s (profile: glide gate %s at %s, FAF %s at %s)" % (
+            fmt_dist(res["dist_m"]), res["name"], fmt_dist(GATE_ALT_M), fmt_dist(GATE_M),
+            fmt_dist(FAF_ALT_M), fmt_dist(FAF_M))
+    return text
