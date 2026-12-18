@@ -825,7 +825,7 @@ LEVEL_NAME = {3: "warning", 2: "caution", 1: "advisory", 0: "normal"}
 # 5.4.0: + lamps, target, surface (PLANET CLOSE), mining, system and pad (LANDING PAD), pages the commander
 # or the situation layer switches to (MFD pages): no cause ever raises them, so page_causes keeps their lists empty
 DISPLAY_PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
-                 "system", "pad")
+                 "system", "pad", "approach")     # 18.12.2026: + APPROACH
 IDLE_S = 10.0                       # rule 4: an advisory waits for a display left alone this long
 
 
@@ -1000,8 +1000,8 @@ class Displayer:
         return sorted(out.values(), key=lambda x: (-x["level"], x["key"]))
 
 
-DWELL_S = 8.0                       # the situation layer switches at most this often (pad, lamps, surface excepted)
-DWELL_FREE = ("pad", "lamps", "surface")    # pages the layer shows at once, without the dwell
+DWELL_S = 8.0                       # the situation layer switches at most this often (DWELL_FREE excepted)
+DWELL_FREE = ("pad", "lamps", "approach", "surface")    # pages the layer shows at once, without the dwell
 TARGET_STABLE_S = 3.0               # a selection must be held this long before TARGET shows it
 
 
@@ -1009,10 +1009,11 @@ class SituationLayer:
     """
     5.4.0: the page that fits the situation, below the Displayer (the reference of
     web/js/situation.js; pure, times passed in). Rules in rank order: a landing pad granted
-    (pad, 5.4), lamps (level >= 2), surface, mining, a new FSD target (jump, DWELL_S), a stable
-    new selection (target, not in FSS/DSS), else base(). Gates: a called-up page, a touched
-    display (IDLE_S), the page already shown, a page not on the device, and the dwell since the
-    layer's own last switch (pad, lamps and surface are exempt from the dwell).
+    (pad, 5.4), lamps (level >= 2), an approach to a known settlement (approach, 18.12.2026),
+    surface, mining, a new FSD target (jump, DWELL_S), a stable new selection (target, not in
+    FSS/DSS), else base(). Gates: a called-up page, a touched display (IDLE_S), the page already
+    shown, a page not on the device, and the dwell since the layer's own last switch (pad, lamps,
+    approach and surface are exempt from the dwell).
     """
 
     def __init__(self, avail: Any = (), lamps: bool = True, tablet3d: bool = True) -> None:
@@ -1059,6 +1060,8 @@ class SituationLayer:
             return "pad"
         if self.lamps and (sit.get("lamps_level") or 0) >= 2:
             return "lamps"
+        if sit.get("approach"):
+            return "approach"
         if sit.get("surface"):
             return "surface"
         if sit.get("mining"):

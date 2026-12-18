@@ -48,6 +48,7 @@ WS_EX_LAYERED, WS_EX_TRANSPARENT = 0x00080000, 0x00000020
 WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE = 0x00000080, 0x08000000
 
 Message = Tuple[str, str, int, int, str, float]   # text, colour, x, y, size, until
+Rect = Tuple[str, str, int, int, int, int, float]  # outline, fill, x, y, w, h, until (18.12.2026: ILS scales)
 
 
 def supported() -> bool:
@@ -92,6 +93,7 @@ class WindowClient:
         self._clock = clock
         self._lock = threading.Lock()
         self._msgs: Dict[str, Message] = {}
+        self._rects: Dict[str, Rect] = {}
         self._pending = False                # a redraw is queued already
         self._win: Any = None                # (toplevel, canvas, width, height)
         self._ticking = False
@@ -112,6 +114,25 @@ class WindowClient:
             self._pending = True
         self._schedule(self.redraw)
 
+    def send_shape(self, sid: str, shape: str, colour: str, fill: str, x: int, y: int, w: int, h: int,
+                   ttl: int = 4) -> None:
+        """18.12.2026: one rectangle (edmcoverlay's call; only "rect" is drawn), an
+        empty colour removes it; then a redraw as for a line."""
+        with self._lock:
+            if colour and shape == "rect":
+                self._rects[sid] = (colour, fill, int(x), int(y), int(w), int(h), self._clock() + max(1, int(ttl)))
+            else:
+                self._rects.pop(sid, None)
+            if self._pending:
+                return
+            self._pending = True
+        self._schedule(self.redraw)
+
+    def shapes(self) -> Dict[str, Rect]:
+        """The rectangles on screen now (for the tests)."""
+        with self._lock:
+            return dict(self._rects)
+
     def lines(self) -> Dict[str, Message]:
         """The lines on screen now (for the tests)."""
         with self._lock:
@@ -124,13 +145,18 @@ class WindowClient:
             self._pending = False
             now = self._clock()
             self._msgs = {k: m for k, m in self._msgs.items() if m[5] > now}
+            self._rects = {k: r for k, r in self._rects.items() if r[6] > now}
             msgs = list(self._msgs.values())
+            rects = list(self._rects.values())
         if self._win is None:
-            if not msgs or not self._open():
+            if not (msgs or rects) or not self._open():
                 return
         top, canvas, w, h = self._win
         canvas.delete("all")
-        show = bool(msgs) and self._in_front()
+        show = bool(msgs or rects) and self._in_front()
+        for colour, fill, x, y, rw, rh, _until in rects:
+            canvas.create_rectangle(x * w / CANVAS_W, y * h / CANVAS_H, (x + rw) * w / CANVAS_W,
+                                    (y + rh) * h / CANVAS_H, outline=colour, fill=fill or "")
         for text, colour, x, y, size, _until in msgs:
             pt = max(8, round(FONT_PT.get(size, 10) * h / CANVAS_H))
             font: Tuple[Any, ...] = ("Consolas", pt)
@@ -142,7 +168,7 @@ class WindowClient:
             top.deiconify()
         else:
             top.withdraw()
-        if msgs and not self._ticking:
+        if (msgs or rects) and not self._ticking:
             self._ticking = True
             top.after(TICK_MS, self._tick)
 
@@ -167,6 +193,7 @@ class WindowClient:
             self.failed = True
             with self._lock:
                 self._msgs.clear()
+                self._rects.clear()
             if self._on_fail is not None:
                 self._on_fail(e)
             return False
@@ -175,6 +202,7 @@ class WindowClient:
         """Remove the window (EDMC closing, or the other overlay chosen)."""
         with self._lock:
             self._msgs.clear()
+            self._rects.clear()
         if self._win is not None:
             try:
                 self._win[0].destroy()

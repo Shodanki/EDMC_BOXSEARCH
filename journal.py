@@ -15,6 +15,7 @@ work to worker threads.
 from __future__ import annotations
 
 import calendar
+import json
 import threading
 import time
 from typing import Any, Dict, List, Optional
@@ -558,15 +559,44 @@ def _surface_status(entry: Dict[str, Any]) -> None:
 
 def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
     """18.12.2026: log where the game's glide begins and ends (Status.json
-    Flags2), with the distance to the approach target - the profile's gate
-    heights are estimates until own flights set them."""
+    Flags2), with the distance to the approach target; keep both ends as the
+    approach's leg (the localizer's course, whether the glide is over) and
+    learn the glide end from those near the target (approach.learn_glide_end)."""
     glide = bool(int(entry.get("Flags2") or 0) & approach.GLIDE_BIT)
     if glide == ST._glide:
         return
     ST._glide = glide
+    ST.approach_leg = approach.leg_edge(ST.approach_leg, glide, pos, time.time())
     target = ST._approach_target
-    res = approach.solve(pos, target, pos.get("radius")) if pos and target else None
+    res = approach.solve(pos, target, pos.get("radius"), end_alt=_glide_end_alt()) if pos and target else None
     logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
+    if not glide and res:
+        _learn_glide_end((pos or {}).get("alt"), res["dist_m"])
+
+
+def _glide_end_alt() -> float:
+    """The learnt glide end height (database meta, read once)."""
+    if ST.glide_ends is None:
+        try:
+            with ST.lock:
+                raw = ST.db.get_meta(approach.GLIDE_END_KEY) if ST.db else None
+            ST.glide_ends = [float(v) for v in json.loads(raw)] if raw else []
+        except (ValueError, TypeError):
+            ST.glide_ends = []
+    return approach.glide_end_alt(ST.glide_ends)
+
+
+def _learn_glide_end(alt: Any, dist: float) -> None:
+    """One more glide end near the target: kept in the database's meta (the FIS reads it too)."""
+    before = _glide_end_alt()
+    ends = approach.learn_glide_end(ST.glide_ends, alt, dist)
+    if ends is None or not ST.db:
+        return
+    ST.glide_ends = ends
+    with ST.lock:
+        ST.db.set_meta(approach.GLIDE_END_KEY, json.dumps(ends))
+    logger.info("approach | glide end learnt: %.1f km (was %.1f km, from %d glides)",
+                approach.glide_end_alt(ends) / 1000.0, before / 1000.0, len(ends))
 
 
 NAV_KEEP_MS = 2000        # compass redraw while near a body and Status.json is quiet
@@ -670,6 +700,7 @@ def _nav_overlay(pos: Dict[str, Any], radius: float, now: float, low: bool) -> N
     lines = _approach_lines(pos, radius, c[1], c[5]) + lines
     if lines:
         ov.show_nav(lines, seconds=4)
+    ov.show_ils(ST._approach_res, 4, approach.ils_text(ST._approach_res))   # 18.12.: the G/S and LOC scales
 
 
 def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_id: Any) -> List[Any]:
@@ -682,7 +713,7 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
     arm = ST.approach_arm
     dest = ST.status_dest or {}
     name = dest.get("Name_Localised") or dest.get("Name")
-    ST._approach_target = None
+    ST._approach_target = ST._approach_res = None
     if arm.grant is not None:
         return _pad_block(pos, radius, marks, name)
     if not name or str(name).startswith("$") or name == pos.get("body"):
@@ -702,8 +733,9 @@ def _approach_lines(pos: Dict[str, Any], radius: float, marks: List[Any], body_i
         return []
     if arm.called and not called:
         logger.info("approach | %s in reach (%.1f km) - docking can be requested", target["name"], d / 1000.0)
-    lines = approach.lines(approach.solve(pos, target, radius, ST.approach_track.speed(now)),
-                           pos.get("heading"), overlay.COL)
+    res = ST._approach_res = approach.solve(pos, target, radius, ST.approach_track.speed(now), ST.approach_leg,
+                                            _glide_end_alt(), now)
+    lines = approach.lines(res, pos.get("heading"), overlay.COL)
     if lines and arm.calling(now):
         lines.insert(1, approach.call_line(overlay.COL))
     return lines

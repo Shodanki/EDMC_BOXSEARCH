@@ -1001,7 +1001,7 @@ class TestMiningPage(unittest.TestCase):
             ring = json.loads(re.search(r"export const DISPLAY_PAGES = (\[[^\]]*\]);", fh.read()).group(1))
         self.assertEqual(list(plugin().systasks.DISPLAY_PAGES), ring)
         self.assertEqual(tuple(ring), flowdisplay.PAGES)
-        self.assertEqual(ring[-4:], ["surface", "mining", "system", "pad"])
+        self.assertEqual(ring[-5:], ["surface", "mining", "system", "pad", "approach"])
 
 
 class TestDisplayApi(unittest.TestCase):
@@ -1046,7 +1046,7 @@ class TestDisplayApi(unittest.TestCase):
         self.assertIn(d["tasks"]["next"]["text"]["t"], templates)
         self.assertEqual([p["id"] for p in d["pages"]],
                          ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
-                          "system", "pad"])
+                          "system", "pad", "approach"])
         for p in d["pages"]:
             self.assertEqual(p["level"], max([c["level"] for c in p["causes"]] or [0]), "E8: each page its level")
         self.assertIn("arrive:%s" % fx.SYS_ID, [c["key"] for c in d["pages"][0]["causes"]], "the arrival raises TASKS")
@@ -1172,8 +1172,8 @@ class TestDisplayApi(unittest.TestCase):
             d = self.get("/api/display")
         finally:
             self.cfg.displays = False
-        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked", "surface",
-                "sys_sig"]
+        keys = ["approach", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
+                "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertIs(d["auto_external"], False)
         self.assertIs(d["situation"]["mining"], False)
@@ -1225,8 +1225,8 @@ class TestDisplayApi(unittest.TestCase):
         def boom(*a, **k):
             raise RuntimeError("situation broke")
         d = self._build_patched(situation=boom)
-        keys = ["destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked", "surface",
-                "sys_sig"]
+        keys = ["approach", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
+                "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertEqual((d["situation"]["lamps_level"], d["situation"]["surface"], d["situation"]["mining"]),
                          (0, False, False))
@@ -1537,7 +1537,7 @@ class TestThreatLevels(unittest.TestCase):
 # 5.4.0: the situation layer - the same flows through systasks.SituationLayer and situation.js
 def _sit(**kw):
     base = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None, "fsd_target": None,
-            "mining": False, "lamps_level": 0, "sys_sig": "", "pad": False}
+            "mining": False, "lamps_level": 0, "sys_sig": "", "pad": False, "approach": False}
     base.update(kw)
     return base
 
@@ -1547,7 +1547,7 @@ def _dest(key):
 
 
 ALL_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining", "system",
-             "pad"]
+             "pad", "approach"]
 
 
 def _route_hop(k):
@@ -1646,6 +1646,20 @@ SIT_FLOWS = {
         ["step", _sit(), 0, "nn", True, -1000],
         ["step", _sit(pad=True), 1, "nn", True, -1000],
         ["step", _sit(pad=True), 2, "nn", False, -1000]]},
+    # APPROACH (18.12.2026): an approach to a known settlement -> at once, over PLANET CLOSE and the dwell;
+    # the lamps (gear, lights) and a granted pad rank above it; once it ends PLANET CLOSE comes at once
+    "approach_over_surface": {"ops": [
+        ["step", _sit(), -1, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}), 0, "system", False, -1000],
+        ["step", _sit(fsd_target={"system": "Z", "ts": "t1"}, surface=True, approach=True), 1, "jump", False, -1000],
+        ["step", _sit(surface=True, approach=True, lamps_level=3), 2, "approach", False, -1000],
+        ["step", _sit(surface=True, approach=True), 3, "lamps", False, -1000],
+        ["step", _sit(surface=True, approach=True, pad=True), 4, "approach", False, -1000],
+        ["step", _sit(surface=True), 5, "pad", False, -1000]]},
+    "approach_never_over_pushed": {"ops": [
+        ["step", _sit(), 0, "nn", True, -1000],
+        ["step", _sit(approach=True), 1, "nn", True, -1000],
+        ["step", _sit(approach=True), 2, "nn", False, -1000]]},
     "target_stays_then_no_repeat": {"ops": [
         ["step", _sit(), 0, "system", False, -1000],
         ["step", _sit(destination=_dest("A")), 1, "system", False, -1000],
@@ -1761,6 +1775,14 @@ class TestSituationLayer(unittest.TestCase):
 
     def test_pad_never_over_pushed(self):
         self.assertEqual(self.out("pad_never_over_pushed"), [None, None, "pad"])
+
+    def test_approach_over_surface(self):
+        self.assertEqual(self.out("approach_over_surface"), [None, "jump", "approach", "lamps", "approach", "pad",
+                                                             "surface"],
+                         "APPROACH at once over the dwell and PLANET CLOSE; lamps and the pad rank above it")
+
+    def test_approach_never_over_pushed(self):
+        self.assertEqual(self.out("approach_never_over_pushed"), [None, None, "approach"])
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_same_flows_js(self):

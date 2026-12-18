@@ -222,7 +222,10 @@ class State:
         self.approach_track = _approach_mod.Track()          # 18.12.2026: ground speed and sink rate
         self.approach_arm = _approach_mod.Arming()           # 18.12.2026: when the approach shows
         self._approach_target: Optional[Dict[str, Any]] = None  # the settlement approached (glide log)
+        self._approach_res: Optional[Dict[str, Any]] = None     # 18.12.: the approach shown now (ILS scales)
         self._glide = False                                   # Status.json Flags2 glide bit, last seen
+        self.approach_leg: Dict[str, Any] = {}                # 18.12.: where the glide began and ended (leg_edge)
+        self.glide_ends: Optional[List[float]] = None         # 18.12.: learnt glide ends (meta), read once
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last
         self.last_dest_id64: Optional[int] = None
 

@@ -77,6 +77,29 @@ function northMark(g, W, rot) {
 // 18.12.2026: the landing pads learnt from own dockings - over the flight
 // paths, a dark square that hides the lines beneath, its number inside and
 // "Pad N" beside it at every zoom, on the first side free of the vehicles,
+// 18.12.2026: the localizer's corridor from above - the course from where the glide began to the
+// settlement, a wedge of one localizer dot (5°) each side, narrowing to the settlement as on an ILS
+export const LOC_DOT_DEG = 5;
+export function corridorPoints(ap) {
+  const dx = ap.x - ap.course_x, dy = ap.y - ap.course_y, len = Math.hypot(dx, dy);
+  if (len < 1) return null;
+  const w = len * Math.tan(((ap.loc_dot_deg || LOC_DOT_DEG) * Math.PI) / 180);    // half width at the start
+  const nx = -dy / len, ny = dx / len;
+  return [[ap.course_x + nx * w, ap.course_y + ny * w], [ap.x, ap.y], [ap.course_x - nx * w, ap.course_y - ny * w]];
+}
+
+function drawCorridor(g, ap, P) {
+  const pts = corridorPoints(ap);
+  if (!pts) return;
+  g.beginPath();
+  pts.forEach(([x, y], i) => { const [px, py] = P(x, y); if (i) g.lineTo(px, py); else g.moveTo(px, py); });
+  g.closePath();
+  g.fillStyle = "rgba(255, 79, 216, 0.08)"; g.fill();
+  g.strokeStyle = "rgba(255, 79, 216, 0.45)"; g.lineWidth = 1; g.stroke();
+  const [sx, sy] = P(ap.course_x, ap.course_y), [tx, ty] = P(ap.x, ap.y);
+  g.setLineDash([4, 6]); g.beginPath(); g.moveTo(sx, sy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
+}
+
 // the approach label and the other pads; a pad grows with the zoom (~40 m)
 const PAD_M = 40;
 function padAvoid(g, data, P) {
@@ -229,6 +252,7 @@ export function drawMap(g, data, view, W, H, opt = {}) {
   // 17.12.2026: the targeted settlement - dashed course line and a diamond
   const ap = data.approach;
   if (ap && data.me && ap.x !== null && ap.x !== undefined) {
+    if (ap.course_x !== null && ap.course_x !== undefined) drawCorridor(g, ap, P);
     const [mx, my] = P(0, 0), [px, py] = P(ap.x, ap.y);
     const colr = ap.state === "high" || ap.state === "low" ? C.amber : COL.ship;
     g.setLineDash([10, 6]); g.strokeStyle = colr; g.globalAlpha = 0.8; g.lineWidth = 1.5;

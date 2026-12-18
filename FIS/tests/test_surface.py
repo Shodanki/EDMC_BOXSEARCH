@@ -6,6 +6,7 @@
 """OBERFLÄCHE: projection, marks, colony circles (plugin 4.4 tables)."""
 
 import math
+import time
 import os
 import sqlite3
 import tempfile
@@ -87,10 +88,11 @@ class SurfaceTest(unittest.TestCase):
         a = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": st})["approach"]
         self.assertEqual(a["name"], "Demolition Unlimited")
         self.assertAlmostEqual(a["dist_m"], 10000, delta=5)
-        self.assertAlmostEqual(a["target_alt_m"], 4066, delta=2)     # 18.12.: 30 degrees past the fix at 8 km
+        self.assertAlmostEqual(a["target_alt_m"], 5774, delta=2)     # 18.12.: one 30-degree path
         self.assertEqual(a["state"], "low")
         self.assertEqual((a["phase"], a["gate"]), ("glide", "faf"))
-        self.assertIsNone(a["sink_ask_ms"])                         # the FIS has no ground speed
+        self.assertIsNone(a["sink_ask_ms"])                         # no fixes in the live state: no speed
+        self.assertIsNone(a["loc_deg"])                             # no glide yet: no course
         self.assertAlmostEqual(a["y"], 10000, delta=5)       # north of you on the local map
         self.assertAlmostEqual(a["x"], 0, delta=1)
         far = dict(st, lat=0.1 - 50 * km10)                    # 500 km south: coarse
@@ -101,6 +103,39 @@ class SurfaceTest(unittest.TestCase):
                        {"flags": (1 << 24) | 1}, {"flags": (1 << 24) | 2}):
             s = self.model.build_surface(self.db, {"system": {"id64": 1}, "status": dict(st, **change)})
             self.assertIsNone(s.get("approach"), change)
+
+    def test_approach_speed_leg_and_learnt_glide_end(self):
+        """18.12.2026: the FIS's approach with the live state's fixes (ground speed, sink rate),
+        the glide's leg (course, glide over) and the glide end the plugin learnt (meta)."""
+        cx = sqlite3.connect(self.path)
+        cx.execute("INSERT INTO surface_marks VALUES ('2026-12-14T19:59:00Z',1,'Sys 1 a','settlement',"
+                   "'Demolition Unlimited','',0.1,0)")
+        cx.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+        cx.execute("INSERT OR REPLACE INTO meta (k, v) VALUES ('approach_glide_ends', '[4800, 4800, 2100]')")
+        cx.commit()
+        cx.close()
+        km = 1000 / (math.pi / 180 * 1e6)                # 1 km of latitude on R = 1000 km
+        now = time.time()
+
+        def fix(d, alt, t, east=0.0):
+            return {"body": "Sys 1 a", "lat": 0.1 - d * km, "lon": east * km, "alt": alt, "t": t}
+        st = {"body_name": "Sys 1 a", "lat": 0.1 - 20 * km, "lon": 0.0, "radius": 1000000.0, "heading": 0,
+              "alt": 11000, "flags": 1 << 24, "flags2": 1 << 12,
+              "destination": {"system": 1, "body": 5, "name": "Demolition Unlimited"}}
+        live = {"system": {"id64": 1}, "status": st,
+                "approach_fixes": [fix(22, 12100, now - 2), fix(21, 11550, now - 1), fix(20, 11000, now)],
+                "approach_leg": {"begin": fix(40, 23000, now - 60, east=2.0), "end": None}}
+        a = self.model.build_surface(self.db, live)["approach"]
+        self.assertAlmostEqual(a["gs_ms"], 1000, delta=5)
+        self.assertAlmostEqual(a["sink_ms"], 550, delta=3)
+        self.assertEqual(a["faf_alt_m"], 4800)                      # the median of the plugin's learnt ends
+        self.assertEqual(a["glide_end"], "ok")                      # 20 - 6.2 x 1000/550 = ~8.7 km out
+        self.assertLess(a["loc_deg"], 0)                            # west of a course from the south-east
+        self.assertAlmostEqual(a["course_x"], 2000, delta=5)
+        self.assertAlmostEqual(a["course_y"], -20000, delta=5)
+        live["approach_leg"]["end"] = fix(9, 4800, now - 5)
+        b = self.model.build_surface(self.db, dict(live, status=dict(st, lat=0.1 - 7 * km, alt=4000)))["approach"]
+        self.assertEqual((b["phase"], b["glided"], b["state"]), ("approach", True, "on"))
 
     def test_learnt_pads_on_the_map(self):
         """18.12.2026: pads learnt from own dockings - one per pad, the mean of its dockings."""

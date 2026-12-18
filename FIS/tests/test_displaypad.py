@@ -54,7 +54,7 @@ class TestPadPage(unittest.TestCase):
 
     def test_title_and_place(self):
         self.assertEqual(flowdisplay.TITLES["pad"], ("LANDING PAD", "LANDEPLATZ"))
-        self.assertEqual(flowdisplay.PAGES[-1], "pad")
+        self.assertEqual(flowdisplay.PAGES[-2:], ("pad", "approach"))     # 18.12.2026: + APPROACH
 
     def test_lines(self):
         text = [[ln[1] for ln in displaypad.msg_lines(displaypad.page_pad({"pad": c}))] for c in _cases()]

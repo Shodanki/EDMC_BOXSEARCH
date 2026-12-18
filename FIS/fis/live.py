@@ -122,6 +122,8 @@ class Hub:
 # State
 # ---------------------------------------------------------------------------
 
+APPROACH_FIXES = 6       # 18.12.2026: Status.json fixes kept for the approach's speed
+GLIDE_BIT = 1 << 12      # Status.json Flags2: glide mode (plugin approach.GLIDE_BIT)
 FILL_WINDOW_S = 15.0     # V1b: Status.json after a refuel synthesis = the full tank
 SCAN_EVENTS = {"Scan", "FSSDiscoveryScan", "FSSAllBodiesFound", "SAAScanComplete",
                "FSSBodySignals", "SAASignalsFound", "ScanOrganic", "ScanBaryCentre",
@@ -194,6 +196,8 @@ def empty_state() -> Dict[str, Any]:
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
         "jumping": None,        # StartJump hyperspace until FSDJump
         "pad": None,            # PoC B3: DockingGranted until down (fis/pads.py)
+        "approach_fixes": [],   # 18.12.2026: the last Status.json fixes on a body (approach speed, sink rate)
+        "approach_leg": {},     # 18.12.2026: where the game's glide began and ended (plugin approach.leg_edge)
         "activity": None,       # PoC B4: exploration / mining / trade / combat (fis/activity.py)
         "jumps": [],            # (distance ly, fuel used t) for the fuel model
         "drive_jumps": 0,       # 5.3: jumps since the ship's drive last changed (fsdmodel's check)
@@ -886,6 +890,25 @@ class LiveTracker:
                 for h in route]
 
     # ------------------------------------------------------------ status
+    @staticmethod
+    def _approach_motion(s: Dict[str, Any], prev: Optional[Dict[str, Any]], new: Dict[str, Any]) -> None:
+        """18.12.2026: what the approach aid needs of the motion - the FIS keeps
+        no plugin state: the last APPROACH_FIXES fixes on a body (the plugin's
+        approach.Track makes ground speed and sink rate of them) and where the
+        game's glide (Flags2 GLIDE_BIT) began and ended, as approach.leg_edge
+        keeps it - its beginning starts a new leg. Times are when the FIS read
+        Status.json (its own timestamp has whole seconds only)."""
+        fix = None
+        if new.get("body_name") and None not in (new.get("lat"), new.get("lon"), new.get("alt")):
+            fix = {"body": new["body_name"], "lat": new["lat"], "lon": new["lon"], "alt": new["alt"],
+                   "t": time.time()}
+            s["approach_fixes"] = (s.get("approach_fixes") or [])[1 - APPROACH_FIXES:] + [fix]
+        else:
+            s["approach_fixes"] = []
+        on = bool(new.get("flags2", 0) & GLIDE_BIT)
+        if on != bool(int((prev or {}).get("flags2") or 0) & GLIDE_BIT):
+            s["approach_leg"] = {"begin": fix, "end": None} if on else dict(s.get("approach_leg") or {}, end=fix)
+
     def feed_status(self, st: Dict[str, Any]) -> Optional[str]:
         """Apply a parsed Status.json."""
         if not st or st.get("event") != "Status":
@@ -925,6 +948,7 @@ class LiveTracker:
                                   "radius": new["radius"], "landed": bool(new["flags"] & 2), "ts": ts}
             if s.get("srv") and new["flags2"] & 1:
                 s["srv"]["on_foot"] = True        # left the vehicle (Nomad: sampling on foot)
+            self._approach_motion(s, prev, new)
             s["status"] = new
             if self.threat is not None and self.threat.status(new["flags"]):
                 s["threat"] = self.threat.snapshot()

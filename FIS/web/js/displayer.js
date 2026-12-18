@@ -20,7 +20,7 @@
 // 5.4.0: + lamps, target, surface, mining, system, pad - switched to by the commander or the situation layer, never
 // raised (systasks.DISPLAY_PAGES)
 export const DISPLAY_PAGES = ["tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target", "surface", "mining",
-  "system", "pad"];
+  "system", "pad", "approach"];       // 18.12.2026: + APPROACH
 export const IDLE_S = 10;
 
 export class Displayer {
