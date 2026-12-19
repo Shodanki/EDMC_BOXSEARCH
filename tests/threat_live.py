@@ -110,7 +110,7 @@ def column():
 
 def reset():
     threatlive.WATCH = threatwarn.Watch()
-    threatlive._logged.update(start=None, level=0, closed=[])
+    threatlive._logged.update(start=None, level=0, closed=[], shut=False)
     cockpitinfo.BOARD.drop("threat")
 
 
@@ -178,7 +178,7 @@ check(bool(nn) and nn[0]["key"] == "threat", "the emergency list leads with the 
 cfg[state.CFG["flow_panel"]] = False
 taskstrip.settings_changed()
 
-print("check_close_logged_once")
+print("check_close_and_resume_logged")
 reset()
 logs = []
 real_info = threatlive.logger.info
@@ -202,7 +202,9 @@ at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 470)     #
 at({"event": "UnderAttack", "Target": "You"}, base + 500)                     # B rejoins
 at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 580)     # B closes again
 closes = [m for m in logs if "closed" in m]
-check(len(closes) == 2, "two encounters, one close line each (%s)" % closes)
+check(len(closes) == 3, "A closes once, B closes, resumes and closes again (%s)" % closes)
+check(sum("resumes" in m for m in logs) == 1 and sum("opens" in m for m in logs) == 2,
+      "19.12.2026: a rejoin is logged as such, not silent after the first close (%s)" % logs)
 threatlive.logger.info = real_info
 threatlive._clock = real
 
