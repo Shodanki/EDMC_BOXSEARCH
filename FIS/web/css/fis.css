@@ -2144,6 +2144,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-tgt-side { font-weight: 700; letter-spacing: .1em; border: 2px solid currentColor; padding: .1em .5em; justify-self: start; }
 .disp-tgt-danger { font-size: .95em; }
 .disp-tgt-mission { margin: .2em 0; }
+.disp-tgt-mods { margin: .15em 0; }
 .disp-tgt-old { opacity: .55; }
 .disp-S .disp-tgt-name { font-size: 1.3em; }
 /* PLANET CLOSE (5.4.0): the map fills the page, one line above and below */

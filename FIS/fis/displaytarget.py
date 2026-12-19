@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from . import combat, linemsg, missions as mi, targetnames
+from . import combat, linemsg, missions as mi, targetmods, targetnames
 from .fleet import LOADING, loading
 from .live import parse_ts
 
@@ -115,15 +115,16 @@ def side_of(st: Dict[str, Any], live: Dict[str, Any], missions: Optional[List[Di
     return mi.side_by_missions(fac, missions)
 
 
-def _danger(st: Dict[str, Any], kind: Optional[str], live: Dict[str, Any], tw: Any) -> Optional[Dict[str, Any]]:
-    """threatwarn's attacker rule for the locked ship (player, rank, size) and the own shields; None
-    without the plugin's module."""
+def _danger(st: Dict[str, Any], kind: Optional[str], live: Dict[str, Any], tw: Any,
+            mods: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """threatwarn's attacker rule for the locked ship (player, rank, size) and the own shields, one point
+    more for heavy weapons seen (5.6.0, targetmods); None without the plugin's module."""
     if tw is None:
         return None
     try:
         shields = (live.get("ship") or {}).get("shields_up")
         a = {"kind": "player" if kind == "cmdr" else kind, "rank": st.get("rank"), "ship_key": st.get("ship_key")}
-        return tw.danger([a], shields if isinstance(shields, bool) else None, None)
+        return targetmods.raise_danger(tw.danger([a], shields if isinstance(shields, bool) else None, None), mods)
     except Exception:
         return None
 
@@ -137,7 +138,8 @@ def ship_block(st: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]] = No
     None without it) and age_s, the seconds since the game last wrote it."""
     if not isinstance(st, dict) or not st.get("ship"):
         return None
-    out = {k: v for k, v in st.items() if k not in ("ship_key", "pilot_key")}
+    out = {k: v for k, v in st.items() if k not in ("ship_key", "pilot_key", "modules")}
+    out["modules"] = targetmods.summary(st.get("modules"))
     key = str(st.get("ship_key") or "")
     if key and st.get("ship") == key.replace("_", " ").title():     # the game sent no name: ours ("Python Mk II")
         out["ship"] = targetnames.ship_name(key)
@@ -146,7 +148,7 @@ def ship_block(st: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]] = No
     if isinstance(live, dict):
         now = time.time() if now is None else now
         out["side"] = side_of(st, live, missions)
-        out["danger"] = _danger(st, out["kind"], live, tw)
+        out["danger"] = _danger(st, out["kind"], live, tw, out["modules"])
         ts = st.get("ts")
         out["age_s"] = int(max(0.0, now - ts)) if isinstance(ts, (int, float)) else None
     return out
@@ -580,6 +582,7 @@ def _lines_ship(sh: Dict[str, Any]) -> List[_Line]:
                                           m("scan {n}/3", n=sh.get("stage") or 0)])))
     money = [("bounty", sh.get("bounty"))] + [(dict(FINES)[f["key"]], f["value"]) for f in sh.get("fines") or []]
     out += [("open", m("{word} {cr} Cr", word=word, cr="{:,}".format(int(v)))) for word, v in money if v]
+    out += [("open", m(txt)) for txt in targetmods.line_texts(sh.get("modules") or {})]
     return out
 
 

@@ -679,8 +679,14 @@ the commander switches to them.
     ship's faction is a side of this system's conflict, as your own last kill
     bond here tells it, or else as an open conflict mission names it. `danger` is the threat warning's attacker rule for it
     (`level` low/medium/high, `why`, `args`: rank, ship size, CMDR or NPC,
-    your own shields), `null` without the plugin; the game names no weapons or
-    modules of another ship.
+    your own shields, and one level more for heavy weapons seen), `null` without
+    the plugin. `modules` lists what the commander saw while cycling the ship's
+    subsystems - the game names another ship's modules only then, one per
+    ShipTargeted, by type and not by slot: `weapons` (`label`, `size` S/M/L/H,
+    `mount`, `damage`, `health`), `defence` (chaff, ECM, point defence, heat
+    sink, shield booster, shield cell bank) and `core`, and `heavy` when a
+    plasma accelerator, rail gun, torpedo or a huge weapon was among them;
+    `null` without cycling.
   - `station`: Status.json's destination. Its details come from the
     commander's own docking history only. `known` tells whether there is any.
     `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or

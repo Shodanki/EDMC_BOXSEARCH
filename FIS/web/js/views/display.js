@@ -847,7 +847,44 @@ const TGT_DANGER = { low: [N_("Danger low – without guarantee"), "c-dim"], med
   high: [N_("Danger high – without guarantee"), "c-red"] };
 const TGT_WHY = { why_player: N_("player"), why_rank: N_("rank {rank}"), why_size_s: N_("small ship"), why_size_m: N_("medium ship"),
   why_size_l: N_("large ship"), why_shields: N_("your shields down"), why_rank_unknown: N_("rank unknown"),
-  why_ship_unknown: N_("ship unknown") };
+  why_ship_unknown: N_("ship unknown"), why_heavy: N_("heavy weapons") };
+// 5.6.0: the modules seen while cycling the ship's subsystems (targetmods.py) - weapons with size and
+// mount, the defence that counters your own weapons, the core modules with their health
+const TGT_MOD = { "Plasma accelerator": N_("Plasma accelerator"), "Rail gun": N_("Rail gun"), Torpedoes: N_("Torpedoes"),
+  "Beam laser": N_("Beam laser"), "Pulse laser": N_("Pulse laser"), "Burst laser": N_("Burst laser"),
+  "Multi-cannon": N_("Multi-cannon"), Cannon: N_("Cannon"), "Fragment cannon": N_("Fragment cannon"),
+  Missiles: N_("Missiles"), "Seeker missiles": N_("Seeker missiles"), "Pack-hound missiles": N_("Pack-hound missiles"),
+  Mines: N_("Mines"), "Remote flak": N_("Remote flak"), Chaff: N_("Chaff"), ECM: N_("ECM"),
+  "Point defence": N_("Point defence"), "Heat sink": N_("Heat sink"), "Shield booster": N_("Shield booster"),
+  "Shield cell bank": N_("Shield cell bank"), Drive: N_("Drive"), "Power plant": N_("Power plant"), FSD: N_("FSD"),
+  "Life support": N_("Life support"), "Power distributor": N_("Power distributor"),
+  "Shield generator": N_("Shield generator"), Sensors: N_("Sensors"), Interdictor: N_("Interdictor"),
+  "Cargo hatch": N_("Cargo hatch"), "Fuel tank": N_("Fuel tank") };
+const TGT_MOUNT = { fixed: N_("fixed"), gimbal: N_("gimballed"), turret: N_("turret") };
+const TGT_DEF_TIP = { chafflauncher: N_("Chaff: gimballed and turreted weapons lose their aim"),
+  electroniccountermeasure: N_("ECM: breaks missile locks"), plasmapointdefence: N_("Point defence: shoots down missiles"),
+  shieldcellbank: N_("Shield cell bank: refills its shields during the fight") };
+
+function modHealth(m) {
+  return has(m.health) && m.health < 1 ? " " + Math.round(m.health * 100) + " %" : "";
+}
+
+function modName(m) {
+  const lab = m.label && TGT_MOD[m.label] ? t(TGT_MOD[m.label]) : m.label || m.name || "?";
+  return [lab, m.size, m.mount && TGT_MOUNT[m.mount] ? t(TGT_MOUNT[m.mount]) : null].filter(Boolean).join(" ") + modHealth(m);
+}
+
+/** the seen modules of the locked ship, or the hint how to see them once it is fully scanned */
+export function tgtModules(sh) {
+  const M = sh.modules;
+  if (!M) return (sh.stage ?? 0) >= 3 ? el("div", { class: "c-dim small", text: t("Cycle its subsystems to see its weapons.") }) : null;
+  const row = (head, items, cls) => items.length ? el("div", { class: "disp-tgt-mods" + (cls ? " " + cls : "") },
+    el("b", { text: head + " " }), items.flatMap((x, i) => (i ? [el("span", { class: "c-dim", text: " · " }), x] : [x]))) : null;
+  return el("div", null,
+    row(t("WEAPONS"), M.weapons.map((w) => el("span", { class: w.size === "H" || w.damage === "heavy" ? "c-amber" : "", text: modName(w) }))),
+    row(t("DEFENCE"), M.defence.map((d) => el("span", { text: modName(d), title: TGT_DEF_TIP[d.kind] ? t(TGT_DEF_TIP[d.kind]) : null }))),
+    row(t("CORE"), M.core.map((c) => el("span", { text: modName(c) })), "c-dim"));
+}
 export const SCAN_OLD_S = 20;
 
 /** the scan's age now: age_s at the fetch plus the time since (null when unknown) */
@@ -859,7 +896,7 @@ function dangerLine(d) {
   if (!d || !TGT_DANGER[d.level]) return null;
   const why = (d.why || []).map((k, i) => (TGT_WHY[k] ? t(TGT_WHY[k], (d.args || [])[i] || {}) : null)).filter(Boolean);
   return el("div", { class: "disp-tgt-danger " + TGT_DANGER[d.level][1],
-    title: t("A rough estimate from rank, ship size and CMDR or NPC – the game names no weapons.") },
+    title: t("A rough estimate from rank, ship size, CMDR or NPC and the heavy weapons seen when you cycle its subsystems.") },
   el("b", { text: t(TGT_DANGER[d.level][0]) }), why.length ? el("span", { class: "c-dim", text: " · " + t("why: {w}", { w: why.join(" · ") }) }) : null);
 }
 
@@ -883,6 +920,7 @@ function tgtShip(sh) {
     el("div", { class: old ? "disp-tgt-old" : "" }, tgtBar(t("Shield"), sh.shield), tgtBar(t("Hull"), sh.hull),
       old ? el("div", { class: "c-dim small", text: t("shield and hull as of the scan {s} s ago", { s: age }) }) : null),
     sh.subsystem ? el("div", { class: "c-dim", text: sh.subsystem + (has(sh.subsystem_health) ? " " + Math.round(sh.subsystem_health * 100) + " %" : "") }) : null,
+    tgtModules(sh),
     sh.side === "ally" ? null : dangerLine(sh.danger),
     el("div", { class: "c-dim small", text: age === null ? t("scan {n}/3", { n: sh.stage ?? 0 })
       : t("scan {n}/3 · {s} s ago", { n: sh.stage ?? 0, s: age }) })]);

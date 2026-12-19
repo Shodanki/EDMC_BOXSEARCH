@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 from . import activity
 from . import combat
 from . import pads
+from . import targetmods
 
 
 def star_pos(v: Any) -> Optional[List[float]]:
@@ -910,6 +911,10 @@ class LiveTracker:
             out["subsystem"] = e.get("Subsystem_Localised") or e.get("Subsystem")
             out["subsystem_health"] = (float(e["SubsystemHealth"]) / 100.0
                                        if e.get("SubsystemHealth") is not None else None)
+        # 5.6.0: every subsystem cycled through is kept for this ship (targetmods)
+        mods = targetmods.note(out.get("modules"), e)
+        if mods:
+            out["modules"] = mods
         return out
 
     def _fix_from(self, e: Dict[str, Any], ts: Optional[float]) -> Optional[Dict[str, Any]]:
