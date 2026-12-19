@@ -416,6 +416,26 @@ class TestServer(_Base):
         cls.srv.shutdown()
         cls.srv.server_close()
 
+    def test_silent_connection_is_dropped(self):
+        """Audit 5.6 (S-2): a connection that sends nothing (or a header announcing a body it never sends)
+        gives its thread back after Handler.timeout instead of holding it for ever."""
+        import socket
+        from fis import server
+        self.assertTrue(0 < server.Handler.timeout <= 60)
+        old = server.Handler.timeout
+        server.Handler.timeout = 0.5
+        try:
+            for opening in (b"", b"POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 50\r\n\r\n"):
+                with socket.create_connection(self.srv.server_address[:2], timeout=5) as sk:
+                    if opening:
+                        sk.sendall(opening)
+                    t0 = time.monotonic()
+                    while sk.recv(4096):       # an error answer may come first; then the server closes
+                        pass
+                    self.assertLess(time.monotonic() - t0, 4.0, "closed by the server, not by the test's 5 s")
+        finally:
+            server.Handler.timeout = old
+
     def get(self, path, headers=None):
         req = urllib.request.Request(self.base + path, headers=headers or {})
         with urllib.request.urlopen(req, timeout=5) as r:

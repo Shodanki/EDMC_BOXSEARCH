@@ -1260,6 +1260,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "SHBOX-FIS/" + __version__
     app: App  # set on the class by make_server
     protocol_version = "HTTP/1.1"
+    # audit 5.6 (S-2): a connection that sends nothing, or announces a body it
+    # never sends, gives its thread back after this long (the live stream
+    # writes at least every PING_S, so it is not cut)
+    timeout = 30
     # F7 (5.4): False - STATISTICS answers an older (or the saved) part at
     # once and rebuilds in the background; True - it builds in the request
     SYNC_BUILD = False
