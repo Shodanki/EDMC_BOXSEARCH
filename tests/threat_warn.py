@@ -875,6 +875,13 @@ def check_hull_age():
     check(tw._own_item(None, 0.5, True) == tw.msg("own_hull_old", hull=50), "hull only, old")
     w2.feed("Repair", {"event": "Repair", "Items": ["$modularcargobaydoor_name;"], "Cost": 50}, T0 + 2)
     check(w2.snapshot()["hull"] == 0.5 and w2.snapshot()["hull_old"] is True, "a module repair leaves the hull")
+    # audit 5.5.1 F-1: a Repair without Items (older journals: one Item) repairs the hull only when it names it
+    w2.feed("Repair", {"event": "Repair", "Item": "$int_powerplant_size5_class5_name;", "Cost": 80}, T0 + 2)
+    check(w2.snapshot()["hull"] == 0.5 and w2.snapshot()["hull_old"] is True, "Repair with one module Item: no hull")
+    w2.feed("Repair", {"event": "Repair", "Cost": 80}, T0 + 2)
+    check(w2.snapshot()["hull"] == 0.5, "Repair with no items at all: no hull")
+    check(tw.repairs_hull({"event": "Repair", "Item": "Hull"}) and tw.repairs_hull({"event": "RepairAll"})
+          and not tw.repairs_hull({"event": "Repair", "Items": "Hull"}), "repairs_hull: Item, RepairAll, no string")
     w2.feed("Repair", {"event": "Repair", "Items": ["Hull", "Wear"], "Cost": 588}, T0 + 3)
     check(w2.snapshot()["hull"] == 1.0 and w2.snapshot()["hull_old"] is False, "a hull repair: whole and fresh")
     w2.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 4)
