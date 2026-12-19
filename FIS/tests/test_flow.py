@@ -1172,7 +1172,7 @@ class TestDisplayApi(unittest.TestCase):
             d = self.get("/api/display")
         finally:
             self.cfg.displays = False
-        keys = ["approach", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
+        keys = ["approach", "combat", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
                 "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertIs(d["auto_external"], False)
@@ -1225,7 +1225,7 @@ class TestDisplayApi(unittest.TestCase):
         def boom(*a, **k):
             raise RuntimeError("situation broke")
         d = self._build_patched(situation=boom)
-        keys = ["approach", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
+        keys = ["approach", "combat", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
                 "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertEqual((d["situation"]["lamps_level"], d["situation"]["surface"], d["situation"]["mining"]),
@@ -1660,6 +1660,13 @@ SIT_FLOWS = {
         ["step", _sit(), 0, "nn", True, -1000],
         ["step", _sit(approach=True), 1, "nn", True, -1000],
         ["step", _sit(approach=True), 2, "nn", False, -1000]]},
+    # 19.12.2026: in a fight the locked ship comes up at once - no 3 s hold, no dwell; warnings still win
+    "combat_target_at_once": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(ship_locked="A|python", combat=True), 1, "system", False, -1000],
+        ["step", _sit(ship_locked="B|viper", combat=True), 2, "target", False, -1000],
+        ["step", _sit(ship_locked="B|viper", combat=True, lamps_level=2), 3, "target", False, -1000],
+        ["step", _sit(ship_locked="C|cobra", combat=True), 4, "lamps", False, -1000]]},
     "target_stays_then_no_repeat": {"ops": [
         ["step", _sit(), 0, "system", False, -1000],
         ["step", _sit(destination=_dest("A")), 1, "system", False, -1000],
@@ -1756,6 +1763,10 @@ class TestSituationLayer(unittest.TestCase):
     def test_no_fall_through(self):
         self.assertEqual(self.out("not_on_device_no_fall_through"), [None, None, None],
                          "a wanted page not on the device gives None, never a lower rule")
+
+    def test_combat_target_at_once(self):
+        self.assertEqual(self.out("combat_target_at_once"), [None, "target", None, "lamps", "target"],
+                         "a lock in a fight: TARGET at once; a warning wins, then TARGET again without a dwell")
 
     def test_target_stays_no_repeat(self):
         self.assertEqual(self.out("target_stays_then_no_repeat"),

@@ -2119,6 +2119,10 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-tgt-pad { font-size: 1.3em; color: var(--cyan); }
 .disp-tgt-bar { display: grid; grid-template-columns: 4.5em 1fr 3.5em; gap: .5em; align-items: center; }
 .disp-tgt-bar .bar { height: .7em; }
+/* 19.12.2026: the locked ship in a fight - its side, the danger, an old scan dimmed */
+.disp-tgt-side { font-weight: 700; letter-spacing: .1em; border: 2px solid currentColor; padding: .1em .5em; justify-self: start; }
+.disp-tgt-danger { font-size: .95em; }
+.disp-tgt-old { opacity: .55; }
 .disp-S .disp-tgt-name { font-size: 1.3em; }
 /* PLANET CLOSE (5.4.0): the map fills the page, one line above and below */
 .disp-surface { flex: 1; display: flex; flex-direction: column; gap: .4em; min-height: 0; }

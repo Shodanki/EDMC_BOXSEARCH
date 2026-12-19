@@ -1009,7 +1009,8 @@ class SituationLayer:
     """
     5.4.0: the page that fits the situation, below the Displayer (the reference of
     web/js/situation.js; pure, times passed in). Rules in rank order: a landing pad granted
-    (pad, 5.4), lamps (level >= 2), an approach to a known settlement (approach, 18.12.2026),
+    (pad, 5.4), lamps (level >= 2), a locked ship in a fight (target, 19.12.2026, without the
+    dwell), an approach to a known settlement (approach, 18.12.2026),
     surface, mining, a new FSD target (jump, DWELL_S), a stable new selection (target, not in
     FSS/DSS), else base(). Gates: a called-up page, a touched display (IDLE_S), the page already
     shown, a page not on the device, and the dwell since the layer's own last switch (pad, lamps,
@@ -1060,6 +1061,8 @@ class SituationLayer:
             return "pad"
         if self.lamps and (sit.get("lamps_level") or 0) >= 2:
             return "lamps"
+        if sit.get("combat") and sit.get("ship_locked"):
+            return "target"         # 19.12.2026: in a fight the locked ship, at once
         if sit.get("approach"):
             return "approach"
         if sit.get("surface"):
@@ -1090,7 +1093,7 @@ class SituationLayer:
             return None
         if page == cur or not self._has(page):
             return None
-        if page not in DWELL_FREE and t - self._switch_t < DWELL_S:
+        if page not in DWELL_FREE and not (page == "target" and sit.get("combat")) and t - self._switch_t < DWELL_S:
             return None
         self._switch_t = t
         if page == "target":

@@ -44,7 +44,7 @@ import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHA
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
 
-let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "";
+let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", fetchedAt = 0;
 // the view state of the ticks, as situation.js newView() makes it (a literal: the node tests load this file alone)
 const view = { overview: false, allPages: false, panel: false, pushedKey: null, lastCycle: 0 };
 let wakeLock = null, wakeNote = "", swipeX = null;
@@ -313,7 +313,7 @@ export function mount(r) {
 export async function update(ctx, reason) {
   if (!root || busy) return;
   busy = true;
-  try { data = await getJSON("/api/display"); } catch (e) { data = { error: e.message }; }
+  try { data = await getJSON("/api/display"); fetchedAt = now(); } catch (e) { data = { error: e.message }; }
   finally { busy = false; }
   if (archiveLoading(data)) archiveRetry("display", () => { if (root && root.isConnected) update(ctx, "data"); });   // F9 (5.4)
   if (data && typeof data.auto_external === "boolean" && data.auto_external !== env.autoExternal && !view.panel) {
@@ -401,7 +401,9 @@ function render(fresh, clock = false) {
   const r = tickDisplay(disp, layer, prof, view, data.situation,
     Object.fromEntries(Object.values(pages).map((p) => [p.id, p.causes || []])), now(), clock);
   if (!r) return;                                    // the ⚙ panel is open
-  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null, view.overview, view.allPages]);
+  // 19.12.2026: TARGET in a fight counts the scan's age - redrawn every 5 s without a fetch
+  const tick = r.page === "target" && ((pages.target || {}).combat) ? Math.floor(now() / 5) : 0;
+  const sig = JSON.stringify([r.page, r.back, r.chips, disp.pushed ? [...disp.pushed] : null, view.overview, view.allPages, tick]);
   if (!fresh && sig === shownSig) return;
   shownSig = sig;
   const id = r.page, page = pages[id];
@@ -827,9 +829,37 @@ function tgtBar(label, v) {
     el("div", { class: "bar" }, el("i", { style: { width: p + "%" } })), el("span", { class: "num", text: p + " %" }));
 }
 
+// 19.12.2026: the locked ship in a fight - its side (own kill bonds here), the danger (threatwarn's
+// attacker rule, its reasons in plain words) and the scan's age: shield and hull come only with a new scan
+const TGT_SIDE = { enemy: [N_("ENEMY"), "c-red"], ally: [N_("ALLY – hold fire"), "c-green"] };
+const TGT_DANGER = { low: [N_("Danger low – without guarantee"), "c-dim"], medium: [N_("Danger medium – without guarantee"), "c-amber"],
+  high: [N_("Danger high – without guarantee"), "c-red"] };
+const TGT_WHY = { why_player: N_("player"), why_rank: N_("rank {rank}"), why_size_s: N_("small ship"), why_size_m: N_("medium ship"),
+  why_size_l: N_("large ship"), why_shields: N_("your shields down"), why_rank_unknown: N_("rank unknown"),
+  why_ship_unknown: N_("ship unknown") };
+export const SCAN_OLD_S = 20;
+
+/** the scan's age now: age_s at the fetch plus the time since (null when unknown) */
+export function scanAge(ageS, fetched, t) {
+  return has(ageS) ? Math.max(0, Math.round(ageS + Math.max(0, t - fetched))) : null;
+}
+
+function dangerLine(d) {
+  if (!d || !TGT_DANGER[d.level]) return null;
+  const why = (d.why || []).map((k, i) => (TGT_WHY[k] ? t(TGT_WHY[k], (d.args || [])[i] || {}) : null)).filter(Boolean);
+  return el("div", { class: "disp-tgt-danger " + TGT_DANGER[d.level][1],
+    title: t("A rough estimate from rank, ship size and CMDR or NPC – the game names no weapons.") },
+  el("b", { text: t(TGT_DANGER[d.level][0]) }), why.length ? el("span", { class: "c-dim", text: " · " + t("why: {w}", { w: why.join(" · ") }) }) : null);
+}
+
 function tgtShip(sh) {
   const money = (sh.bounty ? [[t("bounty"), sh.bounty]] : []).concat((sh.fines || []).map((f) => [t(FINE[f.key] || f.key), f.value]));
-  return tgtBlock(t("SHIP"), [el("div", { class: "disp-tgt-name", text: sh.ship }),
+  const age = scanAge(sh.age_s, fetchedAt, now());
+  const old = age !== null && age > SCAN_OLD_S;
+  const side = TGT_SIDE[sh.side];
+  return tgtBlock(t("SHIP"), [
+    side ? el("div", { class: "disp-tgt-side " + side[1], text: t(side[0]) }) : null,
+    el("div", { class: "disp-tgt-name", text: sh.ship }),
     el("div", { class: "disp-kv" },
       sh.pilot ? el("span", { text: sh.pilot }) : null,
       sh.kind ? el("span", { class: "disp-tgt-tag", text: t(PILOT[sh.kind]) }) : null,
@@ -839,9 +869,12 @@ function tgtShip(sh) {
     el("div", { class: "disp-kv c-dim" }, [sh.faction, sh.power, sh.squadron ? t("squadron {s}", { s: sh.squadron }) : null]
       .filter(Boolean).map((x) => el("span", { text: x }))),
     money.length ? el("div", { class: "disp-kv" }, money.map(([k, v]) => el("span", { text: k + " " + fmt(v, 0) + " Cr" }))) : null,
-    tgtBar(t("Shield"), sh.shield), tgtBar(t("Hull"), sh.hull),
+    el("div", { class: old ? "disp-tgt-old" : "" }, tgtBar(t("Shield"), sh.shield), tgtBar(t("Hull"), sh.hull),
+      old ? el("div", { class: "c-dim small", text: t("shield and hull as of the scan {s} s ago", { s: age }) }) : null),
     sh.subsystem ? el("div", { class: "c-dim", text: sh.subsystem + (has(sh.subsystem_health) ? " " + Math.round(sh.subsystem_health * 100) + " %" : "") }) : null,
-    el("div", { class: "c-dim small", text: t("scan {n}/3", { n: sh.stage ?? 0 }) })]);
+    sh.side === "ally" ? null : dangerLine(sh.danger),
+    el("div", { class: "c-dim small", text: age === null ? t("scan {n}/3", { n: sh.stage ?? 0 })
+      : t("scan {n}/3 · {s} s ago", { n: sh.stage ?? 0, s: age }) })]);
 }
 
 function padWords(pad) {

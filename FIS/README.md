@@ -627,7 +627,7 @@ Switched on, besides those:
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
 | `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system, pad, approach |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
-| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends), `approach` (an approach to a known settlement under way, closer than the profile's 200 km; false while a pad is granted) |
+| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends), `approach` (an approach to a known settlement under way, closer than the profile's 200 km; false while a pad is granted), `combat` (a fight now: combat music, shot at, or hardpoints out with the combat HUD - TARGET shows a locked ship at once) |
 | `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -665,7 +665,8 @@ the commander switches to them.
   lamps, or "All clear.".
 - `target` (TARGET): what is selected, in up to three blocks, each `null`
   when there is nothing. `order` lists the blocks that are there, the newest
-  selection first.
+  selection first; in a fight (`combat` true: combat music, being shot at, or
+  the hardpoints out with the combat HUD) the locked ship always first.
   - `jump`: the jump target, with `name`, `ly`, `star_class`, `scoop` and
     `remaining`. It also has what the commander knows of the system:
     `visited`, `visited_ts`, `bodies`, `body_count` and `first` (bodies the
@@ -673,6 +674,13 @@ the commander switches to them.
   - `ship`: the locked ship as far as it is scanned (`stage` 0-3). `kind` is
     `cmdr` or `npc`. Shield, hull and subsystem health are 0-1. `fines` holds
     the game 4.5 bounties and fines that are not zero, as `[{"key", "value"}]`.
+    `age_s` is the seconds since the game wrote the lock or scan - it writes
+    shield and hull only then, never live. `side` is `ally` or `enemy` when the
+    ship's faction is a side of this system's conflict, as your own last kill
+    bond here tells it. `danger` is the threat warning's attacker rule for it
+    (`level` low/medium/high, `why`, `args`: rank, ship size, CMDR or NPC,
+    your own shields), `null` without the plugin; the game names no weapons or
+    modules of another ship.
   - `station`: Status.json's destination. Its details come from the
     commander's own docking history only. `known` tells whether there is any.
     `kind` is `station`, `settlement`, `body`, `signal` (with `threat`) or

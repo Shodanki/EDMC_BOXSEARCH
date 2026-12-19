@@ -206,6 +206,7 @@ def empty_state() -> Dict[str, Any]:
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
         "music": None,          # A1 (5.4.0): the latest Music track, until Docked / Undocked
+        "side": None,           # 19.12.2026: the side in a conflict from the last kill bond (TARGET)
         "threat": None,         # 5.4: the plugin's threatwarn.Watch snapshot, None without it
         "journal": None,        # file being followed
         "last_event": None, "last_event_ts": None,
@@ -801,6 +802,14 @@ class LiveTracker:
         s["ship"]["fire_ts"] = ts
         return "status"
 
+    def _on_bond(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: a kill bond is a shot, and it tells the commander's side in this system's conflict
+        (TARGET marks a locked ship as ally or enemy)."""
+        if e.get("AwardingFaction") and e.get("VictimFaction"):
+            s["side"] = {"system": (s.get("system") or {}).get("name"), "ally": e["AwardingFaction"],
+                         "enemy": e["VictimFaction"], "ts": ts}
+        return self._on_fire(s, e, ev, ts)
+
     def _on_shields(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """Shields up or down."""
         out: Optional[str] = None
@@ -1289,7 +1298,7 @@ _FEED = {
     "HullDamage": LiveTracker._on_hull,
     "RepairDrone": LiveTracker._on_harm,
     "BuyAmmo": LiveTracker._on_rearm,
-    "FactionKillBond": LiveTracker._on_fire,
+    "FactionKillBond": LiveTracker._on_bond,
     "Bounty": LiveTracker._on_fire,
     "CapShipBond": LiveTracker._on_fire,
     "UnderAttack": LiveTracker._on_fire,
