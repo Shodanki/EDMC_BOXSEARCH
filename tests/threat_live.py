@@ -272,5 +272,26 @@ except Exception as exc:
     print(exc)
 check(ok, "malformed events never raise")
 
+print("check_system_from_edmc (19.12.2026: EDMC started mid-session, the log said 'in None')")
+reset()
+threatlive.journal("UnderAttack", {"event": "UnderAttack", "Target": "You", "timestamp": stamp(5)},
+                   "ICZ HW-W b1-4")
+snap = threatlive.WATCH.snapshot()
+check(snap["system"] == "ICZ HW-W b1-4" and snap["open"] and snap["open"]["system"] == "ICZ HW-W b1-4",
+      "no jump seen yet: the encounter is in EDMC's system: %s" % (snap["open"] or {}).get("system"))
+reset()
+threatlive.journal("UnderAttack", {"event": "UnderAttack", "Target": "You", "timestamp": stamp(5)})
+threatlive.WATCH.note_system("Late Sys")
+check(threatlive.WATCH.snapshot()["open"]["system"] == "Late Sys", "an encounter opened without a system gets it")
+reset()
+threatlive.journal("FSDJump", dict(JUMP, timestamp=stamp(9)), "Stale Sys")
+check(threatlive.WATCH.snapshot()["system"] == "Test Sys", "the journal's own jump wins over EDMC's name")
+check(not threatlive.WATCH.note_system("Other") and not threatlive.WATCH.note_system(None),
+      "once known, EDMC's name changes nothing")
+reset()
+load.journal_entry("Cmdr", False, "", "", {"event": "UnderAttack", "Target": "You", "timestamp": stamp(3)},
+                   dict(STATE, SystemName="Hook Sys"))
+check(threatlive.WATCH.snapshot()["system"] == "Hook Sys", "the EDMC hook hands its state's SystemName on")
+
 print("fails = %d" % fails)
 sys.exit(1 if fails else 0)

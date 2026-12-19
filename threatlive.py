@@ -86,11 +86,13 @@ def _show(now: float) -> None:
     cockpitinfo.draw()                       # at once, not on the 5 s tick (returns early with the overlay off)
 
 
-def journal(ev: str, entry: Dict[str, Any]) -> bool:
-    """A journal event (main thread, after it is stored). True when the warning changed. Never raises."""
+def journal(ev: str, entry: Dict[str, Any], here: Optional[str] = None) -> bool:
+    """A journal event (main thread, after it is stored). True when the warning changed. ``here``: the
+    system EDMC knows, for an EDMC started mid-session (19.12.2026). Never raises."""
     if ev not in threatwarn.EVENTS:
         return False
     try:
+        WATCH.note_system(here)
         if not WATCH.feed(ev, entry, _event_time(entry)):
             return False
         _log(WATCH.snapshot())
