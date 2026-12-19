@@ -537,6 +537,34 @@ check("approach | glide end learnt: 3.1 km (was 3.5 km, from 1 glides)" in seen
 ST.glide_ends = None
 check(journal._glide_end_alt() == 3100, "read back from the database (the next EDMC start)")
 
+print("20.12.2026: the approach learning reset in the FIS")
+check(approach.reset_pending(200.0, None) and approach.reset_pending(300.0, "200.0")
+      and not approach.reset_pending(200.0, "200.0") and not approach.reset_pending(None, None),
+      "a reset mark counts once, when it is newer than the one applied")
+book_json = json.dumps({"anaconda": {"low": [83.9]}, "eagle": {"low": [150, 152, 148], "mid": [400]}})
+ls = approach.learnt_status("[3100, 4300, 50]", book_json)
+check(ls["glide_n"] == 2 and ls["glide_end_m"] == 3700 and not ls["pending"]
+      and [(x["ship"], x["band"], x["n"], x["thin"]) for x in ls["sinks"]] == [("anaconda", "low", 1, True), ("eagle", "low", 3, False)],
+      "LEARNING STATUS: glide ends in range, sinks per ship and band, thin below 3, out of range left out: %r" % ls)
+ls = approach.learnt_status("[3100]", book_json, reset_ts=500.0, applied=None)
+check(ls["pending"] and ls["glide_n"] == 0 and ls["glide_end_m"] == approach.GLIDE_END_ALT_M and ls["sinks"] == [],
+      "a pending reset shows nothing learnt")
+check(approach.learnt_status("not json", None)["sinks"] == [], "a broken value is nothing learnt")
+ST.db.set_meta(approach.SINK_KEY, book_json)
+_marks = journal.survey._learn_marks
+journal.survey._learn_marks = lambda: {"approach": 900.0}
+ST.glide_ends = ST.sink_book = None
+seen.clear()
+check(journal._glide_end_alt() == approach.GLIDE_END_ALT_M and ST.sink_book == {}
+      and ST.db.get_meta(approach.GLIDE_END_KEY) == "[]" and ST.db.get_meta(approach.SINK_KEY) == "{}"
+      and ST.db.get_meta(approach.RESET_KEY) == "900.0"
+      and "approach | learning reset in the FIS - glide ends and sink rates forgotten" in seen,
+      "the plugin forgets glide ends and sink rates once, and keeps which reset it applied")
+ST.db.set_meta(approach.GLIDE_END_KEY, "[3100]")
+ST.glide_ends = None
+check(journal._glide_end_alt() == 3100, "the same reset is not applied twice: later learning stays")
+journal.survey._learn_marks = _marks
+
 print("arming, the call and the pad block through the hooks")
 ST.approach_arm = approach.Arming()
 ST.approach_track.reset()

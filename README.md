@@ -254,7 +254,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
 | `state.py` | 341 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 1161 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `journal.py` | 1186 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
@@ -288,7 +288,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 247 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0), with rectangles for the approach's scales | — |
 | `biopredict.py` | 212 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 456 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 884 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
+| `approach.py` | 925 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 401 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 172 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |

@@ -304,7 +304,9 @@ function learning() {
 
 // SK3: the route, work and fuel models - what each learnt from, since when, and a reset
 const MODEL_PARTS = { route: N_("route minutes"), work: N_("scan and sample times"), fuel: N_("fuel model of this ship"),
-  value: N_("exploration values"), exist: N_("existence model") };
+  value: N_("exploration values"), exist: N_("existence model"), approach: N_("approach learning") };
+
+const G_BAND = { low: N_("below 1 g"), mid: N_("1–2 g"), high: N_("above 2 g") };
 
 async function resetModel(part) {
   if (!window.confirm(t("Reset the {m}? What it learnt is forgotten; only journals from now on count - here and in the plugin at its next start.",
@@ -431,6 +433,19 @@ function modelRows(M, line, head) {
   if (v) rows.push(line(t("Exploration values"), v.factor !== null && v.factor !== undefined
     ? t("~{f} × formula ({lo}–{hi}) · learned from {n} sales", { f: fmt(v.factor, 2), lo: fmt(v.lo, 2), hi: fmt(v.hi, 2), n: v.n })
     : t("formula only · {n} of 3 sales over 1 M Cr", { n: v.n }), v.factor === null || v.factor === undefined), reset("value", v.since));
+  const a = M.approach;     // 20.12.2026: the approach aid
+  if (a) {
+    rows.push(line(t("Approach · glide end"), a.glide_n
+      ? t("~{h} km · learned from {n} glides", { h: fmt(a.glide_end_m / 1000, 1), n: a.glide_n })
+      : t("default {h} km · no glide yet", { h: fmt(a.glide_default_m / 1000, 1) }), !a.glide_n));
+    for (const s of a.sinks) {
+      rows.push(line(t("Approach · sink after the glide") + " · " + (s.ship_name || s.ship) + " · " + t(G_BAND[s.band] || s.band),
+        t("~{v} m/s · learned from {n} approaches", { v: fmt(s.sink, 0), n: s.n }), s.thin));
+    }
+    if (!a.sinks.length) rows.push(line(t("Approach · sink after the glide"),
+      t("default {v} m/s · learned from your own landings", { v: fmt(a.sink_default, 0) }), true));
+    rows.push(reset("approach", a.since));
+  }
   return rows;
 }
 

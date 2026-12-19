@@ -1838,7 +1838,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post_learning_reset(self, raw: bytes) -> None:
         """
-        SK3, POST /api/learning/reset {"part": "route" | "work" | "fuel" | "value"}:
+        SK3, POST /api/learning/reset {"part": "route" | "work" | "fuel" | "value" | "exist" | "approach"}:
         forget what a model learnt - measurements before now are left out
         from then on, here and in the plugin at its next start. Same locks
         as a favourite (the FIS page only; with LAN the token).
@@ -1863,7 +1863,7 @@ class Handler(BaseHTTPRequestHandler):
             lr.mark(app.learn_reset_path, part, now, ship=ship)
         except (OSError, ValueError):
             return self._error(500, "could not write the reset")
-        if part != "fuel":
+        if part not in ("fuel", "approach"):
             threading.Thread(target=app.calib.run_once, name="fis-calib", daemon=True).start()
         return self._json({"part": part, "since": now})
 
@@ -3093,6 +3093,7 @@ class Handler(BaseHTTPRequestHandler):
                 un = app._unsold_now()
                 L["models"]["value"] = un["exploration"].get("calibration") if un else None
                 L["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))
+                L["models"]["approach"] = learn.approach_status(app.db, app._learn_marks().get("approach"))
                 L["forecast"] = dict(L.get("forecast") or {}, jumps=app.forecast_jumps())
                 L["reality"] = app.reality(out)
             except Exception:
@@ -3206,6 +3207,7 @@ class Handler(BaseHTTPRequestHandler):
         L["finds"] = kept("finds")
         L["edsm_names"] = kept("edsm_names")
         L["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))  # LN1 (counted once a minute)
+        L["models"]["approach"] = learn.approach_status(app.db, app._learn_marks().get("approach"))  # 20.12.2026
         L["forecast"] = {"sphere": kept("sphere"), "jumps": app.forecast_jumps()}  # B-24
         L["scoop"] = kept("scoop")
         out["bio_rates"] = kept("bio_rates")

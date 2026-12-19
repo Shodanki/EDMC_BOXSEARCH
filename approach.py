@@ -77,6 +77,7 @@ imports.
 
 from __future__ import annotations
 
+import json
 import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -93,7 +94,7 @@ __all__ = ["SLOPE_DEG", "GATE_ALT_M", "GATE_M", "GLIDE_END_ALT_M", "FAF_M", "FAF
            "glide_end_alt", "learn_glide_end", "find_target", "solve", "lines", "ils_text", "unknown_line",
            "Track", "glide_note", "leg_edge", "Arming", "pads", "pad_place", "call_line", "pad_lines",
            "SINK_KEY", "SINK_OK_MS", "body_gravity_g", "g_band", "sink_plan", "learn_sink", "speed_target",
-           "dive_deg", "path_dist", "sink_samples"]
+           "dive_deg", "path_dist", "sink_samples", "RESET_KEY", "reset_pending", "learnt_status"]
 
 Line = Tuple[str, str]
 
@@ -133,6 +134,8 @@ SINK_SAMPLES = 5          # an approach teaches with this many sink samples afte
 SINK_SAMPLE_ALT = (300.0, 6000.0)   # ... between these heights, sinking faster than SINK_MIN_MS
 SINK_KEY = "approach_sinks"   # the database's meta key: JSON {ship type: {band: [m/s, ...]}}
 G_BANDS = (("low", 1.0), ("mid", 2.0), ("high", None))   # gravity bands, below 1 g, 1-2 g, above
+RESET_KEY = "approach_reset_applied"   # meta: the FIS reset mark (learn_reset.json "approach") already applied
+THIN_APPROACHES = 3       # LEARNING STATUS calls a sink rate from fewer approaches thin
 G0 = 9.80665              # m/s^2 per g
 ROCK_KG_M3 = 5500.0       # density for a body known by its radius alone (rocky, Earth-like)
 GRAV_CONST = 6.674e-11
@@ -243,6 +246,44 @@ def sink_plan(book: Any, ship: Any, g: Any = None) -> Dict[str, Any]:
     scaled = band != "low" and gv is not None and gv > 1.0
     sink = max(SINK_FLOOR_MS, base / gv) if scaled else base
     return {"sink": sink, "g": gv, "band": band, "n": 0 if scaled else len(low), "scaled": scaled}
+
+
+def reset_pending(reset_ts: Any, applied: Any) -> bool:
+    """20.12.2026: True when the commander reset the approach learning in the
+    FIS (learn_reset.json "approach" at `reset_ts`) after the last reset the
+    plugin applied (meta RESET_KEY): until then the learnt values count as
+    forgotten, in the plugin and the FIS."""
+    r, a = _num(reset_ts), _num(applied)
+    return r is not None and (a is None or r > a)
+
+
+def _loads(raw: Any, kind: type) -> Any:
+    try:
+        got = json.loads(raw) if isinstance(raw, str) and raw else None
+    except ValueError:
+        got = None
+    return got if isinstance(got, kind) else kind()
+
+
+def learnt_status(glide_raw: Any, sink_raw: Any, reset_ts: Any = None, applied: Any = None) -> Dict[str, Any]:
+    """LEARNING STATUS (20.12.2026): what the approach aid learnt - the glide
+    end (median of n glides, or the default) and per ship type and gravity
+    band the sink rate after the glide (median of n approaches, thin below
+    THIN_APPROACHES) - from the meta values as stored (JSON text). A
+    pending reset (reset_pending) shows nothing learnt."""
+    pending = reset_pending(reset_ts, applied)
+    ends = [] if pending else _loads(glide_raw, list)
+    book = {} if pending else _loads(sink_raw, dict)
+    n_ends = sum(1 for v in (_num(x) for x in ends) if v is not None and GLIDE_END_MIN_M <= v <= GLIDE_END_MAX_M)
+    sinks = []
+    for ship in sorted(book):
+        for band, _limit in G_BANDS:
+            vals = _band_list(book, ship, band)
+            if vals:
+                sinks.append({"ship": ship, "band": band, "sink": _median(vals), "n": len(vals),
+                              "thin": len(vals) < THIN_APPROACHES})
+    return {"glide_end_m": glide_end_alt(ends), "glide_n": n_ends, "glide_default_m": GLIDE_END_ALT_M,
+            "sink_default": SINK_OK_MS, "sinks": sinks, "since": _num(reset_ts), "pending": pending}
 
 
 def sink_samples(res: Optional[Dict[str, Any]]) -> Optional[float]:

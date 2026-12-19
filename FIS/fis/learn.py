@@ -355,6 +355,28 @@ def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: A
     return out
 
 
+def approach_status(db: Any, reset_ts: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """20.12.2026 for LEARNING STATUS: the approach aid's glide end and sink
+    rates per ship type (plugin approach.learnt_status, from the database's
+    meta); None with an older plugin or no database."""
+    from .model import plugin
+    ap = plugin().approach
+    if ap is None or db is None or not hasattr(ap, "learnt_status"):
+        return None
+
+    def meta(key: str) -> Any:
+        row = db.one("SELECT v FROM meta WHERE k=?", (key,))
+        return row["v"] if row else None
+    from .targetnames import ship_name
+    try:
+        out = ap.learnt_status(meta(ap.GLIDE_END_KEY), meta(ap.SINK_KEY), reset_ts, meta(ap.RESET_KEY))
+    except Exception:
+        return None
+    for row in out.get("sinks") or []:
+        row["ship_name"] = ship_name(row["ship"])          # "Type-8 Transporter", not "type8"
+    return out
+
+
 def find_odds(db: Any) -> Optional[Dict[str, Any]]:
     """FX3 for STATISTICS > LEARNING STATUS: the plugin's find predictions
     (findodds.calibration, table find_log) against what the scans showed;

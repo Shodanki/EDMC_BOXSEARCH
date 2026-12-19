@@ -57,6 +57,7 @@ from . import padhint
 from . import approach
 from . import leavecheck
 from . import habzone
+from . import learnreset
 from . import survey
 from . import uithread
 
@@ -574,6 +575,7 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
     ST.sink_open = not glide and not ST.autodock   # the sink rates count from the glide's end on ...
     if glide:
         ST.sink_samples = []                       # ... of a new approach
+        _approach_reset()
     target = ST._approach_target
     res = approach.solve(pos, target, pos.get("radius"), end_alt=_glide_end_alt()) if pos and target else None
     logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
@@ -581,8 +583,29 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
         _learn_glide_end((pos or {}).get("alt"), res["dist_m"])
 
 
+def _approach_reset() -> None:
+    """20.12.2026: the commander reset the approach learning in the FIS
+    (learn_reset.json "approach"): forget the glide ends and the sink rates
+    once, at the next approach (approach.reset_pending)."""
+    since = learnreset.since(survey._learn_marks(), "approach")
+    if not ST.db:
+        return
+    with ST.lock:
+        applied = ST.db.get_meta(approach.RESET_KEY)
+    if not approach.reset_pending(since, applied):
+        return
+    with ST.lock:
+        ST.db.set_meta(approach.GLIDE_END_KEY, "[]")
+        ST.db.set_meta(approach.SINK_KEY, "{}")
+        ST.db.set_meta(approach.RESET_KEY, repr(since))
+    ST.glide_ends, ST.sink_book = [], {}
+    logger.info("approach | learning reset in the FIS - glide ends and sink rates forgotten")
+
+
 def _glide_end_alt() -> float:
     """The learnt glide end height (database meta, read once)."""
+    if ST.glide_ends is None:
+        _approach_reset()
     if ST.glide_ends is None:
         try:
             with ST.lock:
@@ -595,6 +618,8 @@ def _glide_end_alt() -> float:
 
 def _sink_book() -> Dict[str, Any]:
     """The learnt sink rates after the glide per ship type and gravity band (database meta, read once)."""
+    if ST.sink_book is None:
+        _approach_reset()
     if ST.sink_book is None:
         try:
             with ST.lock:
