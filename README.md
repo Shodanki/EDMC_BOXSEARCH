@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.5.0
+# SHBOXSEARCH v5.5.1
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -1662,6 +1662,7 @@ what changed in each release from 4.1 on.
 | 5.3.0 | fuel management from the drive's own formula (modules and engineering, laden or empty, calibrating/calibrated, ships without a scoop, Loadouts EDMC did not pass on); the game's 4.5 Law & Disorder update (target bounty, CMDR STATUS); the task flow as add-on elements, all off by default: Tasks / Next panel lines, the TASKS overlay block, cockpit pages for a tablet or own screen (tasks, next jump, fuel, flight plan, debrief, emergency) with a page ring and priority like an airliner's system display; emergency lists first, checks before the jump, the time left in the sphere, the worth of each step, unsold data at stake, a debrief per system and session, one profile hint; `/api/display` schema v1 for other devices; pause and return points; CG tab; colonisation candidates; the overlay follows the scene; planets where they are now |
 | 5.4.0 | approach to a known settlement like an instrument approach (one path through the game's glide, glide slope and localizer scales, the speed after the glide from the sink rate learnt per ship type and gravity band, the pad block, pads learnt from your own dockings); threat warning and HAZARD LOG; TARGET BUILD from a Coriolis export; ROLE CHECK; DAILY P&L; fuel without a fuel scoop (own refuel points, one capped Spansh lookup, route check); a calmer low-fuel warning at scoop stars; CARRIER TRADE of someone else's carrier; carrier cooldown in the overlay; cockpit displays as an MFD (overview, situation pages, MINING, APPROACH, LANDING PAD, SYSTEM); the modules of Law & Disorder; load time; two compliance and security audits; fixes |
 | 5.5.0 | the FIS laid out by when you need it: tabs in the order of a flight in five groups (FLIGHT, SHIP, WORK, MONEY, LOG) with the keys 1 to 0 in that order, sub-tabs in one place, SHIP by task (LIVE, FLIGHT ENGINEER, RISK, SYNTHESIS, MATERIALS, QRH), a calmer BRIEFING, GALAXY, SYSTEM, STATISTICS and ATLAS; the data and calculations of 5.4 |
+| 5.5.1 | fixes from a combat zone: the threat warning stays through a long fight and ignores police stops; hull, modules and ammunition say how old they are, a rearm or ammunition synthesis refills; life support; TARGET and the cockpit displays in a fight; security fixes for the FIS's own files, connections and settings page |
 
 ## Fixed since v3.0.8
 
@@ -3567,6 +3568,47 @@ contains everything of [5.4](#what-changed-in-54).
 * **Smaller things:** form fields are dark in every theme, not the browser's white; in DAILY P&L the estimate mark stands before the sign (`~ -3.8 M`); MINING PLACES fills the right column when there is no hotspot ranking; VEHICLE shows no empty TANK, POSITION or SWITCHES cards after a trip.
 
 **Updating to 5.5.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Coming from 5.3 or older, read [What changed in 5.4](#what-changed-in-54) too: the first start replays your journals once in the background.
+
+### 5.5.1 - fixes
+
+Fixes from a flight through a combat zone, and from the security audit.
+
+* **Threat warning through a long fight.** While the game plays combat music, a running fight
+  stays open between two hits, so the warning no longer goes out mid-fight; the log says when an
+  encounter resumes. A stop by police, military or system security (an interdiction for a scan)
+  is no attack. When the journal has not named the system yet - EDMC restarted mid-session -
+  the warning takes it from EDMC.
+* **Hull and modules say how old they are.** The game writes the hull with the Loadout, at a
+  repair and sometimes as hull damage; in one 14-minute fight it wrote none. SHIP now shows
+  "as of" with the time of the value, and "last known ... - may differ since the fight" with a
+  "?" once shields fell or limpets flew; the module minimum too. The threat overlay says
+  "Hull last ..." then, and an old hull is no reason in its danger estimate. A hull repair sets
+  the hull whole again.
+* **Ammunition.** A rearm fills every weapon whose full load is known, and an ammunition
+  synthesis the weapons it feeds (standard ammunition the multi-cannons, cannon ammunition the
+  cannons and fragment cannons); a kill or an attack after it makes the count an upper bound
+  ("?"). The QRH names the time of the Loadout its answers rest on.
+* **Life support.** In a fight "LIFE SUPPORT OFF?" lasts only while the AFMU repairs it.
+* **TARGET in a fight.** The locked ship comes first: its side (ally or enemy, from your last
+  kill bond in this system), a rough danger from its rank and size, and how old its shield and
+  hull are - the game writes them only when you lock it or a scan stage changes.
+* **Cockpit displays hold still in a fight.** In a fight and in a combat zone (from the drop
+  into it until you leave in supercruise, jump, dock or die) the displays turn no page by
+  themselves; only a locked ship brings TARGET up. Warnings stay as chips at the edge, and a
+  page a warning had called up before the fight is let go.
+* **EDMC's settings.** The FIS reads EDMC's `config.toml` only once a save has settled, so the
+  plugin's settings are never blocked while EDMC writes them; a file dated in the future is read
+  at once.
+* **Repairs.** A repair of a single module no longer sets the threat warning's hull to 100 %
+  (older journals name one repaired item); a repair of the hull does, in the FIS too.
+* **From the security audit.** A damaged or locked file of the FIS (permit marks, learning reset,
+  WAYFINDER mode, market means, the daily call count) is never saved over as empty - it is kept
+  as `.bad-<time>`, or nothing is written; a broken call count of today counts as used up. A
+  connection to the FIS that sends nothing is dropped after 30 s. The settings page checks the
+  address like every other writing call. A `%` in a folder name opens the right database.
+
+**Updating to 5.5.1:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries
+none of your files. No database change.
 
 ## Releasing (for whoever maintains this)
 
