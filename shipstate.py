@@ -36,6 +36,9 @@ Line = Tuple[str, str]
 DOCKED, LANDED, GEAR, SUPERCRUISE = 1 << 0, 1 << 1, 1 << 2, 1 << 4
 HARDPOINTS, LIGHTS, SCOOP = 1 << 6, 1 << 8, 1 << 9
 IN_SHIP, IN_SRV, FSD_JUMP, SRV_HIGH_BEAM = 1 << 24, 1 << 26, 1 << 30, 1 << 31
+ALT_FROM_AVERAGE = 1 << 29   # Altitude counts from the body's mean radius, not the ground
+# Status.json Flags2
+GLIDE = 1 << 12              # glide mode (planetary approach)
 
 BLUE = "#4DA6FF"             # not the HUD's orange - stands out against it
 
