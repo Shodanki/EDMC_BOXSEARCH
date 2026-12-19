@@ -91,9 +91,10 @@ def pilot_kind(pilot_key: Any) -> Optional[str]:
 
 
 def in_combat(live: Dict[str, Any], now: float) -> bool:
-    """19.12.2026: a fight now - the game's combat music, or being shot at or pulled out of supercruise
+    """19.12.2026: a fight now - a stay in a combat zone (live "combat_zone", from the drop until
+    supercruise), the game's combat music, or being shot at or pulled out of supercruise
     within combat.ALERT_S, or the hardpoints out with the combat HUD (combat.combat_state)."""
-    if str(live.get("music") or "").startswith("Combat_"):
+    if live.get("combat_zone") or str(live.get("music") or "").startswith("Combat_"):
         return True
     return combat.combat_state(live, now).get("level") in ("alert", "combat")
 

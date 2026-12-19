@@ -52,6 +52,37 @@ class TestLiveSide(unittest.TestCase):
         self.assertEqual(lt.snapshot()["ship"]["fire_ts"], parse_ts("2026-12-19T08:03:31Z"), "a bond is a shot too")
 
 
+class TestCombatZone(unittest.TestCase):
+    """19.12.2026 (user: in a combat zone the cockpit displays change nothing by themselves): the drop
+    into a combat zone counts as a fight until supercruise - also in the quiet minutes between waves."""
+
+    DROP = {"timestamp": "2026-12-19T11:03:55Z", "event": "SupercruiseDestinationDrop",
+            "Type": "$Warzone_PointRace_Low:#index=1;", "Type_Localised": "Conflict Zone [Low Intensity]",
+            "Threat": 0}
+
+    def test_drop_starts_supercruise_ends(self):
+        lt = LiveTracker(".")
+        self.assertEqual(lt.feed(self.DROP), "status")
+        zone = lt.snapshot()["combat_zone"]
+        self.assertEqual(zone["type"], "Conflict Zone [Low Intensity]")
+        self.assertTrue(dt.in_combat(lt.snapshot(), parse_ts("2026-12-19T11:30:00Z")), "quiet minutes count too")
+        lt.feed({"timestamp": "2026-12-19T11:09:41Z", "event": "SupercruiseEntry", "StarSystem": "ICZ HW-W b1-4",
+                 "SystemAddress": 9467315365289})
+        self.assertIsNone(lt.snapshot()["combat_zone"])
+
+    def test_other_drops_are_no_zone(self):
+        lt = LiveTracker(".")
+        lt.feed(dict(self.DROP, Type="$USS_Type_Salvage;", Type_Localised="Degraded Emissions"))
+        self.assertIsNone(lt.snapshot()["combat_zone"])
+        self.assertFalse(dt.in_combat(lt.snapshot(), parse_ts("2026-12-19T11:30:00Z")))
+
+    def test_death_ends_the_zone(self):
+        lt = LiveTracker(".")
+        lt.feed(self.DROP)
+        lt.feed({"timestamp": "2026-12-19T11:05:00Z", "event": "Died"})
+        self.assertIsNone(lt.snapshot()["combat_zone"])
+
+
 class TestSideAndCombat(unittest.TestCase):
     def test_side_of(self):
         live = _live()

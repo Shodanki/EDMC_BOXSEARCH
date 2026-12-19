@@ -893,6 +893,12 @@ class Displayer:
     advisories only is released (not acknowledged, not marked seen), so the layer
     can turn and the advisory comes up again once the layer is back at its base.
 
+    19.12.2026 (user: in a fight the display changes nothing by itself): while
+    `hold_all` is set - a fight or a combat zone (combat_hold) - no page calls
+    itself up and a page called up before is released where it stands (nothing
+    acknowledged, nothing marked seen); its causes stay as chips at the edge and
+    come up again once the fight is over.
+
     Times are passed in (seconds); nothing here reads a clock.
     """
 
@@ -908,6 +914,7 @@ class Displayer:
         self.touched = float("-inf")
         self._causes: Dict[str, List[Dict[str, Any]]] = {}
         self.hold_advisories = False
+        self.hold_all = False           # 19.12.2026: a fight - nothing calls itself up
 
     def takes(self, level: int) -> bool:
         """Rule 1: which levels this display calls up."""
@@ -939,6 +946,8 @@ class Displayer:
         return c["key"] in self.acked or (c["level"] == 1 and c["key"] in self.seen)
 
     def _pick(self, causes: Dict[str, List[Dict[str, Any]]], t: float) -> Optional[Tuple[str, int]]:
+        if self.hold_all:
+            return None
         here = max((c["level"] for c in causes.get(self.cur) or [] if not self._quiet(c)), default=0)
         best: Optional[Tuple[int, int, int, str]] = None
         for i, page in enumerate(DISPLAY_PAGES):
@@ -978,8 +987,10 @@ class Displayer:
 
     def _yield_advisories(self, live: Dict[str, int]) -> set:
         """5.4.0: a page called up by advisories only gives way to the situation layer - released
-        where it stands, nothing acknowledged; the keys released (not marked seen in this tick)."""
-        if self.hold_advisories and self.pushed is not None and all(live.get(k) == 1 for k in self.pushed):
+        where it stands, nothing acknowledged; the keys released (not marked seen in this tick).
+        19.12.2026: in a fight (hold_all) any called-up page is released so."""
+        if self.pushed is not None and (self.hold_all or (self.hold_advisories
+                                                          and all(live.get(k) == 1 for k in self.pushed))):
             out = self.pushed
             self.back, self.pushed = None, None
             return out
@@ -1005,10 +1016,18 @@ DWELL_FREE = ("pad", "lamps", "approach", "surface")    # pages the layer shows 
 TARGET_STABLE_S = 3.0               # a selection must be held this long before TARGET shows it
 
 
+def combat_hold(sit: Any) -> bool:
+    """19.12.2026: a fight now or a stay in a combat zone (the display's situation `combat`,
+    displaytarget.in_combat) - the cockpit displays change no page by themselves but to TARGET."""
+    return isinstance(sit, dict) and bool(sit.get("combat"))
+
+
 class SituationLayer:
     """
     5.4.0: the page that fits the situation, below the Displayer (the reference of
-    web/js/situation.js; pure, times passed in). Rules in rank order: a landing pad granted
+    web/js/situation.js; pure, times passed in). 19.12.2026 first: in a fight or a combat zone
+    (combat_hold) the locked ship (target, at once), else the page shown stays - no other
+    page turns by itself (user: the pilot fights). Then the rules in rank order: a landing pad granted
     (pad, 5.4), lamps (level >= 2), a locked ship in a fight (target, 19.12.2026, without the
     dwell), an approach to a known settlement (approach, 18.12.2026),
     surface, mining, a new FSD target (jump, DWELL_S), a stable new selection (target, not in
@@ -1057,12 +1076,12 @@ class SituationLayer:
         return self._key != self._target_key or cur == "target"
 
     def _wanted(self, sit: Dict[str, Any], t: float, cur: str) -> str:
+        if combat_hold(sit):
+            return "target" if sit.get("ship_locked") else cur      # 19.12.2026: a fight changes nothing else
         if sit.get("pad"):
             return "pad"
         if self.lamps and (sit.get("lamps_level") or 0) >= 2:
             return "lamps"
-        if sit.get("combat") and sit.get("ship_locked"):
-            return "target"         # 19.12.2026: in a fight the locked ship, at once
         if sit.get("approach"):
             return "approach"
         if sit.get("surface"):
@@ -1158,16 +1177,19 @@ def tick_display(disp: Displayer, layer: Optional[SituationLayer], prof: Dict[st
     seconds): on a clock tick the page turning, the layer's observation (busy now), the Displayer
     (rules 1-4, advisories held while the layer is busy), the overview, then the situation layer's
     turn - which closes the overview for a situation page after IDLE_S untouched. Nothing while the
-    gear panel is open (None). Returns the Displayer's page, back and chips after the turn.
+    gear panel is open (None). In a fight (combat_hold, 19.12.2026) no page turning and nothing
+    called up: only TARGET for a locked ship. Returns the Displayer's page, back and chips after the turn.
     """
     if view.get("panel"):
         return None
-    if clock:
+    fight = combat_hold(sit)
+    if clock and not fight:             # 19.12.2026: no page turning in a fight
         _cycle_page(disp, prof, view, t)
     on = layer is not None and layer_on(prof)
     if on:
         layer.observe(sit, t, disp.cur)
     disp.hold_advisories = bool(on and layer.busy)
+    disp.hold_all = fight
     disp.tick(causes, t)
     _sync_overview(disp, view)
     if on:
