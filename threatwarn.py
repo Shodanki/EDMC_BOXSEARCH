@@ -302,6 +302,17 @@ def history(snap: Optional[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
     return lines[:KEEP_CLOSED]
 
 
+def repairs_hull(e: Dict[str, Any]) -> bool:
+    """RepairAll, or a Repair that names the hull: its Items list, or the single Item older journals
+    write (audit 5.5.1 F-1: a Repair without Items is no repair of the hull)."""
+    if e.get("event") == "RepairAll":
+        return True
+    items = e.get("Items")
+    if not isinstance(items, list):
+        items = [e.get("Item")]
+    return any(str(i).casefold() in ("hull", "all") for i in items if i)
+
+
 class Watch:
     """The state machine: feeds on journal events, keeps one open encounter and the closed ones."""
 
@@ -618,9 +629,8 @@ class Watch:
         self._await = None
 
     def _on_repair(self, e: Dict[str, Any], t: float) -> None:
-        items = e.get("Items")
-        if items is None or any(str(i).casefold() in ("hull", "all") for i in items or []):
-            self._set_hull(1.0, t)                  # RepairAll (no Items) or a repair of the hull
+        if repairs_hull(e):
+            self._set_hull(1.0, t)                  # RepairAll or a repair of the hull
         cost = e.get("Cost")
         enc = self._await
         if enc is None or isinstance(cost, bool) or not isinstance(cost, int) or cost <= 0:

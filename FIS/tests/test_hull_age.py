@@ -53,6 +53,11 @@ class TestLiveHullAge(unittest.TestCase):
         s = _feed(self.lt, "2026-12-19T07:54:00Z", "Repair", Items=["$modularcargobaydoor_name;"], Cost=50)
         self.assertEqual((s["hull"], s["repair_ts"]), (0.988651, parse_ts("2026-12-19T07:54:00Z")),
                          "a module repair leaves the hull")
+        # audit 5.5.1 F-1: older journals write one Item; a module there, or nothing, leaves the hull
+        s = _feed(self.lt, "2026-12-19T07:54:10Z", "Repair", Item="$int_powerplant_size5_class5_name;", Cost=80)
+        self.assertEqual(s["hull"], 0.988651, "one module Item leaves the hull")
+        s = _feed(self.lt, "2026-12-19T07:54:20Z", "Repair", Item="Hull", Cost=80)
+        self.assertEqual((s["hull"], s["hull_src"]), (1.0, "repair"), "one Item Hull repairs it")
         s = _feed(self.lt, "2026-12-19T07:55:08Z", "Repair", Items=["$anaconda_cockpit_name;", "Hull", "Wear"], Cost=588)
         self.assertEqual((s["hull"], s["hull_src"]), (1.0, "repair"), "a repair of the hull sets it whole")
         lt = LiveTracker(".")

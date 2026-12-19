@@ -859,7 +859,10 @@ class LiveTracker:
         s["alerts"] = [a for a in s["alerts"] if a["event"] != "CockpitBreached"]
         if ev in ("RepairAll", "Repair"):
             s["ship"]["repair_ts"] = ts
-        items = [str(i).casefold() for i in e.get("Items") or [] if i]
+        raw = e.get("Items")
+        if not isinstance(raw, list):
+            raw = [e.get("Item")]                       # older journals: one Item (audit 5.5.1 F-1)
+        items = [str(i).casefold() for i in raw if i]
         if ev == "RepairAll" or (ev == "Repair" and ("hull" in items or "all" in items)):
             s["ship"].update(hull=1.0, hull_ts=ts, hull_src="repair")
         return out
