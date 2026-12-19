@@ -88,6 +88,8 @@ try:
     with tempfile.TemporaryDirectory() as d:
         ST.db = SystemDB(os.path.join(d, "t.sqlite"))
         ST.active = False
+        check(not ST.sources.sources["edd"].available()[0],
+              "no EDDiscovery file of the developer's is found (B3: its worker raced the briefing check)")
 
         # 1) Location, then a jump with fuel
         je({"event": "Location", "StarSystem": "Hook A", "SystemAddress": 1001,
