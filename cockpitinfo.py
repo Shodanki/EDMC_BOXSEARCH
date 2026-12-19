@@ -73,7 +73,7 @@ _unsold_t = 0.0
 _carrier_dist: Optional[float] = None    # ly from the carrier to its destination
 _spot_dest: Optional[tuple] = None       # SP2: the ring hotspot last set as target
 
-GROUPS = {"warn": ("threat", "journal", "ship", "hazard", "risk"),
+GROUPS = {"warn": ("threat", "scan", "journal", "ship", "hazard", "risk"),      # scan: J2 (5.6.0)
           "place": ("landing", "system", "spot", "ring", "boxel", "route", "carrier"),
           "session": ("session",)}
 

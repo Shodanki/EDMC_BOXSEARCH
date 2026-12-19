@@ -76,5 +76,25 @@ function draw() {
         el("div", { class: "sr-h", text: t(LOCKER[c]) }), table(L.rows.filter(r => r.cat === c), false)]), { appear: false, cls: "inv-locker" })
     : frame(t("SHIP LOCKER"), "", el("div", { class: "c-dim small", text: t("Nothing in the ship locker.") }), { appear: false });
   box.replaceChildren(head, note, el("div", { class: "inv-grid" }, ...cols, locker),
-    ...(other.length ? [frame(t("OTHER"), "", table(other, true), { appear: false })] : []), toolLinks("materials"));
+    ...(other.length ? [frame(t("OTHER"), "", table(other, true), { appear: false })] : []),
+    ...(data.bar ? [barCard(data.bar)] : []), toolLinks("materials"));
+}
+
+// J3 (5.6.0): the bar of the last fleet carrier visited (FCMaterials.json - the game keeps only the latest bar)
+function barRows(rows, count) {
+  return el("table", { class: "ns-tab inv-tab" }, ...rows.map(r => el("tr", {},
+    el("td", { text: r.name }),
+    el("td", { class: "num", text: fmt(r.price, 0) + " cr" }),
+    el("td", { class: "num", text: count(r) }),
+    el("td", { class: "num small " + (r.have ? "c-green" : "c-dim"), text: r.have ? t("have {n}", { n: fmt(r.have, 0) }) : t("you have none") }))));
+}
+
+function barCard(B) {
+  const sub = t("{name} ({cs}) · as of {d}", { name: B.carrier || "?", cs: B.callsign || "?", d: B.ts ? new Date(B.ts).toLocaleString() : "?" });
+  return frame(t("CARRIER BAR"), sub, [
+    el("div", { class: "c-dim small", text: t("The last carrier bar you opened - the game keeps only that one.") }),
+    el("div", { class: "sr-h", text: t("sells") }),
+    B.sells.length ? barRows(B.sells, r => t("{n} in stock", { n: fmt(r.stock, 0) })) : el("div", { class: "c-dim small", text: t("nothing in stock") }),
+    ...(B.buys.length ? [el("div", { class: "sr-h", text: t("buys what you have") }),
+      barRows(B.buys, r => t("wants {n}", { n: fmt(r.demand, 0) }))] : [])], { appear: false, cls: "inv-bar" });
 }

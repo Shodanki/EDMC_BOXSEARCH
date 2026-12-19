@@ -462,6 +462,19 @@ class FleetTest(unittest.TestCase):
 
 
 class SlimSecurityTest(unittest.TestCase):
+    def test_slim_position_keeps_factions(self):
+        """R1 (5.6.0): the archive keeps each faction's name, influence, state and your reputation;
+        J4: Promotion and LaunchFighter are kept as well."""
+        e = {"event": "FSDJump", "StarSystem": "S", "SystemFaction": {"Name": "A", "FactionState": "Boom"},
+             "Factions": [{"Name": "A", "Influence": 0.5, "MyReputation": 62.5, "FactionState": "Boom",
+                           "Happiness": "$x;", "ActiveStates": [{"State": "Boom"}]}, "junk"]}
+        s = fl._slim_position(e)
+        self.assertEqual(s["Factions"], [{"Name": "A", "Influence": 0.5, "FactionState": "Boom", "MyReputation": 62.5}])
+        self.assertEqual(s["SystemFaction"], {"Name": "A"})
+        self.assertNotIn("Factions", fl._slim_position({"event": "FSDJump"}))
+        self.assertIn("Promotion", fl.EVENTS)
+        self.assertIn("LaunchFighter", fl.EVENTS)
+
     def test_slim_position_keeps_security(self):
         sym = "$GALAXY_MAP_SECURITY_low_criminal;"
         a = fl._slim_position({"event": "FSDJump", "SystemSecurity": "".join([sym[:5], sym[5:]])})

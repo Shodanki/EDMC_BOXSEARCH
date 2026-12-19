@@ -293,5 +293,26 @@ load.journal_entry("Cmdr", False, "", "", {"event": "UnderAttack", "Target": "Yo
                    dict(STATE, SystemName="Hook Sys"))
 check(threatlive.WATCH.snapshot()["system"] == "Hook Sys", "the EDMC hook hands its state's SystemName on")
 
+print("J2 (5.6.0): a scan of our ship - a hint, a warning with stolen cargo aboard")
+reset()
+cockpitinfo.BOARD.drop("scan")
+check(threatwarn.stolen_aboard({"Vessel": "SRV", "Inventory": []}) is None
+      and threatwarn.stolen_aboard({"Vessel": "Ship"}) is None, "an SRV or a Cargo without its list says nothing")
+threatlive.journal("Cargo", {"event": "Cargo", "Vessel": "Ship", "Count": 7, "Inventory": [
+    {"Name": "gold", "Count": 4, "Stolen": 0}, {"Name": "slaves", "Count": 3, "Stolen": 3}], "timestamp": stamp(1)})
+check(threatlive._cargo["stolen"] == 3, "the Cargo list: 3 t stolen")
+changed = threatlive.journal("Scanned", {"event": "Scanned", "ScanType": "Cargo", "timestamp": stamp(2)})
+got = [t for t, _ in cockpitinfo.BOARD.lines(time.time(), cockpitinfo.enabled_keys())]
+check(not changed and any("CARGO SCAN" in t and "3 t stolen" in t for t in got)
+      and not cockpitinfo.BOARD.has("threat"), "a cargo scan with stolen goods: a warning of its own: %s" % got)
+check(all(len(t) <= situation.LINE_MAX for t, _ in threatwarn.scan_lines({"ScanType": "Cargo"}, 999)),
+      "the lines fit the column")
+threatlive.journal("Cargo", {"event": "Cargo", "Vessel": "Ship", "Count": 4, "Inventory": [
+    {"Name": "gold", "Count": 4, "Stolen": 0}], "timestamp": stamp(3)})
+check(threatwarn.scan_lines({"ScanType": "Cargo"}, threatlive._cargo["stolen"])
+      == [("Cargo scan \u2013 nothing stolen aboard", "data")], "clean cargo: a plain note")
+check(threatwarn.scan_lines({"ScanType": "Unknown"}, None) == [("You are being scanned (unknown)", "data")],
+      "an unknown scan: a plain note")
+
 print("fails = %d" % fails)
 sys.exit(1 if fails else 0)

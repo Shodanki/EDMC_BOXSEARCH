@@ -79,6 +79,7 @@ from __future__ import annotations
 
 import json
 import math
+import statistics
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 if __package__:
@@ -853,8 +854,10 @@ class Arming:
 
 def pads(marks: Iterable[Any], station: Any = None) -> List[Dict[str, Any]]:
     """The landing pads learnt from own dockings ("pad" marks: label
-    "Pad 3", detail the station), one per station and pad, the mean of its
-    dockings (ships set down a little apart); only `station` when given."""
+    "Pad 3", detail the station), one per station and pad, the median of its
+    dockings (ships set down a little apart; a docking logged far off - a
+    wrong pad grant, a touchdown beside the pad - does not pull the place
+    away, review 20.12.2026); only `station` when given."""
     want = _key(station) if station else None
     acc: Dict[Tuple[str, str], List[Any]] = {}
     for m in marks:
@@ -865,16 +868,15 @@ def pads(marks: Iterable[Any], station: Any = None) -> List[Dict[str, Any]]:
         st = str(m.get("detail") or "")
         if want is not None and _key(st) != want:
             continue
-        a = acc.setdefault((st, str(m.get("label") or "")), [0.0, 0.0, 0, ""])
-        a[0] += lat
-        a[1] += lon
-        a[2] += 1
-        a[3] = max(a[3], str(m.get("ts") or ""))
+        a = acc.setdefault((st, str(m.get("label") or "")), [[], [], ""])
+        a[0].append(lat)
+        a[1].append(lon)
+        a[2] = max(a[2], str(m.get("ts") or ""))
     out = []
-    for (st, label), (la, lo, n, ts) in acc.items():
+    for (st, label), (las, los, ts) in acc.items():
         num = label.rsplit(" ", 1)[-1]
         out.append({"station": st, "label": label, "pad": int(num) if num.isdigit() else None,
-                    "lat": la / n, "lon": lo / n, "n": n, "ts": ts})
+                    "lat": statistics.median(las), "lon": statistics.median(los), "n": len(las), "ts": ts})
     out.sort(key=lambda p: (p["station"], p["pad"] if p["pad"] is not None else 999, p["label"]))
     return out
 

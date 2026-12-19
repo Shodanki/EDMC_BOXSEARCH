@@ -107,6 +107,39 @@ def ship_locker(journal_dir: Optional[str]) -> Optional[Dict[str, Any]]:
     return {"ts": d.get("timestamp"), "rows": rows}
 
 
+def carrier_bar(journal_dir: Optional[str], locker: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """J3 (5.6.0): the bar of the last fleet carrier visited, from the game's FCMaterials.json in the
+    journal folder (read only; the game rewrites it at each bar visit, so only the latest bar is known):
+    {"ts", "carrier", "callsign", "sells": [{name, price, stock, have}], "buys": [{name, price, demand,
+    have}]} - "buys" only what the ship locker holds. None without the file."""
+    if not journal_dir:
+        return None
+    try:
+        with open(os.path.join(journal_dir, "FCMaterials.json"), encoding="utf-8") as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(d, dict) or not isinstance(d.get("Items"), list):
+        return None
+    have: Dict[str, int] = {}
+    for r in (locker or {}).get("rows") or []:
+        have[r["name"].lower()] = have.get(r["name"].lower(), 0) + int(r["count"] or 0)
+    sells, buys = [], []
+    for it in d["Items"]:
+        if not isinstance(it, dict):
+            continue
+        name = _name(materials._k(it.get("Name")), it.get("Name_Localised"))
+        row = {"name": name, "price": int(it.get("Price") or 0), "have": have.get(name.lower(), 0)}
+        if int(it.get("Stock") or 0) > 0:
+            sells.append(dict(row, stock=int(it["Stock"])))
+        if int(it.get("Demand") or 0) > 0 and row["have"]:
+            buys.append(dict(row, demand=int(it["Demand"])))
+    sells.sort(key=lambda r: r["name"].lower())
+    buys.sort(key=lambda r: -r["price"] * min(r["have"], r["demand"]))
+    return {"ts": d.get("timestamp"), "carrier": d.get("CarrierName"), "callsign": d.get("CarrierID"),
+            "sells": sells, "buys": buys}
+
+
 def build_inventory(archive: Any, journal_dir: Optional[str], now: float) -> Dict[str, Any]:
     """MATERIALS: ship materials and the ship locker, with counts. F8 (5.4):
     the ship's materials once per journal state (the archive's memo)."""
@@ -115,4 +148,5 @@ def build_inventory(archive: Any, journal_dir: Optional[str], now: float) -> Dic
         ship = memo("ship_materials", lambda: ship_materials(archive.events()))
     else:                                      # a stand-in archive
         ship = ship_materials(archive.events())
-    return {"generated": now, "ship": ship, "locker": ship_locker(journal_dir)}
+    locker = ship_locker(journal_dir)
+    return {"generated": now, "ship": ship, "locker": locker, "bar": carrier_bar(journal_dir, locker)}

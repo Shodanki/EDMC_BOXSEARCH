@@ -308,7 +308,7 @@ display page ("Source:") and as the tooltip of the ship bar's labels:
 | EVENTS | journal events, named in the explanation - between two of them the value stays as it was |
 | JOURNALS | counted from all your journals, read again at most every 20 s while the page is shown |
 | DATABASE | the plugin's database: your scans and visits |
-| FILE | a file the game writes beside the journal (`Cargo.json`, `ModulesInfo.json`, `ShipLocker.json`, your key bindings) - read when the page asks |
+| FILE | a file the game writes beside the journal (`Cargo.json`, `ModulesInfo.json`, `ShipLocker.json`, `FCMaterials.json`, your key bindings) - read when the page asks |
 | cAPI | Frontier's companion API through EDMC - at most every 15 minutes |
 
 The hull is never live: `Status.json` has no hull, and in a fight the game often writes no `HullDamage`.

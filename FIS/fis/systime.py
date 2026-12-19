@@ -111,9 +111,13 @@ def _median(xs: List[float]) -> Optional[float]:
 KEEP = 40                   # the card lists the newest systems only
 
 
-def build(evs: List[Dict[str, Any]], db: Any = None, fid: Optional[str] = None, keep: int = KEEP) -> Dict[str, Any]:
+def build(evs: List[Dict[str, Any]], db: Any = None, fid: Optional[str] = None, keep: int = KEEP,
+          since: Optional[float] = None) -> Dict[str, Any]:
     """The card: the last `keep` systems you worked in, newest first, with
-    the estimate where one was kept, and the median of time / estimate."""
+    the estimate where one was kept, and the median of time / estimate -
+    of the estimates made after the last "route" reset in LEARNING STATUS
+    only (`since`, review 20.12.2026: the reset forgets what the old travel
+    model promised as well)."""
     est = estimates(db, fid)
     rows = []
     for s in visits(evs).values():
@@ -127,9 +131,12 @@ def build(evs: List[Dict[str, Any]], db: Any = None, fid: Optional[str] = None, 
                      "bio": s["bio"], "landings": s["landings"],
                      "estimate": round(e["total_s"] / 60.0, 1) if e else None,
                      "stops": e["stops"] if e else None,
-                     "ratio": round(s["seconds"] / e["total_s"], 2) if e and e["total_s"] else None})
+                     "ratio": round(s["seconds"] / e["total_s"], 2) if e and e["total_s"] else None,
+                     "est_at": parse_ts(e["ts"]) if e else None})
     rows.sort(key=lambda r: -r["first"])
-    with_est = [r["ratio"] for r in rows if r["ratio"] is not None]
+    with_est = [r["ratio"] for r in rows if r["ratio"] is not None and (since is None or (r["est_at"] or 0) >= since)]
+    for r in rows:
+        del r["est_at"]
     return {"systems": rows[:keep], "n": len(rows), "hours": round(sum(r["minutes"] for r in rows) / 60.0, 1),
             "median_min": _median([r["minutes"] for r in rows]),
             "ratio": _median(with_est), "ratio_n": len(with_est)}

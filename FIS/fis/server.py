@@ -447,12 +447,13 @@ class App:
         again. Only the row lists depend on ``keep``; the counts and medians
         are over every row either way."""
         evs = self.archive.events()
-        sig = (len(evs), evs[-1].get("timestamp") if evs else None, self.db.mtime())
+        since = self._learn_marks().get("route")
+        sig = (len(evs), evs[-1].get("timestamp") if evs else None, self.db.mtime(), since)
 
         def build() -> Dict[str, Any]:
             from . import stats, systime
             from .shipview import _bodyvalue
-            st = systime.build(evs, self.db, self.archive.commander()[0], keep=1 << 30)
+            st = systime.build(evs, self.db, self.archive.commander()[0], keep=1 << 30, since=since)
             ses = stats.play_sessions(evs, _bodyvalue(), self.archive.organic_values(), keep=1 << 30)
             long_ = [r for r in ses["sessions"] if r["minutes"] * 60 >= stats.SESSION_MIN_S]
             return {"minutes": {r["id64"]: r["minutes"] for r in st["systems"]},
@@ -1726,6 +1727,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(400, "action: add or remove")
         except ValueError as e:
             return self._error(400, "mark: %s" % e)
+        except pm.FileBusy:
+            return self._busy()                    # review 20.12.2026: busy is 503, nothing written
         except OSError:
             return self._error(500, "could not write the marks")
         return self._get_permit_marks({})
@@ -1861,6 +1864,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(409, "no ship known yet")
         try:
             lr.mark(app.learn_reset_path, part, now, ship=ship)
+        except lr.FileBusy:
+            return self._busy()                    # review 20.12.2026: busy is 503, nothing written
         except (OSError, ValueError):
             return self._error(500, "could not write the reset")
         if part not in ("fuel", "approach"):
@@ -1899,6 +1904,8 @@ class Handler(BaseHTTPRequestHandler):
         ts = now if ts is None else float(ts)
         try:
             lr.mark_sold(app.learn_reset_path, fid, ts, tuple(parts))
+        except lr.FileBusy:
+            return self._busy()                    # review 20.12.2026: busy is 503, nothing written
         except (OSError, ValueError):
             return self._error(500, "could not write the mark")
         return self._json({"parts": parts, "ts": ts})
@@ -2399,6 +2406,7 @@ class Handler(BaseHTTPRequestHandler):
         out["dead_end"] = None if loading else self._dead_end(live)                 # SG1 (5.2.0)
         out["bio_target"] = None if loading else self._bio_briefing(out)            # BZ2 (5.2.0)
         out["security"] = None if loading else self._target_security(out)          # 5.4: criminal target
+        out["factions"] = None if loading else self._target_factions(out)          # R1 (5.6.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
         out["wayfinder_offer"] = self._wayfinder_offer(out, live)             # 5.4: the switch by hand
@@ -2422,6 +2430,21 @@ class Handler(BaseHTTPRequestHandler):
             return syssecurity.criminal(idx, tg.get("id64"), tg.get("name"))
         except Exception:
             log.debug("target security lookup failed", exc_info=True)
+            return None
+
+    def _target_factions(self, out: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """R1 (5.6.0): the target's factions as last seen, your standing with each and what
+        each already gave you (factions.briefing) - from the archive only."""
+        tg = out.get("target")
+        if not tg:
+            return None
+        from . import factions
+        try:
+            arch = self.app.archive
+            idx = arch.memo("factions", lambda: factions.index(arch.events()), clone=lambda x: x)
+            return factions.briefing(idx, tg.get("id64"), tg.get("name"))
+        except Exception:
+            log.debug("target factions lookup failed", exc_info=True)
             return None
 
     def _refuel_loading(self, out: Dict[str, Any], live: Dict[str, Any]) -> None:

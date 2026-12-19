@@ -65,6 +65,29 @@ function securityRow(s) {
 // FX5: the cell of the find odds that decided (findodds "why": root/height/kind/star/level)
 const WHY = { high: N_("off-plane"), low: N_("near plane"), named: N_("named system"), rest: N_("other star"),
   known: N_("in a database"), checked: N_("in no database"), unchecked: N_("not checked"), inhabited: N_("inhabited") };
+// R1 (5.6.0): the target's factions, your standing (journal MyReputation) and what each already gave you
+const FAC_CLS = { friendly: "c-green", neutral: "c-dim", unfriendly: "c-red" };
+const FAC_BANDS = [N_("Allied"), N_("Friendly"), N_("Cordial"), N_("Neutral"), N_("Unfriendly"), N_("Hostile")];   // the game's bands, for t()
+void FAC_BANDS;
+function gainText(g) {
+  if (!g) return "";
+  const parts = [];
+  if (g.missions) parts.push(t("{n} missions · {cr} cr", { n: g.missions, cr: fmt(g.credits, 0) }));
+  if (g.vouchers) parts.push(t("vouchers {cr} cr", { cr: fmt(g.vouchers, 0) }));
+  if (g.materials && g.materials.length) parts.push(g.materials.map(m => m.name + " ×" + m.count).join(", "));
+  return parts.join(" · ");
+}
+function factionRow(F) {
+  if (!F || !F.rows || !F.rows.length) return null;
+  const list = el("div", { class: "br-factions" }, ...F.rows.map(r => el("div", {},
+    el("span", { class: r.controlling ? "c-cyan" : "", text: (r.controlling ? "◆ " : "") + r.name }), " ",
+    el("span", { class: FAC_CLS[r.group] || "c-dim", text: r.band ? t(r.band) + " " + fmt(r.rep, 0) : "?" }),
+    r.gain ? el("span", { class: "c-amber small", text: " · " + t("gave you: {s}", { s: gainText(r.gain) }) }) : null)),
+    el("div", { class: "c-dim small", text: t("standing as of your visit {d} · bonus: missions and vouchers of all your journals",
+      { d: String(F.ts || "").slice(0, 10) }) }));
+  return row(t("FACTIONS"), list);
+}
+
 export function oddsReason(o) {
   const w = String(o.why || "prior").split("/");
   if (w[0] === "prior") return t("no own data yet");
@@ -161,6 +184,8 @@ export function update(ctx, reason) {
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null), "br-rt"));
   const sec = mark(securityRow(b.security), "br-rt");     // 5.4: criminal / anarchy target
   if (sec) rows.push(sec);
+  const fac = mark(factionRow(b.factions), "br-rt");      // R1 (5.6.0): standing and what each gave you
+  if (fac) rows.push(fac);
   if (tg.visited) rows.push(row(t("VISITED"), el("span", { class: "c-dim", text: t("You have been there") + (tg.body_count ? " · " + t("{n} bodies", { n: tg.body_count }) : "") })));
   // C1: another commander on this PC was there - your own exploration is still open
   // visited, yes - but what was done there went down with the ship

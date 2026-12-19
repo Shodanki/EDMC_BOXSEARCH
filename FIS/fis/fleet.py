@@ -58,6 +58,8 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # 5.0 EN1: which engineers are unlocked, at which rank
           "EngineerProgress",
           "MaterialTrade", "TechnologyBroker", "MissionCompleted", "ScientificResearch",
+          # J4 (5.6.0): rank promotions and ship-launched fighters in STATISTICS
+          "Promotion", "LaunchFighter",
           # hazard log and where it happened
           "UnderAttack", "Interdicted", "EscapeInterdiction", "HullDamage", "HeatWarning", "HeatDamage",
           "ShieldState", "CockpitBreached", "SystemsShutdown", "Died", "JetConeDamage", "JetConeBoost",
@@ -524,7 +526,24 @@ def _slim_position(e: Dict[str, Any]) -> Dict[str, Any]:
     sec = e.get("SystemSecurity")             # 5.4: the BRIEFING's criminal-target warning
     if isinstance(sec, str):
         slim["SystemSecurity"] = sys.intern(sec)
+    fac = _slim_factions(e)                   # R1 (5.6.0): the BRIEFING's factions and your standing
+    if fac:
+        slim["Factions"] = fac
+        sf = e.get("SystemFaction")
+        if isinstance(sf, dict) and isinstance(sf.get("Name"), str):
+            slim["SystemFaction"] = {"Name": sys.intern(sf["Name"])}
     return slim
+
+
+def _slim_factions(e: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """R1 (5.6.0): of each faction only name, influence, state and your reputation."""
+    out = []
+    for f in e.get("Factions") or []:
+        if isinstance(f, dict) and isinstance(f.get("Name"), str):
+            out.append({"Name": sys.intern(f["Name"]), "Influence": f.get("Influence"),
+                        "FactionState": sys.intern(str(f.get("FactionState") or "")),
+                        "MyReputation": f.get("MyReputation")})
+    return out
 
 
 def _slim_scan(e: Dict[str, Any]) -> Dict[str, Any]:

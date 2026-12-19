@@ -408,6 +408,11 @@ check(pu[2][0].startswith("SETTLEMENT 1.2 km brg 000") and pu[3] == ("pad positi
 check(approach.pad_lines({"pad": None, "station": None}, south(1200, None), R, None, None)
       == [("PAD ?", "#3EF2E0"), ("pad position not known yet", "#8FA3A6")], "nothing known: the bare block")
 check(all(ord(ch) < 128 for text, _c in pl + pu for ch in text), "pad block: plain characters only")
+far = [{"kind": "pad", "label": "Pad 7", "detail": "Median Base", "lat": x, "lon": y, "ts": "t"}
+       for x, y in ((10.0, 20.0), (10.0002, 20.0002), (10.0001, 20.0001), (10.3, 20.4))]
+mp = approach.pad_place(far, "Median Base", 7)
+check(mp["n"] == 4 and abs(mp["lat"] - 10.00015) < 1e-9 and abs(mp["lon"] - 20.00015) < 1e-9,
+      "review 20.12.2026: the median of the dockings - one far off does not pull the pad away: %r" % mp)
 
 print("a descent through the EDMC hooks")
 

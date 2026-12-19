@@ -30,6 +30,22 @@ from .state import logger
 WATCH = threatwarn.Watch()
 _logged: Dict[str, Any] = {"start": None, "level": 0, "closed": [], "shut": False}   # what the log has said
 _clock = time.time                                         # the tests set the clock
+_cargo: Dict[str, Optional[int]] = {"stolen": None}       # J2: stolen tonnes aboard, from the last Cargo list
+
+
+def _scan(ev: str, entry: Dict[str, Any]) -> bool:
+    """J2 (5.6.0): Cargo keeps the stolen tonnes; Scanned shows a short hint (a warning with stolen
+    goods aboard) in the situation column. True when a hint was put up."""
+    if ev == "Cargo":
+        got = threatwarn.stolen_aboard(entry)
+        if got is not None:
+            _cargo["stolen"] = got
+        return False
+    lines = threatwarn.scan_lines(entry, _cargo["stolen"])
+    logger.info("threat | scanned: %s (stolen aboard: %s t)", entry.get("ScanType"), _cargo["stolen"])
+    cockpitinfo._put("scan", [(t, situation.COL[c]) for t, c in lines], ttl=threatwarn.SCAN_SHOW_S)
+    cockpitinfo.draw()
+    return True
 
 
 def _event_time(entry: Dict[str, Any]) -> float:
@@ -89,6 +105,12 @@ def _show(now: float) -> None:
 def journal(ev: str, entry: Dict[str, Any], here: Optional[str] = None) -> bool:
     """A journal event (main thread, after it is stored). True when the warning changed. ``here``: the
     system EDMC knows, for an EDMC started mid-session (19.12.2026). Never raises."""
+    if ev in ("Scanned", "Cargo"):
+        try:
+            _scan(ev, entry)                 # its own column item - the threat list is not touched
+        except Exception:
+            logger.debug("threat | %s failed", ev, exc_info=True)
+        return False
     if ev not in threatwarn.EVENTS:
         return False
     try:

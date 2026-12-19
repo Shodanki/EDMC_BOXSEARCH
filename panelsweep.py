@@ -257,6 +257,10 @@ def check_fis_file(path: Optional[str] = None) -> bool:
         return False
     SWEEP.fis_ts = max(ts, os.path.getmtime(path))
     if time.time() - ts > FIS_FRESH_S or got.get("id64") != SWEEP.here_id64 or not SWEEP.here_id64:
-        return False                              # meant for another system
+        # review 20.12.2026: no sweep was ever closed from the FIS - say why the mark is left
+        logger.info("panel | FIS 'panel checked' not used: %s",
+                    "older than %d s" % FIS_FRESH_S if time.time() - ts > FIS_FRESH_S
+                    else "meant for another system (%s, here %s)" % (got.get("id64"), SWEEP.here_id64))
+        return False
     close("FIS")
     return True

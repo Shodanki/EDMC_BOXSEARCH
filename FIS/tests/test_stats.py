@@ -69,6 +69,20 @@ class StatsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertTrue(stats.build_statistics(fl.Archive(d))["empty"])
 
+    def test_promotions_and_fighters(self):
+        """J4 (5.6.0): the last promotion per rank, and the ship-launched fighters."""
+        evs = [{"timestamp": "2026-01-09T16:09:41Z", "event": "Promotion", "Exobiologist": 4},
+               {"timestamp": "2026-01-11T08:49:55Z", "event": "Promotion", "Trade": 7},
+               {"timestamp": "2026-01-11T18:12:45Z", "event": "Promotion", "Trade": 8},
+               {"timestamp": "2026-07-01T18:31:02Z", "event": "LaunchFighter", "Loadout": "g", "PlayerControlled": True},
+               {"timestamp": "2026-07-02T18:31:02Z", "event": "LaunchFighter", "Loadout": "g", "PlayerControlled": False}]
+        self.assertEqual(stats.promotions(evs), {"Exobiologist": "2026-01-09T16:09:41Z", "Trade": "2026-01-11T18:12:45Z"})
+        self.assertEqual(stats.fighters(evs), {"launched": 2, "flown": 1, "last": "2026-07-02T18:31:02Z"})
+        self.assertIsNone(stats.fighters(evs[:3]))
+        out = stats.build_statistics(self.ar)
+        self.assertIn("promoted", out["ranks"][0])
+        self.assertIsNone(out["fighters"])
+
 
 class OverTimeTest(unittest.TestCase):
     """ST1: series per day, first discoveries per month, surface map tiles."""

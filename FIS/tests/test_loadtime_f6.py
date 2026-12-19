@@ -168,7 +168,8 @@ def old_statistics(h, days):
         from fis.shipview import _bodyvalue
         out["sessions"] = stats.play_sessions(app.archive.events(), _bodyvalue(), app.archive.organic_values())
         evs = app.archive.events()
-        out["systime"] = systime.build(evs, app.db, app.archive.commander()[0])
+        out["systime"] = systime.build(evs, app.db, app.archive.commander()[0],
+                                       since=app._learn_marks().get("route"))
         out["learning"]["reality"] = app.reality(out)
     except Exception:
         out["learning"] = None

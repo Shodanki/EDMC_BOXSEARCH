@@ -65,6 +65,11 @@ class SysTimeTest(unittest.TestCase):
             self.assertEqual((w["minutes"], w["estimate"], w["stops"], w["ratio"]), (50.0, 28.3, 4, 1.76))
             self.assertEqual((out["n"], out["ratio"], out["ratio_n"]), (1, 1.76, 1))
             self.assertIsNone(systime.build(EVS, db, "F2")["ratio"])                 # another commander's
+            # review 20.12.2026: a "route" reset after the estimate leaves it out of the median, the row stays
+            late = systime.build(EVS, db, "F1", since=1795000000.0)
+            self.assertEqual((late["ratio"], late["ratio_n"], late["systems"][0]["estimate"]), (None, 0, 28.3))
+            self.assertEqual(systime.build(EVS, db, "F1", since=1700000000.0)["ratio"], 1.76)
+            self.assertNotIn("est_at", late["systems"][0])
 
     def test_long_supercruise_is_no_pause(self):
         evs = [_e(0, "FSDJump", SystemAddress=9, StarSystem="Far"), _e(1, "SupercruiseEntry"),

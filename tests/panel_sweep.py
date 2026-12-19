@@ -154,7 +154,11 @@ def main():
         with mock.patch.object(ps, "close", lambda source="plugin": closed.append(source)):
             with open(fis, "w", encoding="utf-8") as fh:
                 json.dump({"ts": time.time(), "id64": 9999}, fh)
-            check(not ps.check_fis_file(fis) and not closed, "for another system: nothing")
+            with mock.patch.object(ps.logger, "info") as said:
+                check(not ps.check_fis_file(fis) and not closed, "for another system: nothing")
+            check(said.call_count == 1 and "not used" in said.call_args[0][0]
+                  and "another system (9999" in said.call_args[0][1],
+                  "review 20.12.2026: and the log says why the mark was left: %r" % (said.call_args,))
             time.sleep(0.05)
             with open(fis, "w", encoding="utf-8") as fh:
                 json.dump({"ts": time.time() + 1, "id64": 4242}, fh)

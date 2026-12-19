@@ -140,6 +140,12 @@ def security_of(raw: Any) -> str:
     return "unknown"
 
 
+def mode_of(raw: Any) -> Optional[str]:
+    """J1 (5.6.0): LoadGame's GameMode ("Open", "Solo", "Group") as "open", "solo" or "group"; None when unknown."""
+    low = raw.strip().lower() if isinstance(raw, str) else ""
+    return low if low in ("open", "solo", "group") else None
+
+
 def size_of(ship_key: Any) -> Optional[str]:
     """The ship's pad size S/M/L from the journal symbol; None for an unknown type."""
     if not isinstance(ship_key, str):
@@ -319,6 +325,7 @@ class Watch:
     def __init__(self) -> None:
         self.system: Optional[str] = None
         self.security = "unknown"
+        self.mode: Optional[str] = None                   # J1 (5.6.0): "solo", "group", "open" from LoadGame
         self.shields_up: Optional[bool] = None
         self.hull: Optional[float] = None
         self.hull_t: Optional[float] = None               # when the game wrote it
@@ -615,6 +622,7 @@ class Watch:
 
     def _on_load(self, e: Dict[str, Any], t: float) -> None:
         self._close(t)
+        self.mode = mode_of(e.get("GameMode"))
         self._await = None
         self.fight = False
         self.hull, self.hull_t, self.hull_old = None, None, False
@@ -695,7 +703,7 @@ class Watch:
         return {"open": _copy_enc(self._open) if self._open else None,
                 "closed": [_copy_enc(c) for c in list(self._closed)], "system": self.system,
                 "security": self.security, "shields_up": self.shields_up, "hull": self.hull,
-                "hull_t": self.hull_t, "hull_old": self.hull_old}
+                "hull_t": self.hull_t, "hull_old": self.hull_old, "mode": self.mode}
 
 
 # ---------------------------------------------------------------- the lines
@@ -732,6 +740,8 @@ MSG: Dict[str, str] = {
     "help_low": "Security low \u2013 police unlikely",
     "help_alone": "Criminal / anarchy \u2013 you are alone",
     "help_unknown": "Security unknown",
+    "mode_solo": "Solo \u2013 no other players",
+    "mode_group": "Private group \u2013 only its players",
     "danger_low": "Danger low \u2013 without guarantee",
     "danger_medium": "Danger medium \u2013 without guarantee",
     "danger_high": "Danger high \u2013 without guarantee",
@@ -788,7 +798,15 @@ def _rank_word(rank: Any) -> Optional[str]:
     return RANKS[idx] if idx is not None else None
 
 
-def _level2_items(enc: Dict[str, Any], atts: List[Dict[str, Any]], help_key: str) -> List[Dict[str, Any]]:
+def _help(help_key: str, mode: Any) -> Dict[str, Any]:
+    """The help line; J1 (5.6.0): in Solo or a private group the game mode follows it - in Solo no
+    player can be the attacker, in a group only its members. Open adds nothing (players possible)."""
+    m = msg("help_" + help_key)
+    return _join([m, msg("mode_" + mode)]) if mode in ("solo", "group") else m
+
+
+def _level2_items(enc: Dict[str, Any], atts: List[Dict[str, Any]], help_key: str,
+                  mode: Any = None) -> List[Dict[str, Any]]:
     up = [a for a in atts if not a["down"]] or atts
     if up:
         head = msg(enc.get("pre") or "pre_scan", name=up[0]["name"], kind=_kind_word(up[0].get("kind")))
@@ -796,7 +814,7 @@ def _level2_items(enc: Dict[str, Any], atts: List[Dict[str, Any]], help_key: str
         head = msg("pre_anon")
     if len(up) > 1:
         head = _join([head, msg("more", more=len(up) - 1)])
-    return [head, msg("help_" + help_key)]
+    return [head, _help(help_key, mode)]
 
 
 def _ship_item(att: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -836,7 +854,7 @@ def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: st
     own = _own_item(snap.get("shields_up"), snap.get("hull"), bool(snap.get("hull_old")))
     if own:
         items.append(own)
-    items.append(msg("help_" + help_key))
+    items.append(_help(help_key, snap.get("mode")))
     items.append(msg("danger_" + d["level"]))
     items.append(_join([msg(k, **a) for k, a in zip(d["why"], d["args"])]))
     return items
@@ -856,7 +874,7 @@ def view(snap: Optional[Dict[str, Any]], now: float) -> Optional[Dict[str, Any]]
     level = 3 if enc["level"] >= 3 else 2
     hull = None if snap.get("hull_old") else snap.get("hull")          # an old hull is no reason either way
     d = danger(atts, snap.get("shields_up"), hull) if level == 3 else None
-    items = _level3_items(atts, snap, help_key, d) if d else _level2_items(enc, atts, help_key)
+    items = _level3_items(atts, snap, help_key, d) if d else _level2_items(enc, atts, help_key, snap.get("mode"))
     return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + quiet_s(enc),
             "start": enc["start"], "attackers": atts, "help": help_key, "danger": d,
             "title": msg("title_attack" if level == 3 else "title_warn"), "items": items}
@@ -917,6 +935,32 @@ def _overlay_level3(v: Dict[str, Any]) -> List[Tuple[str, str]]:
     why = [render(msg(k, **a)) for k, a in zip(v["danger"]["why"], v["danger"]["args"])]
     out.extend((t, "dim") for t in _wrap(why, LINE_MAX))
     return out
+
+
+SCAN_SHOW_S = 20.0                                 # J2: how long a scan hint stays in the situation column
+
+
+def stolen_aboard(e: Dict[str, Any]) -> Optional[int]:
+    """J2 (5.6.0): tonnes of stolen cargo in the ship from a Cargo event that lists its Inventory
+    (the game writes it on login and after cargo changes); None for an SRV or a Cargo without the list."""
+    inv = e.get("Inventory")
+    if e.get("Vessel", "Ship") != "Ship" or not isinstance(inv, list):
+        return None
+    return sum(int(i.get("Count") or 0) for i in inv if isinstance(i, dict) and i.get("Stolen"))
+
+
+def scan_lines(e: Dict[str, Any], stolen: Optional[int]) -> List[Tuple[str, str]]:
+    """J2 (5.6.0): the overlay lines for a Scanned event - someone scans us. A cargo scan with stolen
+    goods aboard is a warning (security finds them: fine or bounty); otherwise a plain note."""
+    kind = str(e.get("ScanType") or "Unknown")
+    if kind == "Cargo" and stolen:
+        return [(_WARN_SIGN + "CARGO SCAN \u2013 %d t stolen aboard" % stolen, "warn"),
+                ("Police: fine or bounty likely", "data")]
+    if kind == "Cargo":
+        return [("Cargo scan" + (" \u2013 nothing stolen aboard" if stolen == 0 else ""), "data")]
+    if kind == "Crime":
+        return [("Crime scan \u2013 your bounties are seen", "data")]
+    return [("You are being scanned (%s)" % kind.lower(), "data")]
 
 
 def overlay_lines(v: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:

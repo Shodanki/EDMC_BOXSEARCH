@@ -665,6 +665,8 @@ def check_limits():
     w.feed("LoadGame", {"event": "LoadGame"}, T0 + 2)
     s = w.snapshot()
     check(s["hull"] is None and s["shields_up"] is None, "LoadGame forgets hull and shields")
+    w.feed("LoadGame", {"event": "LoadGame", "GameMode": "Solo"}, T0 + 3)
+    check(w.snapshot()["mode"] == "solo", "J1: LoadGame tells the game mode")
     w = new_watch()
     interdicted(w, "Pinky Nicholson", T0)
     w.feed("Docked", {"event": "Docked"}, T0 - 30)
@@ -755,6 +757,14 @@ def check_known_ship_lines():
     check(texts[2] == "Shields DOWN \u00b7 Hull 25 %", "own line: %s" % texts)
     check(texts[3] == "Security high \u2013 police likely", "help: %s" % texts)
     check(texts[4] == "Danger high \u2013 without guarantee", "danger: %s" % texts)
+    # J1 (5.6.0): the game mode from LoadGame follows the help line in Solo or a private group
+    check(tw.mode_of("Solo") == "solo" and tw.mode_of(" Group ") == "group" and tw.mode_of("Open") == "open"
+          and tw.mode_of(None) is None and tw.mode_of("Mystery") is None, "game modes")
+    for mode, want in (("solo", " \u00b7 Solo \u2013 no other players"),
+                       ("group", " \u00b7 Private group \u2013 only its players"), ("open", ""), (None, "")):
+        sm = dict(w.snapshot(), mode=mode)
+        got = [tw.render(i) for i in tw.view(sm, T0 + 3)["items"]][3]
+        check(got == "Security high \u2013 police likely" + want, "help in %s: %s" % (mode, got))
     check("shields down" in texts[5] and "hull 25 %" in texts[5] and "large ship" in texts[5], "reasons: %s" % texts[5])
     lines = tw.overlay_lines(v)
     check([c for _, c in lines][:5] == ["alert", "data", "data", "data", "warn"], "colours: %s" % lines)

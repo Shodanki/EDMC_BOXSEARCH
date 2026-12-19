@@ -455,13 +455,20 @@ function ranks() {
     const top = r.rank >= r.max;
     return el("div", { class: "st-rank" },
       el("span", { class: "c-dim", text: t(RANK_LABEL[r.key] || r.key) }),
-      el("span", { class: top ? "c-amber" : "c-cyan", text: r.name + (top ? " ★" : "") }),
+      el("span", { class: top ? "c-amber" : "c-cyan", text: r.name + (top ? " ★" : ""),
+        title: r.promoted ? t("promoted {d}", { d: new Date(r.promoted).toLocaleDateString() }) : "" }),
       meter(top ? 100 : pct || 0),
       el("span", { class: "num", text: top ? "" : pct === null ? "–" : pct + " %" }));
   });
   const rep = Object.entries(data.reputation || {});
   if (rep.length) rows.push(el("div", { class: "c-dim small", text: t("Reputation") + ": "
     + rep.map(([k, v]) => t(REP_LABEL[k] || k) + " " + fmt(v, 0) + " %").join(" · ") }));
+  const lastUp = data.ranks.filter(r => r.promoted).sort((a, b) => (a.promoted < b.promoted ? 1 : -1))[0];
+  if (lastUp) rows.push(el("div", { class: "c-dim small", text: t("Last promotion: {rank} {name} · {d}",
+    { rank: t(RANK_LABEL[lastUp.key] || lastUp.key), name: lastUp.name, d: new Date(lastUp.promoted).toLocaleDateString() }) }));
+  const F = data.fighters;            // J4 (5.6.0)
+  if (F) rows.push(el("div", { class: "c-dim small", text: t("Fighters launched: {n} · flown by you {own} · last {d}",
+    { n: fmt(F.launched, 0), own: fmt(F.flown, 0), d: F.last ? new Date(F.last).toLocaleDateString() : "?" }) }));
   return frame(t("RANKS"), "", rows, { cls: "st-ranks", appear: false });
 }
 
