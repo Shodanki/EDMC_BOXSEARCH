@@ -1542,7 +1542,7 @@ class Handler(BaseHTTPRequestHandler):
         request is refused."""
         if not self._local():
             return self._error(403, "settings only on the game PC")
-        if not self._same_origin():
+        if not self._same_origin() or not self._local_host():     # audit 5.6 (H-1): Host as on the other writes
             return self._error(403, "settings only from the FIS page")
         try:
             body = json.loads(raw.decode("utf-8"))
