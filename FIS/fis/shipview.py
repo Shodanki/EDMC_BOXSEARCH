@@ -135,6 +135,8 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                    "value": (lo.get("HullValue") or 0) + (lo.get("ModulesValue") or 0),
                    "max_jump": lo.get("MaxJumpRange"), "mass": lo.get("UnladenMass"),
                    "cargo_cap": lo.get("CargoCapacity"), "loadout_ts": parse_ts(lo.get("timestamp"))}
+    out["ship"].update(hull_state(ship, lo, out["ship"]["loadout_ts"]))
+    out["ship"]["modules_old"] = modules_old(ship, out["ship"]["loadout_ts"])
 
     # ---------------------------------------------------------- modules
     info, groups, capacity, allm, draw = _module_state(lo, archive, journal_dir, st, flags)
@@ -218,6 +220,23 @@ def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
 def _hull(ship: Dict[str, Any], lo: Dict[str, Any]) -> Any:
     """The hull: the live one, else the Loadout's."""
     return ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+
+
+def hull_state(ship: Dict[str, Any], lo: Dict[str, Any], loadout_ts: Optional[float]) -> Dict[str, Any]:
+    """The hull with its age (19.12.2026): the value, when the game wrote it and from what (loadout, damage,
+    repair), and hull_old when shields went down or limpets repaired since - then it is only the last known one."""
+    if ship.get("hull") is not None:
+        hull, ts, src = ship["hull"], ship.get("hull_ts"), ship.get("hull_src") or "loadout"
+    else:
+        hull, ts, src = lo.get("HullHealth"), loadout_ts, "loadout"
+    harm = ship.get("harm_ts")
+    return {"hull": hull, "hull_ts": ts, "hull_src": src, "hull_old": bool(harm and (ts is None or harm > ts))}
+
+
+def modules_old(ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
+    """Module health comes from the last Loadout only: has a fight or a repair happened since?"""
+    since = max((t for t in (ship.get("harm_ts"), ship.get("repair_ts")) if t), default=None)
+    return bool(since and (loadout_ts is None or since > loadout_ts))
 
 
 def _module_state(lo: Dict[str, Any], archive: fl.Archive, journal_dir: str, st: Dict[str, Any], flags: int

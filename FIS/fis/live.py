@@ -554,7 +554,7 @@ class LiveTracker:
                          ident=e.get("ShipIdent"),
                          unladen=e.get("UnladenMass"), fsd=fsd,
                          max_jump=e.get("MaxJumpRange"),
-                         hull=e.get("HullHealth"),
+                         hull=e.get("HullHealth"), hull_ts=ts, hull_src="loadout",
                          fuel_capacity=fc.get("Main") if isinstance(fc, dict) else fc,
                          reserve_capacity=fc.get("Reserve") if isinstance(fc, dict) else None)
         out = "status"
@@ -763,14 +763,22 @@ class LiveTracker:
         out: Optional[str] = None
         # the ship's hull (not a fighter's): Health 0..1
         if e.get("PlayerPilot") and not e.get("Fighter") and e.get("Health") is not None:
-            s["ship"]["hull"] = e.get("Health")
+            s["ship"].update(hull=e.get("Health"), hull_ts=ts, hull_src="damage")
             out = "status"
         return out
+
+    def _on_harm(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: after this the hull and the modules may differ from the last reading (shields down, repair
+        limpets, heat or jet cone damage, a breach) - the game wrote no HullDamage in a whole war-zone fight."""
+        s["ship"]["harm_ts"] = ts
+        return "status"
 
     def _on_shields(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """Shields up or down."""
         out: Optional[str] = None
         s["ship"]["shields_up"] = bool(e.get("ShieldsUp"))
+        if not s["ship"]["shields_up"]:
+            self._on_harm(s, e, ev, ts)
         out = "status"
         return out
 
@@ -782,6 +790,10 @@ class LiveTracker:
                             "module_key": e.get("Module"),
                             "health": e.get("Health")})
         del s["alerts"][:-40]
+        if ev in ("HeatDamage", "CockpitBreached"):
+            self._on_harm(s, e, ev, ts)
+        elif ev == "AfmuRepairs":
+            s["ship"]["repair_ts"] = ts
         out = "status"
         return out
 
@@ -790,8 +802,11 @@ class LiveTracker:
         out: Optional[str] = None
         # repaired / docked: a breach is history now
         s["alerts"] = [a for a in s["alerts"] if a["event"] != "CockpitBreached"]
-        if ev == "RepairAll":
-            s["ship"]["hull"] = 1.0
+        if ev in ("RepairAll", "Repair"):
+            s["ship"]["repair_ts"] = ts
+        items = [str(i).casefold() for i in e.get("Items") or [] if i]
+        if ev == "RepairAll" or (ev == "Repair" and ("hull" in items or "all" in items)):
+            s["ship"].update(hull=1.0, hull_ts=ts, hull_src="repair")
         return out
 
     def _on_refuel(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
@@ -1244,6 +1259,8 @@ _FEED = {
     "FuelScoop": LiveTracker._on_fuel_scoop,
     "ReservoirReplenished": LiveTracker._on_reservoir,
     "HullDamage": LiveTracker._on_hull,
+    "RepairDrone": LiveTracker._on_harm,
+    "JetConeDamage": LiveTracker._on_harm,
     "ShieldState": LiveTracker._on_shields,
     "HeatWarning": LiveTracker._on_alert,
     "HeatDamage": LiveTracker._on_alert,
