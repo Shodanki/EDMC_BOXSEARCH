@@ -12,12 +12,15 @@ plugin database once.
 
     python tests/learn_reset.py      (from the plugin folder)
 """
+import builtins
+import glob
 import json
 import os
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import deepspace as ds  # noqa: E402
@@ -27,6 +30,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.import_plugin()
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
+
+
+_REAL_OPEN = builtins.open
+
+
+def _locked(path):
+    """open() of `path` fails like a file held by a virus scanner; other files work."""
+    def fake(file, *a, **kw):
+        if os.path.abspath(str(file)) == os.path.abspath(path):
+            raise PermissionError(13, "locked")
+        return _REAL_OPEN(file, *a, **kw)
+    return mock.patch("builtins.open", side_effect=fake)
+
+
+def _bytes(path):
+    with _REAL_OPEN(path, "rb") as fh:
+        return fh.read()
 
 
 def _ts(t):
@@ -53,6 +73,47 @@ class LearnReset(unittest.TestCase):
             json.dump({"route": "yesterday", "fuel": {"x": "y"}}, fh)
         self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}})
         self.assertEqual(lr.plugin_path("P"), os.path.join("P", "FIS", "learn_reset.json"))
+
+    def test_busy_file_is_not_saved_over(self):
+        """Audit 5.6 S-1: a file that cannot be read now is left alone - a
+        reset or a sold mark is refused, never written over the others."""
+        lr.mark(self.path, "route", 100.0)
+        lr.mark_sold(self.path, "F1", 200.0)
+        before = _bytes(self.path)
+        for call in (lambda: lr.mark(self.path, "work", 300.0),
+                     lambda: lr.mark(self.path, "fuel", 300.0, ship=("Cmdr", 9, 37)),
+                     lambda: lr.mark_sold(self.path, "F2", 300.0)):
+            with _locked(self.path), self.assertLogs(lr.logger, "WARNING"):
+                with self.assertRaises(lr.FileBusy):
+                    call()
+            self.assertEqual(_bytes(self.path), before)
+        self.assertTrue(issubclass(lr.FileBusy, OSError), "the FIS's except OSError answers it")
+        got = lr.load(self.path)
+        self.assertEqual((lr.since(got, "route"), lr.sold_since(got, "F1")), (100.0, {"explo": 200.0, "bio": 200.0}))
+
+    def test_broken_file_is_set_aside(self):
+        """Audit 5.6 S-1: a broken file is kept as .bad-<UTC> before the new
+        mark is written; a second one never overwrites the first."""
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write('{"route": 100.0, "sold": {"F1": {"explo"')        # cut off
+        with self.assertLogs(lr.logger, "WARNING"):
+            lr.mark_sold(self.path, "F2", 300.0)
+        bad = glob.glob(self.path + ".bad-*")
+        self.assertEqual(len(bad), 1)
+        self.assertEqual(_bytes(bad[0]), b'{"route": 100.0, "sold": {"F1": {"explo"')
+        self.assertEqual(lr.sold_since(lr.load(self.path), "F2"), {"explo": 300.0, "bio": 300.0})
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump(["not", "an", "object"], fh)
+        with self.assertLogs(lr.logger, "WARNING"):
+            lr.mark(self.path, "work", 400.0)
+        self.assertEqual(len(glob.glob(self.path + ".bad-*")), 2)
+        self.assertEqual(lr.since(lr.load(self.path), "work"), 400.0)
+        # a fuel reset without the ship is refused before the file is touched
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write("{broken")
+        with self.assertRaises(ValueError):
+            lr.mark(self.path, "fuel", 1.0)
+        self.assertEqual(_bytes(self.path), b"{broken")
 
     def test_marks(self):
         """A mark per model, the fuel mark per ship; the file is replaced whole."""

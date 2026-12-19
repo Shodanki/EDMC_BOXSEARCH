@@ -40,19 +40,28 @@ Standard library only.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
-__all__ = ["FILE_NAME", "PARTS", "SOLD_PARTS", "load", "load_cached", "mark", "mark_sold", "since",
+__all__ = ["FILE_NAME", "PARTS", "SOLD_PARTS", "FileBusy", "load", "load_cached", "mark", "mark_sold", "since",
            "sold_since", "fuel_since", "ship_key", "plugin_path"]
+
+logger = logging.getLogger(__name__)
 
 FILE_NAME = "learn_reset.json"
 PARTS = ("route", "work", "fuel", "value", "exist")
 SOLD_PARTS = ("explo", "bio")            # SM1: what a sold mark covers
 _LOCK = threading.Lock()
 _CACHE: Dict[str, Any] = {"key": None, "data": None}
+
+
+class FileBusy(OSError):
+    """Audit 5.6 S-1: the marks file exists but cannot be read now (a virus
+    scanner, a backup), or a broken one cannot be set aside - nothing was
+    written. An OSError, so the FIS answers "could not write ..."."""
 
 
 def plugin_path(plugin_dir: str) -> str:
@@ -65,15 +74,21 @@ def _empty() -> Dict[str, Any]:
 
 
 def load(path: Optional[str]) -> Dict[str, Any]:
-    """The marks in the file; an empty set when it is missing or broken."""
-    out = _empty()
+    """The marks in the file; an empty set when it is missing or broken -
+    for reading only, never before a write (that is _load_for_write)."""
     if not path:
-        return out
+        return _empty()
     try:
         with open(path, encoding="utf-8") as fh:
             got = json.load(fh)
     except (OSError, ValueError):
-        return out
+        return _empty()
+    return _parsed(got)
+
+
+def _parsed(got: Any) -> Dict[str, Any]:
+    """The known marks of a file's content, the rest left out."""
+    out = _empty()
     if not isinstance(got, dict):
         return out
     for part in ("route", "work", "value", "exist"):
@@ -84,6 +99,50 @@ def load(path: Optional[str]) -> Dict[str, Any]:
     if isinstance(got.get("sold"), dict):
         out["sold"] = _sold_marks(got["sold"])
     return out
+
+
+def _set_aside(path: str, now: Optional[float] = None) -> bool:
+    """Move a broken file to ``path.bad-<UTC time>`` (``-2`` ... when taken,
+    an earlier one is never overwritten), as FIS/fis/userfile.set_aside."""
+    base = path + ".bad-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    for n in range(1, 100):
+        target = base if n == 1 else "%s-%d" % (base, n)
+        if os.path.exists(target):
+            continue
+        try:
+            os.replace(path, target)
+        except OSError:
+            return False
+        logger.warning("learn reset file broken, set aside: %s", os.path.basename(target))
+        return True
+    return False
+
+
+def _load_for_write(path: str) -> Dict[str, Any]:
+    """
+    Audit 5.6 S-1: the marks before a change. Empty without the file; a
+    broken one (no JSON, not an object) is set aside as ``.bad-<UTC>`` first
+    and then counts as empty. A file that cannot be read now, or a broken
+    one that cannot be set aside: `FileBusy`, and nothing is written -
+    before, an empty set was saved over every commander's marks.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+    except FileNotFoundError:
+        return _empty()
+    except OSError:
+        logger.warning("learn reset file cannot be read now, nothing written: %s", os.path.basename(path))
+        raise FileBusy(os.path.basename(path)) from None
+    except ValueError:                    # JSON and Unicode decode errors
+        got = None
+    if isinstance(got, dict):
+        return _parsed(got)
+    if not _set_aside(path):
+        logger.warning("learn reset file broken and cannot be set aside, nothing written: %s",
+                       os.path.basename(path))
+        raise FileBusy(os.path.basename(path))
+    return _empty()
 
 
 def _sold_marks(raw: Dict[Any, Any]) -> Dict[str, Dict[str, float]]:
@@ -117,15 +176,17 @@ def ship_key(ship: Any) -> str:
 
 def mark(path: str, part: str, ts: Optional[float] = None, ship: Any = None) -> Dict[str, Any]:
     """Reset one model now (or at ts): write the mark, atomically (temporary
-    file + os.replace). For "fuel" the mark is per ship. Returns the marks."""
+    file + os.replace). For "fuel" the mark is per ship. Returns the marks.
+    `FileBusy` (an OSError, nothing written) when the file cannot be read
+    now; a broken one is set aside first (audit 5.6 S-1)."""
     if part not in PARTS:
         raise ValueError("unknown model: %r" % (part,))
+    if part == "fuel" and ship is None:
+        raise ValueError("a fuel reset needs the ship")      # before the file is touched
     ts = time.time() if ts is None else float(ts)
     with _LOCK:
-        data = load(path)
+        data = _load_for_write(path)
         if part == "fuel":
-            if ship is None:
-                raise ValueError("a fuel reset needs the ship")
             data["fuel"][ship_key(ship)] = ts
         else:
             data[part] = ts
@@ -145,12 +206,13 @@ def _write(path: str, data: Dict[str, Any]) -> None:
 def mark_sold(path: str, fid: str, ts: Optional[float] = None,
               parts: Tuple[str, ...] = SOLD_PARTS) -> Dict[str, Any]:
     """SM1: the commander's data scanned before ts (default now) counts as
-    sold - exploration ("explo") and / or exobiology ("bio")."""
+    sold - exploration ("explo") and / or exobiology ("bio"). `FileBusy` as
+    for mark()."""
     if not fid or not parts or any(p not in SOLD_PARTS for p in parts):
         raise ValueError("a sold mark needs the commander and its parts")
     ts = time.time() if ts is None else float(ts)
     with _LOCK:
-        data = load(path)
+        data = _load_for_write(path)
         data["sold"].setdefault(str(fid), {}).update({p: ts for p in parts})
         _write(path, data)
     return data

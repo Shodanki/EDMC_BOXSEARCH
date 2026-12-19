@@ -31,6 +31,7 @@ display only towards the game.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import time
@@ -41,12 +42,20 @@ if __package__:
 else:                                   # the FIS and the tests run it on its own
     import procgen  # type: ignore
 
+logger = logging.getLogger(__name__)
+
 FILE_NAME = "permit_marks.json"
 SCOPES = ("system", "sector")
 MAX_MARKS = 2000
 
-__all__ = ["FILE_NAME", "SCOPES", "read", "sector_of", "Index", "add", "remove", "export_text",
+__all__ = ["FILE_NAME", "SCOPES", "FileBusy", "read", "sector_of", "Index", "add", "remove", "export_text",
            "fis_path", "index", "marked", "note_target", "here_or_target"]
+
+
+class FileBusy(OSError):
+    """Audit 5.6 S-1: the marks file exists but cannot be read now (a virus
+    scanner, a backup) or a broken one cannot be set aside - nothing was
+    written. An OSError, so the FIS answers "could not write the marks"."""
 
 
 def sector_of(name: Optional[str]) -> Optional[str]:
@@ -83,15 +92,67 @@ def _mark(m: Any) -> Optional[Dict[str, Any]]:
     return {"scope": m["scope"], "name": name, "id64": id64, "sector": sector, "pos": pos, "ts": ts}
 
 
+def _checked(got: Any) -> List[Dict[str, Any]]:
+    """The good marks of a file's content (bad ones left out)."""
+    marks = got.get("marks") if isinstance(got, dict) else None
+    marks = marks if isinstance(marks, list) else []
+    return [m for m in (_mark(x) for x in marks[:MAX_MARKS]) if m is not None]
+
+
 def read(path: str) -> List[Dict[str, Any]]:
-    """The marks of the file, checked (bad ones left out); [] without it."""
+    """The marks of the file, checked (bad ones left out); [] without it, or
+    when it cannot be read - for showing and matching only, never before a
+    write (that is _read_for_write)."""
     try:
         with open(path, encoding="utf-8") as fh:
             got = json.load(fh)
     except (OSError, ValueError):
         return []
-    marks = got.get("marks") if isinstance(got, dict) else None
-    return [m for m in (_mark(x) for x in (marks or [])[:MAX_MARKS]) if m is not None]
+    return _checked(got)
+
+
+def _set_aside(path: str, now: Optional[float] = None) -> bool:
+    """Move a broken file to ``path.bad-<UTC time>`` (``-2`` ... when taken,
+    an earlier one is never overwritten), as FIS/fis/userfile.set_aside."""
+    base = path + ".bad-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+    for n in range(1, 100):
+        target = base if n == 1 else "%s-%d" % (base, n)
+        if os.path.exists(target):
+            continue
+        try:
+            os.replace(path, target)
+        except OSError:
+            return False
+        logger.warning("permit marks file broken, set aside: %s", os.path.basename(target))
+        return True
+    return False
+
+
+def _read_for_write(path: str) -> List[Dict[str, Any]]:
+    """
+    Audit 5.6 S-1: the marks before a change. [] without the file; a broken
+    one (no JSON, wrong layout) is set aside as ``.bad-<UTC>`` first and
+    then counts as empty. A file that cannot be read now, or a broken one
+    that cannot be set aside: `FileBusy`, and nothing is written - before,
+    an empty list was saved over the commander's marks.
+    """
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+    except FileNotFoundError:
+        return []
+    except OSError:
+        logger.warning("permit marks file cannot be read now, nothing written: %s", os.path.basename(path))
+        raise FileBusy(os.path.basename(path)) from None
+    except ValueError:                    # JSON and Unicode decode errors
+        got = None
+    if isinstance(got, dict) and isinstance(got.get("marks", []), list):
+        return _checked(got)
+    if not _set_aside(path):
+        logger.warning("permit marks file broken and cannot be set aside, nothing written: %s",
+                       os.path.basename(path))
+        raise FileBusy(os.path.basename(path))
+    return []
 
 
 class Index:
@@ -132,13 +193,15 @@ def _write(path: str, marks: List[Dict[str, Any]]) -> None:
 def add(path: str, scope: str, name: str, id64: Optional[int] = None, pos: Any = None,
         now: Optional[float] = None) -> Dict[str, Any]:
     """Mark a system or its sector (atomic; a mark already there is kept).
-    Raises ValueError for a bad scope, no name, or a sector without one."""
+    Raises ValueError for a bad scope, no name, or a sector without one;
+    `FileBusy` (an OSError, nothing written) when the file cannot be read
+    now - a broken one is set aside first (audit 5.6 S-1)."""
     mark = _mark({"scope": scope, "name": name, "id64": id64, "pos": pos,
                   "sector": sector_of(name) if scope == "sector" else None,
                   "ts": time.time() if now is None else now})
     if mark is None:
         raise ValueError("scope" if scope not in SCOPES else "sector" if scope == "sector" else "name")
-    marks = read(path)
+    marks = _read_for_write(path)
     same = [m for m in marks if m["scope"] == mark["scope"]
             and (m["sector"] or "").lower() == (mark["sector"] or "").lower()
             and (mark["scope"] == "sector" or m["name"].lower() == mark["name"].lower())]
@@ -153,8 +216,8 @@ def add(path: str, scope: str, name: str, id64: Optional[int] = None, pos: Any =
 
 def remove(path: str, name: str, id64: Optional[int] = None) -> int:
     """Undo: every mark that covers this system (its own and its sector's).
-    Returns how many went."""
-    marks = read(path)
+    Returns how many went. `FileBusy` (nothing written) as for add."""
+    marks = _read_for_write(path)
     keep = [m for m in marks if Index([m]).match(name, id64) is None]
     if len(keep) != len(marks):
         _write(path, keep)

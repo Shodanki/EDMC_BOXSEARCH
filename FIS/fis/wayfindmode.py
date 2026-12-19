@@ -31,7 +31,7 @@ import os
 import time
 from typing import Any, Dict, Optional
 
-from . import jsonsafe
+from . import jsonsafe, userfile
 
 FILE_NAME = "wayfinder_mode.json"
 KINDS = ("system", "carrier", "region")
@@ -42,13 +42,19 @@ OFFER_PICKS = 1             # BRIEFING offers the switch after this many picks w
 __all__ = ["FILE_NAME", "state", "write", "goal_from", "blocked", "offer"]
 
 
+def _valid(got: Any) -> bool:
+    return isinstance(got, dict) and isinstance(got.get("cmdrs"), dict)
+
+
 def _load(path: str) -> Dict[str, Any]:
+    """The file for reading: empty when missing, unreadable or broken (never
+    before a write - write() reads through userfile, audit 5.6 S-1)."""
     try:
         with open(path, encoding="utf-8") as fh:
             got = json.load(fh)
     except (OSError, ValueError):
         return {"version": 1, "cmdrs": {}}
-    if not isinstance(got, dict) or not isinstance(got.get("cmdrs"), dict):
+    if not _valid(got):
         return {"version": 1, "cmdrs": {}}
     return got
 
@@ -61,9 +67,12 @@ def _entry(path: str, cmdr: Optional[str]) -> Dict[str, Any]:
 def write(path: str, cmdr: Optional[str], active: bool, goal: Optional[Dict[str, Any]] = None,
           reason: Optional[str] = None, now: Optional[float] = None) -> Dict[str, Any]:
     """Switch on (with a goal) or off (with the reason: manual / reached) for
-    this commander; the other commanders' entries are kept. Atomic."""
+    this commander; the other commanders' entries are kept. Atomic.
+    Audit 5.6 S-1: read as a user file - a broken one is set aside as
+    ``.bad-<UTC>`` first; one that cannot be read now raises
+    `userfile.FileBusy` and nothing is written (the server answers 503)."""
     now = time.time() if now is None else now
-    data = _load(path)
+    data = userfile.read_json(path, _valid) or {"version": 1, "cmdrs": {}}
     old = data["cmdrs"].get(cmdr or "") or {}
     if active:
         e = {"active": True, "goal": goal, "ts": now, "off_reason": None, "off_ts": None}
@@ -127,7 +136,7 @@ def state(path: str, cmdr: Optional[str], live: Dict[str, Any], db: Any = None,
     if active and _reached(goal, ts, live or {}, _plugin_reached(db, cmdr)):
         try:
             e = write(path, cmdr, False, reason="reached", now=now)
-        except OSError:
+        except (OSError, userfile.FileBusy):
             e = dict(e, off_reason="reached", off_ts=now)
         active = False
     note = None

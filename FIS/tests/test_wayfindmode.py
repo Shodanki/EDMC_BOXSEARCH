@@ -9,6 +9,7 @@ one entry per commander in FIS/wayfinder_mode.json; off by hand or by
 itself at the goal (arrival; "out of the region": a plotted route), with
 the note "reached"; picks without a route are only "blocked"."""
 
+import glob
 import json
 import os
 import tempfile
@@ -16,11 +17,14 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
+from fis import userfile
 from fis import wayfindmode as wm
 from fis.live import LiveTracker
 from fis.server import App, make_server
 from tests.test_api import _Base
+from tests.test_userfile import busy, snapshot
 
 GOAL = {"kind": "system", "name": "Demo Goal", "id64": 4242, "pos": [1.0, 2.0, 3.0]}
 
@@ -71,6 +75,53 @@ class TestFile(unittest.TestCase):
         self.assertEqual((got["Cmdr A"]["active"], got["Cmdr A"]["off_reason"], got["Cmdr A"]["goal"]["name"]),
                          (False, "manual", "Demo Goal"))
         self.assertFalse(os.path.exists(self.path + ".tmp"))
+
+    def test_busy_file_is_not_saved_over(self):
+        """Audit 5.6 S-1: a file that cannot be read now is left alone - the
+        switch is refused (FileBusy, the server answers 503), never written
+        with only this commander in it."""
+        wm.write(self.path, "Cmdr B", True, GOAL, now=50.0)
+        before = snapshot(self.path)
+        with busy(self.path):
+            with self.assertRaises(userfile.FileBusy):
+                wm.write(self.path, "Cmdr A", True, GOAL, now=100.0)
+        self.assertEqual(snapshot(self.path), before)
+
+    def test_reached_while_busy_keeps_the_file(self):
+        """The auto-off at the goal while the file cannot be written: the
+        state still says off, the file stays as it was."""
+        wm.write(self.path, "Cmdr A", True, GOAL, now=100.0)
+        before = snapshot(self.path)
+        here = _live(system={"name": "Demo Goal", "id64": 4242})
+        real_open = open
+        calls = []
+
+        def second_read_busy(file, *a, **kw):   # state() reads, then write() finds the file busy
+            if os.path.abspath(str(file)) == os.path.abspath(self.path):
+                calls.append(1)
+                if len(calls) > 1:
+                    raise PermissionError("locked")
+            return real_open(file, *a, **kw)
+        with mock.patch("builtins.open", side_effect=second_read_busy):
+            st = wm.state(self.path, "Cmdr A", here, now=200.0)
+        self.assertEqual((st["active"], st["note"]), (False, "reached"))
+        self.assertEqual(snapshot(self.path), before)
+
+    def test_broken_file_is_set_aside(self):
+        """Audit 5.6 S-1: a broken file is kept as .bad-<UTC>, then written anew."""
+        with open(self.path, "w", encoding="utf-8") as fh:
+            fh.write('{"version": 1, "cmdrs": {"Cmdr B": {"active": tr')       # cut off
+        wm.write(self.path, "Cmdr A", True, GOAL, now=100.0)
+        bad = glob.glob(self.path + ".bad-*")
+        self.assertEqual(len(bad), 1)
+        with open(bad[0], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), '{"version": 1, "cmdrs": {"Cmdr B": {"active": tr')
+        with open(self.path, encoding="utf-8") as fh:
+            self.assertEqual(list(json.load(fh)["cmdrs"]), ["Cmdr A"])
+        with open(self.path, "w", encoding="utf-8") as fh:
+            json.dump({"cmdrs": ["wrong"]}, fh)                               # wrong layout
+        wm.write(self.path, "Cmdr A", False, now=200.0)
+        self.assertEqual(len(glob.glob(self.path + ".bad-*")), 2, "the earlier .bad file is kept")
 
     def test_manual_off_has_no_note(self):
         wm.write(self.path, "Cmdr A", True, GOAL, now=100.0)
@@ -242,6 +293,18 @@ class TestEndpoint(_Base):
         self._switch({"action": "off"}, page)
         self.assertIs(self._briefing()["wayfinder_offer"], True)
         os.remove(self.app.wayfinder_path)           # the next test starts from "no file"
+
+    def test_busy_file_answers_503(self):
+        """Audit 5.6 S-1: POST /api/wayfinder while the file cannot be read:
+        503, the file byte for byte as it was."""
+        page = {"X-FIS-Settings": "1"}
+        self.addCleanup(lambda: os.path.exists(self.app.wayfinder_path) and os.remove(self.app.wayfinder_path))
+        self.assertEqual(self._switch({"action": "on", "goal": {"kind": "region"}}, page)[0], 200)
+        before = snapshot(self.app.wayfinder_path)
+        with busy(self.app.wayfinder_path):
+            self.assertEqual(self._switch({"action": "off"}, page)[0], 503)
+        self.assertEqual(snapshot(self.app.wayfinder_path), before)
+        self.assertEqual(self._switch({"action": "off"}, page)[0], 200)
 
 
 class TestBriefingButtons(unittest.TestCase):

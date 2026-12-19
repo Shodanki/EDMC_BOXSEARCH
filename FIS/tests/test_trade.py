@@ -6,12 +6,14 @@
 """TRADE (HD1): own sale prices per commodity, the galactic mean, and the
 market's offer only while docked at it."""
 
+import glob
 import json
 import os
 import tempfile
 import unittest
 
 from fis import trade
+from tests.test_userfile import busy, snapshot
 
 
 class _Archive:
@@ -90,6 +92,31 @@ class TradeTest(unittest.TestCase):
                  "Items": [{"Name": "$tritium_name;", "MeanPrice": 10}]}
         self.assertEqual(trade.remember_means(path, newer)["tritium"]["mean"], 51000)
         self.assertEqual(trade.remember_means(path, older)["tritium"]["station"], "New Port")
+
+    def test_means_file_busy_or_broken(self):
+        """Audit 5.6 S-1: market_means.json that cannot be read now is not
+        written over (this answer has only this market's means); a broken
+        one is kept as .bad-<UTC> before the new means are written."""
+        path = os.path.join(self.jd, "market_means.json")
+        market = {"timestamp": "2026-11-18T09:00:00Z", "StationName": "New Port",
+                  "Items": [{"Name": "$tritium_name;", "MeanPrice": 51000}]}
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump({"gold": {"mean": 47000, "station": "Old Port", "ts": 1.0}}, fh)
+        before = snapshot(path)
+        with busy(path):
+            got = trade.remember_means(path, market)
+        self.assertEqual(list(got), ["tritium"])
+        self.assertEqual(snapshot(path), before)
+        self.assertEqual(sorted(trade.remember_means(path, market)), ["gold", "tritium"])
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write('{"gold": {"mean": 470')                                  # cut off
+        self.assertEqual(list(trade.remember_means(path, market)), ["tritium"])
+        bad = glob.glob(path + ".bad-*")
+        self.assertEqual(len(bad), 1)
+        with open(bad[0], encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), '{"gold": {"mean": 470')
+        with open(path, encoding="utf-8") as fh:
+            self.assertEqual(list(json.load(fh)), ["tritium"])
 
     def test_means_from_the_edd_archive(self):
         """h-tab (user 19.11.): only carrier markets lately - no mean; the
