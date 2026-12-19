@@ -83,6 +83,12 @@ def _from_authority(sender: Any) -> bool:
     return isinstance(sender, str) and sender.lower().startswith(_AUTH_L)
 
 
+def authority_stop(e: Dict[str, Any]) -> bool:
+    """19.12.2026: an interdiction by police, military or security (an NPC, e.g. "System Defence Force") is a
+    stop for a cargo scan, no attack - it opened a level-3 encounter before."""
+    return not e.get("IsPlayer") and _from_authority(e.get("Interdictor"))
+
+
 def _prefixed(sym: str, prefixes: Tuple[str, ...]) -> bool:
     return sym.lower().startswith(prefixes)
 
@@ -423,6 +429,8 @@ class Watch:
             self._close(t)
 
     def _interdictor(self, e: Dict[str, Any], t: float, escaped: bool) -> None:
+        if authority_stop(e):
+            return
         self._sign_t = t
         enc = self._hit(t, 3)
         enc["escaped"] = enc["escaped"] or escaped
@@ -635,6 +643,17 @@ class Watch:
     }
 
     # ---- public
+    def note_system(self, name: Any) -> bool:
+        """19.12.2026: EDMC's current system while the journal has not told it yet (EDMC started mid-session:
+        no FSDJump or Location since) - the log said "in None". Fills an open encounter's system too."""
+        if self.system is not None or not isinstance(name, str) or not name:
+            return False
+        self.system = name
+        if self._open is not None and self._open.get("system") is None:
+            self._open["system"] = name
+        self._touch()
+        return True
+
     def feed(self, ev: str, e: Dict[str, Any], t: float) -> bool:
         """Take one journal event; True when the open encounter or the history changed."""
         handler = self._ON.get(ev)
