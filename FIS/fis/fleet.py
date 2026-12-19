@@ -1660,9 +1660,11 @@ class Archive:
 
 def type_label(names: Dict[str, str], typ: Optional[str]) -> str:
     """A ship type for people: the game's own name from the journal, else
-    the internal one made readable ("type9_military" -> "Type9 Military")."""
+    the ship table's name (B5, 5.6.0: "smallcombat01_nx" -> "Kestrel Mk II"),
+    else the internal one made readable ("new_ship_x" -> "New Ship X")."""
+    from .targetnames import SHIP_NAMES    # here: targetnames reaches fleet through equipment
     t = (typ or "").lower()
-    return names.get(t) or (t.replace("_", " ").title() if t else "?")
+    return names.get(t) or SHIP_NAMES.get(t) or (t.replace("_", " ").title() if t else "?")
 
 
 def upkeep_between(balances: List[Tuple[float, int]], transfers: List[Dict[str, Any]],

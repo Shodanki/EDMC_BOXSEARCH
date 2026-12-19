@@ -518,8 +518,12 @@ class LedgerCarrierTest(unittest.TestCase):
     def test_type_label(self):
         from fis.fleet import type_label
         self.assertEqual(type_label({"krait_light": "Krait Phantom"}, "Krait_Light"), "Krait Phantom")
-        self.assertEqual(type_label({}, "type9_military"), "Type9 Military")
+        self.assertEqual(type_label({}, "type9_military"), "Type-10 Defender")
+        self.assertEqual(type_label({}, "unknown_new_ship"), "Unknown New Ship")
         self.assertEqual(type_label({}, None), "?")
+        # B5 (5.6.0): a type the journal never named comes from the ship table, not as "Smallcombat01 Nx"
+        self.assertEqual(type_label({}, "SmallCombat01_NX"), "Kestrel Mk II")
+        self.assertEqual(type_label({"smallcombat01_nx": "Kestrel"}, "smallcombat01_nx"), "Kestrel")
 
 
 if __name__ == "__main__":
