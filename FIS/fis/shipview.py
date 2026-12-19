@@ -277,7 +277,7 @@ def _panel_now(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: int
                now: float) -> List[Dict[str, Any]]:
     """The annunciator's lamps, life support included."""
     panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
-    _life_support(panel, flags, lo, info, alerts, now)
+    _life_support(panel, flags, lo, info, alerts, now, fight=_in_fight(live, now))
     _info_lamps(panel, live, lo, flags2)
     return panel
 
@@ -378,8 +378,14 @@ def _ship_report(allm: List[Dict[str, Any]], alerts: List[Dict[str, Any]], capac
     return {"report": report, "damaged": damaged, "off": off, "empty": empty, "lowammo": lowammo}
 
 
+def _in_fight(live: Dict[str, Any], now: float) -> bool:
+    """19.12.2026: combat music, or shot at within a minute - DANGER is then lit by the fight."""
+    hit = (live.get("combat_hits") or {}).get("attacked")
+    return str(live.get("music") or "").startswith("Combat") or (hit is not None and 0 <= now - hit <= 60)
+
+
 def _life_support(panel: List[Dict[str, Any]], flags: int, lo: Dict[str, Any], info: Dict[str, Any],
-                  alerts: List[Dict[str, Any]], now: float) -> None:
+                  alerts: List[Dict[str, Any]], now: float, fight: bool = False) -> None:
     """R8: the LIFE SUPPORT lamp (with "?" while only probable) and why
     DANGER is lit - from the plugin's lifesupport.judge, which the overlay
     asks too. Without that plugin module the lamp stays dark."""
@@ -389,10 +395,10 @@ def _life_support(panel: List[Dict[str, Any]], flags: int, lo: Dict[str, Any], i
     verdict = None
     if ls is not None:
         since = lo_ts or 0.0
-        service = [(a.get("ts"), a.get("event"), a.get("module_key")) for a in alerts
+        service = [(a.get("ts"), a.get("event"), a.get("module_key"), a.get("full")) for a in alerts
                    if a.get("event") in ("ModuleInfo", "AfmuRepairs") and (a.get("ts") or 0) >= since]
         try:
-            verdict = ls.judge(flags, lo, info, service, now, lo_ts, parse_ts(info.get("timestamp")))
+            verdict = ls.judge(flags, lo, info, service, now, lo_ts, parse_ts(info.get("timestamp")), fight=fight)
         except Exception:
             verdict = None
     for p in panel:

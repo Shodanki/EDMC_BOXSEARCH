@@ -58,6 +58,26 @@ class LifeSupportPanelTest(unittest.TestCase):
         old = [{"event": "ModuleInfo", "ts": parse_ts("2026-11-18T20:00:00Z")}]
         self.assertFalse(self._run(IN_SHIP | DANGER, old)["life_support"]["on"])
 
+    def test_fight_ends_the_guess_with_the_full_repair(self):
+        """19.12.2026 war zone: DANGER lit by the fight kept "OFF?" on till the fight ended."""
+        alerts = [{"event": "AfmuRepairs", "ts": parse_ts("2026-11-18T20:10:30Z"),
+                   "module_key": "$int_lifesupport_size5_class2_name;", "full": True}]
+        live = {"music": "Combat_Dogfight", "combat_hits": {}}
+        now = parse_ts("2026-11-18T20:11:00Z")
+        self.assertTrue(shipview._in_fight(live, now))
+        p = _panel()
+        shipview._life_support(p, IN_SHIP | DANGER, LO, {}, alerts, now, fight=True)
+        self.assertFalse(p[1]["on"])
+        half = [dict(alerts[0], full=False)]
+        p = _panel()
+        shipview._life_support(p, IN_SHIP | DANGER, LO, {}, half, now, fight=True)
+        self.assertTrue(p[1]["on"] and p[1]["probable"])
+
+    def test_shot_at_within_a_minute_is_a_fight(self):
+        now = parse_ts("2026-11-18T20:11:00Z")
+        self.assertTrue(shipview._in_fight({"combat_hits": {"attacked": now - 30}}, now))
+        self.assertFalse(shipview._in_fight({"combat_hits": {"attacked": now - 90}, "music": "Exploration"}, now))
+
 
 class LifeSupportHazardTest(unittest.TestCase):
     def test_afmu_repair_of_life_support_is_logged(self):

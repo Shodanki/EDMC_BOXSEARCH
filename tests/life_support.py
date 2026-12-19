@@ -91,5 +91,41 @@ check(ls.judge("x") is None and ls.judge(None) is None, "bad flags: nothing")
 w.feed("LoadGame", {}, ts("21:00:00"))
 check(w.loadout is None and not w.service, "a new game forgets")
 
+print("replay 19.12. 09:18 (war zone: DANGER lit by the fight, AFMU at work)")
+FIGHT = [
+    ("09:15:30", "UnderAttack", {"Target": "You"}),
+    ("09:18:24", "AfmuRepairs", {"Module": "$int_modulereinforcement_size5_class2_name;", "FullyRepaired": False}),
+    ("09:18:40", "AfmuRepairs", {"Module": "$int_lifesupport_size5_class2_name;", "FullyRepaired": True}),
+    ("09:18:45", "AfmuRepairs", {"Module": "$int_sensors_size8_class2_name;", "FullyRepaired": True}),
+    ("09:18:59", "AfmuRepairs", {"Module": "$int_shieldcellbank_size6_class5_name;", "FullyRepaired": True}),
+    ("09:19:07", "UnderAttack", {"Target": "You"}),
+    ("09:20:07", "UnderAttack", {"Target": "You"}),
+]
+f = ls.LifeSupportWatch()
+f.feed("Loadout", LOADOUT, ts("09:00:00"))
+f.feed("Music", {"MusicTrack": "Combat_LargeDogFight"}, ts("09:03:51"))
+seen = []
+for hms, ev, e in FIGHT:
+    f.feed(ev, e, ts(hms))
+    v, changed = f.check(IN_SHIP | DANGER, ts(hms) + 1)
+    if changed:
+        seen.append((hms, v and v["state"]))
+check(seen == [("09:18:24", "probable"), ("09:18:40", None)],
+      "in a fight: probable while the AFMU works, off with FullyRepaired (was on till 09:21:12): %s" % seen)
+g = ls.LifeSupportWatch()
+g.feed("Loadout", LOADOUT, ts("09:00:00"))
+g.feed("UnderAttack", {}, ts("09:18:00"))
+g.feed("AfmuRepairs", {"Module": "$int_lifesupport_size5_class2_name;", "FullyRepaired": False}, ts("09:18:10"))
+v, _ = g.check(IN_SHIP | DANGER, ts("09:18:30"))
+check(v == {"state": "probable", "why": "afmu"}, "in a fight, life support still half repaired: probable")
+g.feed("UnderAttack", {}, ts("09:19:20"))
+v, _ = g.check(IN_SHIP | DANGER, ts("09:19:30"))
+check(v is None, "still shot at, 80 s after the last repair: no stale guess")
+g.feed("Music", {"MusicTrack": "Exploration"}, ts("09:25:00"))
+v, _ = g.check(IN_SHIP | DANGER, ts("09:25:10"))
+check(v == {"state": "probable", "why": "afmu"}, "fight over, DANGER still lit: the old rule again")
+check(ls.judge(IN_SHIP | DANGER, LOADOUT, None, [(ts("09:18:10"), "AfmuRepairs", "$int_x_name;")], ts("09:18:20"),
+               fight=True) == {"state": "probable", "why": "afmu"}, "three-part service entries still work")
+
 print("%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
