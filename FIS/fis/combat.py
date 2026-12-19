@@ -44,6 +44,15 @@ def _bit(v: Any, n: int) -> bool:
     return bool(int(v or 0) >> n & 1)
 
 
+# the plugin's threatwarn.AUTHORITY_FROM: an NPC of these is police, military or security
+AUTHORITY_FROM = ("$shipname_police_", "$shipname_military_", "$shipname_powerssecurity")
+
+
+def authority_stop(e: Dict[str, Any]) -> bool:
+    """19.12.2026: an NPC interdiction by police, military or security - a stop for a cargo scan, no fight."""
+    return not e.get("IsPlayer") and str(e.get("Interdictor") or "").lower().startswith(AUTHORITY_FROM)
+
+
 def note_event(hits: Dict[str, float], e: Dict[str, Any], ts: Optional[float]) -> bool:
     """Remember the time of a combat event (live.py). True when it was one."""
     if ts is None:
@@ -55,7 +64,7 @@ def note_event(hits: Dict[str, float], e: Dict[str, Any], ts: Optional[float]) -
         hits["shields_down"] = ts
     elif ev == "HullDamage" and e.get("PlayerPilot") and not e.get("Fighter"):
         hits["hull_hit"] = ts
-    elif ev == "Interdicted":
+    elif ev == "Interdicted" and not authority_stop(e):
         hits["interdicted"] = ts
     elif ev == "ShipTargeted" and e.get("TargetLocked"):
         hits["target"] = ts
