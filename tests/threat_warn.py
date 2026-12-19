@@ -744,8 +744,9 @@ def check_known_ship_lines():
     print("view: known ship, own state")
     w = new_watch("$SYSTEM_SECURITY_high;")
     pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0)
-    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.25}, T0)
     w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 1)
+    # 19.12.2026: a hull read after the shields went down (HullDamage) - a Loadout before it would be old now
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.25, "PlayerPilot": True, "Fighter": False}, T0 + 1)
     target(w, "Lise Yarrow", "anaconda", "Deadly", T0 + 2)
     v = tw.view(w.snapshot(), T0 + 3)
     texts = [tw.render(i) for i in v["items"]]
@@ -839,6 +840,51 @@ def check_combat_music():
     snap = w.snapshot()
     check(tw.view(snap, T0 + 200) is not None and tw.history(snap, T0 + 200) == [],
           "music after the hit: shown, not history yet")
+
+
+def check_hull_age():
+    """19.12.2026: no HullDamage in a whole war-zone fight - the overlay said "Shields DOWN · Hull 99 %" from the
+    Loadout while the hull was at 39 %. Since shields went down (or limpets repaired) the hull is only the last
+    known value: the line says so and the danger estimate does not lean on it. A repair sets it whole again."""
+    print("Watch: the hull's age")
+    w = new_watch()
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.988651}, T0 - 60)
+    under_attack(w, T0)
+    s = w.snapshot()
+    check(s["hull_old"] is False and s["hull_t"] == T0 - 60, "fresh from the Loadout")
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 5)
+    s = w.snapshot()
+    check(s["hull_old"] is True and s["hull"] == 0.988651, "shields down: the hull is old, its value kept")
+    v = tw.view(s, T0 + 6)
+    check(v["items"][2] == tw.msg("own_down_old", hull=99), "own line: %s" % (v["items"][2],))
+    check("why_hull" not in v["danger"]["why"], "an old hull gives no hull reason")
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.25}, T0 + 7)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 8)
+    check("why_hull" not in tw.view(w.snapshot(), T0 + 9)["danger"]["why"], "an old low hull neither")
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.4, "PlayerPilot": True, "Fighter": False}, T0 + 10)
+    s = w.snapshot()
+    check(s["hull_old"] is False and s["hull"] == 0.4 and "why_hull" in tw.view(s, T0 + 11)["danger"]["why"],
+          "HullDamage: fresh again, and it counts")
+    w.feed("RepairDrone", {"event": "RepairDrone", "HullRepaired": 43.2}, T0 + 12)
+    check(w.snapshot()["hull_old"] is True, "repair limpets: old (raised by an unknown share)")
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0 + 13)
+    check(tw.view(w.snapshot(), T0 + 14)["items"][2] == tw.msg("own_up_old", hull=40), "shields up, old hull")
+    w2 = new_watch()
+    w2.feed("Loadout", {"event": "Loadout", "HullHealth": 0.5}, T0)
+    w2.feed("RepairDrone", {"event": "RepairDrone", "HullRepaired": 10.0}, T0 + 1)
+    check(tw._own_item(None, 0.5, True) == tw.msg("own_hull_old", hull=50), "hull only, old")
+    w2.feed("Repair", {"event": "Repair", "Items": ["$modularcargobaydoor_name;"], "Cost": 50}, T0 + 2)
+    check(w2.snapshot()["hull"] == 0.5 and w2.snapshot()["hull_old"] is True, "a module repair leaves the hull")
+    w2.feed("Repair", {"event": "Repair", "Items": ["Hull", "Wear"], "Cost": 588}, T0 + 3)
+    check(w2.snapshot()["hull"] == 1.0 and w2.snapshot()["hull_old"] is False, "a hull repair: whole and fresh")
+    w2.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 4)
+    w2.feed("RepairAll", {"event": "RepairAll", "Cost": 99578}, T0 + 5)
+    check(w2.snapshot()["hull"] == 1.0 and w2.snapshot()["hull_old"] is False, "RepairAll: whole and fresh")
+    w2.feed("Docked", {"event": "Docked"}, T0 + 6)
+    w2.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 7)
+    check(w2.snapshot()["hull_old"] is False, "a shield drop while docked changes nothing")
+    w2.feed("LoadGame", {"event": "LoadGame"}, T0 + 8)
+    check(w2.snapshot()["hull"] is None and w2.snapshot()["hull_old"] is False, "LoadGame forgets it")
 
 
 def check_view_ends():
@@ -973,7 +1019,7 @@ for fn in (check_symbol, check_sign, check_case_insensitive, check_security, che
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_lone_shield_drop, check_snapshot_is_plain, check_keep_closed,
            check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_kill_is_won, check_limits,
-           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_combat_music, check_view_ends,
+           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_combat_music, check_hull_age, check_view_ends,
            check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2,
            check_no_switch_left, check_readme):
     fn()

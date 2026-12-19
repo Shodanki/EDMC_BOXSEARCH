@@ -217,7 +217,7 @@ def danger(attackers: Optional[List[Dict[str, Any]]], shields_up: Optional[bool]
 EVENTS: Tuple[str, ...] = (
     "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "HullDamage",
     "ShipTargeted", "FSDJump", "Location", "CarrierJump", "Docked", "Died", "LoadGame", "Shutdown",
-    "Repair", "RepairAll", "Loadout", "Undocked", "Music",
+    "Repair", "RepairAll", "Loadout", "Undocked", "Music", "RepairDrone",
 )
 
 _STATUS_DOCKED, _STATUS_LANDED, _STATUS_SHIELDS, _STATUS_SRV = 1, 2, 8, 1 << 26
@@ -304,6 +304,8 @@ class Watch:
         self.security = "unknown"
         self.shields_up: Optional[bool] = None
         self.hull: Optional[float] = None
+        self.hull_t: Optional[float] = None               # when the game wrote it
+        self.hull_old = False                             # shields down or limpets since: only the last known value
         self._open: Optional[Dict[str, Any]] = None
         self._closed: List[Dict[str, Any]] = []
         self._await: Optional[Dict[str, Any]] = None     # closed encounter that waits for its repair cost
@@ -454,6 +456,7 @@ class Watch:
         self._set_shields(up)
         if up or self.docked:
             return
+        self._hull_aged()
         # FR3: a lone shield drop (AFMU repair, liftoff, a bump) is no attack; it only raises an open
         # encounter, or opens one when a hostile sign came within QUIET_S before it
         signed = self._sign_t is not None and t - self._sign_t <= QUIET_S
@@ -466,16 +469,28 @@ class Watch:
             if self._open is not None:
                 self._touch()
 
-    def _set_hull(self, health: Any) -> None:
-        if isinstance(health, (int, float)) and not isinstance(health, bool) and self.hull != health:
-            self.hull = float(health)
+    def _set_hull(self, health: Any, t: float) -> None:
+        if isinstance(health, (int, float)) and not isinstance(health, bool):
+            changed = self.hull != health or self.hull_old
+            self.hull, self.hull_t, self.hull_old = float(health), t, False
+            if changed and self._open is not None:
+                self._touch()
+
+    def _hull_aged(self) -> None:
+        """19.12.2026: the game may write no HullDamage for a whole fight - after shields down or repair
+        limpets the hull is only the last known value."""
+        if self.hull is not None and not self.hull_old:
+            self.hull_old = True
             if self._open is not None:
                 self._touch()
+
+    def _on_limpets(self, e: Dict[str, Any], t: float) -> None:
+        self._hull_aged()
 
     def _on_hull(self, e: Dict[str, Any], t: float) -> None:
         if not e.get("PlayerPilot") or e.get("Fighter"):
             return
-        self._set_hull(e.get("Health"))
+        self._set_hull(e.get("Health"), t)
         enc = self._open
         if enc is not None and not self.docked:
             enc["last"] = max(enc["last"], t)
@@ -483,7 +498,7 @@ class Watch:
             self._touch()
 
     def _on_loadout(self, e: Dict[str, Any], t: float) -> None:
-        self._set_hull(e.get("HullHealth"))
+        self._set_hull(e.get("HullHealth"), t)
 
     def _on_target(self, e: Dict[str, Any], t: float) -> None:
         enc = self._open
@@ -583,7 +598,7 @@ class Watch:
         self._close(t)
         self._await = None
         self.fight = False
-        self.hull = None
+        self.hull, self.hull_t, self.hull_old = None, None, False
         self.shields_up = None
         self.docked = False
 
@@ -595,6 +610,9 @@ class Watch:
         self._await = None
 
     def _on_repair(self, e: Dict[str, Any], t: float) -> None:
+        items = e.get("Items")
+        if items is None or any(str(i).casefold() in ("hull", "all") for i in items or []):
+            self._set_hull(1.0, t)                  # RepairAll (no Items) or a repair of the hull
         cost = e.get("Cost")
         enc = self._await
         if enc is None or isinstance(cost, bool) or not isinstance(cost, int) or cost <= 0:
@@ -613,6 +631,7 @@ class Watch:
         "Shutdown": _on_restart,
         "Repair": _on_repair, "RepairAll": _on_repair, "Loadout": _on_loadout,
         "Bounty": _on_kill, "FactionKillBond": _on_kill, "PVPKill": _on_kill, "Music": _on_music,
+        "RepairDrone": _on_limpets,
     }
 
     # ---- public
@@ -646,7 +665,8 @@ class Watch:
         """A JSON-safe deep copy of the state."""
         return {"open": _copy_enc(self._open) if self._open else None,
                 "closed": [_copy_enc(c) for c in list(self._closed)], "system": self.system,
-                "security": self.security, "shields_up": self.shields_up, "hull": self.hull}
+                "security": self.security, "shields_up": self.shields_up, "hull": self.hull,
+                "hull_t": self.hull_t, "hull_old": self.hull_old}
 
 
 # ---------------------------------------------------------------- the lines
@@ -673,6 +693,9 @@ MSG: Dict[str, str] = {
     "own_shields_up": "Shields up",
     "own_shields_down": "Shields DOWN",
     "own_hull": "Hull {hull} %",
+    "own_up_old": "Shields up \u00b7 Hull last {hull} %",
+    "own_down_old": "Shields DOWN \u00b7 Hull last {hull} %",
+    "own_hull_old": "Hull last {hull} %",
     "pre_anon": "Threat: sender unknown",
     "help_police": "Police on the way",
     "help_high": "Security high \u2013 police likely",
@@ -755,19 +778,22 @@ def _ship_item(att: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return msg("ship_rank", ship=ship, rank=rank) if rank else msg("ship_only", ship=ship)
 
 
-_OWN_KEYS = ("own_up", "own_down", "own_shields_up", "own_shields_down", "own_hull")
+_OWN_KEYS = ("own_up", "own_down", "own_shields_up", "own_shields_down", "own_hull",
+             "own_up_old", "own_down_old", "own_hull_old")
 
 
-def _own_item(shields_up: Any, hull: Any) -> Optional[Dict[str, Any]]:
-    """The commander's own state: shields and hull, whatever of the two is known; None when neither is."""
+def _own_item(shields_up: Any, hull: Any, old: bool = False) -> Optional[Dict[str, Any]]:
+    """The commander's own state: shields and hull, whatever of the two is known; None when neither is.
+    old: the hull is only the last known value ("Hull last 99 %")."""
     pct = None
     if isinstance(hull, (int, float)) and not isinstance(hull, bool):
         pct = int(round(hull * 100))
+    end = "_old" if old else ""
     if isinstance(shields_up, bool):
         if pct is None:
             return msg("own_shields_up" if shields_up else "own_shields_down")
-        return msg("own_up" if shields_up else "own_down", hull=pct)
-    return msg("own_hull", hull=pct) if pct is not None else None
+        return msg(("own_up" if shields_up else "own_down") + end, hull=pct)
+    return msg("own_hull" + end, hull=pct) if pct is not None else None
 
 
 def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: str,
@@ -776,7 +802,7 @@ def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: st
     who = msg("who", kind=_kind_word(first.get("kind")), name=first["name"]) if first else msg("who_unknown")
     who["big"] = True
     items = [who, _ship_item(first)]
-    own = _own_item(snap.get("shields_up"), snap.get("hull"))
+    own = _own_item(snap.get("shields_up"), snap.get("hull"), bool(snap.get("hull_old")))
     if own:
         items.append(own)
     items.append(msg("help_" + help_key))
@@ -797,7 +823,8 @@ def view(snap: Optional[Dict[str, Any]], now: float) -> Optional[Dict[str, Any]]
     atts = sorted((a for a in enc["attackers"].values() if not a.get("killed")), key=lambda a: a["t"], reverse=True)
     help_key = "police" if enc["police"] else enc["security"]
     level = 3 if enc["level"] >= 3 else 2
-    d = danger(atts, snap.get("shields_up"), snap.get("hull")) if level == 3 else None
+    hull = None if snap.get("hull_old") else snap.get("hull")          # an old hull is no reason either way
+    d = danger(atts, snap.get("shields_up"), hull) if level == 3 else None
     items = _level3_items(atts, snap, help_key, d) if d else _level2_items(enc, atts, help_key)
     return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + quiet_s(enc),
             "start": enc["start"], "attackers": atts, "help": help_key, "danger": d,

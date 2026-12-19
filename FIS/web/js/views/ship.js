@@ -692,6 +692,7 @@ function annunciator() {
     el("div", { class: "sh-hull " + hcls(s.hull), text: t("HULL") + " " + (pct(s.hull) ?? "–") + " %" }),
     // TH3: the hull as a meter too - hidden in the standard look, drawn by the other themes
     meter(pct(s.hull) ?? 0, 100, "sh-hull-m " + hcls(s.hull)),
+    hullAge(s),
     el("div", { class: "c-dim small", text: data.live ? t("live") : t("game not running – last known state") }));
   // beside the lamps, as on a real panel next to the annunciator: the readings that go with them
   const L = data.logistics || {}, f = L.fuel || {}, integ = data.integrity || {};
@@ -699,13 +700,24 @@ function annunciator() {
     el("span", { class: "c-dim", text: label }), meter(v || 0, max, cls), el("span", { class: "num", text }));
   const fuelPct = f.capacity ? 100 * (f.main || 0) / f.capacity : 0;
   const readings = el("div", { class: "ann-read" },
-    reading(t("Hull"), pct(s.hull) ?? 0, 100, (pct(s.hull) ?? "–") + " %", "ann-r-hull " + (hcls(s.hull) === "ok" ? "" : "warn")),
+    reading(t("Hull"), pct(s.hull) ?? 0, 100, (pct(s.hull) ?? "–") + " %" + (s.hull_old ? " ?" : ""),
+      "ann-r-hull " + (hcls(s.hull) === "ok" ? "" : "warn")),
     f.capacity ? reading(t("Fuel"), f.main, f.capacity, fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t", fuelPct < 25 ? "warn" : "") : null,
     L.capacity ? reading(t("Cargo"), L.used, L.capacity, fmt(L.used, 0) + " / " + fmt(L.capacity, 0) + " t", "") : null,
-    integ.min !== null && integ.min !== undefined ? reading(t("Modules"), pct(integ.min) ?? 0, 100, t("min {v} %", { v: pct(integ.min) ?? "–" }),
+    integ.min !== null && integ.min !== undefined ? reading(t("Modules"), pct(integ.min) ?? 0, 100,
+      t("min {v} %", { v: pct(integ.min) ?? "–" }) + (s.modules_old ? " ?" : ""),
       hcls(integ.min) === "ok" ? "" : "warn") : null);
   return withPopout(frame(t("STATUS"), "", el("div", { class: "ann" + (annAll ? "" : " ann-line") }, master,
     bands, el("div", { class: "ann-side" }, id, readings)), { cls: "sh-ann", appear: false }), "ship");
+}
+
+// 19.12.2026: the game wrote no HullDamage in a whole war-zone fight - the hull says how old it is.
+// From the Loadout: "as of"; shields down or limpets since its last reading: only the last known value.
+function hullAge(s) {
+  if (s.hull === null || s.hull === undefined) return null;
+  if (s.hull_old) return el("div", { class: "c-amber small sh-hull-age", text: t("last known {t} – may differ since the fight", { t: stamp(s.hull_ts) }) });
+  if (s.hull_src === "loadout") return el("div", { class: "c-dim small sh-hull-age", text: t("as of {t} (Loadout)", { t: stamp(s.hull_ts) }) });
+  return null;
 }
 
 // ------------------------------------------------------------ cutaway
@@ -852,6 +864,7 @@ function report() {
   const body = rows.length ? rows : [el("div", { class: "rp ok" }, el("span", { class: "rp-l", text: "OK" }),
     el("span", { text: t("All modules intact and switched on.") }))];
   body.push(el("div", { class: "c-dim small", text: t("Module state as of {t} – the game writes it at login, docking and outfitting.", { t: stamp(data.ship.loadout_ts) }) }));
+  if (data.ship.modules_old) body.push(el("div", { class: "c-amber small", text: t("Since then: combat or repairs – the modules may differ.") }));
   const s = data.ship;
   body.push(el("div", { class: "kvline" },
     el("span", { class: "c-dim", text: t("Rebuy") }), el("span", { text: fmt(s.rebuy, 0) + " Cr" }),
