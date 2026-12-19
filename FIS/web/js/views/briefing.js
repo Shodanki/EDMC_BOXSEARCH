@@ -225,7 +225,7 @@ export function update(ctx, reason) {
 
   const has = (r, c) => r.classList.contains(c);
   layout(frame("BRIEFING", np, el("div", { class: "br-rows br-headrow" }, ...rows.filter(r => has(r, "br-hd"))),
-    { kind: unknown ? "disc" : "hot", cls: "br-main", appear }),
+    { src: "briefing.target", kind: unknown ? "disc" : "hot", cls: "br-main", appear }),
   [card(t("WHAT YOU CAN FIND"), rows.filter(r => !has(r, "br-hd") && !has(r, "br-rt")), appear),
     card(t("ROUTE & PLACE"), rows.filter(r => has(r, "br-rt")).sort((x, y) => has(y, "br-rt1") - has(x, "br-rt1")), appear)],
   [ap, carriersTile(b.carriers_here, appear, b.carriers_where, archiveLoading(b)),
@@ -262,7 +262,7 @@ function carAge(s) {
 function carriersTile(list, appear, where, reading = false) {
   // F9 (5.4): your carriers come from your journals - "reading", never "none", until they are read
   if (!list && reading) return frame(where === "target" ? t("CARRIERS AT THE TARGET") : t("CARRIERS HERE"), t("last known"),
-    journalsLine(), { cls: "br-carriers", appear });
+    journalsLine(), { src: "briefing.carriers", cls: "br-carriers", appear });
   if (!list || !list.length) return null;
   const rows = list.map((c) => el("div", { class: "br-car" },
     el("span", { class: c.kind === "own" ? "c-amber" : "c-cyan", text: (c.kind === "own" ? "◆ " : "★ ") + [c.name, c.callsign].filter(Boolean).join(" ") }),
@@ -270,7 +270,7 @@ function carriersTile(list, appear, where, reading = false) {
       + t(CAR_HOW[c.how] || "your journal") + (c.source === "stored" ? " (" + t("stored") + ")" : "") + " · " + carAge(c.age_s) }),
     c.note ? el("div", { class: "small c-dim", text: c.note }) : null));
   return frame(where === "target" ? t("CARRIERS AT THE TARGET") : t("CARRIERS HERE"), t("last known"),
-    el("div", {}, ...rows), { cls: "br-carriers", appear });
+    el("div", {}, ...rows), { src: "briefing.carriers", cls: "br-carriers", appear });
 }
 
 // Sphere progress (/api/survey) – a small tile beside the briefing.
@@ -287,7 +287,7 @@ function approach(a, appear) {
   if (a.parked) rows.push(el("div", { class: "c-amber", text: "◆ " + t("your SRV is parked here") }));
   for (const s of a.species) rows.push(el("div", { class: "c-amber", text: "◐ " + s.species + " " + s.samples + "/3" }));
   for (const f of a.finds) rows.push(el("div", {}, el("span", { class: "c-cyan", text: (FIND_ICON[f.kind] || "·") + " " }), f.label || f.kind));
-  return frame(t("APPROACH"), a.short || a.body, rows, { cls: "br-approach", appear });
+  return frame(t("APPROACH"), a.short || a.body, rows, { src: "briefing.approach", cls: "br-approach", appear });
 }
 
 // B-24: the sphere's rest - hours, value and finds ahead, each with its range and n
@@ -327,7 +327,7 @@ function surveyTile(s, appear) {
   if (s.carrier && s.carrier.system) extra.push(el("span", { class: "c-dim", text: "Carrier " + (s.carrier.callsign || s.carrier.name || "") + " · " + s.carrier.system }));
   if (extra.length) body.push(el("div", { class: "sv-extra" }, ...extra));
   const tag = s.active ? t("active") : t("resting");
-  return frame(t("SPHERE"), tag, el("div", { class: "sv-body" }, ...body), { cls: "br-survey", appear });
+  return frame(t("SPHERE"), tag, el("div", { class: "sv-body" }, ...body), { src: "system.map", cls: "br-survey", appear });
 }
 
 // I1: a hop no database reports - unknown only where someone was asked
@@ -616,5 +616,5 @@ function navList(hops, target, appear, fr) {
       h.lost ? chip(t("lost"), "alert") : null,
       fuel));
   }
-  return frame("NAVPOINTS", t("{n} jumps plotted", { n: hops.length }), [fuelLine(fr), el("div", { class: "scroll" }, list)], { cls: "br-nav", appear });
+  return frame("NAVPOINTS", t("{n} jumps plotted", { n: hops.length }), [fuelLine(fr), el("div", { class: "scroll" }, list)], { src: "briefing.target", cls: "br-nav", appear });
 }

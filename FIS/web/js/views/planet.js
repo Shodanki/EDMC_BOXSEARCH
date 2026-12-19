@@ -247,7 +247,7 @@ function render(ctx) {
     : pv.updated ? t("from the plugin database, {a}", { a: ageText(t, pv.updated) }) : "";
   if (src) extra.push(el("div", { class: "pl-line small c-dim" }, el("span", { text: t("Data") + " " }), src
     + (pv.system_sources && pv.system_sources.length ? " · " + t("system known: {s}", { s: pv.system_sources.join(", ") }) : "")));
-  put("datasheet", frame(t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }), [head, tiles, ...extra], { kind: "hot" }));
+  put("datasheet", frame(t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }), [head, tiles, ...extra], { src: "planet.info", kind: "hot" }));
 
   if (b.star) {
     put("star", frame(t("STAR"), "", el("div", { class: "kv" },

@@ -131,7 +131,7 @@ export function cmdrNow(C) {
     .concat(Object.entries(L.status_keys || {}).map(([k, v]) => k + " = " + JSON.stringify(v)));
   if (seen.length) rows.push(el("div", { class: "c-dim small", text: t("new data seen: {list}", { list: seen.join(", ") }) }));
   rows.push(el("div", { class: "c-dim small", text: t("Legal state from the game's status file, security and government as the game names them.") }));
-  return frame(t("CMDR STATUS"), t("now"), rows, OPTS);
+  return frame(t("CMDR STATUS"), t("as of opening"), rows, { ...OPTS, src: "cmdr.status" });
 }
 
 /** Fines, bounties and payoffs from the Statistics event. */
@@ -139,7 +139,7 @@ export function crimeRecord(C) {
   if (!C) return null;
   if (!C.has_stats) return noStats(t("CRIME RECORD"));
   return frame(t("CRIME RECORD"), since(C), [figTable(C.crime, CRIME_ROWS),
-    el("div", { class: "c-dim small", text: t("From the game's Statistics event. – : not in it (written before game 4.5).") })], OPTS);
+    el("div", { class: "c-dim small", text: t("From the game's Statistics event. – : not in it (written before game 4.5).") })], { ...OPTS, src: "cmdr.record" });
 }
 
 /** On foot: one line when every offence is 0, else the ones that are not. */
@@ -150,13 +150,13 @@ export function onFoot(C) {
   const keys = FOOT_ROWS.filter(([, k]) => (F[k] || {}).total).map(([label, k]) => [label, [[k, "n"]]]);
   if (!keys.length) return null;
   return frame(t("ON FOOT"), since(C), [figTable(F, keys),
-    el("div", { class: "c-dim small", text: t("Only the figures above 0.") })], OPTS);
+    el("div", { class: "c-dim small", text: t("Only the figures above 0.") })], { ...OPTS, src: "cmdr.record" });
 }
 
 export function smuggling(C) {
   if (!C) return null;
   if (!C.has_stats) return noStats(t("SMUGGLING"));
-  return frame(t("SMUGGLING"), since(C), figTable(C.smuggling || {}, SMUGGLING_ROWS), OPTS);
+  return frame(t("SMUGGLING"), since(C), figTable(C.smuggling || {}, SMUGGLING_ROWS), { ...OPTS, src: "cmdr.record" });
 }
 
 // "collidedAtSpeedInNoFireZone" -> "collided at speed in no fire zone"; a localised name stays
@@ -179,7 +179,7 @@ export function crimeLog(C) {
       el("td", { class: "num", text: amount }));
   });
   return frame(t("CRIMES & PAYMENTS"), t("newest {n}", { n: H.length }), el("table", { class: "mine-table st-crime-log" },
-    el("tr", {}, ...[t("date"), t("what"), t("system"), t("faction"), t("paid")].map(h => el("th", { text: h }))), ...rows), OPTS);
+    el("tr", {}, ...[t("date"), t("what"), t("system"), t("faction"), t("paid")].map(h => el("th", { text: h }))), ...rows), { ...OPTS, src: "cmdr.record" });
 }
 
 /** What game 4.5 changed, in short, with the source. */
@@ -193,5 +193,5 @@ export function lawNotes() {
     p(t("Interstellar Factors is gone; bounties are handed in at any Administrative Contact.")),
     el("div", { class: "small" }, el("a", { href: SOURCE, target: "_blank", rel: "noopener noreferrer",
       text: t("Source: Frontier's update notes 4.5") })),
-  ], OPTS);
+  ], { ...OPTS, src: "cmdr.record" });
 }

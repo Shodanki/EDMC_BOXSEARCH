@@ -253,7 +253,7 @@ function systemReport(sys) {
     if (f.id === "sys_neutron" || f.id === "sys_white_dwarf") jetLines(sys, f.id.slice(4), rows, jetSeen);
   }
   rows.push(el("div", { class: "c-dim small", text: t("Rule-based from the journal and the plugin database – no AI.") }));
-  return frame(t("SYSTEM REPORT"), "", rows, { cls: "sr-frame", appear: false });
+  return frame(t("SYSTEM REPORT"), "", rows, { src: "system.map", cls: "sr-frame", appear: false });
 }
 
 // M10: points of interest - stations, settlements, carriers, beacons
@@ -273,7 +273,7 @@ function accessTag(p) {
 
 function poiFrame(sys) {
   // F9 (5.4): the places come from your journals - "reading" until they are read
-  if (sys.poi === null && archiveLoading(sys)) return frame(t("POINTS OF INTEREST"), "", journalsLine(), { cls: "sr-frame", appear: false });
+  if (sys.poi === null && archiveLoading(sys)) return frame(t("POINTS OF INTEREST"), "", journalsLine(), { src: "system.poi", cls: "sr-frame", appear: false });
   const list = sys.poi || [];
   if (!list.length) return null;
   const CARRIERS_SHOWN = 8;                // the latest sightings; the bubble has dozens
@@ -297,7 +297,7 @@ function poiFrame(sys) {
   if (sys.poi_hidden) rows.push(el("div", { class: "c-dim small", text: t("{n} carriers that refuse docking hidden", { n: sys.poi_hidden }) }));
   if (nCar > CARRIERS_SHOWN) rows.push(el("div", { class: "c-dim small", text: t("+{n} more fleet carriers seen here", { n: nCar - CARRIERS_SHOWN }) }));
   rows.push(el("div", { class: "c-dim small", text: t("From your own journals - carriers move on.") }));
-  return frame(t("POINTS OF INTEREST"), String(list.length), rows, { cls: "sr-frame", appear: false });
+  return frame(t("POINTS OF INTEREST"), String(list.length), rows, { src: "system.poi", cls: "sr-frame", appear: false });
 }
 
 // another system pinned (?system=, from ATLAS, GALAXY, MINING): one click
@@ -404,7 +404,7 @@ function renderSide() {
   if (rpName) head.push(el("div", { class: "row-btns rp-add" }, rememberButton(rpName, sys.id64)));
   const back = backToCurrent();
   if (back) side.append(back);
-  side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { kind: noDb ? "disc" : "", appear: false }));
+  side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { src: "system.map", kind: noDb ? "disc" : "", appear: false }));
 
   side.append(systemReport(sys));
   const poi = poiFrame(sys);
@@ -430,12 +430,12 @@ function renderSide() {
     const plan = [];
     if (r.start) plan.push(el("div", { class: "c-cyan small", text: "◇ " + t("starts at your carrier ({b}) – you arrived on board", { b: r.start.short || r.start.name || "?" }) }));
     plan.push(el("div", { class: "scroll legs-box" }, list));
-    side.append(frame(t("FLIGHT PLAN"), tag, plan, { appear: false }));
+    side.append(frame(t("FLIGHT PLAN"), tag, plan, { src: "system.map", appear: false }));
   } else if (sys.bodies && sys.bodies.length) {
     // never just gone: say why there is nothing to fly to
     side.append(frame(t("FLIGHT PLAN"), (r && r.filters ? r.filters.join(", ") : ""),
       el("div", { class: "c-dim small", text: t("No stop under the route filter – nothing left to do here, or only stars known so far (FSS).") }),
-      { appear: false }));
+      { src: "system.map", appear: false }));
   }
 
   // biology of the system: what is done, being sampled, still to find
@@ -472,7 +472,7 @@ function renderSide() {
           el("span", { class: "c-dim", text: "  Bio ×" + b.signals + " · " + fmt(b.arrival_ls, 0) + " LS" })),
         ...rows));
     }
-    side.append(frame("BIO", t("{d} analysed · {o} open", { d: nDone, o: nOpen }), box, { appear: false }));
+    side.append(frame("BIO", t("{d} analysed · {o} open", { d: nDone, o: nOpen }), box, { src: "system.map", appear: false }));
   }
 
   // selection
@@ -500,7 +500,7 @@ function renderSide() {
       sys.id64 || sys.name ? el("button", { title: t("plan your carrier's jumps to this body - CARRIER > JUMP PLAN"),
         onclick: () => { handOver({ id64: sys.id64 || null, name: sys.name || null, body: b.name || b.short, body_id: b.body_id });
           ctxRef.show("carrier"); }, text: t("carrier target") + " ⟶" }) : null,
-    ], { kind: "hot", appear: false }));
+    ], { src: "system.map", kind: "hot", appear: false }));
   }
 
   side.append(el("div", { class: "legend" },

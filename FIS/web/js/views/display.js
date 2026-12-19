@@ -33,6 +33,7 @@
 // SHIP's picture (padmap.js), and the situation layer shows it, above all, from docking granted until down.
 
 import { getJSON, postJSON } from "../api.js";
+import { PAGE_SOURCES, labelOf, linesOf } from "../sources.js";
 import { archiveLoading, archiveRetry, el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
@@ -393,6 +394,14 @@ function note(head, text) {
 }
 
 // one tick (tickDisplay) and the page it leaves; `clock`: the 1 s clock (the page turning)
+// 19.12.2026: where the page's values come from (sources.js) - one quiet line under the page,
+// the explanation as its tooltip
+function srcLine(id) {
+  const e = PAGE_SOURCES[id];
+  if (!e) return null;
+  return el("div", { class: "disp-src", title: linesOf(e).join("\n"), text: t("Source: {s}", { s: labelOf(e) }) });
+}
+
 function render(fresh, clock = false) {
   if (!data || data.error) return note(t("COCKPIT DISPLAYS"), t("No connection to the FIS service."));
   if (!data.available) return note(t("COCKPIT DISPLAYS"), t("The plugin is older than 5.3 - update SHBOXSEARCH."));
@@ -410,7 +419,7 @@ function render(fresh, clock = false) {
   if (view.overview) return showOverview(id, pages);
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
-    legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
+    legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page), srcLine(id)), osb(id)));
   if (id === "surface" && page && page.here) {
     if (lastId !== id || page.body !== surfBody) {   // entered, or another body: no old map
       surf = null; surfSig = null; surfAt = 0; surfBody = page.body;

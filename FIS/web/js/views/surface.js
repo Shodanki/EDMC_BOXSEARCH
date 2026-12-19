@@ -66,7 +66,7 @@ export function mount(r) {
     el("div", { class: "sf-bar" }, el("span", { class: "sf-seg" }, btn.v3, btn.v2, btn.auto), btn.no3d,
       btn.follow, btn.me, btn.ship, btn.srv), layerBar);
   wrap.append(box, el("div", { class: "sf-side" }, info, list));
-  root.append(frame(t("PLANET · SURFACE"), "", wrap, { cls: "sf-frame" }));
+  root.append(frame(t("PLANET · SURFACE"), "", wrap, { src: "planet.surface", cls: "sf-frame" }));
   g = cv.getContext("2d");
   cv.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.25 : 0.8); }, { passive: false });
   cv.addEventListener("mousedown", (e) => {

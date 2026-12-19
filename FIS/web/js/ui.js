@@ -101,12 +101,19 @@ export async function copyText(text, btn) {
   return false;
 }
 
-/** A chamfered frame: <div.frame><div.frame-in>title + body</div></div> */
+// 19.12.2026: where a block's values come from - sources.js registers the maker of the chip in a
+// frame's title bar here (ui.js stays free of other imports: the node tests load it alone)
+let srcMaker = null;
+export function setSrcMaker(fn) { srcMaker = fn; }
+
+/** A chamfered frame: <div.frame><div.frame-in>title + body</div></div>; opts.src: a sources.js key */
 export function frame(title, tag, body, opts = {}) {
   const cls = ["frame", opts.kind || "", opts.appear === false ? "" : "appear", opts.cls || ""].join(" ");
   const inner = el("div", { class: "frame-in" });
+  const [chip, note] = opts.src && srcMaker ? srcMaker(opts.src) : [null, null];
   if (title) inner.append(el("div", { class: "frame-title" },
-    el("h2", { text: title }), tag ? el("span", { class: "tag", text: tag }) : null));
+    el("h2", { text: title }), chip, tag ? el("span", { class: "tag", text: tag }) : null));
+  if (title && note) inner.append(note);
   if (body) inner.append(...[body].flat().filter((x) => x !== null && x !== undefined && x !== false));
   return el("div", { class: cls, style: opts.style }, inner);
 }

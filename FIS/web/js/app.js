@@ -7,6 +7,7 @@
 
 import { getJSON, subscribe } from "./api.js";
 import { archiveLoading, archiveRetry, blinkFor, fmt, el } from "./ui.js";
+import { VIEW_SOURCES, SOURCES, linesOf, srcParts } from "./sources.js";
 import { initLang, t, N_, lang, setLang, locale, applyStatic } from "./i18n.js";
 import * as layout from "./layout.js";
 import * as fullscreen from "./fullscreen.js";
@@ -64,6 +65,11 @@ if (PROFILE.scale) document.documentElement.style.zoom = String(PROFILE.scale);
 // language first: every view renders its texts through t()
 await initLang();
 applyStatic();
+// 19.12.2026: the ship bar's labels say where each value comes from (sources.js)
+for (const [cell, key] of [["sb-system", "bar.system"], ["sb-fuel", "bar.fuel"], ["sb-target", "bar.target"], ["sb-focus", "bar.focus"]]) {
+  const k = document.querySelector("#shipbar ." + cell + " .k");
+  if (k) k.title = linesOf(SOURCES[key]).join("\n");
+}
 // H1: theme per browser - theme-boot.js applied it before the views loaded,
 // so a change reloads the page (canvas colours are read on load)
 {
@@ -212,6 +218,21 @@ const autoView = () => !SOLO && document.getElementById("opt-autoview").checked;
 
 // ---------------------------------------------------------------- views
 const mounted = new Set();
+
+// 19.12.2026: at the foot, where the page shown gets its values (sources.js VIEW_SOURCES) - a click
+// opens the explanation above the foot
+function footSources(name) {
+  const box = document.getElementById("foot-src");
+  if (!box) return;
+  const old = document.getElementById("foot-src-pop");
+  if (old) old.remove();
+  box.replaceChildren();
+  const [chip, note] = srcParts(name, VIEW_SOURCES);
+  if (!chip) return;
+  note.id = "foot-src-pop";
+  box.append(el("span", { text: t("This page:") }), chip);
+  document.body.append(note);
+}
 function show(name) {
   if (!VIEWS[name]) name = "tactical";
   store.view = name;
@@ -221,6 +242,7 @@ function show(name) {
   const root = document.getElementById("view-" + name);
   if (!mounted.has(name)) { VIEWS[name].mount(root, ctx); mounted.add(name); }
   VIEWS[name].update(ctx, "show");
+  footSources(name);
   if (location.hash !== "#" + name) history.replaceState(null, "", location.pathname + location.search + "#" + name);
 }
 for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => show(b.dataset.view));
@@ -439,7 +461,7 @@ function renderCombat(c) {
     const v = document.getElementById("sb-combat-v");
     v.textContent = t(COMBAT_LABEL[level] || level);
     v.style.animationDelay = blink ? blink.split(": ")[1] : "";
-    cell.title = (c.reasons || []).map(r => t(COMBAT_WHY[r] || r)).join(" · ");
+    cell.title = (c.reasons || []).map(r => t(COMBAT_WHY[r] || r)).join(" · ") + "\n\n" + linesOf(SOURCES["bar.combat"]).join("\n");
   }
   if (c && c.until) {                // also ends a threat banner: the warning goes quiet by itself
     const ms = c.until * 1000 - Date.now() + 500;

@@ -219,7 +219,11 @@ class TestPadRenderer(unittest.TestCase):
     def test_ship_output_unchanged(self):
         """The refactor check: SHIP's B3 frame is the same tree as before the move to padmap.js."""
         out = _node([WEB / "views" / "padmap.js", WEB / "views" / "ship.js"],
-                    "export function __run(cs) { return cs.map((P) => { data = { pad: P }; return padFrame(); }); }",
+                    # 19.12.2026: the frame names its source (src, sources.js - test_sources); the golden is
+                    # the tree before that, so the key is taken out here and checked on its own
+                    "export function __run(cs) { return cs.map((P) => { data = { pad: P }; const f = padFrame();"
+                    " if (f && f.opts) { if (f.opts.src !== 'ship.pad') throw new Error('src ' + f.opts.src);"
+                    " delete f.opts.src; } return f; }); }",
                     _cases())
         got = json.loads(out)
         self.assertEqual((got[0]["frame"], got[0]["sub"], got[0]["k"][0]["a"]["text"], got[0]["k"][1]["a"]["text"]),

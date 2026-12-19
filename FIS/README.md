@@ -298,6 +298,23 @@ The tabs come in five groups in the order of a flight: FLIGHT, SHIP, WORK, MONEY
 Planet, system, galaxy: the same place at three scales. Addresses work with the
 names too (`/#system`, `/#planetinfo`, `/#stats`).
 
+**Where a value comes from.** Each block names its source in its title bar; a click opens the
+explanation. The same line stands at the foot of each page ("This page:"), under each cockpit
+display page ("Source:") and as the tooltip of the ship bar's labels:
+
+| Label | What it means |
+|---|---|
+| LIVE | `Status.json` - the game rewrites it about once a second while you fly; the FIS reads it twice a second (fuel, flags, position, pips, fire group, balance, legal state) |
+| EVENTS | journal events, named in the explanation - between two of them the value stays as it was |
+| JOURNALS | counted from all your journals, read again at most every 20 s while the page is shown |
+| DATABASE | the plugin's database: your scans and visits |
+| FILE | a file the game writes beside the journal (`Cargo.json`, `ModulesInfo.json`, `ShipLocker.json`, your key bindings) - read when the page asks |
+| cAPI | Frontier's companion API through EDMC - at most every 15 minutes |
+
+The hull is never live: `Status.json` has no hull, and in a fight the game often writes no `HullDamage`.
+SHIP therefore shows the time of the hull value - from the Loadout, a hull damage or a repair - and a
+"?" once shields fell or limpets flew since then.
+
 ### Screenshots
 
 Demo data, retaken for 5.4: a copy of real journals and a real plugin

@@ -90,7 +90,7 @@ function synthRow(r) {
 function synthesis() {
   const S = data.synthesis;
   // F9 (5.4): your recipes come from your journals - "reading" until they are read
-  if (!S && archiveLoading(data)) return frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" });
+  if (!S && archiveLoading(data)) return frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { src: "ship.synthesis", appear: false, cls: "vh-synth" });
   if (!S) return null;
   const body = [];
   for (const k of S.kinds) {
@@ -108,7 +108,7 @@ function synthesis() {
   body.push(el("div", { class: "c-dim small vh-note", text: S.recipes.length
     ? t("Learnt from your own synthesis - a tier appears once you have made it. Per row: material need/on board. Stock as of {d}.", { d: stamp(S.base_ts) || "–" })
     : t("No synthesis yet - make fuel, ammunition or a repair once in the vehicle; its recipe and how often you can make it again follow here.") }));
-  return frame(t("SYNTHESIS"), t("your own recipes"), body, { appear: false, cls: "vh-synth" });
+  return frame(t("SYNTHESIS"), t("your own recipes"), body, { src: "ship.synthesis", appear: false, cls: "vh-synth" });
 }
 
 function render() {
@@ -183,15 +183,15 @@ function render() {
     [t("LANDINGS"), v.nomad && v.landings ? fmt(v.landings, 0) : null],
   ]);
   root.append(el("div", { class: "vh-grid" },
-    withPopout(frame(t("VEHICLE"), live ? t("out now") : t("last trip"), head, { appear: false }), "vehicle"),
+    withPopout(frame(t("VEHICLE"), live ? t("out now") : t("last trip"), head, { src: "vehicle.vehicle", appear: false }), "vehicle"),
     v.fuel !== null && v.fuel !== undefined || base
-      ? frame(t("TANK"), t("the vehicle's own"), tank, { appear: false, kind: base && v.fuel / base < 0.25 ? "warn" : "" }) : null,
-    frame(t("CARGO"), v.type === "mev_rhino" ? t("Rhino: refined from rigs") : "", cargo, { appear: false }),
+      ? frame(t("TANK"), t("the vehicle's own"), tank, { src: "vehicle.tank", appear: false, kind: base && v.fuel / base < 0.25 ? "warn" : "" }) : null,
+    frame(t("CARGO"), v.type === "mev_rhino" ? t("Rhino: refined from rigs") : "", cargo, { src: "vehicle.cargo", appear: false }),
     // 5.5 V1: no empty cards - POSITION and SWITCHES only when they have something to show
-    where.length ? frame(t("POSITION"), "", where, { appear: false }) : null,
+    where.length ? frame(t("POSITION"), "", where, { src: "vehicle.position", appear: false }) : null,
     switches.length || (live && v.on_foot) ? frame(t("SWITCHES"), "Status.json", switches.length
-      ? el("div", { class: "vh-switches" }, ...switches) : el("div", { class: "c-dim", text: t("on foot") }), { appear: false }) : null,
+      ? el("div", { class: "vh-switches" }, ...switches) : el("div", { class: "c-dim", text: t("on foot") }), { src: "vehicle.switches", appear: false }) : null,
     frame(t("ACTIVITY"), "", [work, el("div", { class: "c-dim small vh-note",
-      text: t("Hull, ammunition and modules of a vehicle are in no game file - the edition is the pack it was bought in.") })], { appear: false }),
+      text: t("Hull, ammunition and modules of a vehicle are in no game file - the edition is the pack it was bought in.") })], { src: "vehicle.activity", appear: false }),
     synthesis()));
 }
