@@ -87,6 +87,14 @@ export function clusters(pts, cell) {
   return [...bins.values()];
 }
 
+/** A click, not the end of a drag: the pointer moved at most 4 px since it went down. */
+export function isClick(down, e) {
+  return !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) <= 4;
+}
+
+// how far the camera stands when the globe opens (radius 1): the whole body in the picture
+const OVERVIEW = 3.2;
+
 export function createGlobe(box) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
@@ -113,6 +121,7 @@ export function createGlobe(box) {
   scene.add(world);
   const api = { layers: new Set(LAYERS.map(l => l[0])), follow: true, onPick: null };
   let W = 1, H = 1, dirty = true, running = true, tween = null, d = null, bodyKey = null, pts = [];
+  let raf = 0, active = false, fromDir = null, downAt = null;
   const meGroup = new THREE.Group();
   scene.add(meGroup);
 
@@ -181,47 +190,72 @@ export function createGlobe(box) {
     }
   }
 
+  // M-1: frames only while something moves; new data, a redraw, the controls or a resize start them again
+  function kick() { if (running && !raf) raf = requestAnimationFrame(loop); }
+
   function look(u, dist, instant) {
     const to = new THREE.Vector3(...u).normalize().multiplyScalar(dist);
     if (instant || matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      tween = null; camera.position.copy(to); controls.update(); dirty = true; return;
+      tween = null; camera.position.copy(to); controls.update(); dirty = true; kick(); return;
     }
     tween = { t0: performance.now(), a: camera.position.clone(), b: to, ms: 650, done: null };
+    kick();
   }
 
-  api.lookAt = (lat, lon) => { api.follow = false; look(unit(lat, lon), Math.max(1.25, camera.position.length())); };
+  // the globe stops following you; the page's Follow button says so (M-3)
+  function stopFollow() { api.follow = false; if (api.onFollow) api.onFollow(false); }
+
+  // a place, or with `closer` a cluster: then the camera halves its height, so the group splits (M-4)
+  api.lookAt = (lat, lon, closer) => {
+    stopFollow();
+    const dist = camera.position.length();
+    look(unit(lat, lon), closer ? 1 + Math.max(0.002, (dist - 1) * 0.4) : Math.max(1.25, dist));
+  };
   api.centreMe = () => {
     const me = d && d.globe && d.globe.me;
     api.follow = true;
     if (me) look(unit(me.lat, me.lon), Math.max(1.2, camera.position.length()));
   };
   api.overview = () => look(camera.position.clone().normalize().toArray(), 3.6);
-  // the change to 2D: a short flight down to you, then `done`
+  // the change to 2D: a short flight down to you, then `done`; afterwards the camera stands back
+  // at the overview, so the next 3D view opens on the globe, not on the ground (I-2)
   api.dive = (done) => {
     const me = d && d.globe && d.globe.me;
     if (!me || matchMedia("(prefers-reduced-motion: reduce)").matches) { done(); return; }
+    const restore = (tween && tween.restore) || Math.max(OVERVIEW, camera.position.length());
     tween = { t0: performance.now(), a: camera.position.clone(), b: new THREE.Vector3(...unit(me.lat, me.lon)).multiplyScalar(1.01),
-      ms: 600, done };
+      ms: 600, done, restore };
+    kick();
+  };
+  // M-2: a view picked during the dive wins - no `done`, back up to where the dive began
+  api.cancelDive = () => {
+    if (!tween || !tween.restore) return;
+    const back = tween.restore;
+    tween = null;
+    look(camera.position.clone().normalize().toArray(), back);
   };
 
   api.setData = (data) => {
     d = data;
     const gl = d && d.globe;
-    if (!gl) { disposeAll(world); disposeAll(meGroup); bodyKey = null; dirty = true; return; }
+    if (!gl) { disposeAll(world); disposeAll(meGroup); bodyKey = null; dirty = true; kick(); return; }
     const key = d.id64 + "/" + d.body;
     if (key !== bodyKey) {
       bodyKey = key;
       buildBody(gl);
       const me = gl.me;
       const first = me ? unit(me.lat, me.lon) : (places(d, api.layers)[0] ? unit(places(d, api.layers)[0].lat, places(d, api.layers)[0].lon) : [0.3, 0.5, 1]);
-      look(first, me ? 3.2 : 3.6, true);
-    } else if (api.follow && gl.me && !tween) {
-      look(unit(gl.me.lat, gl.me.lon), camera.position.length(), true);
+      look(first, me ? OVERVIEW : 3.6, true);
+    } else if (api.follow && gl.me && !tween && !active) {
+      // following keeps the distance, but never below you: your marker stays in front of the camera
+      const r = (gl.me.centre_m || gl.radius_m) / gl.radius_m;
+      look(unit(gl.me.lat, gl.me.lon), Math.max(camera.position.length(), r * 1.003), true);
     }
     buildMe();
     dirty = true;
+    kick();
   };
-  api.redraw = () => { dirty = true; };
+  api.redraw = () => { dirty = true; kick(); };
 
   // a point is seen when it lies on the camera's side of the horizon
   const cam = new THREE.Vector3(), pv = new THREE.Vector3();
@@ -288,43 +322,67 @@ export function createGlobe(box) {
     over.width = W * dpr; over.height = H * dpr;
     camera.aspect = W / H; camera.updateProjectionMatrix();
     dirty = true;
+    kick();
   }
 
-  controls.addEventListener("start", () => { api.follow = false; api.onFollow && api.onFollow(false); });
+  // I-3: zooming (wheel, pinch) keeps following - only turning the globe ends it
+  controls.addEventListener("start", () => { active = true; fromDir = camera.position.clone().normalize(); kick(); });
+  controls.addEventListener("end", () => {
+    active = false;
+    if (fromDir && fromDir.angleTo(camera.position.clone().normalize()) > 1e-3) stopFollow();
+    fromDir = null;
+  });
   controls.addEventListener("change", () => {
     const dist = camera.position.length();
     controls.rotateSpeed = Math.min(1, Math.max(0.02, (dist - 1) * 0.9));   // near the ground the globe turns slower
     dirty = true;
+    kick();
   });
+  renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
   renderer.domElement.addEventListener("click", (e) => {
+    if (!isClick(downAt, e)) return;                // the end of a drag picks nothing (M-4)
     const rc = renderer.domElement.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
     const hit = pts.find(c => Math.hypot(c.x - x, c.y - y) < 12);
     if (hit && api.onPick) api.onPick(hit);
   });
+  document.addEventListener("visibilitychange", kick);
+
+  // one step of the camera flight; hidden, it ends at once
+  function step(now, seen) {
+    if (!tween) return false;
+    const k = seen ? Math.min(1, (now - tween.t0) / tween.ms) : 1, e = 1 - Math.pow(1 - k, 3);
+    const la = tween.a.length(), lb = tween.b.length();
+    const dir = tween.a.clone().normalize().lerp(tween.b.clone().normalize(), e).normalize();
+    camera.position.copy(dir.multiplyScalar(la * Math.pow(lb / la, e)));
+    dirty = true;
+    if (k >= 1) {
+      const done = tween.done, back = tween.restore;
+      tween = null;
+      if (back) camera.position.setLength(back);
+      if (done) done();
+    }
+    return true;
+  }
 
   function loop(now) {
+    raf = 0;
     if (!running) return;
-    if (tween) {
-      const k = Math.min(1, (now - tween.t0) / tween.ms), e = 1 - Math.pow(1 - k, 3);
-      const la = tween.a.length(), lb = tween.b.length();
-      const dir = tween.a.clone().normalize().lerp(tween.b.clone().normalize(), e).normalize();
-      camera.position.copy(dir.multiplyScalar(la * Math.pow(lb / la, e)));
-      dirty = true;
-      if (k >= 1) { const done = tween.done; tween = null; if (done) done(); }
-    }
-    controls.update();
-    if (dirty && !document.hidden && box.offsetParent !== null) {
+    const seen = !document.hidden && box.offsetParent !== null;
+    const flying = step(now, seen);
+    if (!seen) return;                              // 2D or another view: no frames until shown again
+    const moved = controls.update();                // damping still turning
+    if (dirty) {
       renderer.render(scene, camera);
       overlay();
       dirty = false;
     }
-    requestAnimationFrame(loop);
+    if (flying || moved) kick();
   }
-  requestAnimationFrame(loop);
+  kick();
   const ro = new ResizeObserver(resize);
   ro.observe(box);
   resize();
-  api.destroy = () => { running = false; ro.disconnect(); disposeAll(world); disposeAll(meGroup); renderer.dispose();
-    renderer.forceContextLoss(); renderer.domElement.remove(); over.remove(); };
+  api.destroy = () => { running = false; cancelAnimationFrame(raf); ro.disconnect(); document.removeEventListener("visibilitychange", kick);
+    disposeAll(world); disposeAll(meGroup); renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); over.remove(); };
   return api;
 }

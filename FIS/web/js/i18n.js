@@ -654,6 +654,7 @@ const DE = /*DE*/{
   "Overview": "Übersicht",
   "2D · chosen with ?2d": "2D · per ?2d gewählt",
   "2D · offline (Three.js not reachable)": "2D · offline (Three.js nicht erreichbar)",
+  "2D · no WebGL in this browser": "2D · kein WebGL in diesem Browser",
   "Scale: LOG": "Skala: LOG",
   "Scale: LINEAR": "Skala: LINEAR",
   "Auto focus": "Auto-Fokus",

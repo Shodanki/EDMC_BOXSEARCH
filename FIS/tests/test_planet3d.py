@@ -288,3 +288,347 @@ class TestB1Labels(unittest.TestCase):
         pad = box(next(x for x in texts if x["s"] == "Pad 5"))
         apart = pad[2] <= ap[0] or ap[2] <= pad[0] or pad[3] <= ap[1] or ap[3] <= pad[1]
         self.assertTrue(apart, "the pad's label keeps clear of the approach label: %r %r" % (pad, ap))
+
+
+# ---------------------------------------------------------------- review 19.12.2026 (I-1..I-3, M-1..M-4)
+# planet3d.js runs in node against a small stand-in for Three.js and OrbitControls: real vector arithmetic,
+# frames pumped by hand, a projection that keeps x and y (so a place at lat 0, lon 0 seen from +x lands
+# at the right edge, half way down: 100, 50 on a 100 x 100 box).
+GLOBE_RUN = r'''
+import fs from "node:fs";
+const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+const SRC = strip(fs.readFileSync(process.argv[1], "utf8"));
+class V {
+  constructor(x = 0, y = 0, z = 0) { this.x = x; this.y = y; this.z = z; }
+  set(x, y, z) { this.x = x; this.y = y; this.z = z; return this; }
+  copy(v) { return this.set(v.x, v.y, v.z); }
+  clone() { return new V(this.x, this.y, this.z); }
+  length() { return Math.hypot(this.x, this.y, this.z); }
+  multiplyScalar(s) { return this.set(this.x * s, this.y * s, this.z * s); }
+  normalize() { return this.multiplyScalar(1 / (this.length() || 1)); }
+  setLength(l) { return this.normalize().multiplyScalar(l); }
+  dot(v) { return this.x * v.x + this.y * v.y + this.z * v.z; }
+  lerp(v, a) { return this.set(this.x + (v.x - this.x) * a, this.y + (v.y - this.y) * a, this.z + (v.z - this.z) * a); }
+  angleTo(v) { const d = this.length() * v.length(); return d ? Math.acos(Math.max(-1, Math.min(1, this.dot(v) / d))) : 0; }
+  toArray() { return [this.x, this.y, this.z]; }
+  getComponent(i) { return [this.x, this.y, this.z][i]; }
+  project() { this.z = 0; return this; }
+}
+class Obj {
+  constructor(geometry, material) { this.geometry = geometry; this.material = material; this.position = new V(); this.rotation = {}; this.children = []; }
+  add(...o) { this.children.push(...o); }
+  remove(o) { this.children = this.children.filter((c) => c !== o); }
+  traverse(f) { f(this); }
+}
+class Res { dispose() {} setFromPoints() { return this; } }
+const ctx = new Proxy({}, { get(o, k) { if (k === "measureText") return () => ({ width: 10 }); return k in o ? o[k] : () => {}; },
+  set(o, k, v) { o[k] = v; return true; } });
+function elem() {
+  return { ls: {}, style: {}, className: "", clientWidth: 100, clientHeight: 100, offsetParent: {},
+    addEventListener(n, f) { (this.ls[n] = this.ls[n] || []).push(f); }, fire(n, e) { for (const f of this.ls[n] || []) f(e); },
+    getBoundingClientRect() { return { left: 0, top: 0 }; }, getContext() { return ctx; }, append() {}, remove() {} };
+}
+function fresh() {
+  const w = { queue: [], clock: 0, renders: 0, ctl: null, canvas: null, box: elem() };
+  class OrbitControls {
+    constructor(cam) { w.ctl = this; w.cam = cam; this.ls = {}; }
+    addEventListener(n, f) { (this.ls[n] = this.ls[n] || []).push(f); }
+    fire(n) { for (const f of this.ls[n] || []) f(); }
+    update() { return false; }
+  }
+  const THREE = { Vector3: V, Scene: Obj, Group: Obj, Mesh: Obj, Line: Obj, AmbientLight: Obj, DirectionalLight: Obj,
+    PerspectiveCamera: class extends Obj { updateProjectionMatrix() {} },
+    WebGLRenderer: class { constructor() { this.domElement = elem(); w.canvas = this.domElement; } setPixelRatio() {} setSize() {}
+      render() { w.renders += 1; } dispose() {} forceContextLoss() {} },
+    BufferGeometry: Res, SphereGeometry: Res, RingGeometry: Res, LineBasicMaterial: Res, MeshLambertMaterial: Res,
+    MeshBasicMaterial: Res, Color: class {}, BackSide: 1, DoubleSide: 2 };
+  const env = { THREE, OrbitControls, C: {}, alpha: () => "", fmt: (v, d) => Number(v).toFixed(d), t: (s) => s,
+    LAYERS: [["places", "P"], ["vehicles", "V"]], markName: () => null, missionText: () => "", ICON: {}, TONE: {}, COLOURS: {},
+    document: { hidden: false, createElement: elem, addEventListener() {}, removeEventListener() {} },
+    window: { devicePixelRatio: 1 }, matchMedia: () => ({ matches: false }), performance: { now: () => w.clock },
+    requestAnimationFrame: (f) => { w.queue.push(f); return w.queue.length; }, cancelAnimationFrame: () => {},
+    ResizeObserver: class { observe() {} disconnect() {} } };
+  const names = Object.keys(env);
+  const mod = new Function(...names, SRC + "; return { createGlobe };")(...names.map((n) => env[n]));
+  w.api = mod.createGlobe(w.box);
+  w.pump = (n = 50) => {
+    for (let i = 0; i < n && w.queue.length; i++) { const q = w.queue; w.queue = []; w.clock += 400; for (const f of q) f(w.clock); }
+    return w.queue.length;
+  };
+  w.dist = () => w.cam.position.length();
+  return w;
+}
+const body = () => ({ id64: 1, body: "B 1", marks: [{ kind: "settlement", label: "A", lat: 0, lon: 0 },
+  { kind: "settlement", label: "B", lat: 0, lon: 0 }], globe: { radius_m: 1e6, look: { cls: "Rocky body" }, rings: [],
+  me: { lat: 0, lon: 0, alt_m: 1000, centre_m: 1001000, heading: 0, exact: true } } });
+const out = {};
+const run = (name, f) => { try { out[name] = f(); } catch (e) { out[name] = { error: String(e) }; } };
+run("loop", () => {
+  const w = fresh();
+  w.api.setData(body());
+  const left = w.pump(), drew = w.renders;
+  w.box.offsetParent = null;                          // 2D, or another view
+  w.api.setData(body()); w.api.redraw();
+  const hiddenLeft = w.pump();
+  const hiddenDrew = w.renders - drew;
+  w.box.offsetParent = {};                            // shown again
+  w.api.redraw();
+  w.pump();
+  return { left, drew, hiddenLeft, hiddenDrew, again: w.renders - drew };
+});
+run("dive", () => {
+  const w = fresh();
+  w.api.setData(body()); w.pump();
+  w.cam.position.setLength(1.5);                      // zoomed in during the approach
+  let done = 0;
+  w.api.dive(() => { done += 1; }); w.pump();
+  const after = w.dist();
+  w.api.setData(body()); w.pump();                    // Auto back to 3D, same body
+  return { done, after, back: w.dist() };
+});
+run("cancel", () => {
+  const w = fresh();
+  w.api.setData(body()); w.pump();
+  let done = 0;
+  w.api.dive(() => { done += 1; }); w.pump(1);        // part of the way down
+  const low = w.dist();
+  w.api.cancelDive(); w.pump();
+  return { done, low, back: w.dist() };
+});
+run("follow", () => {
+  const w = fresh(), seen = [];
+  w.api.onFollow = (on) => seen.push(on);
+  w.api.setData(body()); w.pump();
+  w.ctl.fire("start"); w.cam.position.setLength(2); w.ctl.fire("end");     // one wheel step
+  const zoomed = w.api.follow, calls = seen.length;
+  w.api.setData(body());
+  const kept = w.dist();
+  w.ctl.fire("start"); w.cam.position.set(0, 0, 2); w.ctl.fire("end");     // the globe turned
+  return { zoomed, calls, kept, turned: w.api.follow, seen };
+});
+run("lookAt", () => {
+  const w = fresh(), seen = [];
+  w.api.onFollow = (on) => seen.push(on);
+  w.api.setData(body()); w.pump();
+  w.api.lookAt(10, 10);
+  return { seen, follow: w.api.follow };
+});
+run("pick", () => {
+  const w = fresh(), picks = [];
+  w.api.onPick = (c) => picks.push(c.n);
+  w.api.setData(body()); w.pump();
+  w.canvas.fire("pointerdown", { clientX: 60, clientY: 50 }); w.canvas.fire("click", { clientX: 100, clientY: 50 });
+  const afterDrag = picks.length;
+  w.canvas.fire("pointerdown", { clientX: 100, clientY: 50 }); w.canvas.fire("click", { clientX: 101, clientY: 50 });
+  const before = w.dist();
+  w.api.lookAt(0, 0, true); w.pump();
+  const one = w.dist();
+  w.api.lookAt(0, 0, true); w.pump();
+  return { afterDrag, picks, before, one, two: w.dist() };
+});
+console.log(JSON.stringify(out));
+'''
+
+# surface.js runs in node with a stand-in DOM and a stand-in globe; globemode.js is the real one.
+SURFACE_RUN = r'''
+import fs from "node:fs";
+const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+const MODE = strip(fs.readFileSync(process.argv[1], "utf8"));
+const SRC = strip(fs.readFileSync(process.argv[2], "utf8"));
+const AsyncFunction = (async () => {}).constructor;
+const ctx = new Proxy({}, { get(o, k) { if (k === "measureText") return () => ({ width: 10 }); return k in o ? o[k] : () => {}; },
+  set(o, k, v) { o[k] = v; return true; } });
+function mk(tag) {
+  return { tag, hidden: false, disabled: false, style: {}, textContent: "", className: "", attrs: {}, kids: [], ls: {},
+    clientWidth: 200, clientHeight: 100,
+    classList: { s: new Set(), add(c) { this.s.add(c); }, toggle(c, on) { if (on) this.s.add(c); else this.s.delete(c); } },
+    setAttribute(k, v) { this.attrs[k] = v; if (k === "hidden") this.hidden = true; },
+    append(...k) { this.kids.push(...k); }, replaceChildren(...k) { this.kids = k; },
+    addEventListener(n, f) { (this.ls[n] = this.ls[n] || []).push(f); }, getContext() { return ctx; } };
+}
+function el(tag, attrs = {}, ...kids) {
+  const n = mk(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "style" && typeof v === "object") Object.assign(n.style, v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  n.append(...kids.flat());
+  return n;
+}
+const t = (s) => s, N_ = (s) => s;
+const mode = new Function("t", "N_", MODE + "; return { autoMode, LAYERS, markName, missionText };")(t, N_);
+const at = (alt) => ({ body: "B 1", id64: 1, system: "S", here: true, marks: [], track: [], bio: [], center: { lat: 1, lon: 2 },
+  radius_m: 1e6, me: { heading: 0, mode: "ship" }, globe: { auto: { to_2d_below_m: 5000, to_3d_above_m: 8000 }, radius_m: 1e6,
+    gravity_g: 0.1, compare: { moon_m: 1.7e6, earth_m: 6.4e6, moon_x: 0.6 }, circumference_m: 6.3e6, km_per_deg: 17.5,
+    parent: null, rank: null, me: { lat: 1, lon: 2, alt_m: alt, exact: true } } });
+function fakeGlobe() {
+  return { layers: new Set(), follow: true, calls: [], pending: null,
+    setData() { this.calls.push("setData"); }, redraw() {}, centreMe() { this.calls.push("centreMe"); },
+    lookAt(lat, lon, closer) { this.calls.push(closer ? "lookAt+" : "lookAt"); },
+    dive(done) { this.calls.push("dive"); this.pending = done; }, cancelDive() { this.calls.push("cancelDive"); } };
+}
+async function scenario(code, opts) {
+  const H = { data: null, webgl: true, timers: [], ls: { m: {} }, loc: { search: (opts && opts.search) || "" }, at, fakeGlobe,
+    tick: async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r)); } };
+  if (opts && opts.webgl === false) H.webgl = false;
+  const env = Object.assign({}, mode, { H, el, t, N_, getJSON: async () => H.data, frame: () => el("div"),
+    fmt: (v, d) => Number(v).toFixed(d || 0), C: {}, alpha: () => "", archiveLoading: () => false, journalsLine: () => null,
+    rhinoHold: () => null, drawMap: () => {}, COL: {}, ICON: {}, TONE: {}, vehicleLabel: () => "",
+    ilsSvg: () => null, profileSvg: () => null, sayOf: () => "", toneOf: () => "", glideEndWords: () => "",
+    speedWords: () => null, km: (v) => String(v), PHASE: {}, GATE: {}, hasWebGL: () => H.webgl,
+    localStorage: { getItem: (k) => (k in H.ls.m ? H.ls.m[k] : null), setItem: (k, v) => { H.ls.m[k] = String(v); } },
+    window: { addEventListener() {}, devicePixelRatio: 1 }, location: H.loc,
+    setTimeout: (f) => { H.timers.push(f); return H.timers.length; }, clearTimeout: () => {} });
+  const names = Object.keys(env);
+  try {
+    return await new AsyncFunction(...names, SRC + "\n" + code)(...names.map((n) => env[n]));
+  } catch (e) { return { error: String(e && e.stack || e) }; }
+}
+const LOAD = `mount(el("div")); H.data = H.at(20000); await update(); await H.tick();`;
+const STATE = `({ shown, canvas: cv.style.visibility || "", globeHidden: globeBox.hidden, v3off: btn.v3.disabled,
+  autoOff: btn.auto.disabled, note: btn.no3d && !btn.no3d.hidden ? btn.no3d.textContent : "", imports })`;
+const out = {};
+out.failed = await scenario(`let imports = 0; importGlobe = () => { imports += 1; return Promise.reject(new Error("404")); };
+  ${LOAD} await update(); await H.tick(); return ${STATE};`);
+out.nowebgl = await scenario(`let imports = 0; importGlobe = () => { imports += 1; return Promise.resolve({}); };
+  ${LOAD} return ${STATE};`, { webgl: false });
+out.forced = await scenario(`let imports = 0; importGlobe = () => { imports += 1; return Promise.resolve({}); };
+  ${LOAD} return ${STATE};`, { search: "?2d" });
+out.throws = await scenario(`let imports = 0;
+  importGlobe = () => { imports += 1; return Promise.resolve({ createGlobe() { throw new Error("Error creating WebGL context"); } }); };
+  ${LOAD} return ${STATE};`);
+out.hangs = await scenario(`let imports = 0; importGlobe = () => { imports += 1; return new Promise(() => {}); };
+  ${LOAD} const loading = ${STATE}; for (const f of H.timers) f(); await H.tick(); return { loading, after: ${STATE} };`);
+out.globe = await scenario(`const fg = H.fakeGlobe(); importGlobe = () => Promise.resolve({ createGlobe: () => fg });
+  ${LOAD}
+  const r = { shown3d: shown, canvas3d: cv.style.visibility, globeShown: !globeBox.hidden };
+  fg.onFollow(false);                                  // the globe was turned
+  r.saved = H.ls.m["fis.surface.follow"]; r.btnAfterTurn = btn.follow.textContent;
+  fg.onPick({ n: 3, top: { lat: 1, lon: 2 } }); r.pick = fg.calls.filter((c) => c.startsWith("lookAt"));
+  setFollow(true, false); pickRow({ kind: "settlement", lat: 1, lon: 2, x: 0, y: 0 });
+  r.rowFollow = follow; r.rowBtn = btn.follow.textContent;
+  H.data = H.at(3000); await update(); r.dove = fg.calls.includes("dive");
+  choose("3d"); r.cancelled = fg.calls.includes("cancelDive");
+  if (fg.pending) fg.pending();                         // the dive's flight ends anyway
+  r.afterHand = shown; r.globeAfterHand = !globeBox.hidden;
+  return r;`);
+out.flip = await scenario(`const fg = H.fakeGlobe(); importGlobe = () => Promise.resolve({ createGlobe: () => fg });
+  ${LOAD}
+  H.data = H.at(3000); await update();                // Auto: down to 2D, the dive starts
+  H.data = H.at(20000); await update();               // and up again before it ended
+  const cancelled = fg.calls.includes("cancelDive");
+  if (fg.pending) fg.pending();
+  return { cancelled, shown, globeShown: !globeBox.hidden };`);
+out.land = await scenario(`const fg = H.fakeGlobe(); importGlobe = () => Promise.resolve({ createGlobe: () => fg });
+  ${LOAD}
+  setFollow(false, false); view = { zoom: 1, panX: 500, panY: -300 };
+  H.data = H.at(2000); await update();
+  if (fg.pending) fg.pending();
+  return { shown, pan: [view.panX, view.panY] };`);
+console.log(JSON.stringify(out));
+'''
+
+
+@unittest.skipUnless(shutil.which("node"), "node not installed")
+class TestGlobeReview(unittest.TestCase):
+    """Review of 19.12.2026 (browser part of PLANET 3D): the globe's camera, its frames and the 3D/2D switch."""
+
+    @classmethod
+    def setUpClass(cls):
+        def run(script, *files):
+            r = subprocess.run(["node", "--input-type=module", "-e", script] + [str(WEB / f) for f in files],
+                               capture_output=True, text=True, encoding="utf-8", timeout=120)
+            if r.returncode:
+                raise AssertionError(r.stderr)
+            return json.loads(r.stdout)
+        cls.globe = run(GLOBE_RUN, "planet3d.js")
+        cls.page = run(SURFACE_RUN, "globemode.js", "surface.js")
+
+    def part(self, src, name):
+        got = src[name]
+        self.assertNotIn("error", got, got.get("error") if isinstance(got, dict) else got)
+        return got
+
+    def test_i1_no_globe_keeps_the_2d_map(self):
+        """I-1: Three.js not loaded, no WebGL, ?2d, WebGL failing or a hanging import: the 2D map, 3D off, a note."""
+        offline = "2D · offline (Three.js not reachable)"
+        no_gl = "2D · no WebGL in this browser"
+        for name, note, imports in (("failed", offline, 1), ("nowebgl", no_gl, 0), ("forced", "2D · chosen with ?2d", 0),
+                                    ("throws", no_gl, 1)):
+            got = self.part(self.page, name)
+            self.assertEqual(got, {"shown": "2d", "canvas": "", "globeHidden": True, "v3off": True, "autoOff": True,
+                                   "note": note, "imports": imports}, name)
+        hang = self.part(self.page, "hangs")
+        self.assertEqual((hang["loading"]["canvas"], hang["loading"]["globeHidden"]), ("", True),
+                         "while Three.js loads the 2D map stays")
+        self.assertEqual((hang["after"]["shown"], hang["after"]["note"], hang["after"]["imports"]), ("2d", offline, 1),
+                         "a timeout falls back to 2D, and only one try")
+
+    def test_i2_next_3d_view_opens_on_the_globe(self):
+        """I-2: after the dive the camera stands back at the overview; the next 3D phase is not on the ground."""
+        got = self.part(self.globe, "dive")
+        self.assertEqual(got["done"], 1)
+        self.assertAlmostEqual(got["after"], 3.2, places=6)
+        self.assertAlmostEqual(got["back"], 3.2, places=6)
+
+    def test_i3_zoom_keeps_follow(self):
+        """I-3: a wheel step or pinch keeps following (and its distance); only turning the globe ends it."""
+        got = self.part(self.globe, "follow")
+        self.assertTrue(got["zoomed"])
+        self.assertEqual(got["calls"], 0)
+        self.assertAlmostEqual(got["kept"], 2.0, places=6)
+        self.assertFalse(got["turned"])
+        self.assertEqual(got["seen"], [False])
+
+    def test_i3_follow_saved_and_dive_lands_on_you(self):
+        """I-3: the globe's Follow change is saved like the button's; the Auto dive opens the 2D map on you."""
+        got = self.part(self.page, "globe")
+        self.assertEqual((got["shown3d"], got["canvas3d"], got["globeShown"]), ("3d", "hidden", True))
+        self.assertEqual(got["saved"], "0")
+        self.assertTrue(got["btnAfterTurn"].startswith("○"))
+        land = self.part(self.page, "land")
+        self.assertEqual(land, {"shown": "2d", "pan": [0, 0]})
+
+    def test_m1_frames_stop(self):
+        """M-1: no frames once the picture stands, none while hidden; shown again it draws."""
+        got = self.part(self.globe, "loop")
+        self.assertEqual(got["left"], 0, "the loop stops when nothing moves")
+        self.assertGreater(got["drew"], 0)
+        self.assertEqual((got["hiddenLeft"], got["hiddenDrew"]), (0, 0), "hidden: no frames")
+        self.assertGreater(got["again"], 0)
+
+    def test_m2_hand_pick_cancels_the_dive(self):
+        """M-2: 3D picked by hand during the dive, or Auto back to 3D: the dive's end does not hide the globe."""
+        got = self.part(self.page, "globe")
+        self.assertTrue(got["dove"])
+        self.assertTrue(got["cancelled"])
+        self.assertEqual((got["afterHand"], got["globeAfterHand"]), ("3d", True))
+        flip = self.part(self.page, "flip")
+        self.assertEqual(flip, {"cancelled": True, "shown": "3d", "globeShown": True})
+        cancel = self.part(self.globe, "cancel")
+        self.assertEqual(cancel["done"], 0)
+        self.assertLess(cancel["low"], 3.2)
+        self.assertAlmostEqual(cancel["back"], 3.2, places=6)
+
+    def test_m3_pick_updates_follow_button(self):
+        """M-3: looking at a place from the list or a cluster ends following, and the button says so."""
+        got = self.part(self.globe, "lookAt")
+        self.assertEqual(got, {"seen": [False], "follow": False})
+        page = self.part(self.page, "globe")
+        self.assertFalse(page["rowFollow"])
+        self.assertTrue(page["rowBtn"].startswith("○"))
+
+    def test_m4_cluster_click_zooms_and_drag_is_no_click(self):
+        """M-4: a cluster click comes closer each time; a drag that ends on a cluster picks nothing."""
+        got = self.part(self.globe, "pick")
+        self.assertEqual(got["afterDrag"], 0)
+        self.assertEqual(got["picks"], [2])
+        self.assertAlmostEqual(got["before"], 3.2, places=6)
+        self.assertLess(got["one"], got["before"] - 1)
+        self.assertLess(got["two"], got["one"])
+        self.assertGreater(got["two"], 1.0)
+        self.assertEqual(self.part(self.page, "globe")["pick"], ["lookAt+"])

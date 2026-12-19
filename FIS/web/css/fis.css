@@ -523,6 +523,7 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .sf-gl { cursor: grab; touch-action: none; }
 .sf-gl-over { pointer-events: none; }
 .sf-seg { display: inline-flex; margin-right: 6px; }
+.sf-no3d { align-self: center; font-size: 11px; padding: 2px 6px; background: rgba(var(--bg-rgb), .8); }
 .sf-seg button { border-radius: 0; }
 .sf-seg button:first-child { border-radius: 3px 0 0 3px; }
 .sf-seg button:last-child { border-radius: 0 3px 3px 0; }

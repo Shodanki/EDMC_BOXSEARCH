@@ -14,6 +14,7 @@ import { rhinoHold } from "./rhino.js";
 import { drawMap, COL, ICON, TONE, vehicleLabel } from "../surfacedraw.js";
 import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, speedWords, km, PHASE, GATE } from "./approachmap.js";
 import { autoMode, LAYERS, markName, missionText } from "./globemode.js";
+import { hasWebGL } from "./displaysystem.js";
 
 let root = null, cv = null, g = null, data = null, info = null, list = null;
 let view = { zoom: null, panX: 0, panY: 0 };
@@ -29,6 +30,14 @@ let btn = {};
 let globe = null, globeBox = null, globeLoading = null, shown = "2d", choice = { mode: "auto", body: null };
 let layerBar = null, wasHere = false;
 const LAYER_KEY = "fis.globe.layers";
+// I-1: without WebGL, with ?2d or when Three.js does not load, PLANET stays on the 2D map; why, once it
+// failed (no new try until the page is reloaded)
+let globeFailed = null;
+let importGlobe = () => import("./planet3d.js");
+const GLOBE_WAIT_MS = 30000;                         // a tablet on Wi-Fi
+const OFFLINE = N_("2D · offline (Three.js not reachable)"), NO_GL = N_("2D · no WebGL in this browser");
+// M-2: the dive to 2D under way (its number; 0 = none) - a view picked by hand cancels it
+let diving = 0, diveSeq = 0;
 
 const KIND = { touchdown: N_("Touchdown"), liftoff: N_("Lift-off"), srv_out: N_("SRV out"), srv_in: N_("SRV in"),
   disembark: N_("On foot"), embark: N_("Boarded"), srv_parked: N_("SRV parked"), bio_log: N_("Bio 1/3"),
@@ -50,10 +59,11 @@ export function mount(r) {
   btn.v2 = el("button", { onclick: () => choose("2d"), text: "2D", title: t("Show the close map") });
   btn.auto = el("button", { onclick: () => choose("auto"), text: t("Auto"),
     title: t("3D above 8 km, 2D below 5 km and on the ground") });
+  btn.no3d = el("span", { class: "sf-no3d c-amber", hidden: true });
   globeBox = el("div", { class: "sf-globe", hidden: true });
   layerBar = el("div", { class: "sf-layers", hidden: true });
   const box = el("div", { class: "sf-mapbox" }, cv, globeBox,
-    el("div", { class: "sf-bar" }, el("span", { class: "sf-seg" }, btn.v3, btn.v2, btn.auto),
+    el("div", { class: "sf-bar" }, el("span", { class: "sf-seg" }, btn.v3, btn.v2, btn.auto), btn.no3d,
       btn.follow, btn.me, btn.ship, btn.srv), layerBar);
   wrap.append(box, el("div", { class: "sf-side" }, info, list));
   root.append(frame(t("PLANET · SURFACE"), "", wrap, { cls: "sf-frame" }));
@@ -82,35 +92,82 @@ function choose(mode) {
 }
 
 function wantMode() {
-  if (!data || !data.globe) return "2d";
+  if (!data || !data.globe || globeFailed) return "2d";
   return choice.mode === "auto" ? autoMode(data, shown) : choice.mode;
 }
 
+// why 3D cannot even be tried: ?2d, or no WebGL in this browser
+function no3d() {
+  if (new URLSearchParams(location.search).has("2d")) return N_("2D · chosen with ?2d");
+  return hasWebGL() ? null : NO_GL;
+}
+
+function startGlobe(mod) {
+  const made = mod.createGlobe(globeBox);
+  try { const s = JSON.parse(localStorage.getItem(LAYER_KEY) || "null"); if (Array.isArray(s)) made.layers = new Set(s); } catch (e) { /* private window */ }
+  made.onFollow = (on) => setFollow(on, false);       // saved like the button's choice (I-3)
+  made.onPick = (c) => { if (c.n > 1) made.lookAt(c.top.lat, c.top.lon, true); };   // a cluster: closer, so it splits
+  globe = made;
+  layers();
+}
+
+// the import raced against a timeout; WebGL failing in createGlobe counts as well
 function loadGlobe() {
-  if (globe || globeLoading) return globeLoading;
-  globeLoading = import("./planet3d.js").then((mod) => {
-    globe = mod.createGlobe(globeBox);
-    try { const s = JSON.parse(localStorage.getItem(LAYER_KEY) || "null"); if (Array.isArray(s)) globe.layers = new Set(s); } catch (e) { /* private window */ }
-    globe.onFollow = (on) => { follow = on; bar(); };
-    globe.onPick = (c) => { if (c.n > 1) globe.lookAt(c.top.lat, c.top.lon); };
-    layers();
-    globe.setData(data);
-  }).catch(() => { globeLoading = null; });
+  if (globe || globeLoading) return globeLoading || Promise.resolve();
+  const why = no3d();
+  let timer = 0, stage = OFFLINE;
+  const late = new Promise((_, rej) => { timer = setTimeout(() => rej(new Error("timeout")), GLOBE_WAIT_MS); });
+  globeLoading = (why ? Promise.reject(new Error(why)) : Promise.race([importGlobe(), late]))
+    .then((mod) => { stage = NO_GL; startGlobe(mod); })
+    .catch(() => globeLost(why || stage))
+    .finally(() => clearTimeout(timer));
   return globeLoading;
+}
+
+function globeLost(why) {
+  globeFailed = why;
+  globeLoading = null;
+  if (shown === "3d") to2d(false); else bar();
 }
 
 // show the view wanted; going down from 3D to 2D is a short flight to you first
 function apply(byHand) {
   const want = wantMode();
+  if (byHand || want === "3d") stopDive();
   if (want === shown) { if (shown === "3d" && globe) globe.setData(data); return; }
-  const to2d = () => { shown = "2d"; globeBox.hidden = true; layerBar.hidden = true; cv.style.visibility = ""; bar(); render(); };
-  if (want === "2d") {
-    if (globe && !globeBox.hidden && !byHand) globe.dive(to2d); else to2d();
-    return;
-  }
+  if (want === "2d") toward2d(byHand); else to3d();
+}
+
+function stopDive() {
+  if (!diving) return;
+  diving = 0;
+  if (globe) globe.cancelDive();
+}
+
+function toward2d(byHand) {
+  if (diving) return;                               // already on its way down
+  if (!globe || globeBox.hidden || byHand) { to2d(false); return; }
+  const id = ++diveSeq;
+  diving = id;
+  globe.dive(() => { if (diving === id) { diving = 0; to2d(true); } });
+}
+
+// the dive ends over you: the 2D map opens on you, not on an old spot (I-3)
+function to2d(dived) {
+  shown = "2d";
+  globeBox.hidden = true; layerBar.hidden = true; cv.style.visibility = "";
+  if (dived && data && data.me) { view.panX = 0; view.panY = 0; }
+  bar(); render();
+}
+
+// the 2D map stays until the globe is there: never an empty map (I-1)
+function to3d() {
   shown = "3d";
-  globeBox.hidden = false; layerBar.hidden = false; cv.style.visibility = "hidden";
-  loadGlobe().then(() => { if (globe) { globe.follow = follow; globe.setData(data); globe.redraw(); } });
+  loadGlobe().then(() => {
+    if (!globe || shown !== "3d") return;
+    globeBox.hidden = false; layerBar.hidden = false; cv.style.visibility = "hidden";
+    globe.follow = follow; globe.setData(data); globe.redraw();
+  });
   render();
 }
 
@@ -151,19 +208,26 @@ function focusVehicle(key) {
   focusOn(v.x, v.y);
 }
 
+// 3D / 2D / Auto; without the globe (I-1) 3D and Auto are off and a short note says why
+function viewButtons(has3d) {
+  for (const [b, m] of [[btn.v3, "3d"], [btn.v2, "2d"], [btn.auto, "auto"]]) {
+    b.hidden = !has3d;
+    b.disabled = !!globeFailed && m !== "2d";
+    const on = globeFailed ? m === "2d" : choice.mode === m;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+  if (has3d && choice.mode === "auto" && !globeFailed) btn.auto.textContent = t("Auto") + " · " + shown.toUpperCase();
+  else btn.auto.textContent = t("Auto");
+  btn.no3d.hidden = !(has3d && globeFailed);
+  btn.no3d.textContent = globeFailed ? t(globeFailed) : "";
+}
+
 function bar() {
   if (!btn.follow) return;
   btn.follow.textContent = (follow ? "◉ " : "○ ") + t("Follow");
   btn.follow.setAttribute("aria-pressed", follow ? "true" : "false");
-  const has3d = !!(data && data.globe);
-  for (const [b, m] of [[btn.v3, "3d"], [btn.v2, "2d"], [btn.auto, "auto"]]) {
-    b.hidden = !has3d;
-    const on = choice.mode === m;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
-  }
-  if (has3d && choice.mode === "auto") btn.auto.textContent = t("Auto") + " · " + shown.toUpperCase();
-  else btn.auto.textContent = t("Auto");
+  viewButtons(!!(data && data.globe));
   btn.me.hidden = !(data && data.me);
   btn.ship.hidden = !(data && data.ship);
   btn.srv.hidden = !(data && data.parked);
@@ -324,7 +388,11 @@ function kindText(m) {
 }
 
 function pickRow(m) {
-  if (shown === "3d" && globe && m.lat !== undefined && m.lat !== null) { globe.lookAt(m.lat, m.lon); bar(); return; }
+  if (shown === "3d" && globe && m.lat !== undefined && m.lat !== null) {
+    setFollow(false, false);                        // the globe stops following: the button says so (M-3)
+    globe.lookAt(m.lat, m.lon);
+    return;
+  }
   if (m.x !== null && m.x !== undefined) { setFollow(false, false); focusOn(m.x, m.y); }
 }
 
