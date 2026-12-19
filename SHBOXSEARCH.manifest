@@ -140,7 +140,7 @@ a221ce18d666bb0da48683bc908343f9f5bb5746e246ff439a7495e714129584  FIS/web/js/vie
 27e4655c26ba0bfe9cec11f0a63b31e7344d7cb3fc22211ca682f5f46fc5ef25  FIS/web/js/views/planet.js
 4f79f7eb15b858286103f7c54dd97929784d478d09fd2df254bc910ba3ab99a8  FIS/web/js/views/planet3d.js
 1c7da8d5204adb0395e5c50c31cb040778eb0756650b23df207ee56dde1b3952  FIS/web/js/views/render2d.js
-b1c2a746b8e303adb084d74fdf2af4f3ed1d9405bc4f9e0ad9b80142ffb3010a  FIS/web/js/views/render3d.js
+cc949b604f442d2653d9470b67f19b02e3020ba6605fc295d0f587d1c4e82989  FIS/web/js/views/render3d.js
 b7eac1d56997e41c3ba600ff1974230d9cd22414f248b0b62d43ba8de50e5bf6  FIS/web/js/views/returnpoints.js
 514dbd693baa9700607a6eb80e414747b536e05709f16bf72cd2fb480a0a0375  FIS/web/js/views/rhino.js
 029a8ca76130e6c5bfc5b940ff5f21f889fe39cc54083919219ae497b55dcf92  FIS/web/js/views/rolecheck.js

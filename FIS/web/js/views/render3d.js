@@ -215,8 +215,11 @@ export function create3D(container, opts = { controls: true }) {
       dirty = true;
       if (k >= 1) tween = null;
     }
-    if (controls) controls.update();
-    if (dirty && !document.hidden) {
+    // review 5.6: a view that is not shown (another page, display:none) is not drawn - it stays
+    // dirty and is drawn once it shows again; getClientRects, not offsetParent (a fixed MFD box has none)
+    const shown = !document.hidden && container.getClientRects().length > 0;
+    if (controls && shown) controls.update();
+    if (dirty && shown) {
       renderer.render(scene3, camera);
       api.onFrame && api.onFrame();
       dirty = false;

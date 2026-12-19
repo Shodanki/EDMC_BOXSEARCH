@@ -169,6 +169,19 @@ class Planet3DTest(unittest.TestCase):
         self.assertIsNone(planet3d.globe(self.db, 1, None, None, {}, False))
 
 
+class TestHiddenViewsDrawNothing(unittest.TestCase):
+    def test_system_3d_not_drawn_while_hidden(self):
+        """Review 5.6: the SYSTEM 3D loop drew and updated its controls while another page was shown
+        (found with the PLANET globe open); now only a shown container draws, and it stays dirty until then."""
+        web = pathlib.Path(__file__).resolve().parents[1] / "web" / "js" / "views"
+        js = (web / "render3d.js").read_text(encoding="utf-8")
+        loop = js[js.index("function loop(t)"):js.index("requestAnimationFrame(loop);\n  }")]
+        self.assertIn("container.getClientRects().length > 0", loop)
+        self.assertRegex(loop, r"if \(dirty && shown\)")
+        self.assertRegex(loop, r"if \(controls && shown\) controls\.update\(\)")
+        self.assertNotIn(".offsetParent", loop, "a fixed MFD box has no offsetParent and would never draw")
+
+
 if __name__ == "__main__":
     unittest.main()
 
