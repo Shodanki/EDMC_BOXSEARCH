@@ -53,6 +53,8 @@ jobs:
         run: python tests/permit_hint.py
       - name: database backup self test
         run: python tests/sysdb_selftest.py
+      - name: Known systems - mapped but undiscovered means no first discovery (Muang, 19.12.2026)
+        run: python tests/prediscovered.py
       - name: network gateway self test (no network)
         run: python tests/netgate_selftest.py
       - name: EDDiscovery name decoding self test

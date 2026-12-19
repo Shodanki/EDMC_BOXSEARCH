@@ -93,6 +93,7 @@ CREATE TABLE IF NOT EXISTS systems (
     body_count  INTEGER,          -- from FSSDiscoveryScan / FSSAllBodiesFound
     nonbody_count INTEGER,
     fss_complete  INTEGER NOT NULL DEFAULT 0,
+    prediscovered INTEGER,        -- 5.6: the game knew it before the discovery tags (no first discovery)
     first_seen  TEXT,
     updated     TEXT
 );
@@ -503,7 +504,7 @@ def _now() -> str:
 # still misses one of them (or has another schema version) gets a backup
 # before it is touched.
 REPAIRS = ("fix_phantoms", "fix_marks45", "fix_n1zero", "fix_lost_ticks",
-           "fix_boxel_end410")
+           "fix_boxel_end410", "fix_prediscovered")
 BACKUP_KEEP = 3          # newest backups kept next to the database
 
 
@@ -755,6 +756,17 @@ class SystemDB:
         self._migrate_columns()
         self._migrate_repairs()
 
+    def _migrate_system_columns(self) -> None:
+        """The systems table's later columns: sources (4.6), prediscovered (5.6)."""
+        have = {r[1] for r in self.cx.execute("PRAGMA table_info(systems)")}
+        if "sources" not in have:
+            self.cx.execute("ALTER TABLE systems ADD COLUMN sources TEXT")
+            self.cx.execute("UPDATE systems SET sources=source WHERE sources IS NULL")
+            self.cx.commit()
+        if "prediscovered" not in have:             # 5.6 (19.12.2026, Muang)
+            self.cx.execute("ALTER TABLE systems ADD COLUMN prediscovered INTEGER")
+            self.cx.commit()
+
     def _migrate_columns(self) -> None:
         """Columns added after the first release, in place."""
         ahave = {r[1] for r in self.cx.execute("PRAGMA table_info(absent)")}
@@ -762,11 +774,7 @@ class SystemDB:
             if col not in ahave:
                 self.cx.execute("ALTER TABLE absent ADD COLUMN %s TEXT" % col)
         self.cx.commit()
-        have = {r[1] for r in self.cx.execute("PRAGMA table_info(systems)")}
-        if "sources" not in have:
-            self.cx.execute("ALTER TABLE systems ADD COLUMN sources TEXT")
-            self.cx.execute("UPDATE systems SET sources=source WHERE sources IS NULL")
-            self.cx.commit()
+        self._migrate_system_columns()
         bhave = {r[1] for r in self.cx.execute("PRAGMA table_info(bodies)")}
         for col, typ in (("arrival_ls", "REAL"), ("parent_id", "INTEGER"),
                          ("sma", "REAL"), ("ecc", "REAL"), ("inc", "REAL"),
@@ -849,6 +857,9 @@ class SystemDB:
         self._repair_once("fix_boxel_end410", self.repair_boxel_ends,
                           "database repair (boxel ends below a known system): %s",
                           "database repair (boxel ends) failed")
+        self._repair_once("fix_prediscovered", self.repair_prediscovered,
+                          "database repair (systems known before the discovery tags): %s",
+                          "database repair (known systems) failed")
         try:                                    # LM1: on every start, not once
             self.lost_taken_back = self.repair_false_losses()
         except Exception:
@@ -863,6 +874,45 @@ class SystemDB:
             logger.info(done, res)
         except Exception:
             logger.exception(failed)
+
+    def repair_prediscovered(self) -> Dict[str, int]:
+        """One-time repair (5.6, 19.12.2026 Muang): the systems stored with a
+        body that others mapped but nobody "discovered" are known to the game
+        from before the discovery tags - no first discovery on any of their
+        bodies (mark_prediscovered)."""
+        ids = {r[0] for r in self.cx.execute(
+            "SELECT DISTINCT sys_id64 FROM bodies WHERE was_discovered=0 AND was_mapped=1 "
+            "UNION SELECT DISTINCT sys_id64 FROM cmdr_bodies WHERE was_discovered=0 AND was_mapped=1")}
+        bodies = sum(self.mark_prediscovered(a) for a in ids)
+        self.set_meta("fix_prediscovered", _now())
+        self.cx.commit()
+        return {"systems": len(ids), "bodies": bodies}
+
+    def mark_prediscovered(self, a: int) -> int:
+        """5.6: system `a` was known before the discovery tags - every body of
+        it counts as discovered (none is a first discovery, in the shared and
+        the commanders' rows); the count of rows changed."""
+        self.cx.execute("UPDATE systems SET prediscovered=1 WHERE id64=?", (a,))
+        n = self.cx.execute("UPDATE bodies SET was_discovered=1 WHERE sys_id64=? AND was_discovered=0",
+                            (a,)).rowcount
+        n += self.cx.execute("UPDATE cmdr_bodies SET was_discovered=1 WHERE sys_id64=? AND was_discovered=0",
+                             (a,)).rowcount
+        return n
+
+    def _prediscovered(self, a: int, entry: dict) -> bool:
+        """5.6 (19.12.2026, Muang): is system `a` one the game knew before the
+        discovery tags? A body that others mapped (WasMapped) but nobody
+        "discovered" (WasDiscovered false) says so for the whole system - its
+        star and belts are never mapped - and marks it (mark_prediscovered)."""
+        if entry.get("WasDiscovered") is False and entry.get("WasMapped") is True:
+            row = self.cx.execute("SELECT prediscovered FROM systems WHERE id64=?", (a,)).fetchone()
+            if not (row and row[0]):
+                n = self.mark_prediscovered(a)
+                logger.info("system %s: known before the discovery tags - no first discovery (%d bodies)",
+                            entry.get("StarSystem") or a, n)
+            return True
+        row = self.cx.execute("SELECT prediscovered FROM systems WHERE id64=?", (a,)).fetchone()
+        return bool(row and row[0])
 
     def repair_boxel_ends(self) -> Dict[str, int]:
         """
@@ -2810,11 +2860,14 @@ class SystemDB:
             return 0
         self.upsert(entry.get("StarSystem"), id64=a, quality=Q_CONFIRMED,
                     source="scan")
+        orbit, found = _scan_orbit(ev, entry), _discovery_flags(entry)
+        if found["was_discovered"] == 0 and self._prediscovered(a, entry):
+            orbit["was_discovered"] = found["was_discovered"] = 1     # 5.6: a known system
         self._body_upsert(a, entry.get("BodyID"), **_scan_physics(entry))
-        self._body_upsert(a, entry.get("BodyID"), **_scan_orbit(ev, entry))
+        self._body_upsert(a, entry.get("BodyID"), **orbit)
         self._link_parents(a, entry.get("Parents"))
         if entry.get("ScanType") != "NavBeaconDetail" and ev == "Scan":
-            self._cmdr_body(a, entry.get("BodyID"), scanned=1, **_discovery_flags(entry))
+            self._cmdr_body(a, entry.get("BodyID"), scanned=1, **found)
             self.cx.commit()
         return 1
 

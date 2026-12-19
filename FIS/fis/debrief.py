@@ -44,6 +44,7 @@ class _Sys:
         self.fss_done = False
         self.bio = 0
         self.first = 0
+        self.known = False          # 19.12.2026: known before the discovery tags (_known)
         self.value = 0.0
         self.bio_value = 0
         self.rows: Dict[Any, Dict[str, Any]] = {}
@@ -129,6 +130,10 @@ class Replay:
         if c is None or e.get("SystemAddress") not in (None, c.id64) or e.get("BodyID") in c.rows:
             return
         r = _row(e)
+        if not c.known and e.get("WasDiscovered") is False and e.get("WasMapped") is True:
+            self._known(c)
+        if c.known:
+            r["was_discovered"] = 1
         c.rows[e.get("BodyID")] = r
         if not r["was_discovered"] and r["kind"] in ("Star", "Planet"):
             c.first += 1
@@ -138,6 +143,21 @@ class Replay:
             c.planets[e.get("BodyID")] = {"cls": r["planet_class"], "terraform": r["terraform"], "bio": 0,
                                           "valuable": r["planet_class"] in self.valuable,
                                           "first": not r["was_discovered"]}
+
+    def _known(self, c: Any) -> None:
+        """19.12.2026 (Muang): a body others mapped but nobody "discovered" -
+        the game knew the system before the discovery tags, no first
+        discovery on any of its bodies: the ones scanned before lose it too
+        (count, planets, value without the bonus)."""
+        c.known = True
+        for r in c.rows.values():
+            if r["was_discovered"] == 0 and r["kind"] in ("Star", "Planet"):
+                c.first -= 1
+                if self.bv is not None:
+                    c.value -= self.bv.scan_value(r) - self.bv.scan_value(dict(r, was_discovered=1))
+            r["was_discovered"] = 1
+        for p in c.planets.values():
+            p["first"] = False
 
     def _signals(self, e: Dict[str, Any], t: Optional[float]) -> None:
         c = self.cur
