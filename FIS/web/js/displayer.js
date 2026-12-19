@@ -16,6 +16,9 @@
 // 5.4.0 (spec 5): while holdAdvisories is set (the situation layer wants a situation page)
 //    no advisory calls itself up, and a page called up by advisories only is released - not
 //    acknowledged and not marked seen, so it comes up again once the layer is back at its base page
+// 19.12.2026 (user: in a fight the display changes nothing by itself): while holdAll is set (a fight
+//    or a combat zone, situation.js combatHold) no page calls itself up and a called-up page is released
+//    where it stands - nothing acknowledged, its causes stay as chips and come up again after the fight
 
 // 5.4.0: + lamps, target, surface, mining, system, pad - switched to by the commander or the situation layer, never
 // raised (systasks.DISPLAY_PAGES)
@@ -38,6 +41,7 @@ export class Displayer {
     this.touched = -Infinity;
     this.causes = {};
     this.holdAdvisories = false;
+    this.holdAll = false;        // 19.12.2026: a fight - nothing calls itself up
   }
 
   takes(level) {
@@ -63,6 +67,7 @@ export class Displayer {
   quiet(c) { return this.acked.has(c.key) || (c.level === 1 && this.seen.has(c.key)); }
 
   pick(causes, t) {
+    if (this.holdAll) return null;
     let here = 0;
     for (const c of causes[this.cur] || []) if (!this.quiet(c)) here = Math.max(here, c.level);
     let best = null;
@@ -105,9 +110,9 @@ export class Displayer {
   }
 
   /** a page called up by advisories only gives way to the situation layer - released where it stands,
-   *  nothing acknowledged; the keys released (not marked seen in this tick) */
+   *  nothing acknowledged; the keys released (not marked seen in this tick) - in a fight (holdAll) any */
   yieldAdvisories(live) {
-    if (this.holdAdvisories && this.pushed !== null && [...this.pushed].every((k) => live.get(k) === 1)) {
+    if (this.pushed !== null && (this.holdAll || (this.holdAdvisories && [...this.pushed].every((k) => live.get(k) === 1)))) {
       const out = this.pushed;
       this.back = null; this.pushed = null;
       return out;

@@ -627,7 +627,7 @@ Switched on, besides those:
 | `tasks` | the whole task model (steps, next, emergency lists, chips, plan, risk) |
 | `pages` | the pages, in this order: tasks, jump, fuel, flightplan, debrief, nn, lamps, target, surface, mining, system, pad, approach |
 | `recommended` | the page with the highest level now (`tasks` when nothing is raised) |
-| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends), `approach` (an approach to a known settlement under way, closer than the profile's 200 km; false while a pad is granted), `combat` (a fight now: combat music, shot at, or hardpoints out with the combat HUD - TARGET shows a locked ship at once) |
+| `situation` | the facts the display picks a page by: `surface`, `gui_focus`, `destination` (`name`, `key`: a body or station in the current system only - a system, picked in the galaxy map or the next one of a route, is none), `ship_locked`, `fsd_target` (`system`, `ts`: the time of the last FSDTarget, unix seconds), `mining`, `lamps_level` (the highest lit lamp: 3 warning, 2 caution, 1 advisory, 0 none), `sys_sig`, `pad` (docking granted with a known pad, until you are down or the permission ends), `approach` (an approach to a known settlement under way, closer than the profile's 200 km; false while a pad is granted), `combat` (a fight now: a stay in a combat zone - from the drop into it until supercruise -, combat music, shot at, or hardpoints out with the combat HUD. Meanwhile the display turns no page by itself but to TARGET for a locked ship, at once: no warning or caution calls its page up - it stays a chip at the edge and comes up after the fight -, a page called up before is released, the page turning pauses) |
 | `auto_external` | whether the situation layer and advisories call pages up on other devices (sent even when the displays are off) |
 
 Every page has `id`, `level` (0 normal, 1 advisory, 2 caution, 3 warning),
@@ -665,8 +665,8 @@ the commander switches to them.
   lamps, or "All clear.".
 - `target` (TARGET): what is selected, in up to three blocks, each `null`
   when there is nothing. `order` lists the blocks that are there, the newest
-  selection first; in a fight (`combat` true: combat music, being shot at, or
-  the hardpoints out with the combat HUD) the locked ship always first.
+  selection first; in a fight (`combat` true: a combat zone, combat music, being
+  shot at, or the hardpoints out with the combat HUD) the locked ship always first.
   - `jump`: the jump target, with `name`, `ly`, `star_class`, `scoop` and
     `remaining`. It also has what the commander knows of the system:
     `visited`, `visited_ts`, `bodies`, `body_count` and `first` (bodies the

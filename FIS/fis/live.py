@@ -172,6 +172,9 @@ SHIP_TARGET_45 = (("global_bounty", "GlobalBounty"), ("global_fine", "GlobalFine
 # A1: events after which the docking computer's music no longer counts - a docking,
 # a launch, a new game session, a death, the game shut down (review 1)
 MUSIC_END = ("Docked", "Undocked", "LoadGame", "Died", "Shutdown")
+# 19.12.2026: a combat zone lasts from the drop into it until one of these (the cockpit displays
+# hold still meanwhile, displaytarget.in_combat)
+ZONE_END = ("SupercruiseEntry", "FSDJump", "CarrierJump", "Location", "Docked", "Died", "LoadGame", "Shutdown")
 
 
 def empty_state() -> Dict[str, Any]:
@@ -207,6 +210,7 @@ def empty_state() -> Dict[str, Any]:
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
         "music": None,          # A1 (5.4.0): the latest Music track, until Docked / Undocked
         "side": None,           # 19.12.2026: the side in a conflict from the last kill bond (TARGET)
+        "combat_zone": None,    # 19.12.2026: {"type", "ts"} from the drop into a combat zone until ZONE_END
         "threat": None,         # 5.4: the plugin's threatwarn.Watch snapshot, None without it
         "journal": None,        # file being followed
         "last_event": None, "last_event_ts": None,
@@ -503,11 +507,25 @@ class LiveTracker:
         if ev in MUSIC_END and s.get("music"):
             s["music"] = None      # A1: a docking, a launch or a new session ends the music before it
             out = out or "status"
+        if self._combat_zone(s, e, ev, ts):
+            out = out or "status"
         if self._threat_feed(s, e, ev, ts):
             out = out or "status"
         if ev in SCAN_EVENTS:
             out = "scan"
         return out
+
+    @staticmethod
+    def _combat_zone(s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
+        """19.12.2026: the drop into a combat zone (SupercruiseDestinationDrop "$Warzone_...") starts
+        one, ZONE_END ends it; True when it changed."""
+        if ev == "SupercruiseDestinationDrop" and str(e.get("Type") or "").startswith("$Warzone_"):
+            s["combat_zone"] = {"type": e.get("Type_Localised") or e.get("Type"), "ts": ts}
+            return True
+        if ev in ZONE_END and s.get("combat_zone"):
+            s["combat_zone"] = None
+            return True
+        return False
 
     def _threat_feed(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
         """5.4: one event for the threat Watch; True when its snapshot changed (caller holds the lock).
