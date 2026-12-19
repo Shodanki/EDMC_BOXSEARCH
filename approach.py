@@ -82,8 +82,10 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 if __package__:
     from .surfacenav import bearing_deg, course_text, fmt_dist, relative_deg, surface_distance_m
+    from .shipstate import GLIDE
 else:                                      # run on its own / from the FIS
     from surfacenav import bearing_deg, course_text, fmt_dist, relative_deg, surface_distance_m  # type: ignore
+    from shipstate import GLIDE  # type: ignore
 
 __all__ = ["SLOPE_DEG", "GATE_ALT_M", "GATE_M", "GLIDE_END_ALT_M", "FAF_M", "FAF_ALT_M", "SHOW_M", "COARSE_M",
            "FINAL_M", "MAX_DIVE_DEG", "DIRECT_MIN_DEG", "DIRECT_MAX_DEG", "DOT_DEG", "ON_DOTS", "LOC_DOT_DEG",
@@ -119,7 +121,7 @@ END_TOL_M = 3000.0        # the glide's predicted end this close to the glide en
 LEG_MAX_S = 1800.0        # a glide edge older than this is another approach
 LOOK_M = 1000.0           # this close to a gate the next one is the aim
 LINE_MAX = 44             # like the other overlay blocks
-GLIDE_BIT = 1 << 12       # Status.json Flags2: glide mode
+GLIDE_BIT = GLIDE         # Status.json Flags2: glide mode (shipstate, audit E13)
 # 18.12.2026: the speed after the glide (speed_target). The approach to Trophy Camp flew 177 m/s over ground
 # with ~100 m/s sink from 5.7 km out and came over the pads 1.2 km high.
 SINK_OK_MS = 100.0        # the sink rate to plan with after the glide until own approaches say

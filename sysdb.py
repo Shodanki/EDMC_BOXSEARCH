@@ -47,6 +47,7 @@ if __package__:     # inside the plugin package (EDMC)
     from .shells import INHABITED, inhabited_event
     from .biosig import open_bio
     from . import refuel
+    from .shipstate import ALT_FROM_AVERAGE
 else:               # on its own: the FIS, plain imports
     from procgen import (SectorRegistry, boxel_index_of_coords,
                          boxel_labels, computed_sector_index, decode_id64,
@@ -55,6 +56,7 @@ else:               # on its own: the FIS, plain imports
     from shells import INHABITED, inhabited_event
     from biosig import open_bio
     import refuel  # type: ignore
+    from shipstate import ALT_FROM_AVERAGE  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -2451,7 +2453,7 @@ class SystemDB:
 
     # 5.6 (B8): Status.json Flags bit 29 - Altitude is measured from the average
     # radius, not from the ground below
-    FLAG_ALT_MEAN = 1 << 29
+    FLAG_ALT_MEAN = ALT_FROM_AVERAGE      # Status.json flag 29 (shipstate, audit E13)
 
     # Status.json Flags2: on foot in a station, its hangar or social space
     STATION_FOOT = (1 << 3) | (1 << 13) | (1 << 14)

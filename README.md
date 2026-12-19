@@ -268,7 +268,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 3982 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `sysdb.py` | 3984 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1227 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 870 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
@@ -288,7 +288,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlaywin.py` | 247 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0), with rectangles for the approach's scales | — |
 | `biopredict.py` | 212 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 456 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
-| `approach.py` | 882 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
+| `approach.py` | 884 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
 | `miningstat.py` | 401 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 172 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -300,7 +300,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
 | `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
 | `cockpitinfo.py` | 611 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
-| `shipstate.py` | 87 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
+| `shipstate.py` | 90 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 89 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 170 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 335 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |

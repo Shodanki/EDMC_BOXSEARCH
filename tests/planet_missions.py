@@ -107,5 +107,9 @@ cols = [r[1] for r in odb.cx.execute("PRAGMA table_info(surface_track)")]
 kept = [tuple(r) for r in odb.cx.execute("SELECT alt, alt_mean FROM surface_track").fetchall()]
 check("alt_mean" in cols and kept == [(10.0, None)], "an older track gets the column, old points unknown: %s" % kept)
 
+from SHBOXSEARCH import approach, shipstate  # noqa: E402
+check(SystemDB.FLAG_ALT_MEAN == shipstate.ALT_FROM_AVERAGE == 1 << 29 and approach.GLIDE_BIT == shipstate.GLIDE == 1 << 12,
+      "the status bits come from shipstate, the plugin's one list of Status.json flags (audit E13)")
+
 print("planet missions: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
