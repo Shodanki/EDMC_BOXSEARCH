@@ -38,10 +38,13 @@ def _db(path, missions=True):
     """)
     if missions:
         cx.execute("CREATE TABLE missions (mission_id INTEGER PRIMARY KEY, name TEXT, settlement TEXT,"
-                   " system TEXT, accepted_ts TEXT, state TEXT, end_ts TEXT)")
-        cx.execute("INSERT INTO missions VALUES (1,'Mission_A','Camp One','Sys','2026-12-01T10:00:00Z','done',NULL)")
-        cx.execute("INSERT INTO missions VALUES (2,'Mission_B','Camp One','Sys','2026-12-02T10:00:00Z','open',NULL)")
-        cx.execute("INSERT INTO missions VALUES (3,'Mission_C','Camp Two','Sys','2026-12-03T10:00:00Z','failed',NULL)")
+                   " system TEXT, accepted_ts TEXT, state TEXT, end_ts TEXT, fid TEXT, expiry TEXT)")
+        cx.execute("INSERT INTO missions VALUES (1,'Mission_A','Camp One','Sys','2026-12-01T10:00:00Z','done',NULL,"
+                   "NULL,NULL)")
+        cx.execute("INSERT INTO missions VALUES (2,'Mission_B','Camp One','Sys','2026-12-02T10:00:00Z','open',NULL,"
+                   "NULL,NULL)")
+        cx.execute("INSERT INTO missions VALUES (3,'Mission_C','Camp Two','Sys','2026-12-03T10:00:00Z','failed',NULL,"
+                   "NULL,NULL)")
     cx.execute("INSERT INTO systems(name,id64,quality,visited) VALUES ('Sys',1,40,1)")
     cx.execute("INSERT INTO bodies VALUES (1,1,'Sys A','Star',NULL,0,NULL,700000000,NULL,'K',NULL,NULL,0,NULL)")
     cx.execute("INSERT INTO bodies VALUES (1,2,'Sys 1','Planet','Icy body',0,1,6000000,9.0,NULL,NULL,'Nitrogen',0,"

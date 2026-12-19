@@ -21,6 +21,15 @@ from . import linemsg
 __all__ = ["page_surface", "surface_now", "lines", "msg_lines", "nearest_open", "surface_answer"]
 
 
+def _fid(app: Any) -> Optional[str]:
+    """The commander playing (5.6: their missions on the globe), None without one."""
+    fn = getattr(app, "fid", None)
+    try:
+        return fn() if callable(fn) else None
+    except Exception:
+        return None
+
+
 def _empty(here: bool = False) -> Dict[str, Any]:
     return {"id": "surface", "level": 0, "here": here, "body": None, "heading": None, "near": None, "sig": None}
 
@@ -45,12 +54,14 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
     live = live or {}
     from .fleet import LOADING, loading
     if loading(getattr(app, "archive", None)):
-        return dict(app.model.build_surface(app.db, live, id64, body, archive=None), archive=LOADING)
+        return dict(app.model.build_surface(app.db, live, id64, body, archive=None, fid=_fid(app)), archive=LOADING)
     rev = getattr(getattr(app, "archive", None), "rev", None)
     sig = (id64, body, _mtime(app), rev, (live.get("system") or {}).get("id64"),
            json.dumps([live.get("status"), live.get("vehicle"), live.get("suit")], sort_keys=True, default=str))
     ar = getattr(app, "archive", None)
-    out = app.cached("surface_answer", sig, lambda: app.model.build_surface(app.db, live, id64, body, archive=ar))
+    fid = _fid(app)
+    out = app.cached("surface_answer", sig,
+                     lambda: app.model.build_surface(app.db, live, id64, body, archive=ar, fid=fid))
     if out.get("rhino") is not None and ar is not None:
         # F6 review (5.4): whether you are on a rig moves with the clock - the
         # Rhino's part at the time asked, as model.build_surface makes it

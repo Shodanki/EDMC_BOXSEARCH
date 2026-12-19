@@ -400,9 +400,15 @@ CREATE TABLE IF NOT EXISTS panel_sweeps (
 -- whose fuel use is calibrated on its own jumps, with the journal time of
 -- the jump that did it - kept so a restart or a refit back says nothing
 -- new; the FIS reads it
+CREATE TABLE IF NOT EXISTS fuel_calibrations (
+    cal_key  TEXT PRIMARY KEY,
+    ts       REAL                      -- Unix time, NULL when unknown
+);
+
 -- 5.6 (PLANET 3D): the settlements a mission sends you to (MissionAccepted's
--- DestinationSettlement) and how the mission ended - the FIS marks them on
--- the globe once ApproachSettlement has told where they are
+-- DestinationSettlement), whose mission it is and until when, and how it
+-- ended - the FIS marks them on the globe once ApproachSettlement has told
+-- where they are
 CREATE TABLE IF NOT EXISTS missions (
     mission_id  INTEGER PRIMARY KEY,
     name        TEXT,
@@ -410,12 +416,9 @@ CREATE TABLE IF NOT EXISTS missions (
     system      TEXT,
     accepted_ts TEXT,
     state       TEXT NOT NULL DEFAULT 'open',   -- open, done, failed, abandoned
-    end_ts      TEXT
-);
-
-CREATE TABLE IF NOT EXISTS fuel_calibrations (
-    cal_key  TEXT PRIMARY KEY,
-    ts       REAL                      -- Unix time, NULL when unknown
+    end_ts      TEXT,
+    fid         TEXT,                           -- the commander who took it
+    expiry      TEXT                            -- MissionAccepted's Expiry (ISO time)
 );
 
 CREATE TABLE IF NOT EXISTS cmdr_bodies (
@@ -814,6 +817,10 @@ class SystemDB:
         thave = {r[1] for r in self.cx.execute("PRAGMA table_info(surface_track)")}
         if "alt_mean" not in thave:                                       # 5.6, B8
             self.cx.execute("ALTER TABLE surface_track ADD COLUMN alt_mean INTEGER")
+        mhave = {r[1] for r in self.cx.execute("PRAGMA table_info(missions)")}
+        for col in ("fid", "expiry"):                                     # 5.6 review: a 5.6 test build's table
+            if mhave and col not in mhave:
+                self.cx.execute("ALTER TABLE missions ADD COLUMN %s TEXT" % col)
         nhave = {r[1] for r in self.cx.execute("PRAGMA table_info(edsm_names)")}
         for col, typ in (("asked_at", "REAL"), ("result", "TEXT")):       # EN1 (5.2.0)
             if col not in nhave:
@@ -2965,7 +2972,9 @@ class SystemDB:
         """
         5.6 (PLANET 3D): a mission that sends you to a settlement on a body
         (DestinationSettlement, Odyssey ground missions) and how it ended.
-        Missions without a settlement are not kept. Replaying a journal
+        Missions without a settlement are not kept; the commander and the
+        expiry are kept with it (the game writes no end for a mission that
+        expires while it is closed). Replaying a journal
         changes nothing twice: an accepted mission is stored once, an end
         only closes a mission still open.
         """
@@ -2977,10 +2986,11 @@ class SystemDB:
             if not place:
                 return 0
             cur = self.cx.execute(
-                "INSERT INTO missions(mission_id,name,settlement,system,accepted_ts,state) "
-                "VALUES (?,?,?,?,?,'open') ON CONFLICT(mission_id) DO NOTHING",
+                "INSERT INTO missions(mission_id,name,settlement,system,accepted_ts,state,fid,expiry) "
+                "VALUES (?,?,?,?,?,'open',?,?) ON CONFLICT(mission_id) DO NOTHING",
                 (mid, entry.get("LocalisedName") or entry.get("Name"), str(place),
-                 entry.get("DestinationSystem"), entry.get("timestamp")))
+                 entry.get("DestinationSystem"), entry.get("timestamp"), self.fid,
+                 entry.get("Expiry") if isinstance(entry.get("Expiry"), str) else None))
         else:
             cur = self.cx.execute("UPDATE missions SET state=?, end_ts=? WHERE mission_id=? AND state='open'",
                                   (self.MISSION_END.get(ev, "done"), entry.get("timestamp"), mid))

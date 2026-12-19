@@ -66,6 +66,21 @@ rows = [tuple(r) for r in db.cx.execute("SELECT mission_id, state, end_ts FROM m
 check(rows == [(1, "done", "2026-12-18T11:00:00Z"), (3, "failed", "2026-12-18T11:05:00Z"),
                (4, "abandoned", "2026-12-18T11:06:00Z")], "how each ended: %s" % rows)
 check("upgrade_56_missions" in maintenance.REPLAY_TAGS, "one replay fills the missions of older journals")
+db.set_commander("F7", "Tester")
+db.ingest_journal_event(dict(accepted(5, "Camp Five"), Expiry="2026-12-25T10:00:00Z"))
+row = tuple(db.cx.execute("SELECT fid, expiry FROM missions WHERE mission_id=5").fetchone())
+check(row == ("F7", "2026-12-25T10:00:00Z"), "the commander and the expiry are kept (5.6 review): %s" % (row,))
+early = os.path.join(tempfile.mkdtemp(), "early56.sqlite")
+cx = sqlite3.connect(early)
+cx.execute("CREATE TABLE missions (mission_id INTEGER PRIMARY KEY, name TEXT, settlement TEXT NOT NULL, system TEXT,"
+           " accepted_ts TEXT, state TEXT NOT NULL DEFAULT 'open', end_ts TEXT)")
+cx.execute("INSERT INTO missions VALUES (1, 'M', 'Camp', 'Sys', '2026-12-18T10:00:00Z', 'open', NULL)")
+cx.commit()
+cx.close()
+edb = SystemDB(early)
+cols = [r[1] for r in edb.cx.execute("PRAGMA table_info(missions)")]
+check("fid" in cols and "expiry" in cols and edb.cx.execute("SELECT count(*) FROM missions").fetchone()[0] == 1,
+      "a 5.6 test build's missions table gets the new columns, its row kept: %s" % cols)
 
 print("altitude reference (B8)")
 st = {"timestamp": "2026-12-18T10:00:00Z", "event": "Status", "Flags": (1 << 29) | (1 << 21),

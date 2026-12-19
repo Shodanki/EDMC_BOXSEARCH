@@ -1601,11 +1601,11 @@ def life_support(st: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def build_surface(db: Database, live: Optional[Dict[str, Any]],
                   id64: Optional[int] = None, body: Optional[str] = None,
-                  archive: Any = None) -> Dict[str, Any]:
+                  archive: Any = None, fid: Optional[str] = None) -> Dict[str, Any]:
     """The SURFACE view of a body: track, marks, samples; on foot with the life
-    support."""
+    support. fid: the commander playing, whose missions the globe marks."""
     out = _build_surface(db, live, id64, body)
-    _surface_globe(db, live, out)
+    _surface_globe(db, live, out, fid)
     _surface_bio_all(db, archive, out)
     life = life_support((live or {}).get("status") or {})
     if life:
@@ -1617,7 +1617,8 @@ def build_surface(db: Database, live: Optional[Dict[str, Any]],
     return out
 
 
-def _surface_globe(db: Database, live: Optional[Dict[str, Any]], out: Dict[str, Any]) -> None:
+def _surface_globe(db: Database, live: Optional[Dict[str, Any]], out: Dict[str, Any],
+                   fid: Optional[str] = None) -> None:
     """5.6 PLANET 3D: what the globe adds (planet3d.globe) - the body, its
     size among your landable bodies, the own position with its altitude's
     reference - and the mission state of the settlements on it."""
@@ -1631,7 +1632,7 @@ def _surface_globe(db: Database, live: Optional[Dict[str, Any]], out: Dict[str, 
         return
     out["globe"] = g
     names = sorted({m["label"] for m in out.get("marks") or [] if m.get("kind") == "settlement" and m.get("label")})
-    states = planet3d.missions_at(db, names)
+    states = planet3d.missions_at(db, names, out.get("system"), fid)
     for m in out.get("marks") or []:
         if m.get("kind") == "settlement" and m.get("label") in states:
             m["mission"] = states[m["label"]]

@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import math
 import sqlite3
+import time
 from typing import Any, Dict, List, Optional
 
 EARTH_R_M = 6371000.0
@@ -61,6 +62,25 @@ def size_rank(db: Any, radius: Optional[float]) -> Optional[Dict[str, Any]]:
     MIN_RANK_N landable bodies known."""
     if not radius:
         return None
+    key = (getattr(db, "path", None), round(float(radius)))
+    hit = _RANKS.get(key)
+    now = time.monotonic()
+    if hit is not None and now - hit[0] < RANK_TTL_S:
+        return hit[1]
+    out = _size_rank(db, float(radius))
+    if len(_RANKS) >= 16:
+        _RANKS.clear()
+    _RANKS[key] = (now, out)
+    return out
+
+
+# 5.6 review: the rank scans every landable body - kept a while per database and
+# radius, since PLANET is rebuilt on almost every Status.json change
+RANK_TTL_S = 300.0
+_RANKS: Dict[Any, Any] = {}
+
+
+def _size_rank(db: Any, radius: float) -> Optional[Dict[str, Any]]:
     try:
         r = db.one("SELECT COUNT(*) AS n, SUM(CASE WHEN radius < ? THEN 1 ELSE 0 END) AS smaller "
                    "FROM bodies WHERE landable=1 AND radius IS NOT NULL", (float(radius),))
@@ -146,22 +166,32 @@ def look(brow: Any) -> Dict[str, Any]:
             "locked": bool(_col(brow, "tidal_lock"))}
 
 
-def missions_at(db: Any, labels: List[str]) -> Dict[str, str]:
+def missions_at(db: Any, labels: List[str], system: Optional[str] = None, fid: Optional[str] = None,
+                now: Optional[float] = None) -> Dict[str, str]:
     """The settlements among `labels` that a mission sends you to (plugin
-    table missions, 5.6): name -> "open" / "done" / "failed"; an open one wins
-    over older finished ones. Empty for an older plugin database."""
+    table missions, 5.6): name -> "open" / "done" / "failed" / "abandoned" /
+    "expired"; an open one wins over older finished ones. Only missions to
+    this `system` and of the commander `fid` (rows without one count for
+    both); an open mission past its expiry counts as "expired" - the game
+    writes no end for one that runs out while it is closed. Empty for an
+    older plugin database."""
     if not labels:
         return {}
     marks = ",".join("?" * len(labels))
     try:
-        rows = db.query("SELECT settlement, state FROM missions WHERE settlement IN (%s) "
-                        "ORDER BY accepted_ts" % marks, tuple(labels))
+        rows = db.query("SELECT settlement, state, expiry FROM missions WHERE settlement IN (%s) "
+                        "AND (system IS NULL OR ? IS NULL OR system = ?) AND (fid IS NULL OR ? IS NULL OR fid = ?) "
+                        "ORDER BY accepted_ts" % marks, tuple(labels) + (system, system, fid, fid))
     except sqlite3.Error:
         return {}
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() if now is None else now))
     out: Dict[str, str] = {}
     for r in rows:
+        state = r["state"] or "open"
+        if state == "open" and r["expiry"] and str(r["expiry"]) < stamp:
+            state = "expired"
         if out.get(r["settlement"]) != "open":
-            out[r["settlement"]] = r["state"] or "open"
+            out[r["settlement"]] = state
     return out
 
 
