@@ -773,6 +773,17 @@ class LiveTracker:
         s["ship"]["harm_ts"] = ts
         return "status"
 
+    def _on_rearm(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: BuyAmmo fills every weapon; the game writes no new Loadout for it."""
+        s["ship"]["rearm_ts"] = ts
+        return "status"
+
+    def _on_fire(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: a kill or an attack means shots - the game writes no event for a shot, so the ammunition
+        known from the Loadout or the last rearm is only an upper bound from here on."""
+        s["ship"]["fire_ts"] = ts
+        return "status"
+
     def _on_shields(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """Shields up or down."""
         out: Optional[str] = None
@@ -1260,6 +1271,11 @@ _FEED = {
     "ReservoirReplenished": LiveTracker._on_reservoir,
     "HullDamage": LiveTracker._on_hull,
     "RepairDrone": LiveTracker._on_harm,
+    "BuyAmmo": LiveTracker._on_rearm,
+    "FactionKillBond": LiveTracker._on_fire,
+    "Bounty": LiveTracker._on_fire,
+    "CapShipBond": LiveTracker._on_fire,
+    "UnderAttack": LiveTracker._on_fire,
     "JetConeDamage": LiveTracker._on_harm,
     "ShieldState": LiveTracker._on_shields,
     "HeatWarning": LiveTracker._on_alert,

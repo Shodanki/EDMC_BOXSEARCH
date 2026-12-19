@@ -99,6 +99,11 @@ class TestShipViewShowsTheAge(unittest.TestCase):
             self.assertIn('"%s":' % key, de)
         self.assertIn("hull_old", js)
         self.assertIn("modules_old", js)
+        qrh = js.split("function qrhView()", 1)[1].split("\nfunction ", 1)[0]
+        self.assertIn("data.ship.loadout_ts", qrh, "QRH: FSD/AFMU answers say the Loadout's time")
+        self.assertIn("data.ship.modules_old", qrh)
+        self.assertEqual(js.count('"%" + oldMark()') + js.count('" %" + oldMark()'), 2, "ammo marked in both places")
+        self.assertIn("data.ship.ammo_old", js.split("const oldMark", 1)[1].split("\n", 1)[0])
 
     def test_crime_totals_say_their_day(self):
         with open(os.path.join(ROOT, "web", "js", "views", "cmdrstatus.js"), encoding="utf-8") as fh:
@@ -108,3 +113,54 @@ class TestShipViewShowsTheAge(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+T_LO, T_BUY, T_KILL = (parse_ts(x) for x in ("2026-12-19T07:18:19Z", "2026-12-19T07:54:56Z", "2026-12-19T08:03:31Z"))
+
+
+def _gun(n=366, pct=17, full=2190):
+    return {"name": "Multi-Cannon", "health": 1.0, "on": True, "ammo": n, "ammo_pct": pct, "ammo_full": full}
+
+
+class TestAmmoAge(unittest.TestCase):
+    """19.12.2026: the FIS lit AMMO at 17 % from the login Loadout although the commander had bought ammunition
+    twice since - the game writes no new Loadout for that, and no event for a shot."""
+
+    def test_live_keeps_rearm_and_shots(self):
+        lt = LiveTracker(".")
+        _feed(lt, "2026-12-19T07:18:19Z", "Loadout", Ship="anaconda", HullHealth=1.0, Modules=[])
+        s = _feed(lt, "2026-12-19T07:54:56Z", "BuyAmmo", Cost=3651)
+        self.assertEqual(s["rearm_ts"], T_BUY)
+        for ev in ("FactionKillBond", "Bounty", "CapShipBond", "UnderAttack"):
+            s = _feed(lt, "2026-12-19T08:03:31Z", ev)
+            self.assertEqual(s["fire_ts"], T_KILL, ev)
+
+    def test_rearm_fills_every_weapon_and_the_lamp_goes_out(self):
+        allm = [_gun(), _gun(600, 27)]
+        self.assertFalse(shipview.ammo_now(allm, {"rearm_ts": T_BUY}, T_LO))
+        self.assertEqual([(x["ammo"], x["ammo_pct"], x["ammo_src"]) for x in allm], [(2190, 100, "rearm")] * 2)
+        self.assertEqual(shipview._ship_report(allm, [], None, 0.0)["lowammo"], [])
+
+    def test_shots_after_the_reading_make_it_an_upper_bound(self):
+        allm = [_gun()]
+        self.assertTrue(shipview.ammo_now(allm, {"fire_ts": T_KILL}, T_LO))
+        self.assertEqual((allm[0]["ammo_pct"], allm[0]["ammo_old"]), (17, True))
+        self.assertEqual(len(shipview._ship_report(allm, [], None, 0.0)["lowammo"]), 1, "17 % at most is still low")
+        allm = [_gun()]
+        self.assertTrue(shipview.ammo_now(allm, {"rearm_ts": T_BUY, "fire_ts": T_KILL}, T_LO))
+        self.assertEqual((allm[0]["ammo_pct"], allm[0]["ammo_old"]), (100, True))
+
+    def test_old_rearm_and_old_shots_change_nothing(self):
+        allm = [_gun()]
+        self.assertFalse(shipview.ammo_now(allm, {"rearm_ts": T_LO - 60, "fire_ts": T_LO - 30}, T_LO))
+        self.assertEqual((allm[0]["ammo_pct"], allm[0].get("ammo_old")), (17, None))
+
+    def test_unknown_full_keeps_the_count(self):
+        allm = [_gun(pct=None, full=None)]
+        shipview.ammo_now(allm, {"rearm_ts": T_BUY}, T_LO)
+        self.assertEqual((allm[0]["ammo"], allm[0]["ammo_pct"]), (366, None))
+
+    def test_view_marks_by_ammo_age(self):
+        with open(os.path.join(ROOT, "web", "js", "views", "ship.js"), encoding="utf-8") as f:
+            js = f.read()
+        self.assertIn("data.ship.ammo_old", js)

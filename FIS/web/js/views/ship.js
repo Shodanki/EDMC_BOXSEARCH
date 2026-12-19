@@ -378,6 +378,11 @@ function qrhView() {
       [...L.steps.map((s) => qrhStep(L, s, ticks)), L.key === "stranded" && E.rats ? ratsCard(true) : null],
       { appear: false, kind: L.active ? "warn" : "", cls: "qrh-list" + (L.active ? " qrh-active" : " qrh-idle") }));
   }
+  // 19.12.2026: FSD, AFMU and module answers come from the last Loadout - say how old they are
+  if (data.ship && data.ship.loadout_ts) {
+    out.push(el("div", { class: "c-dim small", text: t("Module state as of {t} – the game writes it at login, docking and outfitting.", { t: stamp(data.ship.loadout_ts) }) }));
+    if (data.ship.modules_old) out.push(el("div", { class: "c-amber small", text: t("Since then: combat or repairs – the modules may differ.") }));
+  }
   out.push(el("div", { class: "c-dim small", text: t("Lists of active emergencies come first and are marked. ? asks our own data (journal, plugin database) and writes the answer into the line. Ticks are kept until the emergency is over.") }));
   return el("div", { class: "qrh-view" }, ...out);
 }
@@ -711,6 +716,9 @@ function annunciator() {
     bands, el("div", { class: "ann-side" }, id, readings)), { cls: "sh-ann", appear: false }), "ship");
 }
 
+// 19.12.2026: ammunition comes from the last Loadout or rearm - a "?" once kills or attacks followed it
+const oldMark = () => (data.ship && data.ship.ammo_old ? " ?" : "");
+
 // 19.12.2026: the game wrote no HullDamage in a whole war-zone fight - the hull says how old it is.
 // From the Loadout: "as of"; shields down or limpets since its last reading: only the last known value.
 function hullAge(s) {
@@ -773,7 +781,7 @@ function cutaway() {
     Object.entries({ x, y, width: w, height: h, rx: 2 }).forEach(([k, v]) => r.setAttribute(k, v));
     const tt = document.createElementNS(NS, "title");
     tt.textContent = m.name + " · " + (pct(m.health) ?? "–") + " %" + (m.power ? " · " + fmt(m.power, 2) + " MW" : "")
-      + " · P" + m.priority + (m.eng ? " · " + m.eng : "") + (m.ammo_pct !== undefined && m.ammo_pct !== null ? " · " + t("ammo") + " " + m.ammo_pct + " %" : "");
+      + " · P" + m.priority + (m.eng ? " · " + m.eng : "") + (m.ammo_pct !== undefined && m.ammo_pct !== null ? " · " + t("ammo") + " " + m.ammo_pct + " %" + oldMark() : "");
     g.append(r, tt);
     if (label) {
       const tx = document.createElementNS(NS, "text");
@@ -850,7 +858,7 @@ function engineer() {
       el("span", { class: "m-v", text: (pct(m.health) ?? "–") + "%" }),
       el("span", { class: "m-p", text: "P" + m.priority }),
       el("span", { class: "m-w", text: m.power ? fmt(m.power, 2) : "" }),
-      el("span", { class: "m-a", text: m.ammo_pct !== undefined && m.ammo_pct !== null ? "▮" + m.ammo_pct + "%" : (m.eng || "") })))));
+      el("span", { class: "m-a", text: m.ammo_pct !== undefined && m.ammo_pct !== null ? "▮" + m.ammo_pct + "%" + oldMark() : (m.eng || "") })))));
   const i = data.integrity;
   return frame(t("ENGINEER"), t("min {v} % · {d} damaged · {o} off", { v: pct(i.min) ?? "–", d: i.damaged, o: i.off }),
     [power, el("div", { class: "mgroups" }, ...groups)], { cls: "sh-eng", appear: false });
