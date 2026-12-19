@@ -748,7 +748,9 @@ def _own_item(shields_up: Any, hull: Any) -> Optional[Dict[str, Any]]:
 
 def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: str,
                   d: Dict[str, Any]) -> List[Dict[str, Any]]:
-    first = atts[0] if atts else None
+    # B5 (5.6.0): the attacker the danger is about (as danger() picks it), the latest of equals -
+    # not simply the latest, which named an NPC above the reasons of an earlier player interdictor
+    first = max(atts, key=lambda a: _attacker_points(a)[0]) if atts else None
     who = msg("who", kind=_kind_word(first.get("kind")), name=first["name"]) if first else msg("who_unknown")
     who["big"] = True
     items = [who, _ship_item(first)]
