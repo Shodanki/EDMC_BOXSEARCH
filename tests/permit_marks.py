@@ -15,6 +15,8 @@ marked. Undo, the text for a bug report (nothing sent).
 
     python tests/permit_marks.py      (from the plugin folder; no network)
 """
+import builtins
+import glob
 import json
 import os
 import sys
@@ -128,6 +130,61 @@ def hint(d):
           "journal: the target and the state line")
 
 
+_REAL_OPEN = builtins.open
+
+
+def _locked(path):
+    """open() of `path` fails like a file held by a virus scanner; other files work."""
+    def fake(file, *a, **kw):
+        if os.path.abspath(str(file)) == os.path.abspath(path):
+            raise PermissionError(13, "locked")
+        return _REAL_OPEN(file, *a, **kw)
+    return mock.patch("builtins.open", side_effect=fake)
+
+
+def _bytes(path):
+    with _REAL_OPEN(path, "rb") as fh:
+        return fh.read()
+
+
+def kept_safe(d):
+    print("audit 5.6 S-1: a busy or broken file is never saved over")
+    path = os.path.join(d, "s1", pm.FILE_NAME)
+    os.makedirs(os.path.dirname(path))
+    pm.add(path, "system", COL, 1234, now=86400.0)
+    pm.add(path, "sector", "Col 132 Sector AB-C d1-5", now=86401.0)
+    before = _bytes(path)
+    for what, call in (("add", lambda: pm.add(path, "system", "Col 132 Sector QS-I b10-9", now=86402.0)),
+                       ("remove", lambda: pm.remove(path, COL, 1234))):
+        raised = None
+        with _locked(path):
+            try:
+                call()
+            except OSError as e:
+                raised = e
+        check(_bytes(path) == before, "%s while the file cannot be read: the file byte for byte as it was" % what)
+        check(type(raised).__name__ == "FileBusy" and isinstance(raised, OSError),
+              "%s refused with FileBusy, an OSError (the FIS: nothing written) - %r" % (what, raised))
+    check(len(pm.read(path)) == 2, "both marks still there")
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write('{"marks": [{"scope": "system", "name": "Mine"')     # cut off
+    pm.add(path, "system", COL, 1234, now=86403.0)
+    bad = glob.glob(path + ".bad-*")
+    check(len(bad) == 1 and _bytes(bad[0]).startswith(b'{"marks": [{"scope": "system", "name": "Mine"'),
+          "a broken file is set aside as .bad-<UTC> with its old content")
+    check([m["name"] for m in pm.read(path)] == [COL], "then the new mark is written")
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump([1, 2], fh)                                        # wrong layout
+    pm.remove(path, COL, 1234)
+    check(len(glob.glob(path + ".bad-*")) == 2, "a wrong layout too, the earlier .bad file kept")
+    nowhere = os.path.join(d, "s1", "missing", pm.FILE_NAME)
+    try:
+        pm.add(nowhere, "system", COL, 1234)
+        check(False, "no folder: the write fails")
+    except OSError as e:
+        check(not isinstance(e, pm.FileBusy), "a missing file is no busy file (only the write fails here)")
+
+
 def apart():
     print("own marks and real permits stay apart; nothing goes out")
     m = open(os.path.join(HERE, "permitmarks.py"), encoding="utf-8").read()
@@ -141,6 +198,7 @@ def main():
         marks(d)
         probes(d)
         hint(d)
+        kept_safe(d)
         apart()
     print("%d failure(s)" % FAILS)
     return 1 if FAILS else 0

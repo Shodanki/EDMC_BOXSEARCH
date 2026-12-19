@@ -31,6 +31,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional
 
+from . import userfile
 from .live import parse_ts
 
 
@@ -100,22 +101,42 @@ def with_edd(known: Dict[str, Dict[str, Any]], edd: Dict[str, Dict[str, Any]]) -
     return out
 
 
+def _is_dict(d: Any) -> bool:
+    return isinstance(d, dict)
+
+
 def _load_means(path: Optional[str]) -> Dict[str, Dict[str, Any]]:
-    try:
-        with open(path or "", encoding="utf-8") as fh:
-            d = json.load(fh)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
+    """The kept means ({} without a path or the file). Audit 5.6 S-1: read as
+    a user file - a broken one is set aside as ``.bad-<UTC>``; one that
+    cannot be read now raises `userfile.FileBusy` (then nothing is written)."""
+    if not path:
         return {}
+    return userfile.read_json(path, _is_dict) or {}
+
+
+def _save_means(path: str, known: Dict[str, Dict[str, Any]]) -> None:
+    """Temporary file + os.replace; a write failure keeps the old file."""
+    try:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(known, fh, indent=1, sort_keys=True)
+        os.replace(tmp, path)
+    except OSError:
+        pass
 
 
 def remember_means(path: Optional[str], market: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     """The galactic mean per commodity: what is kept in `path`, brought up
     to date with this Market.json's MeanPrice (newer wins; a market without
     means, a fleet carrier, changes nothing). Written only when something
-    changed (temporary file + os.replace); None = keep nothing."""
+    changed (temporary file + os.replace); None = keep nothing. A file that
+    cannot be read now is not written (audit 5.6 S-1): this answer has only
+    this market's means."""
     with _MEANS_LOCK:
-        known = _load_means(path)
+        try:
+            known, busy = _load_means(path), False
+        except userfile.FileBusy:
+            known, busy = {}, True
         ts = parse_ts(market.get("timestamp")) or 0
         changed = False
         for it in market.get("Items") or []:
@@ -125,14 +146,8 @@ def remember_means(path: Optional[str], market: Dict[str, Any]) -> Dict[str, Dic
                 continue
             known[k] = {"mean": mean, "station": market.get("StationName"), "ts": ts}
             changed = True
-        if changed and path:
-            try:
-                tmp = path + ".tmp"
-                with open(tmp, "w", encoding="utf-8") as fh:
-                    json.dump(known, fh, indent=1, sort_keys=True)
-                os.replace(tmp, path)
-            except OSError:
-                pass
+        if changed and path and not busy:
+            _save_means(path, known)
         return known
 
 
