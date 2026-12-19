@@ -78,6 +78,12 @@ class TestPluginFilters(unittest.TestCase):
         settled = time.time() - cfgmod.CONFIG_SETTLE_S - 1
         os.utime(c.edmc_config, (settled, settled))
         self.assertIs(c._plugin_settings()["shboxsearch_offline"], True, "settled: read again")
+        # audit 5.5.1 F-2: a file time in the future (clock set back, a synced folder) is read, not waited for
+        with open(c.edmc_config, "w", encoding="utf-8") as fh:
+            fh.write('[settings]\nshboxsearch_offline = false\n')
+        ahead = time.time() + 3600
+        os.utime(c.edmc_config, (ahead, ahead))
+        self.assertIs(c._plugin_settings()["shboxsearch_offline"], False, "a future file time: read")
 
     def test_first_read_does_not_wait(self):
         c = self._cfg('[settings]\nshboxsearch_offline = true\n')

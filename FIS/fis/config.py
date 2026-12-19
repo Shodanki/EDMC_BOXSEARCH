@@ -179,7 +179,8 @@ class Config:
         except OSError:
             return None
         sig = (st.st_mtime, st.st_size)
-        if self._pf_cache and (self._pf_cache[0] == sig or time.time() - st.st_mtime < CONFIG_SETTLE_S):
+        age = time.time() - st.st_mtime          # audit 5.5.1 F-2: a time in the future is no save in progress
+        if self._pf_cache and (self._pf_cache[0] == sig or 0 <= age < CONFIG_SETTLE_S):
             return self._pf_cache[1]
         try:
             import tomllib
