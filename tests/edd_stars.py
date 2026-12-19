@@ -90,6 +90,11 @@ def read_file(tmp):
           "rows without a type are dropped")
     e.cols["info"] = ""
     check(e.fetch_stars(CENTER, 20.0) is None, "a file without the column gives None")
+    odd = os.path.join(tmp, "EDD 100%41")             # audit 5.6 (H-3): '%' in the folder name
+    os.makedirs(odd)
+    edd_file(os.path.join(odd, "EDDSystem.sqlite"))
+    check(EDDiscoverySource(os.path.join(odd, "EDDSystem.sqlite")).calibrate()[0],
+          "a folder name with '%' opens the right file")
     return path
 
 

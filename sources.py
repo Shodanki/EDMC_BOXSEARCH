@@ -350,7 +350,7 @@ class EDDiscoverySource(Source):
         if not self.path or not os.path.exists(self.path):
             return None
         try:
-            uri = "file:%s?mode=ro" % self.path.replace("?", "%3f").replace("#", "%23")
+            uri = "file:%s?mode=ro" % self.path.replace("%", "%25").replace("?", "%3f").replace("#", "%23")
             cx = sqlite3.connect(uri, uri=True, timeout=5.0)
             cx.row_factory = sqlite3.Row
             return cx
