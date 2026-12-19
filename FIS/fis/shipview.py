@@ -140,6 +140,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
 
     # ---------------------------------------------------------- modules
     info, groups, capacity, allm, draw = _module_state(lo, archive, journal_dir, st, flags)
+    out["ship"]["ammo_old"] = ammo_now(allm, ship, out["ship"]["loadout_ts"])
     by_prio = []
     for p in range(1, 6):
         by_prio.append(round(sum(x["power"] or 0.0 for x in allm if x["priority"] <= p), 2))
@@ -211,6 +212,7 @@ def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
     alerts = live.get("alerts") or []
     info, _, capacity, allm, draw = (_module_state(lo, archive, journal_dir, st, flags) if lo
                                      else ({}, {}, None, [], 0.0))
+    ammo_now(allm, live.get("ship") or {}, parse_ts(lo.get("timestamp")))
     rep = _ship_report(allm, alerts, capacity, draw)
     panel = _panel_now(live, st, flags, flags2, _hull(live.get("ship") or {}, lo), alerts, rep, lo, info, now)
     return {"panel": panel, "live": bool(st)}
@@ -237,6 +239,26 @@ def modules_old(ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
     """Module health comes from the last Loadout only: has a fight or a repair happened since?"""
     since = max((t for t in (ship.get("harm_ts"), ship.get("repair_ts")) if t), default=None)
     return bool(since and (loadout_ts is None or since > loadout_ts))
+
+
+def ammo_now(allm: List[Dict[str, Any]], ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
+    """Ammunition as it stands now (19.12.2026). The Loadout's count is from login or outfitting; a BuyAmmo
+    since fills every weapon whose full load we know; a kill or an attack since makes the count an upper
+    bound (the game writes no event for a shot). Changes allm in place; True when shots followed the reading."""
+    ref = loadout_ts
+    rearm = ship.get("rearm_ts")
+    if rearm and (ref is None or rearm > ref):
+        ref = rearm
+        for x in allm:
+            if x.get("ammo") is not None and x.get("ammo_full"):
+                x.update(ammo=x["ammo_full"], ammo_pct=100, ammo_src="rearm")
+    fire = ship.get("fire_ts")
+    old = bool(fire and (ref is None or fire > ref))
+    if old:
+        for x in allm:
+            if x.get("ammo") is not None:
+                x["ammo_old"] = True
+    return old
 
 
 def _module_state(lo: Dict[str, Any], archive: fl.Archive, journal_dir: str, st: Dict[str, Any], flags: int
@@ -322,6 +344,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
             n = (m.get("AmmoInClip") or 0) + (m.get("AmmoInHopper") or 0)
             full = ammo_full.get((m.get("Slot"), m.get("Item")))
             item["ammo"] = n
+            item["ammo_full"] = full
             item["ammo_pct"] = round(100.0 * n / full) if full else None
         groups[g].append(item)
     return groups, capacity
