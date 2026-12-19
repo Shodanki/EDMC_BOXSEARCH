@@ -160,6 +160,35 @@ class TestAmmoAge(unittest.TestCase):
         shipview.ammo_now(allm, {"rearm_ts": T_BUY}, T_LO)
         self.assertEqual((allm[0]["ammo"], allm[0]["ammo_pct"]), (366, None))
 
+    def test_synthesis_refills_the_weapons_it_feeds(self):
+        """19.12.2026 10:20-10:24: "Ammo Standard" and "Cannon Ammo Standard" synthesised mid-fight, ammo was empty."""
+        lt = LiveTracker(".")
+        _feed(lt, "2026-12-19T07:18:19Z", "Loadout", Ship="anaconda", HullHealth=1.0, Modules=[])
+        _feed(lt, "2026-12-19T09:20:41Z", "Synthesis", Name="Ammo Standard")
+        s = _feed(lt, "2026-12-19T09:23:50Z", "Synthesis", Name="Cannon Ammo Standard")
+        t_mc, t_frag = parse_ts("2026-12-19T09:20:41Z"), parse_ts("2026-12-19T09:23:50Z")
+        self.assertEqual(s["synth"], {"ammo": t_mc, "cannon ammo": t_frag})
+        mc, frag = dict(_gun(0, 0), item="hpt_multicannon_gimbal_large"), dict(_gun(0, 0, 183), item="hpt_slugshot_turret_medium")
+        beam = {"name": "Beam Laser", "item": "hpt_beamlaser_gimbal_huge", "ammo": None}
+        self.assertFalse(shipview.ammo_now([mc, frag, beam], {"synth": s["synth"], "fire_ts": T_KILL}, T_LO))
+        self.assertEqual([(x["ammo_pct"], x["ammo_src"]) for x in (mc, frag)], [(100, "synthesis")] * 2)
+        self.assertEqual(shipview._ship_report([mc, frag], [], None, 0.0)["lowammo"], [])
+        other = dict(_gun(0, 0), item="hpt_railgun_fixed_small")
+        shipview.ammo_now([other], {"synth": s["synth"]}, T_LO)
+        self.assertEqual(other["ammo_pct"], 0, "an unknown weapon is not refilled by a guess")
+
+    def test_fire_after_the_synthesis_is_an_upper_bound_again(self):
+        mc = dict(_gun(0, 0), item="hpt_multicannon_turret_medium")
+        t = parse_ts("2026-12-19T09:20:41Z")
+        self.assertTrue(shipview.ammo_now([mc], {"synth": {"ammo": t}, "fire_ts": t + 60}, T_LO))
+        self.assertEqual((mc["ammo_pct"], mc["ammo_old"]), (100, True))
+
+    def test_a_fuel_synthesis_is_no_ammunition(self):
+        lt = LiveTracker(".")
+        _feed(lt, "2026-12-19T07:18:19Z", "Loadout", Ship="anaconda", HullHealth=1.0, Modules=[])
+        s = _feed(lt, "2026-12-19T09:20:41Z", "Synthesis", Name="Fuel Standard")
+        self.assertIsNone(s.get("synth"))
+
     def test_view_marks_by_ammo_age(self):
         with open(os.path.join(ROOT, "web", "js", "views", "ship.js"), encoding="utf-8") as f:
             js = f.read()

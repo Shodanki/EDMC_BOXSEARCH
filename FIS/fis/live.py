@@ -319,6 +319,17 @@ def _target_bounties(e: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+SYNTH_GRADES = ("basic", "standard", "premium")
+
+
+def synth_recipe(name: Any) -> Optional[str]:
+    """A Synthesis Name without its grade, lower case: "Cannon Ammo Standard" -> "cannon ammo"."""
+    words = str(name or "").strip().lower().split()
+    if words and words[-1] in SYNTH_GRADES:
+        words = words[:-1]
+    return " ".join(words) or None
+
+
 class LiveTracker:
     """Owns the live state. `feed()` and `feed_status()` are pure enough to
     unit-test; `start()` runs the polling thread against real files."""
@@ -650,8 +661,14 @@ class LiveTracker:
         return out
 
     def _on_synthesis(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
-        """A refuel synthesis in the vehicle."""
+        """A refuel synthesis in the vehicle; an ammunition synthesis in the
+        ship (19.12.2026): its recipe without the grade, e.g. "cannon ammo",
+        and when - shipview.ammo_now fills the weapons it feeds."""
         out: Optional[str] = None
+        recipe = synth_recipe(e.get("Name"))
+        if recipe and "ammo" in recipe.split():
+            s["ship"].setdefault("synth", {})[recipe] = ts
+            return "status"
         if not (s.get("srv") and (e.get("Name") or "").strip().lower().startswith("fuel ")):
             return None
         # V1b: a refuel synthesis fills the vehicle's tank at once - the

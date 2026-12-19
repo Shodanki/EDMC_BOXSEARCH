@@ -241,23 +241,38 @@ def modules_old(ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
     return bool(since and (loadout_ts is None or since > loadout_ts))
 
 
+# Which weapons an ammunition synthesis refills (recipe without grade -> item key starts). From the
+# commander's own journals 19.12.2026: "Ammo" for the multi-cannons, "Cannon Ammo" with fragment cannons
+# (hpt_slugshot) and no cannon fitted. An unknown recipe refills nothing.
+SYNTH_AMMO = {"ammo": ("hpt_multicannon",), "cannon ammo": ("hpt_cannon", "hpt_slugshot")}
+
+
+def _synth_ts(item: Any, synth: Dict[str, Any]) -> Optional[float]:
+    """The last synthesis that refilled this weapon, or None."""
+    it = str(item or "").lower()
+    hits = [t for recipe, t in synth.items() if t and any(it.startswith(p) for p in SYNTH_AMMO.get(recipe, ()))]
+    return max(hits) if hits else None
+
+
 def ammo_now(allm: List[Dict[str, Any]], ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
     """Ammunition as it stands now (19.12.2026). The Loadout's count is from login or outfitting; a BuyAmmo
-    since fills every weapon whose full load we know; a kill or an attack since makes the count an upper
-    bound (the game writes no event for a shot). Changes allm in place; True when shots followed the reading."""
-    ref = loadout_ts
-    rearm = ship.get("rearm_ts")
-    if rearm and (ref is None or rearm > ref):
-        ref = rearm
-        for x in allm:
-            if x.get("ammo") is not None and x.get("ammo_full"):
-                x.update(ammo=x["ammo_full"], ammo_pct=100, ammo_src="rearm")
-    fire = ship.get("fire_ts")
-    old = bool(fire and (ref is None or fire > ref))
-    if old:
-        for x in allm:
-            if x.get("ammo") is not None:
-                x["ammo_old"] = True
+    since fills every weapon whose full load we know, an ammunition synthesis the weapons it feeds; a kill
+    or an attack after that makes the count an upper bound (the game writes no event for a shot). Changes
+    allm in place; True when shots followed a weapon's reading."""
+    rearm, fire = ship.get("rearm_ts"), ship.get("fire_ts")
+    synth = ship.get("synth") or {}
+    old = False
+    for x in allm:
+        if x.get("ammo") is None:
+            continue
+        ref = loadout_ts
+        for src, t in (("rearm", rearm), ("synthesis", _synth_ts(x.get("item"), synth))):
+            if t and (ref is None or t > ref):
+                ref = t
+                if x.get("ammo_full"):
+                    x.update(ammo=x["ammo_full"], ammo_pct=100, ammo_src=src)
+        if fire and (ref is None or fire > ref):
+            x["ammo_old"] = old = True
     return old
 
 
@@ -333,7 +348,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
         on = m.get("On", True)
         if flying and m.get("Slot") == "MainEngines":
             on = True
-        item = {"slot": m.get("Slot"), "size": fl.slot_size(m.get("Slot")),
+        item = {"slot": m.get("Slot"), "item": str(m.get("Item") or "").lower(), "size": fl.slot_size(m.get("Slot")),
                 "name": fl.module_name(m.get("Item")), "on": on,
                 "priority": (pw.get("Priority", m.get("Priority")) or 0) + 1,
                 "health": m.get("Health"), "power": pw.get("Power"),
