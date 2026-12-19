@@ -991,7 +991,7 @@ export function approachPage(page) {
   if (end) rows.push(el("div", { class: a.glide_end === "ok" ? "c-green" : "c-amber", text: end }));
   const sp = speedWords(a);          // 18.12.: after the glide the speed that fits, in place of the sink line
   if (sp) rows.push(el("div", { class: sp.tone, text: sp.text }));
-  else if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final")
+  else if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final" && !a.autodock)
     rows.push(el("div", { class: "c-dim", text: t("sink {s} m/s · asked {k} · ground {g} m/s", { s: fmt(a.sink_ms, 0),
       k: a.sink_ask_ms === null || a.sink_ask_ms === undefined ? "–" : fmt(a.sink_ask_ms, 0) + " m/s", g: fmt(a.gs_ms, 0) }) }));
   return el("div", { class: "disp-appr" },

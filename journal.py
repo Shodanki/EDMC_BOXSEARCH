@@ -120,6 +120,7 @@ def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) 
         spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
         padhint.journal(ev, entry)           # B3: where the granted landing pad lies
         _approach_docking(ev, entry)         # 18.12.2026: grant -> pad block, end -> approach
+        _approach_autodock(ev, entry)        # 19.12.2026: the docking computer's descent teaches nothing
         leavecheck.journal(ev, entry)        # PoC A2: open DSS / bio when the FSD starts a jump
         habzone.journal(ev, entry)           # PoC A4: the arrival star's habitable zones
     except Exception:
@@ -563,13 +564,14 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
     Flags2), with the distance to the approach target; keep both ends as the
     approach's leg (the localizer's course, whether the glide is over) and
     learn the glide end from those near the target (approach.learn_glide_end).
-    The glide's end opens the window for the sink rates (_sink_note)."""
+    The glide's end opens the window for the sink rates (_sink_note) -
+    not while the docking computer flies (_approach_autodock)."""
     glide = bool(int(entry.get("Flags2") or 0) & approach.GLIDE_BIT)
     if glide == ST._glide:
         return
     ST._glide = glide
     ST.approach_leg = approach.leg_edge(ST.approach_leg, glide, pos, time.time())
-    ST.sink_open = not glide                       # the sink rates count from the glide's end on ...
+    ST.sink_open = not glide and not ST.autodock   # the sink rates count from the glide's end on ...
     if glide:
         ST.sink_samples = []                       # ... of a new approach
     target = ST._approach_target
@@ -617,8 +619,8 @@ def _sink_note(res: Optional[Dict[str, Any]]) -> None:
     """One more sink rate of this approach when the fix teaches (approach.sink_samples):
     only from the glide's end until over the station (the final, the last km) -
     18.12.2026: the way down there and a hop to another pad without a glide
-    made the learnt rate too low."""
-    if not ST.sink_open:
+    made the learnt rate too low. 19.12.: not while the docking computer flies."""
+    if not ST.sink_open or ST.autodock:
         return
     if res and res.get("state") == "final":
         ST.sink_open = False
@@ -838,6 +840,24 @@ def _approach_docking(ev: str, entry: Dict[str, Any]) -> None:
                                 or entry.get("StationName"))
     elif ev in padhint.END_EVENTS:
         ST.approach_arm.ended()
+        ST.autodock = False
+
+
+AUTODOCK_MUSIC = "DockingComputer"   # the game's music while the docking computer flies the ship
+
+
+def _approach_autodock(ev: str, entry: Dict[str, Any]) -> None:
+    """19.12.2026 (Broo's Legacy, Anaconda): the docking computer flies from
+    its music on - its descent is not the pilot's, so this approach's sink
+    rates are dropped and the window stays shut (_sink_note, _glide_watch);
+    another track or the end of the docking (_approach_docking) ends it."""
+    if ev != "Music":
+        return
+    ST.autodock = entry.get("MusicTrack") == AUTODOCK_MUSIC
+    if ST.autodock and (ST.sink_open or ST.sink_samples):
+        logger.info("approach | docking computer flies - this approach teaches no sink rate")
+    if ST.autodock:
+        ST.sink_open, ST.sink_samples = False, []
 
 
 MINE_EVERY_S = 5.0

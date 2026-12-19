@@ -320,11 +320,11 @@ function approachCard(a) {
   if (a.alt_m !== null && a.alt_m !== undefined && a.state !== "final")
     rows.push(el("div", { class: "small", text: t("altitude ~{a} · path asks {p} · angle now {n}°",
       { a: km(Math.max(0, a.alt_m)), p: km(a.target_alt_m), n: fmt(a.angle_now_deg, 1) }) }));
-  const dev = a.state === "high" && a.dev_m !== null ? " +" + km(Math.abs(a.dev_m)) : "";
+  const dev = a.state === "high" && !a.autodock && a.dev_m !== null ? " +" + km(Math.abs(a.dev_m)) : "";
   rows.push(el("div", { class: "sf-park " + tone, text: sayOf(a) + dev }));
   const end = glideEndWords(a);
   if (end) rows.push(el("div", { class: "small " + (a.glide_end === "ok" ? "c-green" : "c-amber"), text: end }));
-  else if (a.need_deg !== null && a.need_deg !== undefined && a.state !== "final") {
+  else if (a.need_deg !== null && a.need_deg !== undefined && a.state !== "final" && !a.autodock) {   // 19.12.: no orders while the docking computer flies
     const where = a.gate === "pads" ? t("next: the pads")
       : t("next: {g} {a} at {d}", { g: t(GATE[a.gate] || a.gate), a: km(a.gate_alt_m), d: km(a.gate_dist_m) });
     const how = a.state === "low" || a.need_deg < 0 ? t("hold the altitude") : t("dive {n}°", { n: fmt(a.need_deg, 0) });

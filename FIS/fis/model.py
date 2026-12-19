@@ -1772,6 +1772,9 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
     return out
 
 
+AUTODOCK_MUSIC = "DockingComputer"   # the game's music while the docking computer flies (live.py A1)
+
+
 def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any,
                       live: Optional[Dict[str, Any]] = None, db: Any = None,
                       brow: Any = None) -> Optional[Dict[str, Any]]:
@@ -1784,7 +1787,8 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
     map (course_x/course_y) for the corridor; with the sink rate to plan
     with after the glide (the plugin's learnt one for this ship type and the
     body's gravity band - meta approach_sinks - and the body's gravity: the
-    scan's, else from its size) for the speed target."""
+    scan's, else from its size) for the speed target. 19.12.: `autodock`
+    while the docking computer flies (its music) - the pages then give no orders."""
     ap = getattr(p, "approach", None)
     dest = st.get("destination") or {}
     if ap is None or not dest.get("name"):
@@ -1810,6 +1814,8 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
     for k in ("gs_dots", "loc_deg"):
         if out.get(k) is not None:
             out[k] = _r(res[k], 2)
+    if (live or {}).get("music") == AUTODOCK_MUSIC:
+        out["autodock"] = True                     # 19.12.: the docking computer flies - no orders
     return out
 
 

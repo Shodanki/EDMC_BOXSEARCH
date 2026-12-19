@@ -581,6 +581,23 @@ journal._sink_note(dict(fix, state="final"))
 journal._sink_note(fix)
 check(ST.sink_samples == [160.0] and not ST.sink_open,
       "over the station (the last km): the sink rates end there, the climb or the way down after teach nothing")
+# 19.12.2026 (Broo's Legacy, Anaconda): the docking computer flew from 14 s after the glide's end to
+# the pad, and its descent was learnt as the pilot's sink rate (84 m/s)
+del seen[:]
+ST.sink_open, ST.sink_samples = True, [150.0]
+journal._approach_autodock("Music", {"event": "Music", "MusicTrack": "DockingComputer"})
+journal._sink_note(fix)
+check(ST.autodock and not ST.sink_open and ST.sink_samples == []
+      and "approach | docking computer flies - this approach teaches no sink rate" in seen,
+      "the docking computer takes over: this approach's sink rates dropped, none noted after, logged %r" % seen)
+ST._glide = True
+status(9000, 3100)
+check(not ST.sink_open, "the glide ends while the docking computer flies: no window")
+journal._approach_autodock("Music", {"event": "Music", "MusicTrack": "NoTrack"})
+check(not ST.autodock, "another track: the docking computer no longer flies")
+journal._approach_autodock("Music", {"event": "Music", "MusicTrack": "DockingComputer"})
+journal._approach_docking("Docked", {"event": "Docked"})
+check(not ST.autodock, "docked: the docking computer is done")
 ST.sink_samples = []
 journal._approach_docking("Docked", {"event": "Docked"})
 status(300, 0, flags=IN_SHIP | 1)

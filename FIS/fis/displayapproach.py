@@ -26,6 +26,8 @@ SAY = {"on": "ON PATH", "high": "HIGH – DESCEND", "low": "LOW – HOLD ALTITUD
        "final": "FINAL – DOWN OVER THE PADS", "unknown": "ALTITUDE NOT KNOWN", "coarse": "ORBITAL CRUISE"}
 SAY_AFTER = {"on": "DIRECT – FINE", "steep": "TOO HIGH – CIRCLE", "low": "LOW – HOLD ALTITUDE"}
 END = {"ok": "about right", "steeper": "steeper", "shallower": "shallower"}
+# 19.12.2026: while the docking computer flies (model._surface_approach `autodock`)
+AUTODOCK = "DOCKING COMPUTER FLIES – no guidance"
 # after the glide (18.12.2026): the speed over ground against the one that fits the situation
 SPEED = {"slow": "slow to ~{v} m/s", "faster": "speed up to ~{v} m/s", "ok": "fits (~{v} m/s)"}
 
@@ -88,7 +90,8 @@ def _speed_line(a: Dict[str, Any]) -> Optional[Tuple[str, str, Dict[str, Any]]]:
 def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
     """The page as plain (state, text, message) lines: the settlement, distance
     and course; the state with the altitude; where the glide ends or the next
-    gate; after the glide the speed."""
+    gate; after the glide the speed. While the docking computer flies only
+    that it flies."""
     m = linemsg.msg
     a = page.get("approach")
     if not a:
@@ -96,6 +99,8 @@ def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
     head = [m("{name}", name=str(a.get("name") or "?")), _km(a.get("dist_m")),
             m("course {b}°", b=round(float(a.get("bearing") or 0)) % 360)]
     out = [linemsg.line("active", linemsg.join(head))]
+    if a.get("autodock"):                           # 19.12.: the docking computer flies - no orders
+        return out + [linemsg.line("active", m(AUTODOCK))]
     st = a.get("state")
     warn = st in ("high", "low", "steep")
     say = m(_say(a))
