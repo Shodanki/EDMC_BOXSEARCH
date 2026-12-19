@@ -84,6 +84,16 @@ class TestCombat(unittest.TestCase):
         lt.feed({"event": "Docked", "StationName": "Test Port", "timestamp": "2027-01-15T08:05:00Z"})
         self.assertEqual(lt.snapshot()["combat_hits"], {})
 
+    def test_authority_stop_is_no_fight(self):
+        """19.12.2026: the System Defence Force stopped the ship for a cargo scan - no combat alert."""
+        hits = {}
+        stop = {"event": "Interdicted", "Submitted": True, "Interdictor": "$ShipName_Military_Independent;",
+                "IsPlayer": False}
+        self.assertFalse(combat.note_event(hits, stop, 100.0))
+        self.assertNotIn("interdicted", hits)
+        self.assertTrue(combat.note_event(hits, dict(stop, Interdictor="Pirate Pete"), 101.0))
+        self.assertEqual(hits["interdicted"], 101.0)
+
     def test_build_ship_carries_it(self):
         self.assertEqual(build_ship(_live(HP))["combat"]["level"], "combat")
         self.assertEqual(build_ship(_live(HP | 1 << combat.ANALYSIS))["combat"]["level"], "ready")

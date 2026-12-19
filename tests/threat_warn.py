@@ -983,6 +983,21 @@ def check_anonymous_level2():
     check(tw.overlay_lines(v)[0] == ("\u26a0 Threat: sender unknown", "warn"), "overlay: %s" % (tw.overlay_lines(v)[0],))
 
 
+def check_authority_stop():
+    print("check_authority_stop (19.12.2026: a System Defence Force stop for a cargo scan opened level 3)")
+    w = new_watch()
+    changed = interdicted(w, "$ShipName_Military_Independent;", T0, Submitted=True,
+                          Interdictor_Localised="System Defence Force", Faction="The Winged Hussars")
+    check(not changed and w.snapshot()["open"] is None, "military NPC interdiction: no encounter")
+    check(not interdicted(w, "$ShipName_Police_Federation;", T0 + 5) and w.snapshot()["open"] is None, "police too")
+    e = {"event": "EscapeInterdiction", "Interdictor": "$ShipName_Military_Empire;", "IsPlayer": False}
+    check(not w.feed("EscapeInterdiction", e, T0 + 9) and w.snapshot()["open"] is None, "escaping it is no fight")
+    check(interdicted(w, "Pirate Pete", T0 + 20) and w.snapshot()["open"]["level"] == 3, "a pirate still opens one")
+    w = new_watch()
+    check(interdicted(w, "$ShipName_Military_Independent;", T0, player=True) and w.snapshot()["open"] is not None,
+          "a commander with such a name is no NPC: still an attack")
+
+
 def check_no_switch_left():
     print("check_no_switch_left")
     import glob
@@ -1012,7 +1027,7 @@ def check_readme():
         check(("| `%s` | %d |" % (name, n)) in text, "Files table: %s with %d lines" % (name, n))
 
 
-for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
+for fn in (check_authority_stop, check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
