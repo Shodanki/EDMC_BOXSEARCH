@@ -40,14 +40,36 @@ export function headingDir(lat, lon, hdg) {
   return [0, 1, 2].map(i => n[i] * Math.cos(h) + e[i] * Math.sin(h));
 }
 
-/** The body's colour from its class (the same physical colours as SYSTEM). */
-export function bodyColour(cls, main) {
+/** The body's colour: the server's colour class (`key`, the same as SYSTEM) or, without one, from its class. */
+export function bodyColour(cls, main, colourKey) {
+  if (colourKey && colourKey !== "other" && COLOURS[colourKey]) return COLOURS[colourKey];
   const c = String(cls || "").toLowerCase();
   const key = c.includes("earth") ? "elw" : c.includes("water") ? "water" : c.includes("ammonia") ? "ammonia"
     : c.includes("gas") ? "gas" : c.includes("rocky ice") ? "rockyice" : c.includes("icy") ? "icy"
       : c.includes("metal") ? "metal" : c.includes("rocky") ? "rocky"
         : main === "Ice" ? "icy" : main === "Metal" ? "metal" : main === "Rock" ? "rocky" : "other";
   return COLOURS[key] || COLOURS.other;
+}
+
+// the atmosphere's rim in the colour of its gas (19.12.2026); first match wins
+const VEILS = [[/helium|neon|argon/i, "#C9B8FF"], [/methane/i, "#5FD4D0"], [/carbondioxide/i, "#E8D2A6"],
+  [/sulphur/i, "#E8D44A"], [/ammonia/i, "#B9C46A"], [/silicate/i, "#FF8A3D"], [/water/i, "#D8EEFF"],
+  [/oxygen|earthlike/i, "#6FB2FF"], [/nitrogen/i, "#9DB8FF"]];
+const VEIL_OTHER = "#4FA3FF";
+const HOT = "#FF6A2A";
+
+/** The colour of the atmosphere's rim; null without one. */
+export function veilColour(atmo) {
+  if (!atmo) return null;
+  const hit = VEILS.find(([re]) => re.test(atmo));
+  return hit ? hit[1] : VEIL_OTHER;
+}
+
+/** How far a hot solid body turns red-orange (0..0.45): from 600 K, full at 1 680 K; gas giants never
+ *  (their class already tells their heat). */
+export function heat(tempK, key) {
+  if (!Number.isFinite(tempK) || String(key || "").startsWith("gas") || key === "watergiant") return 0;
+  return Math.max(0, Math.min(0.45, (tempK - 600) / 2400));
 }
 
 const LAYER_OF = { settlement: "places", pad: "places", touchdown: "landings", liftoff: "landings",
@@ -143,11 +165,24 @@ export function createGlobe(box) {
     return p;
   }
 
+  /** A glowing rim: bright at the edge, clear over the face (the view from space onto a thin air). */
+  function rimMaterial(hex) {
+    return new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { c: { value: new THREE.Color(hex) } },
+      vertexShader: "varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0);"
+        + " vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
+      fragmentShader: "uniform vec3 c; varying vec3 vN; varying vec3 vV; void main() {"
+        + " float f = pow(1.0 - max(dot(vN, vV), 0.0), 2.2); gl_FragColor = vec4(c * f * 1.1, f); }",
+    });
+  }
+
   function buildBody(gl) {
     disposeAll(world);
-    const col = new THREE.Color(bodyColour(gl.look.cls, gl.look.main));
+    const hot = heat(gl.look.temp_k, gl.look.key);
+    const col = new THREE.Color(bodyColour(gl.look.cls, gl.look.main, gl.look.key)).lerp(new THREE.Color(HOT), hot);
     world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64),
-      new THREE.MeshLambertMaterial({ color: col })));
+      new THREE.MeshLambertMaterial({ color: col, emissive: new THREE.Color(HOT).multiplyScalar(hot * 0.6) })));
     const grid = new THREE.Color(C.cyan);
     for (let lat = -75; lat <= 75; lat += 15) {
       world.add(line(circle(k => unit(lat, k * 360).map(v => v * 1.0008), 120), grid, lat === 0 ? 0.55 : 0.16));
@@ -155,11 +190,8 @@ export function createGlobe(box) {
     for (let lon = 0; lon < 360; lon += 15) {
       world.add(line(circle(k => unit(-90 + k * 180, lon).map(v => v * 1.0008), 90), grid, lon === 0 ? 0.55 : 0.16));
     }
-    if (gl.look.atmo) {
-      world.add(new THREE.Mesh(new THREE.SphereGeometry(1.03, 64, 40),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(C.blue), transparent: true, opacity: 0.12,
-          side: THREE.BackSide, depthWrite: false })));
-    }
+    const veil = veilColour(gl.look.atmo);
+    if (veil) world.add(new THREE.Mesh(new THREE.SphereGeometry(1.08, 64, 40), rimMaterial(veil)));
     for (const r of gl.rings || []) {
       const ring = new THREE.Mesh(new THREE.RingGeometry(r.inner_m / gl.radius_m, r.outer_m / gl.radius_m, 128, 1),
         new THREE.MeshBasicMaterial({ color: new THREE.Color(C.dim), transparent: true, opacity: 0.22,

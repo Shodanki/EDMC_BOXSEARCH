@@ -20,6 +20,10 @@ export const COLOURS = {
   "star-x": "#FFFFFF", "star-remnant": "#E6F0FF",
   elw: "#4FA3FF", water: "#3E7BFF", ammonia: "#C9B25A", gas: "#D9A46A", icy: "#BFE3F2",
   metal: "#C9C3B5", rocky: "#A88C74", rockyice: "#9FB3B8", other: "#8FA3A0",
+  // 19.12.2026: metal rich darker than high metal content; gas giants by Sudarsky class or by their life
+  metalrich: "#8F8A84", "gas-1": "#D9A46A", "gas-2": "#E6DDC4", "gas-3": "#8FB0DA", "gas-4": "#6A6F8C",
+  "gas-5": "#B9B48E", "gas-water": "#7DB7A6", "gas-ammonia": "#D29A5C", "gas-helium": "#CFCFC8",
+  watergiant: "#9CC7E0",
 };
 // the interface colours come from the theme tokens (ui.js C); the table above is physics
 export const UI = C;

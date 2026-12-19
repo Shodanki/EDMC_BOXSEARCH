@@ -153,7 +153,9 @@ def rings(brow: Any) -> List[Dict[str, Any]]:
 def look(brow: Any) -> Dict[str, Any]:
     """The colour hints of the surface: class, the main part of its make-up
     (Ice, Rock, Metal), the atmosphere's type (None for none) and whether it
-    is tidally locked."""
+    is tidally locked; `key` is the colour class SYSTEM uses too (model.colour_key),
+    `temp_k` the surface temperature for the glow of a hot body (19.12.2026)."""
+    from .model import colour_key
     comp: Dict[str, Any] = {}
     try:
         comp = json.loads(_col(brow, "composition") or "{}") or {}
@@ -163,7 +165,10 @@ def look(brow: Any) -> Dict[str, Any]:
     atmo = _col(brow, "atmo_type")
     return {"cls": _col(brow, "planet_class"), "main": main,
             "atmo": None if not atmo or atmo == "None" else atmo,
-            "locked": bool(_col(brow, "tidal_lock"))}
+            "locked": bool(_col(brow, "tidal_lock")),
+            "key": colour_key({"kind": _col(brow, "kind"), "planet_class": _col(brow, "planet_class"),
+                               "star_type": _col(brow, "star_type")}) if brow is not None else None,
+            "temp_k": _col(brow, "temp_k")}
 
 
 def missions_at(db: Any, labels: List[str], system: Optional[str] = None, fid: Optional[str] = None,

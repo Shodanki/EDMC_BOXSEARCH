@@ -177,16 +177,18 @@ def colour_key(row) -> str:
             return "star-remnant"
         return "star-" + (st[:1] if st[:1] in "OBAFGKMLTY" else "x").lower()
     pc = (row["planet_class"] or "").lower()
+    if "gas giant" in pc or "water giant" in pc:        # before water/ammonia: "with water based life"
+        return _gas_key(pc)
     if "earthlike" in pc:
         return "elw"
     if "water world" in pc:
         return "water"
     if "ammonia" in pc:
         return "ammonia"
-    if "gas giant" in pc:
-        return "gas"
     if "icy" in pc:
         return "icy"
+    if "metal rich" in pc:
+        return "metalrich"
     if "metal" in pc:
         return "metal"
     if "rocky ice" in pc:
@@ -194,6 +196,17 @@ def colour_key(row) -> str:
     if "rocky" in pc:
         return "rocky"
     return "other"
+
+
+GAS_KEYS = (("water giant", "watergiant"), ("water based", "gas-water"), ("ammonia based", "gas-ammonia"),
+            ("helium", "gas-helium"), ("class v ", "gas-5"), ("class iv ", "gas-4"), ("class iii ", "gas-3"),
+            ("class ii ", "gas-2"), ("class i ", "gas-1"))
+
+
+def _gas_key(pc: str) -> str:
+    """The colour class of a gas giant (19.12.2026): its Sudarsky class or what lives in it; "gas"
+    for one the table does not know."""
+    return next((key for part, key in GAS_KEYS if part in pc), "gas")
 
 
 def is_scoopable(star_type: Optional[str]) -> bool:

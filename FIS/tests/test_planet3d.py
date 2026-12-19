@@ -124,11 +124,30 @@ class Planet3DTest(unittest.TestCase):
 
     def test_look_and_rings(self):
         moon = planet3d.look(self._row("Sys 1 a"))
-        self.assertEqual(moon, {"cls": "Rocky body", "main": "Rock", "atmo": None, "locked": True})
+        self.assertEqual(moon, {"cls": "Rocky body", "main": "Rock", "atmo": None, "locked": True,
+                                "key": "rocky", "temp_k": None})
         self.assertEqual(planet3d.look(self._row("Sys 1"))["atmo"], "Nitrogen")
         self.assertEqual(planet3d.rings(self._row("Sys 1")),
                          [{"cls": "Icy", "inner_m": 9000000.0, "outer_m": 12000000.0}])
         self.assertEqual(planet3d.rings(self._row("Sys 1 a")), [])
+
+    def test_colour_keys(self):
+        """19.12.2026: gas giants by Sudarsky class, metal rich apart from high metal content - and a
+        gas giant with water or ammonia based life is a gas giant, not a water or ammonia world."""
+        from fis.model import colour_key
+
+        def key(cls):
+            return colour_key({"kind": "Planet", "planet_class": cls, "star_type": None})
+        self.assertEqual([key(c) for c in (
+            "Sudarsky class I gas giant", "Sudarsky class II gas giant", "Sudarsky class III gas giant",
+            "Sudarsky class IV gas giant", "Sudarsky class V gas giant", "Gas giant with water based life",
+            "Gas giant with ammonia based life", "Helium rich gas giant", "Helium gas giant", "Water giant")],
+            ["gas-1", "gas-2", "gas-3", "gas-4", "gas-5", "gas-water", "gas-ammonia", "gas-helium",
+             "gas-helium", "watergiant"])
+        self.assertEqual([key(c) for c in ("Metal rich body", "High metal content body", "Rocky body",
+                                           "Rocky ice body", "Icy body", "Water world", "Ammonia world",
+                                           "Earthlike body", None)],
+                         ["metalrich", "metal", "rocky", "rockyice", "icy", "water", "ammonia", "elw", "other"])
 
     def test_missions_open_wins(self):
         self.assertEqual(planet3d.missions_at(self.db, ["Camp One", "Camp Two", "Camp Three"]),
@@ -192,10 +211,11 @@ import fs from "node:fs";
 const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
 const stubs = "const C = {}; const alpha = () => ''; const fmt = (v, d) => Number(v).toFixed(d);"
   + "const t = (s) => s; const N_ = (s) => s; const ICON = {}; const TONE = {};"
-  + "const COLOURS = { icy: 'I', rocky: 'R', rockyice: 'RI', metal: 'M', other: 'O', elw: 'E', water: 'W', ammonia: 'A', gas: 'G' };";
+  + "const COLOURS = { icy: 'I', rocky: 'R', rockyice: 'RI', metal: 'M', metalrich: 'MR', other: 'O', elw: 'E',"
+  + " water: 'W', ammonia: 'A', gas: 'G', 'gas-water': 'GW' };";
 const mode = new Function(stubs + strip(fs.readFileSync(process.argv[1], "utf8")) + "; return { autoMode, markName, missionText };")();
 const g = new Function(stubs + "const LAYERS = []; const markName = () => null; const missionText = () => '';"
-  + strip(fs.readFileSync(process.argv[2], "utf8")) + "; return { unit, headingDir, bodyColour, places, clusters };")();
+  + strip(fs.readFileSync(process.argv[2], "utf8")) + "; return { unit, headingDir, bodyColour, places, clusters, veilColour, heat };")();
 const auto = { to_2d_below_m: 5000, to_3d_above_m: 8000 };
 const at = (alt, extra) => Object.assign({ here: true, globe: { auto, me: { alt_m: alt } } }, extra || {});
 console.log(JSON.stringify({
@@ -209,7 +229,13 @@ console.log(JSON.stringify({
   north: g.unit(90, 0), east: g.unit(0, 90), zero: g.unit(0, 0),
   hdgN: g.headingDir(0, 0, 0), hdgE: g.headingDir(0, 0, 90),
   colours: [g.bodyColour("Icy body"), g.bodyColour("Rocky ice body"), g.bodyColour("Metal rich body"),
-    g.bodyColour("High metal content body"), g.bodyColour("", "Rock")],
+    g.bodyColour("High metal content body"), g.bodyColour("", "Rock"), g.bodyColour("Metal rich body", "Metal", "metalrich"),
+    g.bodyColour("Gas giant with water based life", null, "gas-water"), g.bodyColour("Rocky body", "Rock", "nonsense")],
+  veils: [g.veilColour("Methane"), g.veilColour("NeonRich"), g.veilColour("CarbonDioxideRich"), g.veilColour("SulphurDioxide"),
+    g.veilColour("AmmoniaOxygen"), g.veilColour("SilicateVapour"), g.veilColour("WaterRich"), g.veilColour("EarthLike"),
+    g.veilColour("Oxygen"), g.veilColour("Nitrogen"), g.veilColour("Krypton"), g.veilColour(null)],
+  heat: [g.heat(170, "rocky"), g.heat(600, "metal"), g.heat(1500, "metal"), g.heat(9000, "metal"), g.heat(1000, "gas-4"),
+    g.heat(null, "rocky")],
   places: g.places({ marks: [{ kind: "settlement", label: "A", lat: 1, lon: 2, mission: "open" },
     { kind: "bio_log", label: "B", lat: 1, lon: 2 }, { kind: "codex", label: "no position", lat: null },
     { kind: "disembark", lat: 1, lon: 1 }], parked: { lat: 3, lon: 4, label: "SRV" } },
@@ -237,7 +263,12 @@ class TestGlobeScript(unittest.TestCase):
                      (got["hdgN"], [0, 1, 0]), (got["hdgE"], [0, 0, -1])):
             for x, y in zip(a, b):
                 self.assertAlmostEqual(x, y, places=9)
-        self.assertEqual(got["colours"], ["I", "RI", "M", "M", "R"])
+        self.assertEqual(got["colours"], ["I", "RI", "M", "M", "R", "MR", "GW", "R"],
+                         "the server's colour key wins; an unknown one falls back to the class")
+        self.assertEqual(got["veils"], ["#5FD4D0", "#C9B8FF", "#E8D2A6", "#E8D44A", "#B9C46A", "#FF8A3D", "#D8EEFF",
+                                        "#6FB2FF", "#6FB2FF", "#9DB8FF", "#4FA3FF", None],
+                         "the atmosphere's rim takes the colour of its gas")
+        self.assertEqual(got["heat"], [0, 0, 0.375, 0.45, 0, 0], "solid bodies redden above 600 K, at most 45 %; gas giants never")
         self.assertEqual(got["places"], ["settlement", "srv"], "unpositioned, hidden and unknown kinds stay off")
         self.assertEqual(got["groups"], [["settlement", 3], ["codex", 1]], "a crowd shows its most telling mark")
         self.assertTrue(math.isfinite(sum(got["north"])))
@@ -354,7 +385,8 @@ function fresh() {
     WebGLRenderer: class { constructor() { this.domElement = elem(); w.canvas = this.domElement; } setPixelRatio() {} setSize() {}
       render() { w.renders += 1; } dispose() {} forceContextLoss() {} },
     BufferGeometry: Res, SphereGeometry: Res, RingGeometry: Res, LineBasicMaterial: Res, MeshLambertMaterial: Res,
-    MeshBasicMaterial: Res, Color: class {}, BackSide: 1, DoubleSide: 2 };
+    MeshBasicMaterial: Res, ShaderMaterial: Res, AdditiveBlending: 2,
+    Color: class { lerp() { return this; } multiplyScalar() { return this; } }, BackSide: 1, DoubleSide: 2 };
   const env = { THREE, OrbitControls, C: {}, alpha: () => "", fmt: (v, d) => Number(v).toFixed(d), t: (s) => s,
     LAYERS: [["places", "P"], ["vehicles", "V"]], markName: () => null, missionText: () => "", ICON: {}, TONE: {}, COLOURS: {},
     document: { hidden: false, createElement: elem, addEventListener() {}, removeEventListener() {} },
