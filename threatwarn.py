@@ -28,6 +28,7 @@ else:                                      # run on its own / from the FIS
     from refuel import SHIP_PAD  # type: ignore
 
 QUIET_S = 60.0          # an encounter ends this long after the last hit
+FIGHT_QUIET_S = 300.0   # ... while the game plays combat music (19.12.2026: hits came 60-265 s apart)
 KEEP_CLOSED = 20        # closed encounters that are kept
 REJOIN_S = 300.0        # a hit this soon after a quiet close belongs to the same encounter
 ATTACKERS_MAX = 12      # attackers kept per encounter (the oldest is dropped)
@@ -216,7 +217,7 @@ def danger(attackers: Optional[List[Dict[str, Any]]], shields_up: Optional[bool]
 EVENTS: Tuple[str, ...] = (
     "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "HullDamage",
     "ShipTargeted", "FSDJump", "Location", "CarrierJump", "Docked", "Died", "LoadGame", "Shutdown",
-    "Repair", "RepairAll", "Loadout", "Undocked",
+    "Repair", "RepairAll", "Loadout", "Undocked", "Music",
 )
 
 _STATUS_DOCKED, _STATUS_LANDED, _STATUS_SHIELDS, _STATUS_SRV = 1, 2, 8, 1 << 26
@@ -248,6 +249,11 @@ def _copy_enc(enc: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(enc)
     out["attackers"] = {k: dict(v) for k, v in list(enc["attackers"].items())}   # a copy: a worker may read it
     return out
+
+
+def quiet_s(enc: Dict[str, Any]) -> float:
+    """How long an encounter waits for the next hit: longer while the game plays combat music."""
+    return FIGHT_QUIET_S if enc.get("fight") else QUIET_S
 
 
 def _outcome(enc: Dict[str, Any]) -> str:
@@ -284,8 +290,8 @@ def history(snap: Optional[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
         return []
     lines = [_closed_line(c) for c in snap.get("closed") or []]
     o = snap.get("open")
-    if isinstance(o, dict) and o.get("level") == 3 and now - o["last"] >= QUIET_S:
-        lines.append(_closed_line(o, o["last"] + QUIET_S))
+    if isinstance(o, dict) and o.get("level") == 3 and now - o["last"] >= quiet_s(o):
+        lines.append(_closed_line(o, o["last"] + quiet_s(o)))
     lines.reverse()
     return lines[:KEEP_CLOSED]
 
@@ -305,6 +311,7 @@ class Watch:
         self._rejoin: Optional[Dict[str, Any]] = None     # the encounter a quiet close just ended
         self._rejoin_end = 0.0
         self._sign_t: Optional[float] = None              # time of the last hostile sign (FR3)
+        self.fight = False                                # the game plays combat music now
         self._rev = 0
 
     # ---- the encounter
@@ -315,7 +322,8 @@ class Watch:
         self._await = None
         self._open = {"start": t, "last": t, "level": level, "system": self.system, "security": self.security,
                       "police": False, "attackers": {}, "anon": False, "damaged": False, "escaped": False,
-                      "outcome": None, "end": None, "cost": None, "pre": pre, "kills": 0}
+                      "outcome": None, "end": None, "cost": None, "pre": pre, "kills": 0,
+                      "fight": self.fight}
         self._touch()
         return self._open
 
@@ -329,6 +337,7 @@ class Watch:
         self._await = None
         enc["end"] = None
         enc["outcome"] = None
+        enc["fight"] = self.fight
         self._open = enc
         return enc
 
@@ -377,8 +386,8 @@ class Watch:
 
     def _quiet(self, t: float) -> None:
         enc = self._open
-        if enc is not None and t - enc["last"] >= QUIET_S:
-            self._close(enc["last"] + QUIET_S, quiet=True)
+        if enc is not None and t - enc["last"] >= quiet_s(enc):
+            self._close(enc["last"] + quiet_s(enc), quiet=True)
 
     # ---- handlers, one per event
     def _on_text(self, e: Dict[str, Any], t: float) -> None:
@@ -556,9 +565,24 @@ class Watch:
     def _on_undocked(self, e: Dict[str, Any], t: float) -> None:
         self.docked = False
 
+    def _on_music(self, e: Dict[str, Any], t: float) -> None:
+        """Combat music on or off: an open encounter waits FIGHT_QUIET_S for its next hit while it plays,
+        QUIET_S from the moment it stops. Music alone opens no encounter (the commander may be the attacker)."""
+        track = e.get("MusicTrack")
+        fight = isinstance(track, str) and track.startswith("Combat_")
+        if fight == self.fight:
+            return
+        self.fight = fight
+        enc = self._open
+        if enc is not None:
+            enc["last"] = max(enc["last"], t)
+            enc["fight"] = fight
+            self._touch()
+
     def _on_load(self, e: Dict[str, Any], t: float) -> None:
         self._close(t)
         self._await = None
+        self.fight = False
         self.hull = None
         self.shields_up = None
         self.docked = False
@@ -588,7 +612,7 @@ class Watch:
         "Docked": _on_docked, "Undocked": _on_undocked, "Died": _on_died, "LoadGame": _on_load,
         "Shutdown": _on_restart,
         "Repair": _on_repair, "RepairAll": _on_repair, "Loadout": _on_loadout,
-        "Bounty": _on_kill, "FactionKillBond": _on_kill, "PVPKill": _on_kill,
+        "Bounty": _on_kill, "FactionKillBond": _on_kill, "PVPKill": _on_kill, "Music": _on_music,
     }
 
     # ---- public
@@ -762,20 +786,20 @@ def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: st
 
 
 def view(snap: Optional[Dict[str, Any]], now: float) -> Optional[Dict[str, Any]]:
-    """The open warning of a Watch snapshot, or None when nothing is open or it is quiet for QUIET_S.
+    """The open warning of a Watch snapshot, or None when nothing is open or it is quiet (quiet_s).
 
     now is journal time (the last event's time plus the time since it was read), not the raw wall clock:
     the snapshot's times are journal timestamps.
     """
     enc = snap.get("open") if isinstance(snap, dict) else None
-    if not isinstance(enc, dict) or now - enc["last"] >= QUIET_S:
+    if not isinstance(enc, dict) or now - enc["last"] >= quiet_s(enc):
         return None
     atts = sorted((a for a in enc["attackers"].values() if not a.get("killed")), key=lambda a: a["t"], reverse=True)
     help_key = "police" if enc["police"] else enc["security"]
     level = 3 if enc["level"] >= 3 else 2
     d = danger(atts, snap.get("shields_up"), snap.get("hull")) if level == 3 else None
     items = _level3_items(atts, snap, help_key, d) if d else _level2_items(enc, atts, help_key)
-    return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + QUIET_S,
+    return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + quiet_s(enc),
             "start": enc["start"], "attackers": atts, "help": help_key, "danger": d,
             "title": msg("title_attack" if level == 3 else "title_warn"), "items": items}
 

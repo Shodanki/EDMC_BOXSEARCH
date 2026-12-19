@@ -136,7 +136,7 @@ def check_danger():
 
 def check_texts_and_consts():
     print("constants")
-    check(tw.QUIET_S == 60.0 and tw.KEEP_CLOSED == 20 and tw.LINE_MAX == 44, "numbers")
+    check(tw.QUIET_S == 60.0 and tw.FIGHT_QUIET_S == 300.0 and tw.KEEP_CLOSED == 20 and tw.LINE_MAX == 44, "numbers")
     check(len(tw.RANKS) == 9 and tw.RANKS[6] == "Dangerous", "nine ranks")
 
 
@@ -799,6 +799,48 @@ def check_two_attackers_line():
     check("Peter Fernow" in first and "more" not in first, "a stood-down sender is not counted: %s" % first)
 
 
+def music(w, track, t):
+    return w.feed("Music", {"event": "Music", "MusicTrack": track}, t)
+
+
+def check_combat_music():
+    """19.12.2026 (war zone): UnderAttack came only every 60-265 s while the fight went on for 14 min, so the
+    warning went out between the hits and the log said "escaped" after 70 s. While the game plays combat
+    music an open encounter stays open (at most FIGHT_QUIET_S without a hit); music alone opens nothing."""
+    print("Watch: combat music keeps the fight open")
+    w = new_watch()
+    check(music(w, "Combat_Dogfight", T0 - 9) is False and w.snapshot()["open"] is None, "music alone opens nothing")
+    under_attack(w, T0)
+    check(w.tick(T0 + 200) is False and w.snapshot()["open"] is not None, "combat music: open 200 s after the hit")
+    v = tw.view(w.snapshot(), T0 + 200)
+    check(v is not None and v["until"] == T0 + tw.FIGHT_QUIET_S, "the warning shows, until last + FIGHT_QUIET_S")
+    under_attack(w, T0 + 265)
+    music(w, "Exploration", T0 + 400)
+    check(w.tick(T0 + 459) is False and w.snapshot()["open"] is not None, "music over: open QUIET_S after it")
+    check(w.tick(T0 + 460) is True and w.snapshot()["open"] is None, "then closed")
+    c = w.snapshot()["closed"]
+    check(len(c) == 1 and c[0]["start"] == T0 and c[0]["end"] == T0 + 460,
+          "one encounter, ended 60 s after the music: %s" % [(x["start"] - T0, x["end"] - T0) for x in c])
+    w = new_watch()
+    music(w, "Combat_LargeDogFight", T0)
+    under_attack(w, T0 + 1)
+    check(w.tick(T0 + tw.FIGHT_QUIET_S) is False, "combat music: open just under FIGHT_QUIET_S")
+    check(w.tick(T0 + 1 + tw.FIGHT_QUIET_S) is True and w.snapshot()["open"] is None,
+          "no hit for FIGHT_QUIET_S: closed even with combat music")
+    check(tw.history(w.snapshot(), T0 + 400)[0]["end"] == T0 + 1 + tw.FIGHT_QUIET_S, "its end in the history")
+    w = new_watch()
+    music(w, "Combat_Dogfight", T0)
+    w.feed("LoadGame", {"event": "LoadGame"}, T0 + 5)
+    under_attack(w, T0 + 10)
+    check(w.tick(T0 + 70) is True and w.snapshot()["open"] is None, "after LoadGame the old music counts no more")
+    w = new_watch()
+    under_attack(w, T0)
+    music(w, "Combat_Dogfight", T0 + 30)
+    snap = w.snapshot()
+    check(tw.view(snap, T0 + 200) is not None and tw.history(snap, T0 + 200) == [],
+          "music after the hit: shown, not history yet")
+
+
 def check_view_ends():
     print("view: ends")
     w = new_watch()
@@ -931,7 +973,7 @@ for fn in (check_symbol, check_sign, check_case_insensitive, check_security, che
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_lone_shield_drop, check_snapshot_is_plain, check_keep_closed,
            check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_kill_is_won, check_limits,
-           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
+           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_combat_music, check_view_ends,
            check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2,
            check_no_switch_left, check_readme):
     fn()
