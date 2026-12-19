@@ -826,6 +826,18 @@ class TestSettings(_Base):
         self.assertIn(d["language"], ("en", "de"))
         self.assertFalse(d["lan"])
 
+    def test_post_from_a_rebound_name_is_refused(self):
+        """Audit 5.6 (H-1): a name re-pointed at 127.0.0.1 (DNS rebinding) is refused by the settings POST
+        like by the other write paths - by its Host, not only by the Origin list (which a request without
+        an Origin header passed)."""
+        port = self.srv.server_address[1]
+        for headers in ({"X-FIS-Settings": "1", "Host": "evil.example:%d" % port, "Origin": "http://evil.example:%d" % port},
+                        {"X-FIS-Settings": "1", "Host": "evil.example:%d" % port}):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                self._post({"language": "de"}, headers)
+            self.assertEqual(cm.exception.code, 403, headers)
+            cm.exception.close()
+
     def test_post_needs_header_and_own_origin(self):
         for headers in ({}, {"X-FIS-Settings": "1", "Origin": "http://evil.example"}):
             with self.assertRaises(urllib.error.HTTPError) as e:
