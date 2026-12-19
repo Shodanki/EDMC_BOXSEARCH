@@ -799,7 +799,7 @@ class LiveTracker:
         s["alerts"].append({"event": ev, "ts": ts,
                             "module": e.get("Module_Localised") or e.get("Module"),
                             "module_key": e.get("Module"),
-                            "health": e.get("Health")})
+                            "health": e.get("Health"), "full": e.get("FullyRepaired")})
         del s["alerts"][:-40]
         if ev in ("HeatDamage", "CockpitBreached"):
             self._on_harm(s, e, ev, ts)
