@@ -110,7 +110,7 @@ def column():
 
 def reset():
     threatlive.WATCH = threatwarn.Watch()
-    threatlive._logged.update(start=None, level=0, closed=[])
+    threatlive._logged.update(start=None, level=0, closed=[], shut=False)
     cockpitinfo.BOARD.drop("threat")
 
 
@@ -178,7 +178,7 @@ check(bool(nn) and nn[0]["key"] == "threat", "the emergency list leads with the 
 cfg[state.CFG["flow_panel"]] = False
 taskstrip.settings_changed()
 
-print("check_close_logged_once")
+print("check_close_and_resume_logged")
 reset()
 logs = []
 real_info = threatlive.logger.info
@@ -202,7 +202,9 @@ at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 470)     #
 at({"event": "UnderAttack", "Target": "You"}, base + 500)                     # B rejoins
 at({"event": "ReceiveText", "Message": "x", "Channel": "npc"}, base + 580)     # B closes again
 closes = [m for m in logs if "closed" in m]
-check(len(closes) == 2, "two encounters, one close line each (%s)" % closes)
+check(len(closes) == 3, "A closes once, B closes, resumes and closes again (%s)" % closes)
+check(sum("resumes" in m for m in logs) == 1 and sum("opens" in m for m in logs) == 2,
+      "19.12.2026: a rejoin is logged as such, not silent after the first close (%s)" % logs)
 threatlive.logger.info = real_info
 threatlive._clock = real
 
@@ -269,6 +271,27 @@ except Exception as exc:
     ok = False
     print(exc)
 check(ok, "malformed events never raise")
+
+print("check_system_from_edmc (19.12.2026: EDMC started mid-session, the log said 'in None')")
+reset()
+threatlive.journal("UnderAttack", {"event": "UnderAttack", "Target": "You", "timestamp": stamp(5)},
+                   "ICZ HW-W b1-4")
+snap = threatlive.WATCH.snapshot()
+check(snap["system"] == "ICZ HW-W b1-4" and snap["open"] and snap["open"]["system"] == "ICZ HW-W b1-4",
+      "no jump seen yet: the encounter is in EDMC's system: %s" % (snap["open"] or {}).get("system"))
+reset()
+threatlive.journal("UnderAttack", {"event": "UnderAttack", "Target": "You", "timestamp": stamp(5)})
+threatlive.WATCH.note_system("Late Sys")
+check(threatlive.WATCH.snapshot()["open"]["system"] == "Late Sys", "an encounter opened without a system gets it")
+reset()
+threatlive.journal("FSDJump", dict(JUMP, timestamp=stamp(9)), "Stale Sys")
+check(threatlive.WATCH.snapshot()["system"] == "Test Sys", "the journal's own jump wins over EDMC's name")
+check(not threatlive.WATCH.note_system("Other") and not threatlive.WATCH.note_system(None),
+      "once known, EDMC's name changes nothing")
+reset()
+load.journal_entry("Cmdr", False, "", "", {"event": "UnderAttack", "Target": "You", "timestamp": stamp(3)},
+                   dict(STATE, SystemName="Hook Sys"))
+check(threatlive.WATCH.snapshot()["system"] == "Hook Sys", "the EDMC hook hands its state's SystemName on")
 
 print("fails = %d" % fails)
 sys.exit(1 if fails else 0)

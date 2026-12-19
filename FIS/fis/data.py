@@ -56,7 +56,9 @@ class Database:
     def connect(self) -> sqlite3.Connection:
         """A new read-only connection (mode=ro) with rows by column name."""
         # M7 (5.0.1): ? and # in a folder name are part of the path, not of the URI
-        uri = "file:%s?mode=ro" % self.path.replace("\\", "/").replace("?", "%3f").replace("#", "%23")
+        # audit 5.6 (H-3): and % too, or "100%41" would open "100A"
+        path = self.path.replace("\\", "/").replace("%", "%25").replace("?", "%3f").replace("#", "%23")
+        uri = "file:%s?mode=ro" % path
         cx = sqlite3.connect(uri, uri=True, timeout=2.0, check_same_thread=False)
         cx.row_factory = sqlite3.Row
         return cx

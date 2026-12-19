@@ -136,7 +136,7 @@ def check_danger():
 
 def check_texts_and_consts():
     print("constants")
-    check(tw.QUIET_S == 60.0 and tw.KEEP_CLOSED == 20 and tw.LINE_MAX == 44, "numbers")
+    check(tw.QUIET_S == 60.0 and tw.FIGHT_QUIET_S == 300.0 and tw.KEEP_CLOSED == 20 and tw.LINE_MAX == 44, "numbers")
     check(len(tw.RANKS) == 9 and tw.RANKS[6] == "Dangerous", "nine ranks")
 
 
@@ -744,8 +744,9 @@ def check_known_ship_lines():
     print("view: known ship, own state")
     w = new_watch("$SYSTEM_SECURITY_high;")
     pirate(w, "$Pirate_StartInterdiction07;", "Lise Yarrow", T0)
-    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.25}, T0)
     w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 1)
+    # 19.12.2026: a hull read after the shields went down (HullDamage) - a Loadout before it would be old now
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.25, "PlayerPilot": True, "Fighter": False}, T0 + 1)
     target(w, "Lise Yarrow", "anaconda", "Deadly", T0 + 2)
     v = tw.view(w.snapshot(), T0 + 3)
     texts = [tw.render(i) for i in v["items"]]
@@ -797,6 +798,100 @@ def check_two_attackers_line():
     pirate(w, "$Pirate_OnNoCargoFound09;", "Lise Yarrow", T0 + 2)
     first = tw.render(tw.view(w.snapshot(), T0 + 3)["items"][0])
     check("Peter Fernow" in first and "more" not in first, "a stood-down sender is not counted: %s" % first)
+
+
+def music(w, track, t):
+    return w.feed("Music", {"event": "Music", "MusicTrack": track}, t)
+
+
+def check_combat_music():
+    """19.12.2026 (war zone): UnderAttack came only every 60-265 s while the fight went on for 14 min, so the
+    warning went out between the hits and the log said "escaped" after 70 s. While the game plays combat
+    music an open encounter stays open (at most FIGHT_QUIET_S without a hit); music alone opens nothing."""
+    print("Watch: combat music keeps the fight open")
+    w = new_watch()
+    check(music(w, "Combat_Dogfight", T0 - 9) is False and w.snapshot()["open"] is None, "music alone opens nothing")
+    under_attack(w, T0)
+    check(w.tick(T0 + 200) is False and w.snapshot()["open"] is not None, "combat music: open 200 s after the hit")
+    v = tw.view(w.snapshot(), T0 + 200)
+    check(v is not None and v["until"] == T0 + tw.FIGHT_QUIET_S, "the warning shows, until last + FIGHT_QUIET_S")
+    under_attack(w, T0 + 265)
+    music(w, "Exploration", T0 + 400)
+    check(w.tick(T0 + 459) is False and w.snapshot()["open"] is not None, "music over: open QUIET_S after it")
+    check(w.tick(T0 + 460) is True and w.snapshot()["open"] is None, "then closed")
+    c = w.snapshot()["closed"]
+    check(len(c) == 1 and c[0]["start"] == T0 and c[0]["end"] == T0 + 460,
+          "one encounter, ended 60 s after the music: %s" % [(x["start"] - T0, x["end"] - T0) for x in c])
+    w = new_watch()
+    music(w, "Combat_LargeDogFight", T0)
+    under_attack(w, T0 + 1)
+    check(w.tick(T0 + tw.FIGHT_QUIET_S) is False, "combat music: open just under FIGHT_QUIET_S")
+    check(w.tick(T0 + 1 + tw.FIGHT_QUIET_S) is True and w.snapshot()["open"] is None,
+          "no hit for FIGHT_QUIET_S: closed even with combat music")
+    check(tw.history(w.snapshot(), T0 + 400)[0]["end"] == T0 + 1 + tw.FIGHT_QUIET_S, "its end in the history")
+    w = new_watch()
+    music(w, "Combat_Dogfight", T0)
+    w.feed("LoadGame", {"event": "LoadGame"}, T0 + 5)
+    under_attack(w, T0 + 10)
+    check(w.tick(T0 + 70) is True and w.snapshot()["open"] is None, "after LoadGame the old music counts no more")
+    w = new_watch()
+    under_attack(w, T0)
+    music(w, "Combat_Dogfight", T0 + 30)
+    snap = w.snapshot()
+    check(tw.view(snap, T0 + 200) is not None and tw.history(snap, T0 + 200) == [],
+          "music after the hit: shown, not history yet")
+
+
+def check_hull_age():
+    """19.12.2026: no HullDamage in a whole war-zone fight - the overlay said "Shields DOWN · Hull 99 %" from the
+    Loadout while the hull was at 39 %. Since shields went down (or limpets repaired) the hull is only the last
+    known value: the line says so and the danger estimate does not lean on it. A repair sets it whole again."""
+    print("Watch: the hull's age")
+    w = new_watch()
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.988651}, T0 - 60)
+    under_attack(w, T0)
+    s = w.snapshot()
+    check(s["hull_old"] is False and s["hull_t"] == T0 - 60, "fresh from the Loadout")
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 5)
+    s = w.snapshot()
+    check(s["hull_old"] is True and s["hull"] == 0.988651, "shields down: the hull is old, its value kept")
+    v = tw.view(s, T0 + 6)
+    check(v["items"][2] == tw.msg("own_down_old", hull=99), "own line: %s" % (v["items"][2],))
+    check("why_hull" not in v["danger"]["why"], "an old hull gives no hull reason")
+    w.feed("Loadout", {"event": "Loadout", "HullHealth": 0.25}, T0 + 7)
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 8)
+    check("why_hull" not in tw.view(w.snapshot(), T0 + 9)["danger"]["why"], "an old low hull neither")
+    w.feed("HullDamage", {"event": "HullDamage", "Health": 0.4, "PlayerPilot": True, "Fighter": False}, T0 + 10)
+    s = w.snapshot()
+    check(s["hull_old"] is False and s["hull"] == 0.4 and "why_hull" in tw.view(s, T0 + 11)["danger"]["why"],
+          "HullDamage: fresh again, and it counts")
+    w.feed("RepairDrone", {"event": "RepairDrone", "HullRepaired": 43.2}, T0 + 12)
+    check(w.snapshot()["hull_old"] is True, "repair limpets: old (raised by an unknown share)")
+    w.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": True}, T0 + 13)
+    check(tw.view(w.snapshot(), T0 + 14)["items"][2] == tw.msg("own_up_old", hull=40), "shields up, old hull")
+    w2 = new_watch()
+    w2.feed("Loadout", {"event": "Loadout", "HullHealth": 0.5}, T0)
+    w2.feed("RepairDrone", {"event": "RepairDrone", "HullRepaired": 10.0}, T0 + 1)
+    check(tw._own_item(None, 0.5, True) == tw.msg("own_hull_old", hull=50), "hull only, old")
+    w2.feed("Repair", {"event": "Repair", "Items": ["$modularcargobaydoor_name;"], "Cost": 50}, T0 + 2)
+    check(w2.snapshot()["hull"] == 0.5 and w2.snapshot()["hull_old"] is True, "a module repair leaves the hull")
+    # audit 5.5.1 F-1: a Repair without Items (older journals: one Item) repairs the hull only when it names it
+    w2.feed("Repair", {"event": "Repair", "Item": "$int_powerplant_size5_class5_name;", "Cost": 80}, T0 + 2)
+    check(w2.snapshot()["hull"] == 0.5 and w2.snapshot()["hull_old"] is True, "Repair with one module Item: no hull")
+    w2.feed("Repair", {"event": "Repair", "Cost": 80}, T0 + 2)
+    check(w2.snapshot()["hull"] == 0.5, "Repair with no items at all: no hull")
+    check(tw.repairs_hull({"event": "Repair", "Item": "Hull"}) and tw.repairs_hull({"event": "RepairAll"})
+          and not tw.repairs_hull({"event": "Repair", "Items": "Hull"}), "repairs_hull: Item, RepairAll, no string")
+    w2.feed("Repair", {"event": "Repair", "Items": ["Hull", "Wear"], "Cost": 588}, T0 + 3)
+    check(w2.snapshot()["hull"] == 1.0 and w2.snapshot()["hull_old"] is False, "a hull repair: whole and fresh")
+    w2.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 4)
+    w2.feed("RepairAll", {"event": "RepairAll", "Cost": 99578}, T0 + 5)
+    check(w2.snapshot()["hull"] == 1.0 and w2.snapshot()["hull_old"] is False, "RepairAll: whole and fresh")
+    w2.feed("Docked", {"event": "Docked"}, T0 + 6)
+    w2.feed("ShieldState", {"event": "ShieldState", "ShieldsUp": False}, T0 + 7)
+    check(w2.snapshot()["hull_old"] is False, "a shield drop while docked changes nothing")
+    w2.feed("LoadGame", {"event": "LoadGame"}, T0 + 8)
+    check(w2.snapshot()["hull"] is None and w2.snapshot()["hull_old"] is False, "LoadGame forgets it")
 
 
 def check_view_ends():
@@ -895,6 +990,21 @@ def check_anonymous_level2():
     check(tw.overlay_lines(v)[0] == ("\u26a0 Threat: sender unknown", "warn"), "overlay: %s" % (tw.overlay_lines(v)[0],))
 
 
+def check_authority_stop():
+    print("check_authority_stop (19.12.2026: a System Defence Force stop for a cargo scan opened level 3)")
+    w = new_watch()
+    changed = interdicted(w, "$ShipName_Military_Independent;", T0, Submitted=True,
+                          Interdictor_Localised="System Defence Force", Faction="The Winged Hussars")
+    check(not changed and w.snapshot()["open"] is None, "military NPC interdiction: no encounter")
+    check(not interdicted(w, "$ShipName_Police_Federation;", T0 + 5) and w.snapshot()["open"] is None, "police too")
+    e = {"event": "EscapeInterdiction", "Interdictor": "$ShipName_Military_Empire;", "IsPlayer": False}
+    check(not w.feed("EscapeInterdiction", e, T0 + 9) and w.snapshot()["open"] is None, "escaping it is no fight")
+    check(interdicted(w, "Pirate Pete", T0 + 20) and w.snapshot()["open"]["level"] == 3, "a pirate still opens one")
+    w = new_watch()
+    check(interdicted(w, "$ShipName_Military_Independent;", T0, player=True) and w.snapshot()["open"] is not None,
+          "a commander with such a name is no NPC: still an attack")
+
+
 def check_no_switch_left():
     print("check_no_switch_left")
     import glob
@@ -924,14 +1034,14 @@ def check_readme():
         check(("| `%s` | %d |" % (name, n)) in text, "Files table: %s with %d lines" % (name, n))
 
 
-for fn in (check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
+for fn in (check_authority_stop, check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,
            check_target_enriches_only_its_pilot, check_two_attackers, check_cargo_scan_swarm,
            check_old_events_are_history_only, check_own_state, check_lone_shield_drop, check_snapshot_is_plain, check_keep_closed,
            check_end_events, check_docked, check_name_prefers_key, check_rejoin, check_rejoin_cleared, check_kill_is_won, check_limits,
-           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_view_ends,
+           check_level2_text, check_player_lines, check_known_ship_lines, check_two_attackers_line, check_combat_music, check_hull_age, check_view_ends,
            check_overlay_fits, check_msg_args_unique, check_own_partial, check_anonymous_level2,
            check_no_switch_left, check_readme):
     fn()

@@ -620,5 +620,9 @@ db.ingest_journal_event({"timestamp": "2026-12-18T08:12:00Z", "event": "Docked",
 check(db.cx.execute("SELECT COUNT(*) FROM surface_marks WHERE kind='pad'").fetchone()[0] == 1,
       "an orbital station, or a docking after the grant was cancelled: no pad mark")
 
+# audit 5.6 H-2 (E13): the glide bit comes from shipstate, the plugin's one list of Status.json flags
+from SHBOXSEARCH import shipstate  # noqa: E402
+check(approach.GLIDE_BIT == shipstate.GLIDE == 1 << 12, "the glide bit comes from shipstate (audit E13)")
+
 print("approach aid: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

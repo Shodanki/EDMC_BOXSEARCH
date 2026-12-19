@@ -107,7 +107,9 @@ function figTable(F, rows) {
     el("div", { text: empty.join(" · ") })));
 }
 
-const since = (C) => C.since_ts ? t("since {d}", { d: day(C.since_ts) }) : "";
+// 19.12.2026: the totals come from the Statistics event the game writes at login - say of which day they are
+const since = (C) => [C.since_ts ? t("since {d}", { d: day(C.since_ts) }) : "",
+  C.ts ? t("as of {d}", { d: day(C.ts) }) : ""].filter(Boolean).join(" · ");
 const line = (label, value, cls) => el("div", { class: "st-row" },
   el("span", { class: "c-dim", text: label }), el("span", { class: "num " + (cls || ""), text: value }), el("span"));
 

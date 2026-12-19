@@ -28,7 +28,7 @@ from . import threatwarn
 from .state import logger
 
 WATCH = threatwarn.Watch()
-_logged: Dict[str, Any] = {"start": None, "level": 0, "closed": []}   # what the log has said already
+_logged: Dict[str, Any] = {"start": None, "level": 0, "closed": [], "shut": False}   # what the log has said
 _clock = time.time                                         # the tests set the clock
 
 
@@ -41,17 +41,30 @@ def _event_time(entry: Dict[str, Any]) -> float:
         return _clock()
 
 
+def _open_word(enc: Dict[str, Any]) -> Optional[str]:
+    """What the log says of the open encounter: it opens, resumes after a quiet close, rises; None: nothing new."""
+    if enc["start"] != _logged["start"]:
+        return "opens at level %d" % enc["level"]
+    if _logged["shut"]:
+        return "resumes"
+    return "rises to level 3" if enc["level"] != _logged["level"] else None
+
+
 def _log(snap: Dict[str, Any]) -> None:
-    """One INFO line when an encounter opens, rises to level 3 or closes (with its outcome)."""
+    """One INFO line when an encounter opens, rises to level 3, resumes or closes (with its outcome).
+    19.12.2026: a hit soon after a quiet close rejoins the encounter - the log says so and logs its next close
+    too, instead of falling silent after the first close while the fight went on."""
     enc = snap.get("open")
-    if enc is not None and (enc["start"], enc["level"]) != (_logged["start"], _logged["level"]):
-        what = "rises to level 3" if enc["start"] == _logged["start"] else "opens at level %d" % enc["level"]
+    what = _open_word(enc) if enc is not None else None
+    if what:
         logger.info("threat | encounter %s in %s (%d attackers)", what, enc["system"], len(enc["attackers"]))
-        _logged["start"], _logged["level"] = enc["start"], enc["level"]
+        _logged["start"], _logged["level"], _logged["shut"] = enc["start"], enc["level"], False
     for c in snap.get("closed") or []:
-        if c["start"] not in _logged["closed"]:
-            _logged["closed"].append(c["start"])
+        key = (c["start"], c["end"])
+        if key not in _logged["closed"]:
+            _logged["closed"].append(key)
             del _logged["closed"][:-threatwarn.KEEP_CLOSED]
+            _logged["shut"] = _logged["shut"] or c["start"] == _logged["start"]
             logger.info("threat | encounter closed in %s: %s", c["system"], c["outcome"])
 
 
@@ -73,11 +86,13 @@ def _show(now: float) -> None:
     cockpitinfo.draw()                       # at once, not on the 5 s tick (returns early with the overlay off)
 
 
-def journal(ev: str, entry: Dict[str, Any]) -> bool:
-    """A journal event (main thread, after it is stored). True when the warning changed. Never raises."""
+def journal(ev: str, entry: Dict[str, Any], here: Optional[str] = None) -> bool:
+    """A journal event (main thread, after it is stored). True when the warning changed. ``here``: the
+    system EDMC knows, for an EDMC started mid-session (19.12.2026). Never raises."""
     if ev not in threatwarn.EVENTS:
         return False
     try:
+        WATCH.note_system(here)
         if not WATCH.feed(ev, entry, _event_time(entry)):
             return False
         _log(WATCH.snapshot())

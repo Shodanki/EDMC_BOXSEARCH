@@ -16,6 +16,7 @@ import os
 import secrets
 import sys
 import threading
+import time
 from typing import Any, Dict, List, Optional
 
 log = logging.getLogger("fis.config")
@@ -40,6 +41,7 @@ DEFAULT_PORT = 8770
 DEFAULT_FILTERS = "todo"
 # EDMC's own settings file - the plugin's route filters live there
 EDMC_CONFIG = os.path.join(_LOCAL, "EDMarketConnector", "config.toml")
+CONFIG_SETTLE_S = 2.0      # read EDMC's config.toml only once it is this long unchanged (a save in progress)
 PLUGIN_PREFIX = "shboxsearch_"     # the only keys of that file the FIS keeps
 PLUGIN_FILTERS = ("all", "new", "unmapped", "signals", "landable", "valuable", "rings", "todo")
 LANGUAGES = ("en", "de")
@@ -165,18 +167,26 @@ class Config:
 
     def _plugin_settings(self) -> Optional[Dict[str, Any]]:
         """The plugin's settings in EDMC's config.toml - read only, cached
-        while the file is unchanged. None if not readable."""
+        while the file is unchanged. None if not readable.
+
+        19.12.2026: while EDMC saves the settings it renames a new file over
+        config.toml once per key; a file open here makes that rename fail on
+        Windows ("config.set ... failed: Zugriff verweigert"). So a file
+        changed less than CONFIG_SETTLE_S ago is not read while a cached copy
+        exists, and the file is read in one go and closed at once."""
         try:
             st = os.stat(self.edmc_config)
         except OSError:
             return None
         sig = (st.st_mtime, st.st_size)
-        if self._pf_cache and self._pf_cache[0] == sig:
+        age = time.time() - st.st_mtime          # audit 5.5.1 F-2: a time in the future is no save in progress
+        if self._pf_cache and (self._pf_cache[0] == sig or 0 <= age < CONFIG_SETTLE_S):
             return self._pf_cache[1]
         try:
             import tomllib
             with open(self.edmc_config, "rb") as fh:
-                data = tomllib.load(fh)
+                raw = fh.read()
+            data = tomllib.loads(raw.decode("utf-8"))
         except Exception:
             return None
         # EDMC 6 keeps everything under [settings]; older files at the top level

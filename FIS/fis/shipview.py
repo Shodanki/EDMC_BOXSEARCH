@@ -135,9 +135,12 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
                    "value": (lo.get("HullValue") or 0) + (lo.get("ModulesValue") or 0),
                    "max_jump": lo.get("MaxJumpRange"), "mass": lo.get("UnladenMass"),
                    "cargo_cap": lo.get("CargoCapacity"), "loadout_ts": parse_ts(lo.get("timestamp"))}
+    out["ship"].update(hull_state(ship, lo, out["ship"]["loadout_ts"]))
+    out["ship"]["modules_old"] = modules_old(ship, out["ship"]["loadout_ts"])
 
     # ---------------------------------------------------------- modules
     info, groups, capacity, allm, draw = _module_state(lo, archive, journal_dir, st, flags)
+    out["ship"]["ammo_old"] = ammo_now(allm, ship, out["ship"]["loadout_ts"])
     by_prio = []
     for p in range(1, 6):
         by_prio.append(round(sum(x["power"] or 0.0 for x in allm if x["priority"] <= p), 2))
@@ -209,6 +212,7 @@ def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
     alerts = live.get("alerts") or []
     info, _, capacity, allm, draw = (_module_state(lo, archive, journal_dir, st, flags) if lo
                                      else ({}, {}, None, [], 0.0))
+    ammo_now(allm, live.get("ship") or {}, parse_ts(lo.get("timestamp")))
     rep = _ship_report(allm, alerts, capacity, draw)
     panel = _panel_now(live, st, flags, flags2, _hull(live.get("ship") or {}, lo), alerts, rep, lo, info, now)
     return {"panel": panel, "live": bool(st)}
@@ -218,6 +222,58 @@ def build_panel(live: Dict[str, Any], archive: fl.Archive, journal_dir: str,
 def _hull(ship: Dict[str, Any], lo: Dict[str, Any]) -> Any:
     """The hull: the live one, else the Loadout's."""
     return ship.get("hull") if ship.get("hull") is not None else lo.get("HullHealth")
+
+
+def hull_state(ship: Dict[str, Any], lo: Dict[str, Any], loadout_ts: Optional[float]) -> Dict[str, Any]:
+    """The hull with its age (19.12.2026): the value, when the game wrote it and from what (loadout, damage,
+    repair), and hull_old when shields went down or limpets repaired since - then it is only the last known one."""
+    if ship.get("hull") is not None:
+        hull, ts, src = ship["hull"], ship.get("hull_ts"), ship.get("hull_src") or "loadout"
+    else:
+        hull, ts, src = lo.get("HullHealth"), loadout_ts, "loadout"
+    harm = ship.get("harm_ts")
+    return {"hull": hull, "hull_ts": ts, "hull_src": src, "hull_old": bool(harm and (ts is None or harm > ts))}
+
+
+def modules_old(ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
+    """Module health comes from the last Loadout only: has a fight or a repair happened since?"""
+    since = max((t for t in (ship.get("harm_ts"), ship.get("repair_ts")) if t), default=None)
+    return bool(since and (loadout_ts is None or since > loadout_ts))
+
+
+# Which weapons an ammunition synthesis refills (recipe without grade -> item key starts). From the
+# commander's own journals 19.12.2026: "Ammo" for the multi-cannons, "Cannon Ammo" with fragment cannons
+# (hpt_slugshot) and no cannon fitted. An unknown recipe refills nothing.
+SYNTH_AMMO = {"ammo": ("hpt_multicannon",), "cannon ammo": ("hpt_cannon", "hpt_slugshot")}
+
+
+def _synth_ts(item: Any, synth: Dict[str, Any]) -> Optional[float]:
+    """The last synthesis that refilled this weapon, or None."""
+    it = str(item or "").lower()
+    hits = [t for recipe, t in synth.items() if t and any(it.startswith(p) for p in SYNTH_AMMO.get(recipe, ()))]
+    return max(hits) if hits else None
+
+
+def ammo_now(allm: List[Dict[str, Any]], ship: Dict[str, Any], loadout_ts: Optional[float]) -> bool:
+    """Ammunition as it stands now (19.12.2026). The Loadout's count is from login or outfitting; a BuyAmmo
+    since fills every weapon whose full load we know, an ammunition synthesis the weapons it feeds; a kill
+    or an attack after that makes the count an upper bound (the game writes no event for a shot). Changes
+    allm in place; True when shots followed a weapon's reading."""
+    rearm, fire = ship.get("rearm_ts"), ship.get("fire_ts")
+    synth = ship.get("synth") or {}
+    old = False
+    for x in allm:
+        if x.get("ammo") is None:
+            continue
+        ref = loadout_ts
+        for src, t in (("rearm", rearm), ("synthesis", _synth_ts(x.get("item"), synth))):
+            if t and (ref is None or t > ref):
+                ref = t
+                if x.get("ammo_full"):
+                    x.update(ammo=x["ammo_full"], ammo_pct=100, ammo_src=src)
+        if fire and (ref is None or fire > ref):
+            x["ammo_old"] = old = True
+    return old
 
 
 def _module_state(lo: Dict[str, Any], archive: fl.Archive, journal_dir: str, st: Dict[str, Any], flags: int
@@ -236,7 +292,7 @@ def _panel_now(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: int
                now: float) -> List[Dict[str, Any]]:
     """The annunciator's lamps, life support included."""
     panel = _ship_panel(live, st, flags, flags2, hull, alerts, rep, now)
-    _life_support(panel, flags, lo, info, alerts, now)
+    _life_support(panel, flags, lo, info, alerts, now, fight=_in_fight(live, now))
     _info_lamps(panel, live, lo, flags2)
     return panel
 
@@ -292,7 +348,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
         on = m.get("On", True)
         if flying and m.get("Slot") == "MainEngines":
             on = True
-        item = {"slot": m.get("Slot"), "size": fl.slot_size(m.get("Slot")),
+        item = {"slot": m.get("Slot"), "item": str(m.get("Item") or "").lower(), "size": fl.slot_size(m.get("Slot")),
                 "name": fl.module_name(m.get("Item")), "on": on,
                 "priority": (pw.get("Priority", m.get("Priority")) or 0) + 1,
                 "health": m.get("Health"), "power": pw.get("Power"),
@@ -303,6 +359,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
             n = (m.get("AmmoInClip") or 0) + (m.get("AmmoInHopper") or 0)
             full = ammo_full.get((m.get("Slot"), m.get("Item")))
             item["ammo"] = n
+            item["ammo_full"] = full
             item["ammo_pct"] = round(100.0 * n / full) if full else None
         groups[g].append(item)
     return groups, capacity
@@ -336,8 +393,14 @@ def _ship_report(allm: List[Dict[str, Any]], alerts: List[Dict[str, Any]], capac
     return {"report": report, "damaged": damaged, "off": off, "empty": empty, "lowammo": lowammo}
 
 
+def _in_fight(live: Dict[str, Any], now: float) -> bool:
+    """19.12.2026: combat music, or shot at within a minute - DANGER is then lit by the fight."""
+    hit = (live.get("combat_hits") or {}).get("attacked")
+    return str(live.get("music") or "").startswith("Combat") or (hit is not None and 0 <= now - hit <= 60)
+
+
 def _life_support(panel: List[Dict[str, Any]], flags: int, lo: Dict[str, Any], info: Dict[str, Any],
-                  alerts: List[Dict[str, Any]], now: float) -> None:
+                  alerts: List[Dict[str, Any]], now: float, fight: bool = False) -> None:
     """R8: the LIFE SUPPORT lamp (with "?" while only probable) and why
     DANGER is lit - from the plugin's lifesupport.judge, which the overlay
     asks too. Without that plugin module the lamp stays dark."""
@@ -347,10 +410,10 @@ def _life_support(panel: List[Dict[str, Any]], flags: int, lo: Dict[str, Any], i
     verdict = None
     if ls is not None:
         since = lo_ts or 0.0
-        service = [(a.get("ts"), a.get("event"), a.get("module_key")) for a in alerts
+        service = [(a.get("ts"), a.get("event"), a.get("module_key"), a.get("full")) for a in alerts
                    if a.get("event") in ("ModuleInfo", "AfmuRepairs") and (a.get("ts") or 0) >= since]
         try:
-            verdict = ls.judge(flags, lo, info, service, now, lo_ts, parse_ts(info.get("timestamp")))
+            verdict = ls.judge(flags, lo, info, service, now, lo_ts, parse_ts(info.get("timestamp")), fight=fight)
         except Exception:
             verdict = None
     for p in panel:

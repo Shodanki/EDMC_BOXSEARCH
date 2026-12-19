@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from . import linemsg
+from . import combat, linemsg, targetnames
 from .fleet import LOADING, loading
 from .live import parse_ts
 
@@ -90,14 +90,60 @@ def pilot_kind(pilot_key: Any) -> Optional[str]:
     return "cmdr" if k.startswith("$cmdr_decorate") else "npc" if k.startswith("$npc_name_decorate") else None
 
 
-def ship_block(st: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+def in_combat(live: Dict[str, Any], now: float) -> bool:
+    """19.12.2026: a fight now - a stay in a combat zone (live "combat_zone", from the drop until
+    supercruise), the game's combat music, or being shot at or pulled out of supercruise
+    within combat.ALERT_S, or the hardpoints out with the combat HUD (combat.combat_state)."""
+    if live.get("combat_zone") or str(live.get("music") or "").startswith("Combat_"):
+        return True
+    return combat.combat_state(live, now).get("level") in ("alert", "combat")
+
+
+def side_of(st: Dict[str, Any], live: Dict[str, Any]) -> Optional[str]:
+    """"ally" or "enemy" when the locked ship's faction is a side of this system's conflict, as the
+    commander's own last kill bond here tells it (live "side"); None otherwise."""
+    side = live.get("side") or {}
+    fac = str(st.get("faction") or "").casefold()
+    if not fac or not side or side.get("system") != (live.get("system") or {}).get("name"):
+        return None
+    if fac == str(side.get("ally") or "").casefold():
+        return "ally"
+    return "enemy" if fac == str(side.get("enemy") or "").casefold() else None
+
+
+def _danger(st: Dict[str, Any], kind: Optional[str], live: Dict[str, Any], tw: Any) -> Optional[Dict[str, Any]]:
+    """threatwarn's attacker rule for the locked ship (player, rank, size) and the own shields; None
+    without the plugin's module."""
+    if tw is None:
+        return None
+    try:
+        shields = (live.get("ship") or {}).get("shields_up")
+        a = {"kind": "player" if kind == "cmdr" else kind, "rank": st.get("rank"), "ship_key": st.get("ship_key")}
+        return tw.danger([a], shields if isinstance(shields, bool) else None, None)
+    except Exception:
+        return None
+
+
+def ship_block(st: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]] = None, tw: Any = None,
+               now: Optional[float] = None) -> Optional[Dict[str, Any]]:
     """The locked ship (live.ship_target), with NPC / CMDR and the 4.5
-    bounties and fines that are not zero; None without a lock."""
+    bounties and fines that are not zero; None without a lock. With the live
+    state (19.12.2026) also its side in the conflict, the danger (threatwarn,
+    None without it) and age_s, the seconds since the game last wrote it."""
     if not isinstance(st, dict) or not st.get("ship"):
         return None
     out = {k: v for k, v in st.items() if k not in ("ship_key", "pilot_key")}
+    key = str(st.get("ship_key") or "")
+    if key and st.get("ship") == key.replace("_", " ").title():     # the game sent no name: ours ("Python Mk II")
+        out["ship"] = targetnames.ship_name(key)
     out["kind"] = pilot_kind(st.get("pilot_key"))
     out["fines"] = [{"key": k, "value": st[k]} for k, _ in FINES if st.get(k)]
+    if isinstance(live, dict):
+        now = time.time() if now is None else now
+        out["side"] = side_of(st, live)
+        out["danger"] = _danger(st, out["kind"], live, tw)
+        ts = st.get("ts")
+        out["age_s"] = int(max(0.0, now - ts)) if isinstance(ts, (int, float)) else None
     return out
 
 
@@ -448,9 +494,10 @@ def _known_cached(app: Any, db: Any, fid: Any) -> Any:
 
 
 def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """TARGET: {"id", "level": 0, "jump", "ship", "station", "order"} - each
+    """TARGET: {"id", "level": 0, "jump", "ship", "station", "order", "combat"} - each
     block None when absent; `order` the present ones, newest selection first
-    (the times the live state keeps: FSDTarget, the lock, the destination)."""
+    (the times the live state keeps: FSDTarget, the lock, the destination);
+    in a fight (in_combat, 19.12.2026) the locked ship always first."""
     live = live if isinstance(live, dict) else {}
     try:
         evs = app.archive.events()
@@ -462,17 +509,24 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
         fid = None
     db = getattr(app, "db", None)
     st = live.get("status") or {}
+    now = time.time()
+    try:
+        tw = getattr(app.model.plugin(), "threatwarn", None)
+    except Exception:
+        tw = None
+    fight = in_combat(live, now)
     # F9 (5.4): what you know of a station (the docking history, the FSS) comes
     # from the archive - none until it is loaded, the page says "loading"
     wait = loading(getattr(app, "archive", None))
     blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
                        (live.get("target") or {}).get("ts") or live.get("route_ts")),
-              "ship": (ship_block(live.get("ship_target")), (live.get("ship_target") or {}).get("ts")),
+              "ship": (ship_block(live.get("ship_target"), live, tw, now),
+                       float("inf") if fight else (live.get("ship_target") or {}).get("ts")),
               "station": (None if wait else station_block(_history(app, evs, fid), evs, live, db),
                           max(st.get("dest_ts") or 0, (live.get("pad") or {}).get("ts") or 0))}
     order = sorted((k for k in ("jump", "ship", "station") if blocks[k][0] is not None),
                    key=lambda k: -(blocks[k][1] or 0))
-    out: Dict[str, Any] = {"id": "target", "level": 0, "order": order}
+    out: Dict[str, Any] = {"id": "target", "level": 0, "order": order, "combat": fight}
     out.update({k: v[0] for k, v in blocks.items()})
     if wait and ((st.get("destination") or {}).get("name") or (live.get("pad") or {}).get("station")):
         out["archive"] = LOADING          # a destination or station picked: its block follows

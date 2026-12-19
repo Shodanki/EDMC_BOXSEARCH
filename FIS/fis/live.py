@@ -172,6 +172,9 @@ SHIP_TARGET_45 = (("global_bounty", "GlobalBounty"), ("global_fine", "GlobalFine
 # A1: events after which the docking computer's music no longer counts - a docking,
 # a launch, a new game session, a death, the game shut down (review 1)
 MUSIC_END = ("Docked", "Undocked", "LoadGame", "Died", "Shutdown")
+# 19.12.2026: a combat zone lasts from the drop into it until one of these (the cockpit displays
+# hold still meanwhile, displaytarget.in_combat)
+ZONE_END = ("SupercruiseEntry", "FSDJump", "CarrierJump", "Location", "Docked", "Died", "LoadGame", "Shutdown")
 
 
 def empty_state() -> Dict[str, Any]:
@@ -206,6 +209,8 @@ def empty_state() -> Dict[str, Any]:
         "alerts": [],           # ship alerts of this session: heat, breach, AFMU ...
         "combat_hits": {},      # M8: last time of each combat event (fis/combat.py)
         "music": None,          # A1 (5.4.0): the latest Music track, until Docked / Undocked
+        "side": None,           # 19.12.2026: the side in a conflict from the last kill bond (TARGET)
+        "combat_zone": None,    # 19.12.2026: {"type", "ts"} from the drop into a combat zone until ZONE_END
         "threat": None,         # 5.4: the plugin's threatwarn.Watch snapshot, None without it
         "journal": None,        # file being followed
         "last_event": None, "last_event_ts": None,
@@ -317,6 +322,17 @@ def _target_bounties(e: Dict[str, Any]) -> Dict[str, Any]:
     if local:
         out["unconfirmed"] = sum(local)
     return out
+
+
+SYNTH_GRADES = ("basic", "standard", "premium")
+
+
+def synth_recipe(name: Any) -> Optional[str]:
+    """A Synthesis Name without its grade, lower case: "Cannon Ammo Standard" -> "cannon ammo"."""
+    words = str(name or "").strip().lower().split()
+    if words and words[-1] in SYNTH_GRADES:
+        words = words[:-1]
+    return " ".join(words) or None
 
 
 class LiveTracker:
@@ -491,11 +507,25 @@ class LiveTracker:
         if ev in MUSIC_END and s.get("music"):
             s["music"] = None      # A1: a docking, a launch or a new session ends the music before it
             out = out or "status"
+        if self._combat_zone(s, e, ev, ts):
+            out = out or "status"
         if self._threat_feed(s, e, ev, ts):
             out = out or "status"
         if ev in SCAN_EVENTS:
             out = "scan"
         return out
+
+    @staticmethod
+    def _combat_zone(s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
+        """19.12.2026: the drop into a combat zone (SupercruiseDestinationDrop "$Warzone_...") starts
+        one, ZONE_END ends it; True when it changed."""
+        if ev == "SupercruiseDestinationDrop" and str(e.get("Type") or "").startswith("$Warzone_"):
+            s["combat_zone"] = {"type": e.get("Type_Localised") or e.get("Type"), "ts": ts}
+            return True
+        if ev in ZONE_END and s.get("combat_zone"):
+            s["combat_zone"] = None
+            return True
+        return False
 
     def _threat_feed(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
         """5.4: one event for the threat Watch; True when its snapshot changed (caller holds the lock).
@@ -554,7 +584,7 @@ class LiveTracker:
                          ident=e.get("ShipIdent"),
                          unladen=e.get("UnladenMass"), fsd=fsd,
                          max_jump=e.get("MaxJumpRange"),
-                         hull=e.get("HullHealth"),
+                         hull=e.get("HullHealth"), hull_ts=ts, hull_src="loadout",
                          fuel_capacity=fc.get("Main") if isinstance(fc, dict) else fc,
                          reserve_capacity=fc.get("Reserve") if isinstance(fc, dict) else None)
         out = "status"
@@ -650,8 +680,14 @@ class LiveTracker:
         return out
 
     def _on_synthesis(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
-        """A refuel synthesis in the vehicle."""
+        """A refuel synthesis in the vehicle; an ammunition synthesis in the
+        ship (19.12.2026): its recipe without the grade, e.g. "cannon ammo",
+        and when - shipview.ammo_now fills the weapons it feeds."""
         out: Optional[str] = None
+        recipe = synth_recipe(e.get("Name"))
+        if recipe and "ammo" in recipe.split():
+            s["ship"].setdefault("synth", {})[recipe] = ts
+            return "status"
         if not (s.get("srv") and (e.get("Name") or "").strip().lower().startswith("fuel ")):
             return None
         # V1b: a refuel synthesis fills the vehicle's tank at once - the
@@ -763,14 +799,41 @@ class LiveTracker:
         out: Optional[str] = None
         # the ship's hull (not a fighter's): Health 0..1
         if e.get("PlayerPilot") and not e.get("Fighter") and e.get("Health") is not None:
-            s["ship"]["hull"] = e.get("Health")
+            s["ship"].update(hull=e.get("Health"), hull_ts=ts, hull_src="damage")
             out = "status"
         return out
+
+    def _on_harm(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: after this the hull and the modules may differ from the last reading (shields down, repair
+        limpets, heat or jet cone damage, a breach) - the game wrote no HullDamage in a whole war-zone fight."""
+        s["ship"]["harm_ts"] = ts
+        return "status"
+
+    def _on_rearm(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: BuyAmmo fills every weapon; the game writes no new Loadout for it."""
+        s["ship"]["rearm_ts"] = ts
+        return "status"
+
+    def _on_fire(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: a kill or an attack means shots - the game writes no event for a shot, so the ammunition
+        known from the Loadout or the last rearm is only an upper bound from here on."""
+        s["ship"]["fire_ts"] = ts
+        return "status"
+
+    def _on_bond(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
+        """19.12.2026: a kill bond is a shot, and it tells the commander's side in this system's conflict
+        (TARGET marks a locked ship as ally or enemy)."""
+        if e.get("AwardingFaction") and e.get("VictimFaction"):
+            s["side"] = {"system": (s.get("system") or {}).get("name"), "ally": e["AwardingFaction"],
+                         "enemy": e["VictimFaction"], "ts": ts}
+        return self._on_fire(s, e, ev, ts)
 
     def _on_shields(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
         """Shields up or down."""
         out: Optional[str] = None
         s["ship"]["shields_up"] = bool(e.get("ShieldsUp"))
+        if not s["ship"]["shields_up"]:
+            self._on_harm(s, e, ev, ts)
         out = "status"
         return out
 
@@ -780,8 +843,12 @@ class LiveTracker:
         s["alerts"].append({"event": ev, "ts": ts,
                             "module": e.get("Module_Localised") or e.get("Module"),
                             "module_key": e.get("Module"),
-                            "health": e.get("Health")})
+                            "health": e.get("Health"), "full": e.get("FullyRepaired")})
         del s["alerts"][:-40]
+        if ev in ("HeatDamage", "CockpitBreached"):
+            self._on_harm(s, e, ev, ts)
+        elif ev == "AfmuRepairs":
+            s["ship"]["repair_ts"] = ts
         out = "status"
         return out
 
@@ -790,8 +857,14 @@ class LiveTracker:
         out: Optional[str] = None
         # repaired / docked: a breach is history now
         s["alerts"] = [a for a in s["alerts"] if a["event"] != "CockpitBreached"]
-        if ev == "RepairAll":
-            s["ship"]["hull"] = 1.0
+        if ev in ("RepairAll", "Repair"):
+            s["ship"]["repair_ts"] = ts
+        raw = e.get("Items")
+        if not isinstance(raw, list):
+            raw = [e.get("Item")]                       # older journals: one Item (audit 5.5.1 F-1)
+        items = [str(i).casefold() for i in raw if i]
+        if ev == "RepairAll" or (ev == "Repair" and ("hull" in items or "all" in items)):
+            s["ship"].update(hull=1.0, hull_ts=ts, hull_src="repair")
         return out
 
     def _on_refuel(self, s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> Optional[str]:
@@ -1244,6 +1317,13 @@ _FEED = {
     "FuelScoop": LiveTracker._on_fuel_scoop,
     "ReservoirReplenished": LiveTracker._on_reservoir,
     "HullDamage": LiveTracker._on_hull,
+    "RepairDrone": LiveTracker._on_harm,
+    "BuyAmmo": LiveTracker._on_rearm,
+    "FactionKillBond": LiveTracker._on_bond,
+    "Bounty": LiveTracker._on_fire,
+    "CapShipBond": LiveTracker._on_fire,
+    "UnderAttack": LiveTracker._on_fire,
+    "JetConeDamage": LiveTracker._on_harm,
     "ShieldState": LiveTracker._on_shields,
     "HeatWarning": LiveTracker._on_alert,
     "HeatDamage": LiveTracker._on_alert,

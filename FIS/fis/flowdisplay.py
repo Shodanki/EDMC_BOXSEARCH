@@ -502,7 +502,7 @@ LAMP_LEVEL = {"warning": 3, "caution": 2, "advisory": 1}
 # the situation when situation() failed: nothing calls a page up
 SITUATION_NONE = {"surface": False, "gui_focus": None, "destination": None, "ship_locked": None,
                   "fsd_target": None, "mining": False, "lamps_level": 0, "sys_sig": "", "pad": False,
-                  "approach": False}
+                  "approach": False, "combat": False}
 
 
 def lamp_level(v: Any) -> int:
@@ -539,10 +539,12 @@ def destination(live: Dict[str, Any]) -> Optional[Dict[str, str]]:
             "key": "%s:%s:%s" % (dest.get("system"), dest.get("body"), dest.get("name_key") or dest.get("name"))}
 
 
-def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str) -> Dict[str, Any]:
+def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, sys_sig: str,
+              now: Optional[float] = None) -> Dict[str, Any]:
     """MFD 5.4: the facts the browser's situation layer picks a page by - since LANDING PAD also `pad`:
     docking granted with a pad known (the live pad state, fis/pads.py, until it ends); since
-    18.12.2026 `approach`: the approach aid leads to a known settlement (the APPROACH page)."""
+    18.12.2026 `approach`: the approach aid leads to a known settlement (the APPROACH page); since
+    19.12.2026 `combat`: a fight now (displaytarget.in_combat) - TARGET shows a locked ship at once."""
     status = live.get("status") or {}
     page = {p.get("id"): p for p in pages}
     dest = destination(live)
@@ -561,7 +563,8 @@ def situation(live: Dict[str, Any], pages: List[Dict[str, Any]], mining: bool, s
             "pad": _pad_granted(live.get("pad")),
             # 18.12.2026: an approach to a known settlement (the APPROACH page) - LANDING PAD and
             # the approach's own pad block take over from the grant
-            "approach": displayapproach.active(page.get("approach")) and not (live.get("pad") or {}).get("pad")}
+            "approach": displayapproach.active(page.get("approach")) and not (live.get("pad") or {}).get("pad"),
+            "combat": displaytarget.in_combat(live, time.time() if now is None else now)}
 
 
 def _pad_granted(p: Any) -> bool:

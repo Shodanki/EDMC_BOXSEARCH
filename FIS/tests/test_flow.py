@@ -1172,7 +1172,7 @@ class TestDisplayApi(unittest.TestCase):
             d = self.get("/api/display")
         finally:
             self.cfg.displays = False
-        keys = ["approach", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
+        keys = ["approach", "combat", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
                 "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertIs(d["auto_external"], False)
@@ -1225,7 +1225,7 @@ class TestDisplayApi(unittest.TestCase):
         def boom(*a, **k):
             raise RuntimeError("situation broke")
         d = self._build_patched(situation=boom)
-        keys = ["approach", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
+        keys = ["approach", "combat", "destination", "fsd_target", "gui_focus", "lamps_level", "mining", "pad", "ship_locked",
                 "surface", "sys_sig"]
         self.assertEqual(sorted(d["situation"]), keys)
         self.assertEqual((d["situation"]["lamps_level"], d["situation"]["surface"], d["situation"]["mining"]),
@@ -1660,6 +1660,21 @@ SIT_FLOWS = {
         ["step", _sit(), 0, "nn", True, -1000],
         ["step", _sit(approach=True), 1, "nn", True, -1000],
         ["step", _sit(approach=True), 2, "nn", False, -1000]]},
+    # 19.12.2026: in a fight the locked ship comes up at once - no 3 s hold, no dwell; nothing else turns
+    # the page then (user: no lamps, no surface, no new jump target - the pilot fights)
+    "combat_target_at_once": {"ops": [
+        ["step", _sit(), 0, "system", False, -1000],
+        ["step", _sit(ship_locked="A|python", combat=True), 1, "system", False, -1000],
+        ["step", _sit(ship_locked="B|viper", combat=True), 2, "target", False, -1000],
+        ["step", _sit(ship_locked="B|viper", combat=True, lamps_level=2), 3, "target", False, -1000],
+        ["step", _sit(ship_locked="C|cobra", combat=True), 4, "lamps", False, -1000]]},
+    "combat_no_lock_holds_still": {"ops": [
+        ["step", _sit(), -1, "system", False, -1000],
+        ["step", _sit(combat=True, lamps_level=3), 0, "tasks", False, -1000],
+        ["step", _sit(combat=True, surface=True, mining=True, fsd_target={"system": "Z", "ts": "t1"},
+                      destination=_dest("A")), 5, "tasks", False, -1000],
+        ["step", _sit(combat=True, destination=_dest("A")), 30, "tasks", False, -1000],
+        ["step", _sit(lamps_level=3), 31, "tasks", False, -1000]]},
     "target_stays_then_no_repeat": {"ops": [
         ["step", _sit(), 0, "system", False, -1000],
         ["step", _sit(destination=_dest("A")), 1, "system", False, -1000],
@@ -1756,6 +1771,15 @@ class TestSituationLayer(unittest.TestCase):
     def test_no_fall_through(self):
         self.assertEqual(self.out("not_on_device_no_fall_through"), [None, None, None],
                          "a wanted page not on the device gives None, never a lower rule")
+
+    def test_combat_target_at_once(self):
+        self.assertEqual(self.out("combat_target_at_once"), [None, "target", None, None, "target"],
+                         "a lock in a fight: TARGET at once; a lamp warning does not take it over")
+
+    def test_combat_no_lock_holds_still(self):
+        self.assertEqual(self.out("combat_no_lock_holds_still"), [None, None, None, None, "lamps"],
+                         "a fight without a lock: the page shown stays - no lamps, surface, jump or target; "
+                         "after the fight the lamps come")
 
     def test_target_stays_no_repeat(self):
         self.assertEqual(self.out("target_stays_then_no_repeat"),
@@ -1865,6 +1889,16 @@ MFD_FLOWS = {
     "cycle_no_pad": {"prof": {"cycle": 10}, "ops": [["poll", {}, {}, 1], ["clock", {}, {"pad": True}, 5]]},
     "overview_closes_for_pad": {"overview": True, "ops": [
         ["touch", 0], ["poll", {}, {"pad": True}, 1], ["clock", {}, {"pad": True}, 10]]},
+    # 19.12.2026 (user: in a fight the display changes nothing by itself): a warning does not call its page
+    # up in a fight, a lock shows TARGET, after the fight the warning comes up
+    "combat_holds_warning": [["poll", {}, {}, 1], ["poll", {"nn": [["hull", 3]]}, {"combat": True}, 2],
+                             ["poll", {"nn": [["hull", 3]]}, {"combat": True, "ship_locked": "A|x"}, 3],
+                             ["poll", {"nn": [["hull", 3]]}, {}, 20]],
+    # a page called up before the fight is released (not acknowledged) when a lock comes
+    "combat_releases_pushed": [["poll", {"nn": [["hull", 3]]}, {}, 1],
+                               ["poll", {"nn": [["hull", 3]]}, {"combat": True, "ship_locked": "A|x"}, 20]],
+    "combat_no_cycle": {"prof": {"sit": False, "cycle": 10}, "ops": [
+        ["poll", {}, {}, 1], ["clock", {}, {"combat": True}, 15], ["clock", {}, {}, 30]]},
     # the page turning (cycle 10 s) on the clock only, not on a fetch
     "cycle_on_the_clock": {"prof": {"sit": False, "cycle": 10}, "ops": [
         ["poll", {}, {}, 1], ["clock", {}, {}, 10], ["poll", {}, {}, 15], ["clock", {}, {}, 15], ["clock", {}, {}, 20]]},
@@ -1969,6 +2003,29 @@ class TestAdvisoriesYield(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         for n, got in zip(names, json.loads(r.stdout)):
             self.assertEqual(run_mfd_py(MFD_FLOWS[n]), got, n)
+
+    def test_combat_holds_warning(self):
+        self.assertEqual(self.out("combat_holds_warning"), [
+            ["tasks", None, [], False], ["tasks", None, [], False], ["target", None, [], False],
+            ["nn", ["hull"], [], False]], "in a fight no EMERGENCY - TARGET for the lock; after it the warning")
+
+    def test_combat_releases_pushed(self):
+        self.assertEqual(self.out("combat_releases_pushed"), [["nn", ["hull"], [], False], ["target", None, [], False]],
+                         "EMERGENCY from before the fight gives way to TARGET, nothing acknowledged")
+
+    def test_combat_no_cycle(self):
+        self.assertEqual([g[0] for g in self.out("combat_no_cycle")], ["tasks", "tasks", "jump"],
+                         "no page turning in a fight")
+
+    def test_combat_warning_as_chip(self):
+        from fis.model import plugin
+        st = plugin().systasks
+        d = st.Displayer(["tasks"], "main", True, False)
+        st.tick_display(d, st.SituationLayer(ALL_PAGES, True, True), {"sit": True, "role": "main", "cycle": 0},
+                        st.new_view(), {"combat": True}, _causes({"nn": [["hull", 3]]}), 1)
+        self.assertEqual(d.cur, "tasks")
+        self.assertEqual(d.chips(d._causes), [{"key": "hull", "page": "nn", "level": 3}],
+                         "the warning stays visible at the edge")
 
     def test_clock_after_touch(self):
         got = self.out("clock_after_touch")

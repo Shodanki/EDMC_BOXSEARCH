@@ -16,7 +16,7 @@ three places:
 
 A change that breaks one of them is not merged.
 
-The rules were last checked on 15.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
+The rules were last checked on 19.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
 
 ## 1. The game and the community services
 
@@ -203,3 +203,4 @@ exists and runs in CI, and that no row is dropped.
 | 5.2.0 | 05.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, the whole plugin and FIS |
 | 5.4.0 | 13.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, everything since 5.2.0: 5.3.0 and 5.4 (MFD, no-scoop fuel with spansh_fuel, foreign carrier page, LANDING PAD with bgol LandingPad, load time, stats_last.json) |
 | 5.4.0 | 15.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the last 5.4 changes since 13.12. (target build, ship sync, threat warning, role check, Powerplay vouchers, ENGINEERS cards): compliance and security |
+| 5.5.1 | 19.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance and security, everything since 5.5.0: the fixes from a combat zone (threat warning, hull and module age, ammunition, life support, TARGET and the cockpit displays in a fight, EDMC's config.toml read) and the security fixes of the 19.12. audit of 5.6 (user files never saved over as empty, connection timeout, Host check on the settings POST, '%' in read-only SQLite paths) |

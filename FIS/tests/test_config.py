@@ -7,6 +7,7 @@
 
 import os
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -49,6 +50,44 @@ class TestPluginFilters(unittest.TestCase):
         data = c._plugin_settings()
         self.assertEqual(sorted(data), ["SHBOXSEARCH_Radius", "shboxsearch_offline"])
         self.assertNotIn("secret", repr(c.__dict__))
+
+    def test_a_save_in_progress_is_not_read(self):
+        """19.12.2026: the FIS read config.toml while EDMC saved the settings key by key - EDMC's rename
+        failed ("config.set(SHBOXSEARCH_pad_hint) failed: Zugriff verweigert"). A file changed less than
+        CONFIG_SETTLE_S ago is left alone while a cached copy exists."""
+        from fis import config as cfgmod
+        c = self._cfg('[settings]\nshboxsearch_offline = false\n')
+        old = time.time() - 60
+        os.utime(c.edmc_config, (old, old))
+        self.assertIs(c._plugin_settings()["shboxsearch_offline"], False)
+        with open(c.edmc_config, "w", encoding="utf-8") as fh:
+            fh.write('[settings]\nshboxsearch_offline = true\n')
+        real_open = open
+        opened = []
+
+        def spy(path, *a, **kw):
+            opened.append(path)
+            return real_open(path, *a, **kw)
+        import builtins
+        builtins.open = spy
+        try:
+            self.assertIs(c._plugin_settings()["shboxsearch_offline"], False, "just written: the cached copy")
+        finally:
+            builtins.open = real_open
+        self.assertNotIn(c.edmc_config, opened, "the file is not opened during a save")
+        settled = time.time() - cfgmod.CONFIG_SETTLE_S - 1
+        os.utime(c.edmc_config, (settled, settled))
+        self.assertIs(c._plugin_settings()["shboxsearch_offline"], True, "settled: read again")
+        # audit 5.5.1 F-2: a file time in the future (clock set back, a synced folder) is read, not waited for
+        with open(c.edmc_config, "w", encoding="utf-8") as fh:
+            fh.write('[settings]\nshboxsearch_offline = false\n')
+        ahead = time.time() + 3600
+        os.utime(c.edmc_config, (ahead, ahead))
+        self.assertIs(c._plugin_settings()["shboxsearch_offline"], False, "a future file time: read")
+
+    def test_first_read_does_not_wait(self):
+        c = self._cfg('[settings]\nshboxsearch_offline = true\n')
+        self.assertIs(c._plugin_settings()["shboxsearch_offline"], True)
 
     def test_arrival_star(self):
         # R2: default on (the run starts at the arrival star); off in EDMC skips it

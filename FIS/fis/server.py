@@ -1260,6 +1260,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "SHBOX-FIS/" + __version__
     app: App  # set on the class by make_server
     protocol_version = "HTTP/1.1"
+    # audit 5.6 (S-2): a connection that sends nothing, or announces a body it
+    # never sends, gives its thread back after this long (the live stream
+    # writes at least every PING_S, so it is not cut)
+    timeout = 30
     # F7 (5.4): False - STATISTICS answers an older (or the saved) part at
     # once and rebuilds in the background; True - it builds in the request
     SYNC_BUILD = False
@@ -1538,7 +1542,7 @@ class Handler(BaseHTTPRequestHandler):
         request is refused."""
         if not self._local():
             return self._error(403, "settings only on the game PC")
-        if not self._same_origin():
+        if not self._same_origin() or not self._local_host():     # audit 5.6 (H-1): Host as on the other writes
             return self._error(403, "settings only from the FIS page")
         try:
             body = json.loads(raw.decode("utf-8"))

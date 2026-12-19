@@ -98,20 +98,22 @@ class TestData(_Base):
 class TestDbPath(unittest.TestCase):
     def test_hash_in_the_folder_name(self):
         """M7 (audit 21.11.): the read-only URI took '#' in a folder name for
-        the start of a fragment and opened a different, missing file."""
-        d = os.path.join(tempfile.mkdtemp(), "Elite #1 & co")
-        os.makedirs(d)
-        path = os.path.join(d, "shboxsearch.sqlite")
-        cx = sqlite3.connect(path)
-        cx.execute("CREATE TABLE t (x)")
-        cx.execute("INSERT INTO t VALUES (42)")
-        cx.commit()
-        cx.close()
-        ro = Database(path).connect()
-        try:
-            self.assertEqual(ro.execute("SELECT x FROM t").fetchone()[0], 42)
-        finally:
-            ro.close()
+        the start of a fragment and opened a different, missing file. Audit 5.6
+        (H-3): a '%' too ("100%41" was read as "100A")."""
+        for name in ("Elite #1 & co", "Elite 100%41 co"):
+            d = os.path.join(tempfile.mkdtemp(), name)
+            os.makedirs(d)
+            path = os.path.join(d, "shboxsearch.sqlite")
+            cx = sqlite3.connect(path)
+            cx.execute("CREATE TABLE t (x)")
+            cx.execute("INSERT INTO t VALUES (42)")
+            cx.commit()
+            cx.close()
+            ro = Database(path).connect()
+            try:
+                self.assertEqual(ro.execute("SELECT x FROM t").fetchone()[0], 42, name)
+            finally:
+                ro.close()
 
 
 class TestModel(_Base):
@@ -415,6 +417,26 @@ class TestServer(_Base):
     def tearDownClass(cls):
         cls.srv.shutdown()
         cls.srv.server_close()
+
+    def test_silent_connection_is_dropped(self):
+        """Audit 5.6 (S-2): a connection that sends nothing (or a header announcing a body it never sends)
+        gives its thread back after Handler.timeout instead of holding it for ever."""
+        import socket
+        from fis import server
+        self.assertTrue(0 < server.Handler.timeout <= 60)
+        old = server.Handler.timeout
+        server.Handler.timeout = 0.5
+        try:
+            for opening in (b"", b"POST /api/settings HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 50\r\n\r\n"):
+                with socket.create_connection(self.srv.server_address[:2], timeout=5) as sk:
+                    if opening:
+                        sk.sendall(opening)
+                    t0 = time.monotonic()
+                    while sk.recv(4096):       # an error answer may come first; then the server closes
+                        pass
+                    self.assertLess(time.monotonic() - t0, 4.0, "closed by the server, not by the test's 5 s")
+        finally:
+            server.Handler.timeout = old
 
     def get(self, path, headers=None):
         req = urllib.request.Request(self.base + path, headers=headers or {})
@@ -805,6 +827,18 @@ class TestSettings(_Base):
             d = json.loads(r.read())
         self.assertIn(d["language"], ("en", "de"))
         self.assertFalse(d["lan"])
+
+    def test_post_from_a_rebound_name_is_refused(self):
+        """Audit 5.6 (H-1): a name re-pointed at 127.0.0.1 (DNS rebinding) is refused by the settings POST
+        like by the other write paths - by its Host, not only by the Origin list (which a request without
+        an Origin header passed)."""
+        port = self.srv.server_address[1]
+        for headers in ({"X-FIS-Settings": "1", "Host": "evil.example:%d" % port, "Origin": "http://evil.example:%d" % port},
+                        {"X-FIS-Settings": "1", "Host": "evil.example:%d" % port}):
+            with self.assertRaises(urllib.error.HTTPError) as cm:
+                self._post({"language": "de"}, headers)
+            self.assertEqual(cm.exception.code, 403, headers)
+            cm.exception.close()
 
     def test_post_needs_header_and_own_origin(self):
         for headers in ({}, {"X-FIS-Settings": "1", "Origin": "http://evil.example"}):

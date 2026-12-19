@@ -28,6 +28,7 @@ else:                                      # run on its own / from the FIS
     from refuel import SHIP_PAD  # type: ignore
 
 QUIET_S = 60.0          # an encounter ends this long after the last hit
+FIGHT_QUIET_S = 300.0   # ... while the game plays combat music (19.12.2026: hits came 60-265 s apart)
 KEEP_CLOSED = 20        # closed encounters that are kept
 REJOIN_S = 300.0        # a hit this soon after a quiet close belongs to the same encounter
 ATTACKERS_MAX = 12      # attackers kept per encounter (the oldest is dropped)
@@ -80,6 +81,12 @@ def symbol(message: Any) -> str:
 
 def _from_authority(sender: Any) -> bool:
     return isinstance(sender, str) and sender.lower().startswith(_AUTH_L)
+
+
+def authority_stop(e: Dict[str, Any]) -> bool:
+    """19.12.2026: an interdiction by police, military or security (an NPC, e.g. "System Defence Force") is a
+    stop for a cargo scan, no attack - it opened a level-3 encounter before."""
+    return not e.get("IsPlayer") and _from_authority(e.get("Interdictor"))
 
 
 def _prefixed(sym: str, prefixes: Tuple[str, ...]) -> bool:
@@ -216,7 +223,7 @@ def danger(attackers: Optional[List[Dict[str, Any]]], shields_up: Optional[bool]
 EVENTS: Tuple[str, ...] = (
     "ReceiveText", "Interdicted", "EscapeInterdiction", "UnderAttack", "ShieldState", "HullDamage",
     "ShipTargeted", "FSDJump", "Location", "CarrierJump", "Docked", "Died", "LoadGame", "Shutdown",
-    "Repair", "RepairAll", "Loadout", "Undocked",
+    "Repair", "RepairAll", "Loadout", "Undocked", "Music", "RepairDrone",
 )
 
 _STATUS_DOCKED, _STATUS_LANDED, _STATUS_SHIELDS, _STATUS_SRV = 1, 2, 8, 1 << 26
@@ -248,6 +255,11 @@ def _copy_enc(enc: Dict[str, Any]) -> Dict[str, Any]:
     out = dict(enc)
     out["attackers"] = {k: dict(v) for k, v in list(enc["attackers"].items())}   # a copy: a worker may read it
     return out
+
+
+def quiet_s(enc: Dict[str, Any]) -> float:
+    """How long an encounter waits for the next hit: longer while the game plays combat music."""
+    return FIGHT_QUIET_S if enc.get("fight") else QUIET_S
 
 
 def _outcome(enc: Dict[str, Any]) -> str:
@@ -284,10 +296,21 @@ def history(snap: Optional[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:
         return []
     lines = [_closed_line(c) for c in snap.get("closed") or []]
     o = snap.get("open")
-    if isinstance(o, dict) and o.get("level") == 3 and now - o["last"] >= QUIET_S:
-        lines.append(_closed_line(o, o["last"] + QUIET_S))
+    if isinstance(o, dict) and o.get("level") == 3 and now - o["last"] >= quiet_s(o):
+        lines.append(_closed_line(o, o["last"] + quiet_s(o)))
     lines.reverse()
     return lines[:KEEP_CLOSED]
+
+
+def repairs_hull(e: Dict[str, Any]) -> bool:
+    """RepairAll, or a Repair that names the hull: its Items list, or the single Item older journals
+    write (audit 5.5.1 F-1: a Repair without Items is no repair of the hull)."""
+    if e.get("event") == "RepairAll":
+        return True
+    items = e.get("Items")
+    if not isinstance(items, list):
+        items = [e.get("Item")]
+    return any(str(i).casefold() in ("hull", "all") for i in items if i)
 
 
 class Watch:
@@ -298,6 +321,8 @@ class Watch:
         self.security = "unknown"
         self.shields_up: Optional[bool] = None
         self.hull: Optional[float] = None
+        self.hull_t: Optional[float] = None               # when the game wrote it
+        self.hull_old = False                             # shields down or limpets since: only the last known value
         self._open: Optional[Dict[str, Any]] = None
         self._closed: List[Dict[str, Any]] = []
         self._await: Optional[Dict[str, Any]] = None     # closed encounter that waits for its repair cost
@@ -305,6 +330,7 @@ class Watch:
         self._rejoin: Optional[Dict[str, Any]] = None     # the encounter a quiet close just ended
         self._rejoin_end = 0.0
         self._sign_t: Optional[float] = None              # time of the last hostile sign (FR3)
+        self.fight = False                                # the game plays combat music now
         self._rev = 0
 
     # ---- the encounter
@@ -315,7 +341,8 @@ class Watch:
         self._await = None
         self._open = {"start": t, "last": t, "level": level, "system": self.system, "security": self.security,
                       "police": False, "attackers": {}, "anon": False, "damaged": False, "escaped": False,
-                      "outcome": None, "end": None, "cost": None, "pre": pre, "kills": 0}
+                      "outcome": None, "end": None, "cost": None, "pre": pre, "kills": 0,
+                      "fight": self.fight}
         self._touch()
         return self._open
 
@@ -329,6 +356,7 @@ class Watch:
         self._await = None
         enc["end"] = None
         enc["outcome"] = None
+        enc["fight"] = self.fight
         self._open = enc
         return enc
 
@@ -377,8 +405,8 @@ class Watch:
 
     def _quiet(self, t: float) -> None:
         enc = self._open
-        if enc is not None and t - enc["last"] >= QUIET_S:
-            self._close(enc["last"] + QUIET_S, quiet=True)
+        if enc is not None and t - enc["last"] >= quiet_s(enc):
+            self._close(enc["last"] + quiet_s(enc), quiet=True)
 
     # ---- handlers, one per event
     def _on_text(self, e: Dict[str, Any], t: float) -> None:
@@ -412,6 +440,8 @@ class Watch:
             self._close(t)
 
     def _interdictor(self, e: Dict[str, Any], t: float, escaped: bool) -> None:
+        if authority_stop(e):
+            return
         self._sign_t = t
         enc = self._hit(t, 3)
         enc["escaped"] = enc["escaped"] or escaped
@@ -445,6 +475,7 @@ class Watch:
         self._set_shields(up)
         if up or self.docked:
             return
+        self._hull_aged()
         # FR3: a lone shield drop (AFMU repair, liftoff, a bump) is no attack; it only raises an open
         # encounter, or opens one when a hostile sign came within QUIET_S before it
         signed = self._sign_t is not None and t - self._sign_t <= QUIET_S
@@ -457,16 +488,28 @@ class Watch:
             if self._open is not None:
                 self._touch()
 
-    def _set_hull(self, health: Any) -> None:
-        if isinstance(health, (int, float)) and not isinstance(health, bool) and self.hull != health:
-            self.hull = float(health)
+    def _set_hull(self, health: Any, t: float) -> None:
+        if isinstance(health, (int, float)) and not isinstance(health, bool):
+            changed = self.hull != health or self.hull_old
+            self.hull, self.hull_t, self.hull_old = float(health), t, False
+            if changed and self._open is not None:
+                self._touch()
+
+    def _hull_aged(self) -> None:
+        """19.12.2026: the game may write no HullDamage for a whole fight - after shields down or repair
+        limpets the hull is only the last known value."""
+        if self.hull is not None and not self.hull_old:
+            self.hull_old = True
             if self._open is not None:
                 self._touch()
+
+    def _on_limpets(self, e: Dict[str, Any], t: float) -> None:
+        self._hull_aged()
 
     def _on_hull(self, e: Dict[str, Any], t: float) -> None:
         if not e.get("PlayerPilot") or e.get("Fighter"):
             return
-        self._set_hull(e.get("Health"))
+        self._set_hull(e.get("Health"), t)
         enc = self._open
         if enc is not None and not self.docked:
             enc["last"] = max(enc["last"], t)
@@ -474,7 +517,7 @@ class Watch:
             self._touch()
 
     def _on_loadout(self, e: Dict[str, Any], t: float) -> None:
-        self._set_hull(e.get("HullHealth"))
+        self._set_hull(e.get("HullHealth"), t)
 
     def _on_target(self, e: Dict[str, Any], t: float) -> None:
         enc = self._open
@@ -556,10 +599,25 @@ class Watch:
     def _on_undocked(self, e: Dict[str, Any], t: float) -> None:
         self.docked = False
 
+    def _on_music(self, e: Dict[str, Any], t: float) -> None:
+        """Combat music on or off: an open encounter waits FIGHT_QUIET_S for its next hit while it plays,
+        QUIET_S from the moment it stops. Music alone opens no encounter (the commander may be the attacker)."""
+        track = e.get("MusicTrack")
+        fight = isinstance(track, str) and track.startswith("Combat_")
+        if fight == self.fight:
+            return
+        self.fight = fight
+        enc = self._open
+        if enc is not None:
+            enc["last"] = max(enc["last"], t)
+            enc["fight"] = fight
+            self._touch()
+
     def _on_load(self, e: Dict[str, Any], t: float) -> None:
         self._close(t)
         self._await = None
-        self.hull = None
+        self.fight = False
+        self.hull, self.hull_t, self.hull_old = None, None, False
         self.shields_up = None
         self.docked = False
 
@@ -571,6 +629,8 @@ class Watch:
         self._await = None
 
     def _on_repair(self, e: Dict[str, Any], t: float) -> None:
+        if repairs_hull(e):
+            self._set_hull(1.0, t)                  # RepairAll or a repair of the hull
         cost = e.get("Cost")
         enc = self._await
         if enc is None or isinstance(cost, bool) or not isinstance(cost, int) or cost <= 0:
@@ -588,10 +648,22 @@ class Watch:
         "Docked": _on_docked, "Undocked": _on_undocked, "Died": _on_died, "LoadGame": _on_load,
         "Shutdown": _on_restart,
         "Repair": _on_repair, "RepairAll": _on_repair, "Loadout": _on_loadout,
-        "Bounty": _on_kill, "FactionKillBond": _on_kill, "PVPKill": _on_kill,
+        "Bounty": _on_kill, "FactionKillBond": _on_kill, "PVPKill": _on_kill, "Music": _on_music,
+        "RepairDrone": _on_limpets,
     }
 
     # ---- public
+    def note_system(self, name: Any) -> bool:
+        """19.12.2026: EDMC's current system while the journal has not told it yet (EDMC started mid-session:
+        no FSDJump or Location since) - the log said "in None". Fills an open encounter's system too."""
+        if self.system is not None or not isinstance(name, str) or not name:
+            return False
+        self.system = name
+        if self._open is not None and self._open.get("system") is None:
+            self._open["system"] = name
+        self._touch()
+        return True
+
     def feed(self, ev: str, e: Dict[str, Any], t: float) -> bool:
         """Take one journal event; True when the open encounter or the history changed."""
         handler = self._ON.get(ev)
@@ -622,7 +694,8 @@ class Watch:
         """A JSON-safe deep copy of the state."""
         return {"open": _copy_enc(self._open) if self._open else None,
                 "closed": [_copy_enc(c) for c in list(self._closed)], "system": self.system,
-                "security": self.security, "shields_up": self.shields_up, "hull": self.hull}
+                "security": self.security, "shields_up": self.shields_up, "hull": self.hull,
+                "hull_t": self.hull_t, "hull_old": self.hull_old}
 
 
 # ---------------------------------------------------------------- the lines
@@ -649,6 +722,9 @@ MSG: Dict[str, str] = {
     "own_shields_up": "Shields up",
     "own_shields_down": "Shields DOWN",
     "own_hull": "Hull {hull} %",
+    "own_up_old": "Shields up \u00b7 Hull last {hull} %",
+    "own_down_old": "Shields DOWN \u00b7 Hull last {hull} %",
+    "own_hull_old": "Hull last {hull} %",
     "pre_anon": "Threat: sender unknown",
     "help_police": "Police on the way",
     "help_high": "Security high \u2013 police likely",
@@ -731,19 +807,22 @@ def _ship_item(att: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return msg("ship_rank", ship=ship, rank=rank) if rank else msg("ship_only", ship=ship)
 
 
-_OWN_KEYS = ("own_up", "own_down", "own_shields_up", "own_shields_down", "own_hull")
+_OWN_KEYS = ("own_up", "own_down", "own_shields_up", "own_shields_down", "own_hull",
+             "own_up_old", "own_down_old", "own_hull_old")
 
 
-def _own_item(shields_up: Any, hull: Any) -> Optional[Dict[str, Any]]:
-    """The commander's own state: shields and hull, whatever of the two is known; None when neither is."""
+def _own_item(shields_up: Any, hull: Any, old: bool = False) -> Optional[Dict[str, Any]]:
+    """The commander's own state: shields and hull, whatever of the two is known; None when neither is.
+    old: the hull is only the last known value ("Hull last 99 %")."""
     pct = None
     if isinstance(hull, (int, float)) and not isinstance(hull, bool):
         pct = int(round(hull * 100))
+    end = "_old" if old else ""
     if isinstance(shields_up, bool):
         if pct is None:
             return msg("own_shields_up" if shields_up else "own_shields_down")
-        return msg("own_up" if shields_up else "own_down", hull=pct)
-    return msg("own_hull", hull=pct) if pct is not None else None
+        return msg(("own_up" if shields_up else "own_down") + end, hull=pct)
+    return msg("own_hull" + end, hull=pct) if pct is not None else None
 
 
 def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: str,
@@ -752,7 +831,7 @@ def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: st
     who = msg("who", kind=_kind_word(first.get("kind")), name=first["name"]) if first else msg("who_unknown")
     who["big"] = True
     items = [who, _ship_item(first)]
-    own = _own_item(snap.get("shields_up"), snap.get("hull"))
+    own = _own_item(snap.get("shields_up"), snap.get("hull"), bool(snap.get("hull_old")))
     if own:
         items.append(own)
     items.append(msg("help_" + help_key))
@@ -762,20 +841,21 @@ def _level3_items(atts: List[Dict[str, Any]], snap: Dict[str, Any], help_key: st
 
 
 def view(snap: Optional[Dict[str, Any]], now: float) -> Optional[Dict[str, Any]]:
-    """The open warning of a Watch snapshot, or None when nothing is open or it is quiet for QUIET_S.
+    """The open warning of a Watch snapshot, or None when nothing is open or it is quiet (quiet_s).
 
     now is journal time (the last event's time plus the time since it was read), not the raw wall clock:
     the snapshot's times are journal timestamps.
     """
     enc = snap.get("open") if isinstance(snap, dict) else None
-    if not isinstance(enc, dict) or now - enc["last"] >= QUIET_S:
+    if not isinstance(enc, dict) or now - enc["last"] >= quiet_s(enc):
         return None
     atts = sorted((a for a in enc["attackers"].values() if not a.get("killed")), key=lambda a: a["t"], reverse=True)
     help_key = "police" if enc["police"] else enc["security"]
     level = 3 if enc["level"] >= 3 else 2
-    d = danger(atts, snap.get("shields_up"), snap.get("hull")) if level == 3 else None
+    hull = None if snap.get("hull_old") else snap.get("hull")          # an old hull is no reason either way
+    d = danger(atts, snap.get("shields_up"), hull) if level == 3 else None
     items = _level3_items(atts, snap, help_key, d) if d else _level2_items(enc, atts, help_key)
-    return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + QUIET_S,
+    return {"level": level, "nn": "danger" if level == 3 else "warn", "until": enc["last"] + quiet_s(enc),
             "start": enc["start"], "attackers": atts, "help": help_key, "danger": d,
             "title": msg("title_attack" if level == 3 else "title_warn"), "items": items}
 

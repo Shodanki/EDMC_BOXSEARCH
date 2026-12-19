@@ -8,7 +8,10 @@
 // The same as systasks.SituationLayer (the Python reference); FIS/tests/test_flow.py
 // runs both through the same flows. Pure: no DOM, no clock, times passed in (seconds).
 //
-// Rules in rank order: a landing pad granted (pad, 5.4), lamps (level >= 2), an approach to a known
+// 19.12.2026 first: in a fight or a combat zone (combatHold) the locked ship (target, at once), else the
+// page shown stays - no other page turns by itself, nothing is called up, no page turning (user: the pilot
+// fights). Then the rules in rank order: a landing pad granted (pad, 5.4), lamps (level >= 2), a locked ship in a fight
+// (target, 19.12.2026, without the dwell), an approach to a known
 // settlement (approach, 18.12.2026), surface, mining, a new FSD target (jump, DWELL_S), a stable new
 // selection (target, not in FSS/DSS), else base().
 // Gates: a called-up page, a touched display (IDLE_S), the page already shown, a page
@@ -23,6 +26,10 @@ export const DWELL_S = 8;
 export const TARGET_STABLE_S = 3;
 // pages the layer shows at once, without the dwell (systasks.DWELL_FREE)
 export const DWELL_FREE = ["pad", "lamps", "approach", "surface"];
+
+/** 19.12.2026: a fight now or a stay in a combat zone (the situation's `combat`, displaytarget.in_combat) -
+ *  the display changes no page by itself but to TARGET (systasks.combat_hold) */
+export function combatHold(sit) { return !!(sit && typeof sit === "object" && sit.combat); }
 
 export class SituationLayer {
   constructor(avail = [], lamps = true, tablet3d = true) {
@@ -64,6 +71,7 @@ export class SituationLayer {
   }
 
   wanted(sit, t, cur) {
+    if (combatHold(sit)) return sit.ship_locked ? "target" : cur;   // 19.12.2026: a fight changes nothing else
     if (sit.pad) return "pad";
     if (this.lamps && (sit.lamps_level || 0) >= 2) return "lamps";
     if (sit.approach) return "approach";
@@ -90,7 +98,7 @@ export class SituationLayer {
     const page = this.want = this.wanted(sit, t, cur);
     if (this.first || pushed || t - touched < IDLE_S) return null;
     if (page === cur || !this.has(page)) return null;
-    if (!DWELL_FREE.includes(page) && t - this.switchT < DWELL_S) return null;
+    if (!DWELL_FREE.includes(page) && !(page === "target" && sit.combat) && t - this.switchT < DWELL_S) return null;
     this.switchT = t;
     if (page === "target") this.targetKey = this.key;
     return page;
@@ -149,10 +157,12 @@ function layerTurn(disp, layer, view, sit, t) {
  */
 export function tickDisplay(disp, layer, prof, view, sit, causes, t, clock = false) {
   if (view.panel) return null;
-  if (clock) cyclePage(disp, prof, view, t);
+  const fight = combatHold(sit);
+  if (clock && !fight) cyclePage(disp, prof, view, t);     // 19.12.2026: no page turning in a fight
   const on = !!layer && layerOn(prof);
   if (on) layer.observe(sit, t, disp.cur);
   disp.holdAdvisories = on && layer.busy;
+  disp.holdAll = fight;
   disp.tick(causes, t);
   syncOverview(disp, view);
   if (on) layerTurn(disp, layer, view, sit, t);
