@@ -69,6 +69,8 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           "FSSSignalDiscovered",
           # known carriers (K1): where you docked, what you started there
           "Undocked", "MissionAccepted", "CommunityGoalJoin",
+          # 5.6.0: conflict missions - their sides, done or ended (fis/missions.py)
+          "MissionRedirected", "MissionAbandoned", "MissionFailed", "Missions",
           # may we dock there (A1): the carrier's access, granted / refused
           "Market", "DockingGranted", "DockingDenied",
           # a nav beacon handed over every body of the system (SYSTEM hint)

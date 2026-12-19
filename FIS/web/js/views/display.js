@@ -801,8 +801,19 @@ function targetPage(page) {
   const blocks = { jump: tgtJump, ship: tgtShip, station: tgtStation };
   const order = targetOrder(page);
   const reading = archiveLoading(page) ? journalsEmpty() : null;       // F9 (5.4): what you know of a station follows
-  if (!order.length) return reading || el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
-  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])), reading);
+  const ms = tgtMissions(page && page.missions);                     // 5.6.0: open conflict missions, last
+  if (!order.length && !ms) return reading || el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
+  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])), ms, reading);
+}
+
+/** 5.6.0: the open conflict missions - for whom, against whom; a done one says where to hand it in. */
+export function tgtMissions(ms) {
+  if (!Array.isArray(ms) || !ms.length) return null;
+  return tgtBlock(t("MISSION"), ms.map((m) => el("div", { class: "disp-tgt-mission" },
+    el("div", { class: m.done ? "c-amber" : "", text: (m.done ? t("MISSION DONE") + " · " : "") + (m.name || "?") }),
+    el("div", { class: "c-dim small", text: m.done
+      ? t("hand in at {station}, {system}", { station: m.station || "?", system: m.system || "?" })
+      : t("for {who} · against {enemy}", { who: m.for || "?", enemy: m.against || "?" }) }))));
 }
 
 function tgtBlock(title, kids) {

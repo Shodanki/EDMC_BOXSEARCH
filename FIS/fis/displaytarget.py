@@ -28,7 +28,7 @@ import re
 import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
-from . import combat, linemsg, targetnames
+from . import combat, linemsg, missions as mi, targetnames
 from .fleet import LOADING, loading
 from .live import parse_ts
 
@@ -98,16 +98,21 @@ def in_combat(live: Dict[str, Any], now: float) -> bool:
     return combat.combat_state(live, now).get("level") in ("alert", "combat")
 
 
-def side_of(st: Dict[str, Any], live: Dict[str, Any]) -> Optional[str]:
+def side_of(st: Dict[str, Any], live: Dict[str, Any], missions: Optional[List[Dict[str, Any]]] = None
+            ) -> Optional[str]:
     """"ally" or "enemy" when the locked ship's faction is a side of this system's conflict, as the
-    commander's own last kill bond here tells it (live "side"); None otherwise."""
+    commander's own last kill bond here tells it (live "side"), else as an open conflict mission names
+    it (5.6.0, missions.side_by_missions); None otherwise."""
     side = live.get("side") or {}
     fac = str(st.get("faction") or "").casefold()
-    if not fac or not side or side.get("system") != (live.get("system") or {}).get("name"):
+    if not fac:
         return None
-    if fac == str(side.get("ally") or "").casefold():
-        return "ally"
-    return "enemy" if fac == str(side.get("enemy") or "").casefold() else None
+    if side and side.get("system") == (live.get("system") or {}).get("name"):
+        if fac == str(side.get("ally") or "").casefold():
+            return "ally"
+        if fac == str(side.get("enemy") or "").casefold():
+            return "enemy"
+    return mi.side_by_missions(fac, missions)
 
 
 def _danger(st: Dict[str, Any], kind: Optional[str], live: Dict[str, Any], tw: Any) -> Optional[Dict[str, Any]]:
@@ -124,7 +129,8 @@ def _danger(st: Dict[str, Any], kind: Optional[str], live: Dict[str, Any], tw: A
 
 
 def ship_block(st: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]] = None, tw: Any = None,
-               now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+               now: Optional[float] = None, missions: Optional[List[Dict[str, Any]]] = None
+               ) -> Optional[Dict[str, Any]]:
     """The locked ship (live.ship_target), with NPC / CMDR and the 4.5
     bounties and fines that are not zero; None without a lock. With the live
     state (19.12.2026) also its side in the conflict, the danger (threatwarn,
@@ -139,7 +145,7 @@ def ship_block(st: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]] = No
     out["fines"] = [{"key": k, "value": st[k]} for k, _ in FINES if st.get(k)]
     if isinstance(live, dict):
         now = time.time() if now is None else now
-        out["side"] = side_of(st, live)
+        out["side"] = side_of(st, live, missions)
         out["danger"] = _danger(st, out["kind"], live, tw)
         ts = st.get("ts")
         out["age_s"] = int(max(0.0, now - ts)) if isinstance(ts, (int, float)) else None
@@ -493,10 +499,11 @@ def _known_cached(app: Any, db: Any, fid: Any) -> Any:
 
 
 def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """TARGET: {"id", "level": 0, "jump", "ship", "station", "order", "combat"} - each
+    """TARGET: {"id", "level": 0, "jump", "ship", "station", "order", "combat", "missions"} - each
     block None when absent; `order` the present ones, newest selection first
     (the times the live state keeps: FSDTarget, the lock, the destination);
-    in a fight (in_combat, 19.12.2026) the locked ship always first."""
+    in a fight (in_combat, 19.12.2026) the locked ship always first. `missions`
+    the open conflict missions (5.6.0, missions.py), None without any."""
     live = live if isinstance(live, dict) else {}
     try:
         evs = app.archive.events()
@@ -517,15 +524,16 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
     # F9 (5.4): what you know of a station (the docking history, the FSS) comes
     # from the archive - none until it is loaded, the page says "loading"
     wait = loading(getattr(app, "archive", None))
+    ms = [] if wait else mi.conflict_missions(evs, now)
     blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
                        (live.get("target") or {}).get("ts") or live.get("route_ts")),
-              "ship": (ship_block(live.get("ship_target"), live, tw, now),
+              "ship": (ship_block(live.get("ship_target"), live, tw, now, ms),
                        float("inf") if fight else (live.get("ship_target") or {}).get("ts")),
               "station": (None if wait else station_block(_history(app, evs, fid), evs, live, db),
                           max(st.get("dest_ts") or 0, (live.get("pad") or {}).get("ts") or 0))}
     order = sorted((k for k in ("jump", "ship", "station") if blocks[k][0] is not None),
                    key=lambda k: -(blocks[k][1] or 0))
-    out: Dict[str, Any] = {"id": "target", "level": 0, "order": order, "combat": fight}
+    out: Dict[str, Any] = {"id": "target", "level": 0, "order": order, "combat": fight, "missions": ms or None}
     out.update({k: v[0] for k, v in blocks.items()})
     if wait and ((st.get("destination") or {}).get("name") or (live.get("pad") or {}).get("station")):
         out["archive"] = LOADING          # a destination or station picked: its block follows
@@ -614,13 +622,31 @@ def _day(ts: Any) -> str:
         return "?"
 
 
+def _lines_missions(ms: List[Dict[str, Any]]) -> List[_Line]:
+    """5.6.0: one line per open conflict mission; a done one says where it is handed in."""
+    m = linemsg.msg
+    out: List[_Line] = []
+    for x in ms:
+        if x.get("done"):
+            out.append(("warn", linemsg.join([m("MISSION DONE"), m("{name}", name=str(x.get("name") or "?")),
+                                              m("hand in at {station}, {system}", station=str(x.get("station") or "?"),
+                                                system=str(x.get("system") or "?"))])))
+        else:
+            out.append(("open", linemsg.join([m("MISSION"), m("{name}", name=str(x.get("name") or "?")),
+                                              m("for {who} · against {enemy}", who=str(x.get("for") or "?"),
+                                                enemy=str(x.get("against") or "?"))])))
+    return out
+
+
 def msg_lines(page: Dict[str, Any]) -> List[Tuple[str, str, Dict[str, Any]]]:
-    """The page as plain (state, text, message) lines, newest block first (5.4.0: linemsg)."""
+    """The page as plain (state, text, message) lines, newest block first (5.4.0: linemsg), then the
+    open conflict missions (5.6.0)."""
     fn = {"jump": _lines_jump, "ship": _lines_ship, "station": _lines_station}
     out: List[_Line] = []
     for k in page.get("order") or []:
         if page.get(k):
             out += fn[k](page[k])
+    out += _lines_missions(page.get("missions") or [])
     return [linemsg.line(state, m) for state, m in out or [("na", linemsg.msg("Nothing selected."))]]
 
 

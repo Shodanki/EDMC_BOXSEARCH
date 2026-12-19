@@ -677,7 +677,7 @@ the commander switches to them.
     `age_s` is the seconds since the game wrote the lock or scan - it writes
     shield and hull only then, never live. `side` is `ally` or `enemy` when the
     ship's faction is a side of this system's conflict, as your own last kill
-    bond here tells it. `danger` is the threat warning's attacker rule for it
+    bond here tells it, or else as an open conflict mission names it. `danger` is the threat warning's attacker rule for it
     (`level` low/medium/high, `why`, `args`: rank, ship size, CMDR or NPC,
     your own shields), `null` without the plugin; the game names no weapons or
     modules of another ship.
@@ -704,6 +704,11 @@ the commander switches to them.
     source"; its type is only in the destination's key (`$USS_<Type>;`), so a
     USS is a `signal` with `uss`, that type, when the FIS has a word for it,
     and its threat is found by the key and the type the FSS saw under it.
+  - `missions`: your open conflict missions, `null` without any - `name`,
+    `for` (the faction that gave it), `against` (its target faction),
+    `kills`, `expiry`, and `done` once the game redirected it to where it is
+    handed in (`station`, `system`). They come from the journal: accepted,
+    redirected, completed, abandoned or failed, the login's mission list.
 - `surface` (PLANET CLOSE): `here` is true on or near a body (Status.json
   has its name and a latitude); then `body` (as PLANET names it), `heading`
   and `near`, the nearest open bio mark: the closest earlier sample of a
