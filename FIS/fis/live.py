@@ -768,8 +768,13 @@ class LiveTracker:
             if len(e["Route"]) > 1:
                 s["unrouted"] = 0         # a route plotted: the galaxy map works
                 s["route_ts"] = ts        # WF3: WAYFINDER "out of the region" reached
-        elif not self._replaying:
-            self._read_navroute(force=True)
+        else:
+            # 20.12.2026: the game's event never carries the route (it is in NavRoute.json);
+            # the event itself says a route was plotted - the galaxy map works here
+            s["unrouted"] = 0
+            s["route_ts"] = ts
+            if not self._replaying:
+                self._read_navroute(force=True)
         out = "target"
         return out
 

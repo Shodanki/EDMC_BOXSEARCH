@@ -105,6 +105,26 @@ class Wayfind(unittest.TestCase):
         t._on_navroute(s, {"Route": [{}, {}]}, None, None)
         self.assertEqual(s["unrouted"], 0)
 
+    def test_the_games_navroute_event_resets_too(self):
+        """20.12.2026: the game's NavRoute event never carries the route (all 153 of
+        December's journals: only timestamp and event; the hops are in NavRoute.json).
+        The event itself says a route was plotted - the map works here. Before, the
+        count of picks never went back to 0 and BRIEFING kept offering WAYFINDER."""
+        t = LiveTracker.__new__(LiveTracker)
+        t._replaying = True
+        s = {"unrouted": 0}
+        t._on_fsd_target(s, {"Name": "a"}, None, None)
+        self.assertEqual(s["unrouted"], 1)
+        t._on_navroute(s, {"event": "NavRoute"}, None, 1800000000.0)
+        self.assertEqual(s["unrouted"], 0)
+        self.assertEqual(s["route_ts"], 1800000000.0)
+        read = []
+        t._replaying = False
+        t._read_navroute = lambda force=False: read.append(force)
+        t._on_fsd_target(s, {"Name": "b"}, None, None)
+        t._on_navroute(s, {"event": "NavRoute"}, None, 1800000060.0)
+        self.assertEqual((s["unrouted"], read), (0, [True]))     # live: the hops from NavRoute.json
+
     def test_wired_into_the_briefing(self):
         with open(os.path.join(FIS, "fis", "server.py"), encoding="utf-8") as f:
             self.assertIn("edd=app.edd_stars()", f.read())
