@@ -48,5 +48,19 @@ class RoomFollowsTheJump(unittest.TestCase):
                       body)
 
 
+class ThemeButtonsKeepSmallButtons(unittest.TestCase):
+    """W-6: ':root[data-theme=...] button' (0,2,1) beat .fold and .chip.src - Bridge made the
+    source chip a full pill and padded the 24 px fold button past its size."""
+
+    def test_rules_strong_enough_for_every_theme(self):
+        css = src("css/fis.css")
+        self.assertIn(":root[data-theme] button.fold { clip-path: none; border: 0; border-radius: 0; padding: 0;", css)
+        self.assertIn(":root[data-theme] button.chip.src { clip-path: none; border: 1px solid currentColor;", css)
+        for kind in ("live", "events", "journal", "db", "file", "capi"):
+            self.assertIn(":root[data-theme] button.chip.src-" + kind, css)
+        themes = css.index(':root[data-theme="bridge"] button {')
+        self.assertGreater(css.index(":root[data-theme] button.fold {"), themes)
+
+
 if __name__ == "__main__":
     unittest.main()

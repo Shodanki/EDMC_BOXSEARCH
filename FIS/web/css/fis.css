@@ -2328,9 +2328,16 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .chip.src { background: none; cursor: pointer; font-size: 9px; padding: 0 5px; margin: 0; opacity: .85; }
 .chip.src:hover, .chip.src:focus-visible, .chip.src[aria-expanded="true"] { opacity: 1; }
 .frame-title .chip.src { margin-left: 10px; flex: none; align-self: center; }
-.chip.src-live { color: var(--green); } .chip.src-events { color: var(--amber); }
-.chip.src-journal { color: var(--dim); } .chip.src-db { color: var(--cyan); }
-.chip.src-file, .chip.src-capi { color: var(--violet); }
+/* audit 20.12.2026 (W-6): the console, industrial and bridge button rules (0,2,1) beat the source
+   chip - in Bridge it became a full pill in every frame title; it keeps its own small look */
+:root[data-theme] button.chip.src { clip-path: none; border: 1px solid currentColor; border-radius: 0; padding: 0 5px;
+  background: none; font: 600 9px var(--font-display); letter-spacing: .12em; box-shadow: none; text-shadow: none; }
+:root[data-theme] button.chip.src:hover { background: none; }
+.chip.src-live, :root[data-theme] button.chip.src-live { color: var(--green); }
+.chip.src-events, :root[data-theme] button.chip.src-events { color: var(--amber); }
+.chip.src-journal, :root[data-theme] button.chip.src-journal { color: var(--dim); }
+.chip.src-db, :root[data-theme] button.chip.src-db { color: var(--cyan); }
+.chip.src-file, .chip.src-capi, :root[data-theme] button.chip.src-file, :root[data-theme] button.chip.src-capi { color: var(--violet); }
 .src-note { color: var(--dim); border-left: 2px solid var(--faint); padding: 2px 8px; margin: 2px 0 8px; }
 .src-note > div + div { margin-top: 3px; }
 #foot-src { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -2363,6 +2370,10 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .gal-side .frame.folded > .frame-in > .frame-title { margin-bottom: 0; }
 .fold { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 13px; line-height: 1; }
 .fold:hover { color: var(--cyan); }
+/* audit 20.12.2026 (W-6): the theme button rules padded the 24 px fold button past its size */
+:root[data-theme] button.fold { clip-path: none; border: 0; border-radius: 0; padding: 0; background: none; color: var(--dim);
+  box-shadow: none; text-shadow: none; font-family: inherit; }
+:root[data-theme] button.fold:hover { background: none; color: var(--cyan); }
 .gal-side .frame.foldable > .frame-in > .frame-title { align-items: center; gap: 6px; }
 /* the title beside its fold button - Bridge keeps its own order (tag left, title right) */
 :root:not([data-theme="bridge"]) .gal-side .frame.foldable > .frame-in > .frame-title { justify-content: flex-start; }
