@@ -40,14 +40,16 @@ if __package__:     # inside the plugin package (EDMC)
     from .procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
                           boxel_key_of, boxel_labels,
                           boxel_size, boxel_prefix, boxels_in_sphere,
-                          ha_regions_near, id64_of_slot, make_name, parse_name)
+                          ha_regions_near, id64_of_slot, make_name, parse_name,
+                          height_band, in_band)
     from .sysdb import SystemDB
     from . import permitmarks
 else:               # on its own: the FIS, plain imports
     from procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
                          boxel_key_of, boxel_labels,
                          boxel_size, boxel_prefix, boxels_in_sphere,
-                         ha_regions_near, id64_of_slot, make_name, parse_name)
+                         ha_regions_near, id64_of_slot, make_name, parse_name,
+                         height_band, in_band)
     from sysdb import SystemDB
     import permitmarks  # type: ignore
 
@@ -303,7 +305,7 @@ class ProspectCalibration:
 class _Context:
     """What Planner.build reads from the database once per plan."""
     __slots__ = ("absent", "known_rows", "known_names", "visited", "boxel_n2", "slots",
-                 "pmap", "observed", "ha_near", "client_boxels", "db_boxels", "proof_boxels")
+                 "pmap", "observed", "ha_near", "client_boxels", "db_boxels", "proof_boxels", "a_band")
 
 
 class _Plan:
@@ -328,6 +330,7 @@ class _Plan:
         self.region_of: Any = None      # LN1: (x, y, z) -> (region id, name) or None
         self.sweeps: List[Dict[str, Any]] = []     # LN2: finished NAV panel sweeps
         self.boxel_swept = 0            # LN2: boxels a sweep showed whole - no slot asked
+        self.boxel_offband = 0          # S1+ (5.6.0): mass-code-a boxels outside the learnt height band
 
 
 class _Boxel:
@@ -662,6 +665,7 @@ class Planner:
             "boxel_open": acc.boxel_open,
             "boxel_untested": acc.boxel_untested,
             "boxel_swept": acc.boxel_swept,
+            "boxel_offband": acc.boxel_offband,
             "probed_sample": acc.probed,
             "boxel_score": boxel_score,
             "prospect_learning": acc.calib.summary(),
@@ -696,6 +700,8 @@ class Planner:
         # FX4: boxels a check found in no database before they were learnt
         names = getattr(self.db, "absence_names", None)
         cx.proof_boxels = {p.boxel_key for p in map(parse_name, names() if names else ()) if p}
+        heights = getattr(self.db, "mc_heights", None)
+        cx.a_band = height_band(heights(0)) if heights else None
         return cx
 
     @staticmethod
@@ -760,6 +766,9 @@ class Planner:
 
         if acc.sweeps and swept(bcenter, mc, acc.sweeps):
             acc.boxel_swept += 1          # LN2: the panel listed every system here
+            return
+        if mc == 0 and not b.known and not in_band(bcenter[1], cx.a_band):
+            acc.boxel_offband += 1        # S1+: no mass-code-a system was ever seen at this height
             return
         if not b.known and not list_end:          # None, or empty (end 0)
             acc.boxel_unknown += 1
@@ -1054,6 +1063,9 @@ class Planner:
         for k in sorted(c, key=lambda x: PRIORITY[x]):
             if c[k]:
                 L.append("  %-8s %6d   %s" % (k, c[k], LABEL[k]))
+        if plan.get("boxel_offband"):
+            L.append("  outside the a band  : %d mass-code-a boxels (no a-system known at that height)"
+                     % plan["boxel_offband"])
         if plan.get("boxel_swept"):
             L.append("  swept by NAV panel  : %d boxels (no slot asked there)" % plan["boxel_swept"])
         L.append("  flight targets      : %d" % len(plan["flight"]))

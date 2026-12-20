@@ -20,7 +20,10 @@ existence evidence counted per mass code and region, with "~", range and
   * replay of the NAV panel sweep of 05.12.2026 (tests/panel_sweep_2026-12-05.json):
     the picked candidates are hits, the ones inside the swept range not
     picked are misses, the free picks count for nothing;
-  * the reality check sets the chance against the outcome.
+  * the reality check sets the chance against the outcome;
+  * S1+ (5.6.0): mass code a only in its learnt height band - a miss
+    outside it is no miss, the planner leaves such boxels out; a cell
+    leans on the outcomes OUTSIDE it (no double counting).
 
     python tests/exist_model.py      (from the plugin folder; no network)
 """
@@ -150,6 +153,52 @@ def part_model(d):
     s = m.summary()
     check(any(row["mc"] == "b" and row["next"]["n"] == 3 for row in s["rows"]) and s["met"]["n"] == 2,
           "summary per mass code for LEARNING STATUS")
+    db.cx.close()
+
+
+def part_band(d):
+    print("S1+: mass code a only in its learnt height band")
+    check(procgen.height_band([-30.0] * (procgen.A_BAND_MIN_N - 1)) is None, "too few heights: no band")
+    ys = [-30.0 + 10.0 * i / 29 for i in range(30)]
+    band = procgen.height_band(ys)
+    check(band == (-30.0 - procgen.A_BAND_MARGIN_LY, -20.0 + procgen.A_BAND_MARGIN_LY), "band with margin %r" % (band,))
+    check(procgen.in_band(-500.0, None) and procgen.in_band(-22.0, band) and not procgen.in_band(-200.0, band),
+          "no band: everything inside; with it: only the band")
+    name, id64 = slot(0, P0, 3)
+    _, g, _ = procgen.id64_slot(id64)
+    check(procgen.slot_y(name) == procgen.boxel_center(g, 0)[1], "slot_y: the boxel centre's height")
+    db = SystemDB(os.path.join(d, "b.sqlite"))
+    for i, y in enumerate(ys):           # 30 known a-systems at y -30 .. -20
+        nm, i64 = slot(0, (P0[0] + 40 * i, y, P0[2]), 0)
+        db.upsert(nm, P0[0] + 40 * i, y, P0[2], id64=i64, source="navroute")
+    low = (P0[0], -200.0, P0[2])
+    for n2 in (0, 1, 2):                 # the old Synuefe misses: a-slots far below the band
+        db.mark_absent(slot(0, low, n2)[0])
+    db.log_exist(slot(0, (P0[0], -210.0, P0[2] + 40), 0)[0], 0, "empty", 0.05, True, "pick")
+    db.cx.commit()
+    m = em.build(query(db))
+    check(m.a_band is not None and m.a_band[0] < -30 < -20 < m.a_band[1], "the model learns the band %r" % (m.a_band,))
+    check(m.cells.get(("empty", 0, "*")) == [1.0, 1.0] and m.cells.get(("next", 0, "*")) is None,
+          "misses below the band left out, the find kept: %r" % m.cells)
+    check(m.impossible_n == 3, "three impossible misses counted aside (%d)" % m.impossible_n)
+    # no double counting: the mass-code cell leans on the outcomes outside it
+    m = em.ExistModel()
+    for _ in range(8):
+        m.add("empty", 0, None, True)
+    base, wt = em.PRIOR["empty"]
+    want = (8 + em.W * base) / (8 + em.W)
+    check(abs(m.p("empty", 0)["p"] - want) < 1e-9,
+          "8 of 8: %.3f, not pulled to the prior twice (%.3f)" % (m.p("empty", 0)["p"], want))
+    # the planner leaves out a-boxels outside the band
+    plan = Planner(db).build(low, 15.0, masscodes=(0,), origin=low, probe_depth=1)
+    a_slots = [t for t in plan["targets"] if t.mc == 0 and t.kind in (K_EMPTY, K_PROBE)]
+    check(plan["boxel_offband"] > 0 and not a_slots,
+          "%d a-boxels below the band, no empty or probe target there" % plan["boxel_offband"])
+    mid = (P0[0], -25.0, P0[2])
+    plan = Planner(db).build(mid, 15.0, masscodes=(0,), origin=mid, probe_depth=1)
+    empties = {round(t.y) for t in plan["targets"] if t.kind == K_EMPTY}
+    check(empties == {-30, -20} and plan["boxel_offband"] > 0,
+          "at the band's edge: the boxels inside it are targets (%r), the ones above and below not" % empties)
     db.cx.close()
 
 
@@ -292,6 +341,7 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         part_model(d)
         part_planner(d)
+        part_band(d)
         part_hooks(d)
         part_replay(d)
         part_reset(d)

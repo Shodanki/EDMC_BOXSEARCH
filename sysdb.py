@@ -1522,6 +1522,16 @@ class SystemDB:
         r = self.cx.execute("SELECT n2_end FROM boxels WHERE key=?", (key,)).fetchone()
         return r["n2_end"] if r else None
 
+    def mc_heights(self, mc: int) -> List[float]:
+        """S1+ (5.6.0): the y of every known system of mass code `mc` (by its
+        name) - the planner learns from them where that mass code occurs."""
+        out = []
+        for nm, y in self.cx.execute("SELECT name, y FROM systems WHERE y IS NOT NULL"):
+            p = parse_name(nm)
+            if p is not None and p.mc == mc:
+                out.append(float(y))
+        return out
+
     def boxel_n2_map(self) -> Dict[str, Set[int]]:
         """boxel_key -> set of known n2 values. Called once per plan run."""
         out: Dict[str, Set[int]] = {}

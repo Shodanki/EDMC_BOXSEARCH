@@ -142,6 +142,19 @@ class ExistModel:
         self.panel: Dict[str, Any] = {"range": None, "n": 0}
         self.log: List[Tuple[float, int]] = []                       # exist_log: (p, outcome)
         self.since: Optional[float] = None
+        self.a_band: Optional[Tuple[float, float]] = None            # S1+: where mass code a occurs (y)
+        self.impossible_n = 0                                        # misses left out as impossible
+
+    def impossible(self, name: Any) -> bool:
+        """S1+ (5.6.0): a mass-code-a slot outside the learnt height band was never
+        there to find - its "not there" is no miss (157 old Synuefe misses)."""
+        p = procgen.parse_name(name or "")
+        if p is None or p.mc != 0 or self.a_band is None:
+            return False
+        y = procgen.slot_y(name)
+        out = y is not None and not procgen.in_band(y, self.a_band)
+        self.impossible_n += 1 if out else 0
+        return out
 
     # ------------------------------------------------------------- counting
     def add(self, kind: str, mc: int, region: Optional[int], hit: bool) -> None:
@@ -168,12 +181,19 @@ class ExistModel:
         h, n = self.cells.get((kind, "*", "*"), (0.0, 0.0))
         p = (h + wt * base) / (n + wt)
         deciding, src = (h, n), "all" if n else "prior"
+        # S1 (5.6.0): each level leans on the data OUTSIDE it - the level above
+        # holds the same outcomes again, and leaning on it counted them twice
+        # (157 misses of one region drove every level of mass code a to ~0.03 %)
+        parent = ((h, n), (wt * base, wt))
         for key, name in (((kind, mc, "*"), "mc"), ((kind, mc, region), "region")):
             if key[1] is None or key[2] is None or key not in self.cells:
                 continue
+            (ph, pn), (pk, pw) = parent
             h, n = self.cells[key]
-            p = (h + W * p) / (n + W)
+            rest = (max(0.0, ph - h) + pk) / (max(0.0, pn - n) + pw)
+            p = (h + W * rest) / (n + W)
             deciding, src = (h, n), name
+            parent = ((h, n), (W * rest, W))
         lo, hi = wilson(deciding[0], deciding[1])
         own = int(deciding[1]) if (mc is None or src in ("mc", "region")) else 0
         # a thin cell's range is no narrower than the estimate itself
@@ -268,6 +288,37 @@ def _boxel_regions(rows: List[Any], region_of: Optional[RegionOf]) -> Dict[str, 
     return out
 
 
+def _exist_log(query: Query, m: ExistModel, since: Optional[float],
+               regions: Dict[str, Optional[int]]) -> set:
+    """The planner's own logged outcomes; returns the names logged (S1+: a miss
+    the height band rules out is left out)."""
+    logged: set = set()
+    if not _has(query, "exist_log"):
+        return logged
+    for r in query("SELECT name, mc, kind, p, outcome, ts FROM exist_log", ()):
+        name, kind = _row(r, 0, "name"), _row(r, 2, "kind")
+        logged.add(name)
+        if not _fresh(_row(r, 5, "ts"), since) or kind not in KINDS:
+            continue
+        pn = procgen.parse_name(name or "")
+        hit = bool(_row(r, 4, "outcome"))
+        if hit or not m.impossible(name):
+            m.add(kind, int(_row(r, 1, "mc")), regions.get(pn.boxel_key) if pn else None, hit)
+        if _row(r, 3, "p") is not None:
+            m.log.append((float(_row(r, 3, "p")), 1 if hit else 0))
+    return logged
+
+
+def _a_band(rows: List[Any]) -> Optional[Tuple[float, float]]:
+    """S1+ (5.6.0): the height band of the known mass-code-a systems (procgen.height_band)."""
+    ys = []
+    for r in rows:
+        p = procgen.parse_name(_row(r, 0, "name") or "")
+        if p is not None and p.mc == 0 and _row(r, 3, "y") is not None:
+            ys.append(_row(r, 3, "y"))
+    return procgen.height_band(ys)
+
+
 def _has(query: Query, table: str) -> bool:
     try:
         return bool(list(query("SELECT name FROM sqlite_master WHERE type='table' AND name=?", (table,))))
@@ -284,6 +335,7 @@ def build(query: Query, since: Optional[float] = None, region_of: Optional[Regio
     if _has(query, "absence_proofs"):
         proofs = {_row(r, 0, "id64"): _row(r, 1, "ts") for r in query("SELECT id64, ts FROM absence_proofs", ())}
     regions = _boxel_regions(rows, region_of)
+    m.a_band = _a_band(rows)
     top: Dict[str, int] = {}          # highest number known, any source
     for r in rows:
         p = procgen.parse_name(_row(r, 0, "name") or "")
@@ -296,24 +348,13 @@ def build(query: Query, since: Optional[float] = None, region_of: Optional[Regio
                 m.met[0] += 1 if proof else 0
         if p is not None:
             top[p.boxel_key] = max(top.get(p.boxel_key, -1), p.n2)
-    logged = set()
-    if _has(query, "exist_log"):
-        for r in query("SELECT name, mc, kind, p, outcome, ts FROM exist_log", ()):
-            name, kind = _row(r, 0, "name"), _row(r, 2, "kind")
-            logged.add(name)
-            if not _fresh(_row(r, 5, "ts"), since) or kind not in KINDS:
-                continue
-            pn = procgen.parse_name(name or "")
-            hit = bool(_row(r, 4, "outcome"))
-            m.add(kind, int(_row(r, 1, "mc")), regions.get(pn.boxel_key) if pn else None, hit)
-            if _row(r, 3, "p") is not None:
-                m.log.append((float(_row(r, 3, "p")), 1 if hit else 0))
+    logged = _exist_log(query, m, since, regions)
     for r in _absent(query):
         name = _row(r, 0, "name")
         if name in logged or _row(r, 2, "reason") == "phantom" or not _fresh(_row(r, 1, "ts"), since):
             continue
         p = procgen.parse_name(name or "")
-        if p is not None:
+        if p is not None and not m.impossible(name):
             m.add(kind_of(p.n2, top.get(p.boxel_key, -1)), p.mc, regions.get(p.boxel_key), False)
     _edsm(query, m, since, regions, logged)
     for key, t in top.items():

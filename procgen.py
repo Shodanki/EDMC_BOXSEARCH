@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 try:
     # Sector names computed with EDTS's algorithm (BSD 3-Clause, Andy
@@ -57,7 +57,8 @@ __all__ = [
     "sector_index_of_coords", "boxel_index_of_coords",
     "boxel_corner", "boxel_center", "boxel_intersects_sphere",
     "boxels_in_sphere", "SectorRegistry", "parse_boxel_only",
-    "boxel_prefix", "name_in_boxel", "parse_boxel_key",
+    "boxel_prefix", "name_in_boxel", "parse_boxel_key", "A_BAND_MIN_N", "A_BAND_MARGIN_LY",
+    "height_band", "in_band", "slot_y",
     "computed_sector_name", "computed_sector_index", "is_ha_sector",
     "ha_regions_near", "boxel_labels", "boxel_key_of",
 ]
@@ -275,6 +276,42 @@ def id64_from_name(name: str, sector_idx: Sequence[int]) -> Optional[int]:
 # ---------------------------------------------------------------------------
 # Geometry
 # ---------------------------------------------------------------------------
+
+# S1+ (5.6.0, deep analysis 20.12.2026): mass-code-a systems occur only in a
+# thin height band - all 644 known ones at y -45.0 .. -25.1 (mass code b:
+# -745 .. +541), so a slot of an a-boxel far above or below was never there
+# to find (157 old "not there" misses in Synuefe, y -181 .. -228). The band
+# is learnt from the known systems, never fixed: at least A_BAND_MIN_N of
+# them, widened by A_BAND_MARGIN_LY on each side.
+A_BAND_MIN_N = 30
+A_BAND_MARGIN_LY = 5.0
+
+
+def height_band(ys: Iterable[float]) -> Optional[Tuple[float, float]]:
+    """(low, high) of the heights with the margin; None below A_BAND_MIN_N of them."""
+    ys = [float(y) for y in ys]
+    if len(ys) < A_BAND_MIN_N:
+        return None
+    return min(ys) - A_BAND_MARGIN_LY, max(ys) + A_BAND_MARGIN_LY
+
+
+def in_band(y: float, band: Optional[Tuple[float, float]]) -> bool:
+    """True inside the band - and always while no band is learnt."""
+    return band is None or band[0] <= y <= band[1]
+
+
+def slot_y(name: str, sector_idx: Optional[Sequence[int]] = None) -> Optional[float]:
+    """The height (y) of the boxel centre a system name lies in; the sector's
+    index from `sector_idx`, else computed (procedural sectors only)."""
+    p = parse_name(name)
+    if p is None:
+        return None
+    idx = sector_idx if sector_idx is not None else computed_sector_index(p.sector)
+    if idx is None:
+        return None
+    _, gidx, _ = id64_slot(id64_from_parts(idx, p.mc, p.boxel, p.n2))
+    return boxel_center(gidx, p.mc)[1]
+
 
 def star_pos(value: object) -> Optional[Tuple[float, float, float]]:
     """A journal StarPos as (x, y, z) - or None unless it is three finite
