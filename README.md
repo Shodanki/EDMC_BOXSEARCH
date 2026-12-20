@@ -16,6 +16,10 @@ Copyright (c) 2025-2026 Shodanki
 
 Systematic, exhaustive sphere survey for Elite Dangerous. EDMC plugin.
 
+**New to it?** The [step-by-step guide](https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/docs/GUIDE.md)
+shows how to plan, fly and finish a sphere search, with pictures - Deutsch:
+[Anleitung](https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/docs/GUIDE.de.md).
+
 ![SHBOX FIS - the SYSTEM view: every orbit, the in-system route and the system report (demo data)](https://raw.githubusercontent.com/Shodanki/EDMC_BOXSEARCH/main/FIS/docs/screenshots/demo_system.png)
 *SHBOX FIS, SYSTEM view: the bodies on their real orbits, the in-system route leg by leg, and the system report (demo data).*
 
