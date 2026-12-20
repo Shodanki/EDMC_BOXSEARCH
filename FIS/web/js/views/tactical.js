@@ -406,7 +406,8 @@ function renderSide() {
   if (back) side.append(back);
   side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { src: "system.map", kind: noDb ? "disc" : "", appear: false }));
 
-  side.append(systemReport(sys));
+  const report = systemReport(sys);                        // null: no report - append(null) would write "null"
+  if (report) side.append(report);
   const poi = poiFrame(sys);
   if (poi) side.append(poi);
 
