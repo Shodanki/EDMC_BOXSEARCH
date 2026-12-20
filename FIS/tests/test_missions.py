@@ -57,6 +57,22 @@ class TestConflictMissions(unittest.TestCase):
         self.assertEqual([(m["id"], m["done"]) for m in no_redirect], [(1074106437, True)],
                          "listed as complete: done even without a redirect in the archive")
 
+    def test_the_display_walks_the_archive_once_per_revision(self):
+        """Audit 20.12.2026, P-4: every /api/display build walked every journal event for the missions."""
+        from unittest import mock
+        from tests.test_flow import FakeTargetApp
+        evs = [_accept(1074106437, 20), _accept(7, 5, expiry="2026-12-19T09:30:00Z")]
+        app = FakeTargetApp(evs)
+        with mock.patch.object(missions, "conflict_missions", wraps=missions.conflict_missions) as walk:
+            first = displaytarget._missions(app, evs, None, parse_ts("2026-12-19T09:00:00Z"))
+            later = displaytarget._missions(app, evs, None, NOW)
+            self.assertEqual(walk.call_count, 1, "same revision: walked once")
+            app.archive.rev = 1
+            displaytarget._missions(app, evs, None, NOW)
+            self.assertEqual(walk.call_count, 2, "new revision: walked again")
+        self.assertEqual([m["id"] for m in first], [1074106437, 7])
+        self.assertEqual([m["id"] for m in later], [1074106437], "the expiry still counts each time")
+
     def test_only_conflict_missions_with_both_sides(self):
         courier = {"event": "MissionAccepted", "MissionID": 9, "Name": "Mission_Courier", "Faction": "X"}
         pirates = dict(_accept(8, 10), Name="Mission_Massacre")

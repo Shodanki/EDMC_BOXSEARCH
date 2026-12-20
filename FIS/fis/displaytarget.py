@@ -488,6 +488,14 @@ def _history(app: Any, evs: List[Dict[str, Any]], fid: Any) -> Dict[str, Any]:
     return app.cached("display_stations", sig, lambda: station_index(evs))
 
 
+def _missions(app: Any, evs: List[Dict[str, Any]], fid: Any, now: float) -> List[Dict[str, Any]]:
+    """The open conflict missions: the pass over the archive once per revision and commander, the
+    expiry checked each time (audit 20.12.2026, P-4: a Status.json burst walked every event each time)."""
+    sig = (getattr(app.archive, "rev", None), fid)
+    every = app.cached("display_missions", sig, lambda: mi.conflict_missions(evs, float("-inf")))
+    return [m for m in every if (parse_ts(m.get("expiry")) or float("inf")) > now]
+
+
 def _known_cached(app: Any, db: Any, fid: Any) -> Any:
     """_knowledge once per system and database state (a Status.json burst
     refetches /api/display many times; the database changes far less)."""
@@ -527,7 +535,7 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
     # F9 (5.4): what you know of a station (the docking history, the FSS) comes
     # from the archive - none until it is loaded, the page says "loading"
     wait = loading(getattr(app, "archive", None))
-    ms = [] if wait else mi.conflict_missions(evs, now)
+    ms = [] if wait else _missions(app, evs, fid, now)
     blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
                        (live.get("target") or {}).get("ts") or live.get("route_ts")),
               "ship": (ship_block(live.get("ship_target"), live, tw, now, ms),
