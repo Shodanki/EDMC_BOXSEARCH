@@ -217,7 +217,7 @@ class ExistModel:
         return 1.0 - miss
 
     def _band_row(self, mc: Any) -> Optional[Dict[str, Any]]:
-        """N3 (5.6.0, user 21.12.2026): where the known systems of a mass code
+        """N3 (5.6.0, user 20.12.2026): where the known systems of a mass code
         lie in height, and whether the plan uses it (mass code a, from
         procgen.A_BAND_MIN_N systems on)."""
         b = self.bands.get(mc) if isinstance(mc, int) else None

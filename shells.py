@@ -173,7 +173,7 @@ INHABITED = "inhabited"
 # 176 proven systems later showed EDDiscovery and fell to "known" though
 # nobody had been there.
 PROVEN = "proven"
-STUB = "spansh_stub"     # 5.6.0 (user 21.12.2026): Spansh knows the name, no body - "only the name known"
+STUB = "spansh_stub"     # 5.6.0 (user 20.12.2026): Spansh knows the name, no body - "only the name known"
 SERVICE_NAMES = {"edd": "EDDiscovery", "spansh": "Spansh", "edsm": "EDSM"}
 LEVELS = ("known", "inhabited", "checked", "unchecked")
 

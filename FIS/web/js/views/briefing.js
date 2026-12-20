@@ -43,7 +43,7 @@ function card(title, rows, appear) {
 const STATUS = {
   only_us: [N_("ONLY KNOWN TO US"), N_("You were there, but neither EDSM, Spansh nor EDDiscovery know the system (according to the plugin database)")],
   unknown: [N_("IN NO DATABASE"), N_("Neither EDSM, Spansh nor EDDiscovery report the system (according to the plugin database) – first discovery possible")],
-  // 5.6.0 (user 21.12.2026): a route upload put the name into the databases, nobody scanned there
+  // 5.6.0 (user 20.12.2026): a route upload put the name into the databases, nobody scanned there
   stub: [N_("NAME ONLY"), N_("Spansh knows the name but no body – nobody has scanned the system yet; a find is likely")],
   // I1: say "in no database" only where a source was asked
   inhabited: [N_("INHABITED"), N_("Population or a station seen in the journal – the databases know the system")],

@@ -133,7 +133,7 @@ with tempfile.TemporaryDirectory() as d:
           "start: first shell 0-25 ly from Spansh and EDSM")
     check(ST.horizon == 25.0 and len(shell_requests()) == 2 and ST.flight,
           "targets left inside 25 ly: the next shell waits")
-    # 5.6.0 (user 21.12.2026): Spansh's systems without a body are "name only"
+    # 5.6.0 (user 20.12.2026): Spansh's systems without a body are "name only"
     inside = [n for n, x in GAL if math.dist(x, (0.0, 0.0, 0.0)) <= 25.0]
     odd = next(n for n in inside if int(n.split()[-1]) % 2)
     even = next(n for n in inside if int(n.split()[-1]) % 2 == 0)

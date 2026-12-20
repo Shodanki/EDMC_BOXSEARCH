@@ -245,7 +245,7 @@ def _horizon_services() -> Tuple[List[str], bool]:
     services = _online_services()
     edd_spansh = "spansh" in services and _edd_holds("spansh")
     if edd_spansh:
-        # 5.6.0 (user 21.12.2026): EDD's file holds Spansh's systems, not
+        # 5.6.0 (user 20.12.2026): EDD's file holds Spansh's systems, not
         # whether anybody scanned them - Spansh is still asked once per shell
         # (through netgate, its daily cap) for the systems known by name only
         logger.info("horizon: EDDiscovery holds Spansh's systems - Spansh asked "

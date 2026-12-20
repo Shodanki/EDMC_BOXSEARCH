@@ -252,7 +252,7 @@ class SpanshSource(Source):
                     continue
                 out[nm] = {"name": nm, "x": float(s["x"]), "y": float(s["y"]),
                            "z": float(s["z"]), "id64": s.get("id64") or s.get("id"),
-                           # 5.6.0 (user 21.12.2026): no body known to Spansh - a "stub"
+                           # 5.6.0 (user 20.12.2026): no body known to Spansh - a "stub"
                            # from a route upload, nobody scanned there
                            "stub": not s.get("body_count") and not s.get("bodies")}
             if len(results) < self.PAGE:

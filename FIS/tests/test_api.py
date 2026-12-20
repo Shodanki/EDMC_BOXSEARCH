@@ -279,7 +279,7 @@ class TestModel(_Base):
         self.assertNotIn("after_t", br["fuel"])
 
     def test_briefing_status_stub(self):
-        """5.6.0 (user 21.12.2026): Spansh knows the name only - NAME ONLY,
+        """5.6.0 (user 20.12.2026): Spansh knows the name only - NAME ONLY,
         until you were there; NEXT HOP ranks it after "in no database"."""
         f = self.model._briefing_status
         self.assertEqual(f(["Spansh"], "stub", {"visited": 0}), "stub")

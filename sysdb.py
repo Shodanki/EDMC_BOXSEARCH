@@ -2377,7 +2377,7 @@ class SystemDB:
         return new
 
     def set_stub(self, name: Optional[str], stub: bool) -> bool:
-        """5.6.0 (user 21.12.2026): Spansh's body status as the pseudo source
+        """5.6.0 (user 20.12.2026): Spansh's body status as the pseudo source
         STUB - on when Spansh knows the system without any body, off when it
         knows one. No commit (the caller stores a whole shell). True when
         the row changed."""

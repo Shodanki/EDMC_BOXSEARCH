@@ -71,7 +71,7 @@ def odds_for(name: Optional[str], star_class: Optional[str], level: str,
 
 
 def flight_odds(targets: List[Any]) -> int:
-    """N2 (5.6.0, user 21.12.2026): each flight target's chance of a find
+    """N2 (5.6.0, user 20.12.2026): each flight target's chance of a find
     (t.p, the same model as the briefing's FIND line) for the "value first"
     order. Worker thread; the model is counted when missing. The number of
     targets that got a chance."""

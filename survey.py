@@ -806,7 +806,7 @@ VALUE_MIN_LY = 5.0       # N2: nearer than this counts as this far (no division 
 
 def order_flight(flight: List[Target], value_first: Optional[bool] = None) -> None:
     """The flight queue's order: nearest first (5 ly steps) - or, with the
-    option "value first" (N2, user 21.12.2026), the best chance of a find per
+    option "value first" (N2, user 20.12.2026), the best chance of a find per
     light year first; targets without a chance (outstanding scans) follow by
     distance."""
     if value_first is None:

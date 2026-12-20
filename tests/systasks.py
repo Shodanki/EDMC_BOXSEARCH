@@ -77,7 +77,7 @@ f = sphere(fss={"complete": True}, dss={"planets": pl}, bodies={"stops": [dict(s
            panel={"wayfinder": True, "candidates": 6, "selected": 0})
 r = systasks.build(f)
 check(systasks.STEP_KEYS.index("panel") == systasks.STEP_KEYS.index("jump") - 1,
-      "5.6.0 (user 21.12.2026): PANEL is the last step before the jump")
+      "5.6.0 (user 20.12.2026): PANEL is the last step before the jump")
 check(states(r)["panel"] == "active" and r["steps"][3]["kind"] == "you", "PANEL is the commander's step")
 check(systasks.next_text(r).startswith("Panel sweep:"), "next: the panel sweep")
 check("Panel 6 cand." in systasks.strip_text(r), "strip shows the candidates (%s)" % systasks.strip_text(r))

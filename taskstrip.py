@@ -449,7 +449,7 @@ _ADVICE: Dict[str, Any] = {"key": None, "out": {}}
 
 
 def sweep_advice(ps: Any) -> Dict[str, Any]:
-    """N4 (5.6.0, user 21.12.2026): in a survey sphere, whether a NAV panel
+    """N4 (5.6.0, user 20.12.2026): in a survey sphere, whether a NAV panel
     sweep pays here and the next flight target where one would - worked out
     again only when the system, the lists or the sweeps change; stored for
     the FIS (meta panel_sweep_advice). {} outside a sphere."""

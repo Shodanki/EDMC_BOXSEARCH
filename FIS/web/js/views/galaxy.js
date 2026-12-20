@@ -642,7 +642,7 @@ function permitParts(msg) {
 function focusGoal(f) {
   return { kind: f.kind === "carrier" ? "carrier" : "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] };
 }
-// N4 (5.6.0, user 21.12.2026): the NAV panel sweep as a standard step of the sphere
+// N4 (5.6.0, user 20.12.2026): the NAV panel sweep as a standard step of the sphere
 function sphereSweep() {
   const ps = way && way.panel_sweep;
   if (!ps || (way && way.active)) return [];              // with WAYFINDER on, its own frame shows the sweep

@@ -334,7 +334,7 @@ def step_dss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
 
 def step_panel(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
     """PANEL: while WAYFINDER is on and own candidates are in reach - and
-    (5.6.0, user 21.12.2026) in a survey sphere wherever a sweep pays (N4:
+    (5.6.0, user 20.12.2026) in a survey sphere wherever a sweep pays (N4:
     candidates inside the panel range, no valid sweep within one range). The
     commander ticks it, in FIS > BRIEFING or GALAXY; the last step before
     the jump."""

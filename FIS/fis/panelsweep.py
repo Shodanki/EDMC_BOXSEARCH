@@ -16,7 +16,7 @@ at its next Status.json update and closes the sweep there (panelsweep.py of
 the plugin rules the candidates out). The FIS never writes the plugin's
 database.
 
-N4 (5.6.0, user 21.12.2026): in a running survey sphere the sweep is a
+N4 (5.6.0, user 20.12.2026): in a running survey sphere the sweep is a
 standard step wherever it pays. The plugin works that out (own candidates
 inside the panel range, no valid sweep within one range) and stores it with
 the next good point (meta panel_sweep_advice); the FIS shows it for the

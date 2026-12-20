@@ -202,7 +202,7 @@ def swept_near(pos: Optional[Sequence[float]], sweeps: List[Dict[str, Any]], rad
 
 def sweep_due(here: Optional[Sequence[float]], probe: List[Any], sweeps: List[Dict[str, Any]],
               radius: float) -> int:
-    """N4 (user 21.12.2026, standard step in a sphere): how many own
+    """N4 (user 20.12.2026, standard step in a sphere): how many own
     candidates a sweep here could rule out - 0 when none, or when a valid
     sweep lies within one panel range."""
     if not here or swept_near(here, sweeps, radius):
