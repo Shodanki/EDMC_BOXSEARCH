@@ -9,8 +9,8 @@ Copyright (c) 2025-2026 Shodanki
 
 **Deutsch:** [GUIDE.de.md](GUIDE.de.md)
 
-This guide is for commanders who did not build SHBOXSEARCH and want to use it.
-It shows how to plan a systematic search, fly it and finish it, with every tool
+This guide is for every commander who uses SHBOXSEARCH - on a first sphere or a
+tenth. It shows how to plan a systematic search, fly it and finish it, with every tool
 the plugin and the FIS have. The technical background is in the
 [README](../README.md#how-it-works-the-why-and-the-maths); you do not need it to start.
 
@@ -220,7 +220,7 @@ crosses many unprobed boxels.
 3. Paste the name, plot the route. Done - the stops land in the database.
 4. Clear the route or plot your real target again.
 
-**This is the strongest tool.** In the developer's current sphere, 144 of the
+**This is the strongest tool.** In one real sphere, 144 of the
 290 known systems came from plotted routes, and 26 of the 28 systems visited so
 far were known only through them. After the route check, the overlay's ROUTE
 line says how many stops no database knows - first finds for no extra flight.
@@ -302,14 +302,14 @@ route, though they are not locked. Then:
 
 ## 10. What helps when
 
-The numbers come from the developer's own journals and database (sphere since
-19 November 2026: 265 jumps, 998 bodies and 29 systems first discovered).
+The numbers come from real flights with the plugin - journals and database of
+one commander's sphere (since 19 November 2026: 265 jumps, 998 bodies and 29 systems first discovered).
 
 | Situation | Do this | Why |
 |---|---|---|
 | New sphere, nothing done yet | **Plot routes** through it (section 7) and work the **gaps** first. | Routes found half of all known systems; gaps almost always exist. |
 | Many probes left | Use **copy prefix** and **list end**, not single names. Work `high` and `fair` odds first. | One search per boxel instead of one per name. |
-| Probes in mass code **a** | Leave them for last or switch a off. | In the developer's sphere 317 probes in mass code a found nothing; 4 of 332 probes paid in all. |
+| Probes in mass code **a** | Leave them for last or switch a off. | In that sphere 317 probes in mass code a found nothing; 4 of 332 probes paid in all. |
 | You want speed | Profile *quick*: honk, jump. | About 3 minutes per system. |
 | You want value | Profile *full*: FSS, DSS on valuable, terraformable and bio planets. | About 4 minutes per system with a full FSS; systems with mapping and sampling take about an hour. |
 | Thin reporting (the plugin says "good odds for systems no database knows") | Probe hard here before you move the carrier. | Where databases disagree, unknown systems survive. |

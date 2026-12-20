@@ -9,8 +9,8 @@ Copyright (c) 2025-2026 Shodanki
 
 **English:** [GUIDE.md](GUIDE.md)
 
-Diese Anleitung ist für Commander, die SHBOXSEARCH nicht selbst gebaut haben
-und es nutzen wollen. Sie zeigt, wie man eine systematische Suche plant,
+Diese Anleitung ist für alle Commander, die SHBOXSEARCH nutzen - bei der
+ersten Sphere wie bei der zehnten. Sie zeigt, wie man eine systematische Suche plant,
 fliegt und abschließt, mit allen Werkzeugen von Plugin und FIS. Die Technik
 dahinter steht in der [README](../README.md#how-it-works-the-why-and-the-maths)
 (englisch); für den Anfang braucht man sie nicht.
@@ -233,7 +233,7 @@ Linie durch viele ungeprüfte Boxel führt.
 3. Namen einfügen, Route plotten. Fertig - die Stopps landen in der Datenbank.
 4. Route löschen oder dein echtes Ziel wieder plotten.
 
-**Das ist das stärkste Werkzeug.** In der aktuellen Sphere des Entwicklers
+**Das ist das stärkste Werkzeug.** In einer echten Sphere
 kamen 144 der 290 bekannten Systeme aus geplotteten Routen, und 26 der 28
 bisher besuchten Systeme kannte man nur durch sie. Nach dem Routencheck sagt
 die ROUTE-Zeile im Overlay, wie viele Stopps keine Datenbank kennt -
@@ -320,15 +320,15 @@ plottet keine Route, obwohl sie gar nicht gesperrt sind. Dann:
 
 ## 10. Was wann hilft
 
-Die Zahlen stammen aus den eigenen Journalen und der Datenbank des Entwicklers
-(Sphere seit 19. November 2026: 265 Sprünge, 998 Körper und 29 Systeme als
+Die Zahlen stammen aus echten Flügen mit dem Plugin - Journale und Datenbank
+der Sphere eines Commanders (seit 19. November 2026: 265 Sprünge, 998 Körper und 29 Systeme als
 Erster entdeckt).
 
 | Lage | Das tun | Warum |
 |---|---|---|
 | Neue Sphere, noch nichts getan | **Routen** durch sie plotten (Abschnitt 7) und zuerst die **gaps** abarbeiten. | Routen haben die Hälfte aller bekannten Systeme gefunden; gaps gibt es fast immer. |
 | Viele Probes übrig | **copy prefix** und **list end** nehmen, keine einzelnen Namen. Erst die Chancen `high` und `fair`. | Eine Suche pro Boxel statt einer pro Name. |
-| Probes in Masse-Klasse **a** | Zum Schluss machen oder a abschalten. | In der Sphere des Entwicklers fanden 317 Probes in Klasse a nichts; insgesamt lohnten sich 4 von 332 Probes. |
+| Probes in Masse-Klasse **a** | Zum Schluss machen oder a abschalten. | In dieser Sphere fanden 317 Probes in Klasse a nichts; insgesamt lohnten sich 4 von 332 Probes. |
 | Du willst Tempo | Profil *quick*: Honk, Sprung. | Etwa 3 Minuten pro System. |
 | Du willst Wert | Profil *full*: FSS, DSS auf wertvollen, terraformbaren und Bio-Planeten. | Etwa 4 Minuten pro System mit vollem FSS; Systeme mit Kartieren und Proben dauern etwa eine Stunde. |
 | Dünne Datenlage (das Plugin sagt "good odds for systems no database knows") | Hier gründlich prüfen, bevor der Carrier weiterzieht. | Wo die Datenbanken sich widersprechen, überleben unbekannte Systeme. |
