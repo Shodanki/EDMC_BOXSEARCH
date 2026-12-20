@@ -65,6 +65,22 @@ check(0.2 < pk["p"] < pb["p"] and pk["why"] == "pg/?/b",
 lv = m.predict("Synuefe WD-G b44-0", "M", "checked")
 check(abs(lv["p"] - pb["p"]) < 1e-9, "a level without data changes nothing")
 check(pb["high"] - pb["low"] < p0["high"] - p0["low"], "more data, narrower range")
+print("S2+: the data level counts on its own, across all kinds")
+lm = findodds.FindOdds()
+for i in range(40):                       # b/M one in two, old visits without a level
+    lm.add("b", "M", "", i % 2 == 0)
+for i in range(5):                        # "in no database": every visit a find
+    lm.add("c", "K", "checked", True)
+for i in range(70):                       # "known": one in ten
+    lm.add("d", "G", "known", i % 10 == 0)
+f_chk, f_kn = lm.level_factor("checked"), lm.level_factor("known")
+check(f_chk > 2.0 and f_kn < 1.0 and lm.level_factor("unchecked") == 1.0 and lm.level_factor("") == 1.0,
+      "checked x%.2f, known x%.2f, a level without visits x1" % (f_chk, f_kn))
+base = lm.predict("Synuefe WD-G b44-0", "M")
+chk = lm.predict("Synuefe WD-G b44-0", "M", "checked")
+want = base["p"] * f_chk / (1 - base["p"] + base["p"] * f_chk)
+check(abs(chk["p"] - want) < 1e-9 and base["p"] < chk["p"] < 1.0 and "level" in chk["why"],
+      "b/M in no database: %.2f, not %.2f - the level reaches the prediction (%s)" % (chk["p"], base["p"], chk["why"]))
 hm = findodds.FindOdds()
 for i in range(60):                       # above the plane one in four, near it never
     hm.add("c", "K", "", i % 4 == 0, "high")

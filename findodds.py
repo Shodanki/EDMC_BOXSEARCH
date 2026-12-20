@@ -44,6 +44,7 @@ WEIGHT = 10.0            # pseudo-visits a cell needs before its own count outwe
 ROOT_WEIGHT = 10.0       # the prior's weight at the root, like any parent cell
 # FX1 measurement (own scans, 18.11.2026): pg 20 of 241 systems, named 1 of 30
 PRIOR = {"pg": 0.08, "named": 0.03}
+LEVEL_ALL = ("level", "*")       # S2+: visits with a known data level, and ("level", <level>)
 HEIGHT_LY = 100.0                 # |y| that splits "near the plane" from "above / below"
 BANDS = (0.05, 0.15, 0.30)        # edges of the predicted chance in calibration()
 # the mass code of a procgen name, as procgen._NAME_RE reads it (tests/findodds.py compares)
@@ -89,8 +90,8 @@ def _keys(kind: str, star: str, level: str, height: str) -> List[Tuple[str, ...]
     keys = [root, h, h + (kind,)]
     if star:
         keys.append(h + (kind, star))
-        if level:
-            keys.append(h + (kind, star, level))
+    # S2+ (5.6.0): the data level is no deeper cell any more - it is counted on
+    # its own (FindOdds.level_factor); at the narrowest cell it seldom had data
     return keys
 
 
@@ -115,11 +116,31 @@ class FindOdds:
 
     def add(self, kind: str, star: str, level: str, hit: bool, height: str = "?") -> None:
         """Count one visit with its outcome."""
-        for k in _keys(kind, star, level, height):
+        keys = _keys(kind, star, level, height)
+        if level:                       # S2+: the data level on its own, across all kinds
+            keys += [LEVEL_ALL, (LEVEL_ALL[0], level)]
+        for k in keys:
             c = self.cells.setdefault(k, [0, 0])
             c[0] += 1 if hit else 0
             c[1] += 1
         self.n += 1
+
+    def level_factor(self, level: str) -> float:
+        """S2+ (5.6.0): how much more (or less) often a visit at this data level
+        found something than visits with any known level, as an odds ratio
+        (a chance stays below 1) - shrunk towards 1 while there are few. 1
+        without data. (20.12.2026: "in no database"
+        5 of 5 finds, "known" 10 of 77 - the level sat at the narrowest cell
+        before and never reached a prediction.)"""
+        h, n = self.cells.get((LEVEL_ALL[0], level), (0, 0)) if level else (0, 0)
+        if not n:
+            return 1.0
+        ha, na = self.cells.get(LEVEL_ALL, (0, 0))
+        base = (ha + ROOT_WEIGHT * PRIOR["pg"]) / (na + ROOT_WEIGHT)
+        r = (h + WEIGHT * base) / (n + WEIGHT)
+        if not 0.0 < base < 1.0 or r >= 1.0:
+            return 1.0
+        return (r / (1.0 - r)) / (base / (1.0 - base))
 
     def predict(self, name: Optional[str], star_class: Optional[str] = None,
                 level: str = "", y: Optional[float] = None) -> Dict[str, Any]:
@@ -140,6 +161,10 @@ class FindOdds:
             if n:
                 n_used, why = n, "/".join(k)
             weight = WEIGHT
+        f = self.level_factor(level or "")
+        if f != 1.0:
+            p = p * f / (1.0 - p + p * f)
+            why += " x level %.2f" % f
         eff = n_used + WEIGHT
         lo, hi = _wilson(p * eff, eff)
         return {"p": p, "low": lo, "high": hi, "n": n_used, "learnt": self.n,
