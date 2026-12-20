@@ -44,7 +44,7 @@ if __package__:     # inside the plugin package (EDMC)
                           boxel_labels, computed_sector_index, decode_id64,
                           id64_of_slot, id64_slot, make_name, parse_boxel_key,
                           parse_name, star_pos)
-    from .shells import INHABITED, PROVEN, inhabited_event
+    from .shells import INHABITED, PROVEN, STUB, inhabited_event
     from .biosig import open_bio
     from . import refuel
     from .shipstate import ALT_FROM_AVERAGE
@@ -53,7 +53,7 @@ else:               # on its own: the FIS, plain imports
                          boxel_labels, computed_sector_index, decode_id64,
                          id64_of_slot, id64_slot, make_name, parse_boxel_key,
                          parse_name, star_pos)
-    from shells import INHABITED, PROVEN, inhabited_event
+    from shells import INHABITED, PROVEN, STUB, inhabited_event
     from biosig import open_bio
     import refuel  # type: ignore
     from shipstate import ALT_FROM_AVERAGE  # type: ignore
@@ -2335,6 +2335,21 @@ class SystemDB:
         self._mark_proven()
         self.cx.commit()
         return new
+
+    def set_stub(self, name: Optional[str], stub: bool) -> bool:
+        """5.6.0 (user 21.12.2026): Spansh's body status as the pseudo source
+        STUB - on when Spansh knows the system without any body, off when it
+        knows one. No commit (the caller stores a whole shell). True when
+        the row changed."""
+        row = self.system(name) if name else None
+        if row is None:
+            return False
+        have = set((row["sources"] or "").split(",")) - {""}
+        new = (have | {STUB}) if stub else (have - {STUB})
+        if new == have:
+            return False
+        self.cx.execute("UPDATE systems SET sources=? WHERE name=?", (",".join(sorted(new)), row["name"]))
+        return True
 
     def _mark_proven(self) -> int:
         """5.6.0: the pseudo source PROVEN on every system with an absence

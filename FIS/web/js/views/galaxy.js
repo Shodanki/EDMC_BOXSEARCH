@@ -677,7 +677,7 @@ function wayFrame() {
 // shown as permit-locked) - the systems within one jump, best chance of a
 // find first; the name copied for the map's search (nothing goes to the game)
 let hop = null;
-const HOP_LEVEL = { unchecked: N_("not checked"), checked: N_("in no database"), known: N_("in a database"), inhabited: N_("inhabited") };
+const HOP_LEVEL = { unchecked: N_("not checked"), checked: N_("in no database"), stub: N_("name only"), known: N_("in a database"), inhabited: N_("inhabited") };
 
 function hopFrame() {
   const rows = (hop.rows || []).map((h) => {

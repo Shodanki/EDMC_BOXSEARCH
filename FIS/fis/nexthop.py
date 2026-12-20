@@ -43,7 +43,7 @@ from . import wayfind
 LIMIT = 10
 BOXEL_MCS = (1, 2, 3, 4)          # mass codes b-e: 20, 40, 80, 160 ly boxels
 BOXELS_PER_MC = 2
-LEVEL_RANK = {"unchecked": 0, "checked": 1, "known": 2, "inhabited": 3}
+LEVEL_RANK = {"unchecked": 0, "checked": 1, "stub": 2, "known": 3, "inhabited": 4}     # 5.6.0: + stub
 
 _SQL = ("SELECT name, id64, x, y, z, quality, sources, star_class, visited FROM systems "
         "WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ? AND z BETWEEN ? AND ? AND x IS NOT NULL")

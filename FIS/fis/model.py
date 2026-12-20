@@ -2417,6 +2417,8 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
 def _briefing_status(known: Any, level: Optional[str], row: Any) -> str:
     """What the BRIEFING says the target is: inhabited, unchecked, only us,
     unknown, visited or known."""
+    if level == "stub" and not (row is not None and row["visited"]):
+        return "stub"              # 5.6.0: Spansh has the name, no body - nobody scanned it
     if not known and level == "inhabited":
         return "inhabited"         # population/station: surely known
     if not known and level == "unchecked":

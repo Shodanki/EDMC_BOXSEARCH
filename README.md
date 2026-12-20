@@ -255,7 +255,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `state.py` | 341 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 1186 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 837 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `planning.py` | 841 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
@@ -268,12 +268,12 @@ on first run and is **your data** - never overwrite it on an update.
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 4068 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `sysdb.py` | 4083 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1239 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
-| `sources.py` | 870 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
+| `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
-| `shells.py` | 243 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
+| `shells.py` | 248 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 742 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
 | `deepspace.py` | 1034 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 268 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
@@ -284,7 +284,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `eddstars.py` | 118 | Main star types from EDDiscovery's file: scoop stars, the nearest neutron star (5.2.0) | `eddcheck`, `fuelsafe` |
 | `wayfinder.py` | 167 | WAYFINDER: hops through the NAV panel (20 ly) where the galaxy map selects nothing - the chain, the rating of a selection (5.2.0) | `procgen`, `fuelsafe` |
 | `wayfinderlive.py` | 221 | WAYFINDER live: the region from panel selections, the rating by id64, the next pick after a jump (5.2.0) | `wayfinder`, `eddstars` |
-| `overlay.py` | 724 | Cockpit overlay through EDMCModernOverlay (optional); the approach's glide slope and localizer scales as shapes | — |
+| `overlay.py` | 726 | Cockpit overlay through EDMCModernOverlay (optional); the approach's glide slope and localizer scales as shapes | — |
 | `overlaywin.py` | 247 | The cockpit overlay in a window of the plugin's own (the default since 5.2.0), with rectangles for the approach's scales | — |
 | `biopredict.py` | 212 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 456 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |

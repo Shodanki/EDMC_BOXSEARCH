@@ -93,7 +93,9 @@ class Sess:
         Sess.log.append(("spansh", lo, hi))
         rc = body["reference_coords"]
         c = (rc["x"], rc["y"], rc["z"])
-        out = [{"name": n, "x": x[0], "y": x[1], "z": x[2]}
+        # 5.6.0: an even "Fake" number has bodies at Spansh, an odd one is a stub (name only)
+        out = [dict({"name": n, "x": x[0], "y": x[1], "z": x[2]},
+                    **({"body_count": 3} if int(n.split()[-1]) % 2 == 0 else {}))
                for n, x in GAL if lo <= math.dist(x, c) <= hi]
         return Resp({"results": out[:500]})
 
@@ -131,6 +133,15 @@ with tempfile.TemporaryDirectory() as d:
           "start: first shell 0-25 ly from Spansh and EDSM")
     check(ST.horizon == 25.0 and len(shell_requests()) == 2 and ST.flight,
           "targets left inside 25 ly: the next shell waits")
+    # 5.6.0 (user 21.12.2026): Spansh's systems without a body are "name only"
+    inside = [n for n, x in GAL if math.dist(x, (0.0, 0.0, 0.0)) <= 25.0]
+    odd = next(n for n in inside if int(n.split()[-1]) % 2)
+    even = next(n for n in inside if int(n.split()[-1]) % 2 == 0)
+    lv = {n: shells.info_level((ST.db.system(n)["sources"] or "").split(","), None, {})[0] for n in (odd, even)}
+    check(lv == {odd: "stub", even: "known"}, "Spansh without a body: name only; with bodies: known (%s)" % lv)
+    with ST.lock:
+        ST.db.set_stub(odd, False)
+    check(shells.STUB not in (ST.db.system(odd)["sources"] or ""), "Spansh knows a body later: the mark goes")
     ST.cur_pos = (16.0, 0.0, 0.0)
     planning._maybe_extend()
     check(ST.horizon == 50.0 and ("spansh", 25.0, 50.0) in shell_requests()
@@ -224,8 +235,8 @@ with tempfile.TemporaryDirectory() as d:
     Sess.log.clear()
     ST.center = (400.0, 0.0, 0.0)
     survey._start_worker()
-    check(shell_requests() and all(svc == "edsm" for svc, _, _ in shell_requests()),
-          "EDD current: only EDSM asked, Spansh's data from EDD")
+    check(shell_requests() and ("spansh", 0.0, 25.0) in shell_requests() and ("edsm", 0.0, 25.0) in shell_requests(),
+          "EDD current: 5.6.0 - Spansh still asked once per shell (body status), EDSM too")
     check(any(r == (0.0, 25.0) for r in edd.reads),
           "EDD read locally for the shell instead")
     check("Spansh covered by EDDiscovery" in planning._external_today_line(),

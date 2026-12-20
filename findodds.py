@@ -216,7 +216,8 @@ def model(query: Query, skip: Optional[Tuple[Any, Any]] = None) -> FindOdds:
 
 
 _REASON = {"high": "off-plane", "low": "near plane", "known": "in a DB", "checked": "in no DB",
-           "unchecked": "not checked", "inhabited": "inhabited", "named": "named", "rest": "other star"}
+           "unchecked": "not checked", "inhabited": "inhabited", "named": "named", "rest": "other star",
+           "stub": "name only"}
 
 
 def reason(pred: Dict[str, Any]) -> str:

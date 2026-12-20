@@ -43,6 +43,8 @@ function card(title, rows, appear) {
 const STATUS = {
   only_us: [N_("ONLY KNOWN TO US"), N_("You were there, but neither EDSM, Spansh nor EDDiscovery know the system (according to the plugin database)")],
   unknown: [N_("IN NO DATABASE"), N_("Neither EDSM, Spansh nor EDDiscovery report the system (according to the plugin database) – first discovery possible")],
+  // 5.6.0 (user 21.12.2026): a route upload put the name into the databases, nobody scanned there
+  stub: [N_("NAME ONLY"), N_("Spansh knows the name but no body – nobody has scanned the system yet; a find is likely")],
   // I1: say "in no database" only where a source was asked
   inhabited: [N_("INHABITED"), N_("Population or a station seen in the journal – the databases know the system")],
   unchecked: [N_("NOT CHECKED"), N_("Outside our data frame – no database was asked about this system")],
@@ -64,7 +66,8 @@ function securityRow(s) {
 
 // FX5: the cell of the find odds that decided (findodds "why": root/height/kind/star/level)
 const WHY = { high: N_("off-plane"), low: N_("near plane"), named: N_("named system"), rest: N_("other star"),
-  known: N_("in a database"), checked: N_("in no database"), unchecked: N_("not checked"), inhabited: N_("inhabited") };
+  known: N_("in a database"), checked: N_("in no database"), unchecked: N_("not checked"), inhabited: N_("inhabited"),
+  stub: N_("name only") };
 // R1 (5.6.0): the target's factions, your standing (journal MyReputation) and what each already gave you
 const FAC_CLS = { friendly: "c-green", neutral: "c-dim", unfriendly: "c-red" };
 const FAC_BANDS = [N_("Allied"), N_("Friendly"), N_("Cordial"), N_("Neutral"), N_("Unfriendly"), N_("Hostile")];   // the game's bands, for t()

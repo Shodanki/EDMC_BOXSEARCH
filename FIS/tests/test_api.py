@@ -278,6 +278,17 @@ class TestModel(_Base):
         self.assertTrue(br["fuel"]["beyond_range"])        # 400 ly > 68.3 ly
         self.assertNotIn("after_t", br["fuel"])
 
+    def test_briefing_status_stub(self):
+        """5.6.0 (user 21.12.2026): Spansh knows the name only - NAME ONLY,
+        until you were there; NEXT HOP ranks it after "in no database"."""
+        f = self.model._briefing_status
+        self.assertEqual(f(["Spansh"], "stub", {"visited": 0}), "stub")
+        self.assertEqual(f(["Spansh"], "stub", {"visited": 1}), "visited")
+        self.assertEqual(f(["Spansh"], "known", {"visited": 0}), "known")
+        from fis import nexthop
+        r = nexthop.LEVEL_RANK
+        self.assertTrue(r["checked"] < r["stub"] < r["known"])
+
     def test_navroute_target_fallback(self):
         live = fed_tracker().snapshot()
         live["target"] = None

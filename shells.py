@@ -173,6 +173,7 @@ INHABITED = "inhabited"
 # 176 proven systems later showed EDDiscovery and fell to "known" though
 # nobody had been there.
 PROVEN = "proven"
+STUB = "spansh_stub"     # 5.6.0 (user 21.12.2026): Spansh knows the name, no body - "only the name known"
 SERVICE_NAMES = {"edd": "EDDiscovery", "spansh": "Spansh", "edsm": "EDSM"}
 LEVELS = ("known", "inhabited", "checked", "unchecked")
 
@@ -184,6 +185,8 @@ def info_level(sources: Iterable[str], pos: Sequence[float] = None,
 
       known      an external database (EDDiscovery, Spansh, EDSM) reports it
       inhabited  population, factions or a station seen in the journal
+      stub       only the name known: Spansh has the system without any body
+                 (a route upload; nobody scanned there) - 5.6.0
       checked    its position lies in a shell a source delivered completely
                  and still valid - and none of them had it: "in no database";
                  or a check once proved that (PROVEN), whatever came later
@@ -201,6 +204,8 @@ def info_level(sources: Iterable[str], pos: Sequence[float] = None,
                 by.append(SERVICE_NAMES[k])
     if PROVEN in srcs and INHABITED not in srcs:
         return "checked", by
+    if STUB in srcs and INHABITED not in srcs:
+        return "stub", by
     if srcs & set(SERVICE_NAMES.values()):
         return "known", by
     if INHABITED in srcs:

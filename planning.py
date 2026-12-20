@@ -80,6 +80,8 @@ def _store_rows(rows: List[Dict]) -> int:
             for extra in r.get("also") or []:
                 ST.db.upsert(r.get("name"), source=extra, quality=Q_UNKNOWN,
                              commit=False)
+            if r.get("stub") is not None:          # 5.6.0: only the name known to Spansh?
+                ST.db.set_stub(r.get("name"), bool(r["stub"]))
         ST.db.cx.commit()
     return n
 
@@ -239,9 +241,11 @@ def _horizon_services() -> Tuple[List[str], bool]:
     services = _online_services()
     edd_spansh = "spansh" in services and _edd_holds("spansh")
     if edd_spansh:
-        services = [k for k in services if k != "spansh"]
-        logger.info("horizon: Spansh not asked - EDDiscovery is current and "
-                    "holds Spansh's data")
+        # 5.6.0 (user 21.12.2026): EDD's file holds Spansh's systems, not
+        # whether anybody scanned them - Spansh is still asked once per shell
+        # (through netgate, its daily cap) for the systems known by name only
+        logger.info("horizon: EDDiscovery holds Spansh's systems - Spansh asked "
+                    "once per shell for which of them have no body yet")
     if not services:
         logger.info("horizon: no online source to ask - planning on local "
                     "data to %.0f ly", ST.radius)
