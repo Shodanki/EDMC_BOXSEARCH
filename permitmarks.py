@@ -21,7 +21,9 @@ marked, and the FIS names them differently.
 Used for: shading in GALAXY; the one-time "WAYFINDER?" hint where the
 current system or the target is marked; NEXT HOP puts marked systems beyond
 the NAV panel last (they cannot be plotted); the probe queue puts marked
-probes last (a galaxy map search is what a probe is). An export as text for
+probes last (a galaxy map search is what a probe is); the flight list plans
+no jump to a marked system (WF4b, 5.6.0, user 20.12.2026 - it is known to be
+blocked; the system you are in keeps its scans). An export as text for
 a bug report to Frontier - the commander files it; nothing is sent.
 
 Pure: read, match, write, text. Used by the plugin and the FIS. Read and

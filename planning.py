@@ -623,6 +623,9 @@ def _rebuild_plan() -> None:
         return
     plan = _fill_probes(_plan_build())
     _mark_permits(plan)
+    if plan.get("permit_held"):                              # WF4b (5.6.0)
+        logger.info("plan: %d flight target(s) left out - own permit mark in the FIS: %s",
+                    len(plan["permit_held"]), ", ".join(plan["permit_held"][:5]))
     if cfg_bool(CFG["flight_value_first"], False):          # N2 (5.6.0): the option is on
         try:
             findlog.flight_odds(plan["flight"])

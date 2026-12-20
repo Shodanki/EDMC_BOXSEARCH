@@ -271,7 +271,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4098 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
-| `boxelplan.py` | 1239 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
+| `boxelplan.py` | 1264 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 248 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
@@ -3390,7 +3390,7 @@ asked again once - the probe list grows by those.
 In some regions the galaxy map shows systems as permit-locked and selects nothing, though they are not locked (seen in Col 132 Sector). There you can only pick systems in the cockpit's NAV panel, about 20 ly at a time.
 * **Switched on in FIS › GALAXY only,** with a goal: a system, a carrier, or "out of the region". It is off by default and goes off by itself at the goal.
 * **It rates every NAV panel pick** against the goal and names the next pick, in the overlay and in the FIS BRIEFING. NEXT HOP and the fuel stop keep to the panel's 20 ly. For a far goal the next pick heads toward it in steps of 100 ly.
-* **Your own permit marks.** "Report as permit locked" in the BRIEFING marks the target you selected, never the system you are in. GALAXY can mark a system or its whole sector, shades marked ones and copies the list as text for a bug report to Frontier; nothing is sent. Real permits (from EDDiscovery) are never marked. Marked probes and hops beyond the panel go last.
+* **Your own permit marks.** "Report as permit locked" in the BRIEFING marks the target you selected, never the system you are in. GALAXY can mark a system or its whole sector, shades marked ones and copies the list as text for a bug report to Frontier; nothing is sent. Real permits (from EDDiscovery) are never marked. Marked probes and hops beyond the panel go last, and the flight list plans no jump to a marked system (the system you are in keeps its scans).
 * **Experimental:** it relies on the NAV panel and on regions where the galaxy map is blocked. Tell us how it goes.
 
 ### Biology

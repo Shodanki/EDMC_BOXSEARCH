@@ -826,6 +826,13 @@ def _resort_queues() -> None:
         return
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
+    # WF4b (5.6.0): a permit mark set in the FIS since the plan holds its target back from now on
+    kept, held = boxelplan.without_marked(ST.flight, permitmarks.index().match)
+    if held:
+        with ST.lock:
+            ST.flight[:] = kept
+        logger.info("flight list: %d target(s) left out - own permit mark in the FIS: %s",
+                    len(held), ", ".join(t.name for t in held[:5]))
     order_flight(ST.flight)
     flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
     # WF4: own permit marks last - the marks read once (one stat), not per probe:

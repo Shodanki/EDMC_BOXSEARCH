@@ -522,11 +522,12 @@ def probe_factors(outcomes: Dict[int, Sequence[int]]) -> Dict[int, float]:
 
 def _queues(targets: List[Target], boxel_score: Dict[str, float],
             mc_factor: Optional[Dict[int, float]] = None
-            ) -> Tuple[List[Target], List[Target], List[Target]]:
-    """The flight, probe and check queues of a sorted target list; probes
+            ) -> Tuple[List[Target], List[Target], List[Target], List[Target]]:
+    """The flight, probe and check queues of a sorted target list, and the
+    flight targets held back for an own permit mark (WF4b); probes
     ordered by distance per expected find (neighbourhood score and, FX4,
     the mass code's own probe outcomes)."""
-    flight = [t for t in targets if t.kind in FLIGHT_KINDS]
+    flight, held = without_marked([t for t in targets if t.kind in FLIGHT_KINDS], permitmarks.index().match)
     # Probes are grouped per boxel: one galaxy map search shows the whole
     # boxel at once, so working boxel by boxel is far cheaper than hopping
     # between them in pure distance order.
@@ -535,7 +536,30 @@ def _queues(targets: List[Target], boxel_score: Dict[str, float],
         t.score = boxel_score.get(t.boxel_key or "", 0.0)
     order_probes(probe, mc_factor, permitmarks.index().match)     # WF4: own permit marks last (one stat)
     check = [t for t in targets if t.kind == K_CHECK]
-    return flight, probe, check
+    return flight, probe, check, held
+
+
+HERE_LY = 0.5          # a target this close to the origin is the system you are in: no jump
+
+
+def without_marked(flight: List[Target], marked: Optional[Callable[..., Any]]
+                   ) -> Tuple[List[Target], List[Target]]:
+    """
+    WF4b (5.6.0, user 20.12.2026): no jump is planned to a system the
+    commander marked as permit-locked (FIS GALAXY, system or whole sector) -
+    it is known to be blocked. Returns (kept, held back), both in order.
+
+    The system you are in stays (dist_origin below HERE_LY): its scans need
+    no jump. marked(name, id64) is permitmarks.index().match - one stat.
+    """
+    if marked is None:
+        return list(flight), []
+    kept: List[Target] = []
+    held: List[Target] = []
+    for t in flight:
+        here = t.dist_origin is not None and t.dist_origin < HERE_LY
+        (held if not here and marked(t.name, t.id64) else kept).append(t)
+    return kept, held
 
 
 def boxel_finds(probe: Sequence[Target]) -> Dict[str, float]:
@@ -650,12 +674,13 @@ class Planner:
             targets = targets[:limit]
         outcomes = self.db.probe_outcomes() if hasattr(self.db, "probe_outcomes") else {}
         mc_factor = probe_factors(outcomes)
-        flight, probe, check = _queues(targets, boxel_score, mc_factor)
+        flight, probe, check, held = _queues(targets, boxel_score, mc_factor)
 
         return {
             "center": center, "radius": radius,
             "targets": targets,
             "flight": flight, "probe": probe, "check": check,
+            "permit_held": [t.name for t in held],          # WF4b: own permit mark, no jump planned
             "counts": acc.counts,
             "known": len(cx.known_rows),
             "visited": len(cx.visited),

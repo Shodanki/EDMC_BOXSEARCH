@@ -100,9 +100,9 @@ def _probe_selftest() -> int:
     far_b = Target("Synuefe AA-A b1-5", K_PROBE, 30.0, mc=1, boxel_key="Synuefe AA-A b1")
     for t in (near_a, far_b):
         t.dist_origin = t.dist
-    _f, probe, _c = _queues([near_a, far_b], {})
+    _f, probe, _c, _h = _queues([near_a, far_b], {})
     check(probe[0] is near_a, "without outcomes: the nearer probe first")
-    _f, probe, _c = _queues([near_a, far_b], {}, f)
+    _f, probe, _c, _h = _queues([near_a, far_b], {}, f)
     check(probe[0] is far_b, "with outcomes: b three times as far, but first")
 
     db = SystemDB(os.path.join(tempfile.mkdtemp(), "p.sqlite"))
