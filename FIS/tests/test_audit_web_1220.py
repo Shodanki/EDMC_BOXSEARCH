@@ -90,5 +90,16 @@ class KeysEndAPinLikeTheTabs(unittest.TestCase):
         self.assertEqual(js.count("unpin(false);\n  surface.unpick();"), 1)
 
 
+class PinnedSystemWayBack(unittest.TestCase):
+    """W-11: while a pinned system loaded (or failed) SYSTEM said "reading the journal" with no way back."""
+
+    def test_the_back_row_stands_before_the_system_arrives(self):
+        js = src("js/views/tactical.js")
+        body = js[js.index("function renderSide() {"):]
+        body = body[:body.index("const head = [")]
+        self.assertIn("const back = backToCurrent();", body)
+        self.assertIn('t(back ? "loading …" : "No system known yet – reading the journal …")', body)
+
+
 if __name__ == "__main__":
     unittest.main()

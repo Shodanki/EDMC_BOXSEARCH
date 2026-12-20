@@ -348,7 +348,11 @@ function renderSide() {
   syncNote(sys);
   side.replaceChildren();
   if (!sys) {
-    side.append(frame("SYSTEM", "", el("div", { class: "empty", text: t("No system known yet – reading the journal …") })));
+    // a pinned system still loading (or failed): the way back stands already, and it says loading
+    // (audit 20.12.2026, W-11: it said "reading the journal" and had no way back but a tab)
+    const back = backToCurrent();
+    side.append(frame("SYSTEM", "", [back, el("div", { class: "empty",
+      text: t(back ? "loading …" : "No system known yet – reading the journal …") })].filter(Boolean)));
     return;
   }
   const head = [
