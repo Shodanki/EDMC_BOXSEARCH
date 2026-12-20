@@ -595,13 +595,21 @@ export function panelSweepParts(p) {
     }
   } });
   const parts = [
+    p.sphere && p.due ? el("div", { class: "c-amber", text: t("Survey sphere: a sweep here can rule out {n} own candidates", { n: p.due }) }) : null,
     el("div", { class: "c-cyan", text: t("Select every system the NAV panel lists, then:") }),
     // UI (5.2.0): the primary action, lit in the theme's accent, the progress beside it
     el("div", {}, btn, el("span", { class: "btn-progress c-cyan", text: t("{n} selected here", { n: p.selected }) }), msg)];
   if (p.range_seen) parts.push(el("div", { class: "c-dim small", text: t("panel range seen: {r} ly", { r: fmt(p.range_seen, 1) }) }));
   if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
     { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
-  return parts;
+  return parts.filter(Boolean);
+}
+// N4 (5.6.0): the next flight target where a sweep pays - GALAXY's sphere frame
+export function sweepNextLine(p) {
+  const nx = p && p.next;
+  if (!nx) return null;
+  return el("div", { class: "c-cyan small", title: t("A flight target with own candidates inside the NAV panel range and no sweep within one range."),
+    text: t("Next sweep point: {s} · {d} ly · {n} candidates", { s: nx.name, d: fmt(nx.ly, 1), n: nx.candidates }) });
 }
 
 // one rated pick: "Name 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"

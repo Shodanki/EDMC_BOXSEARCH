@@ -15,6 +15,12 @@ FIS/panel_sweep.json - {ts, id64 of the current system}; the plugin reads it
 at its next Status.json update and closes the sweep there (panelsweep.py of
 the plugin rules the candidates out). The FIS never writes the plugin's
 database.
+
+N4 (5.6.0, user 21.12.2026): in a running survey sphere the sweep is a
+standard step wherever it pays. The plugin works that out (own candidates
+inside the panel range, no valid sweep within one range) and stores it with
+the next good point (meta panel_sweep_advice); the FIS shows it for the
+current system only, while the sphere runs.
 """
 
 from __future__ import annotations
@@ -28,7 +34,7 @@ from . import wayfind
 
 FILE_NAME = "panel_sweep.json"
 
-__all__ = ["FILE_NAME", "build", "write_close"]
+__all__ = ["FILE_NAME", "build", "advice", "write_close"]
 
 
 def _meta(db: Any, key: str) -> Optional[str]:
@@ -42,15 +48,11 @@ def _meta(db: Any, key: str) -> Optional[str]:
 
 
 def build(live: Optional[Dict[str, Any]], db: Any) -> Dict[str, Any]:
-    """{active, selected, range_seen, last} for the BRIEFING; active False
-    outside the WAYFINDER region."""
+    """{active, selected, range_seen, last, sphere, due, next} for BRIEFING
+    and GALAXY; active False outside the WAYFINDER region unless the sphere's
+    advice (N4) says a sweep pays here - "next" still names the next point."""
     live = live or {}
-    if not wayfind.in_region(live):
-        return {"active": False}
-    try:
-        seen = float(_meta(db, "panel_range_seen") or 0) or None
-    except ValueError:
-        seen = None
+    adv = advice(live, db)
     try:
         last = json.loads(_meta(db, "panel_sweep_last") or "null")
     except ValueError:
@@ -58,8 +60,39 @@ def build(live: Optional[Dict[str, Any]], db: Any) -> Dict[str, Any]:
     sysname = (live.get("system") or {}).get("name")
     if isinstance(last, dict):
         last["here"] = bool(sysname) and last.get("system") == sysname
+    else:
+        last = None
+    due = int((adv or {}).get("due") or 0)
+    sphere = adv is not None and (due > 0 or bool(last and last["here"]))
+    if not wayfind.in_region(live) and not sphere:
+        return {"active": False, "next": (adv or {}).get("next")}
+    try:
+        seen = float(_meta(db, "panel_range_seen") or 0) or None
+    except ValueError:
+        seen = None
     return {"active": True, "selected": len(live.get("panel_marked") or []), "range_seen": seen,
-            "last": last if isinstance(last, dict) else None}
+            "last": last, "sphere": sphere, "due": due, "next": (adv or {}).get("next")}
+
+
+def advice(live: Optional[Dict[str, Any]], db: Any) -> Optional[Dict[str, Any]]:
+    """N4: the plugin's sweep advice for the current system while a survey
+    sphere runs, else None."""
+    try:
+        row = db.survey() if db is not None and db.has_table("survey") else None
+    except Exception:
+        row = None
+    if row is None or not row["active"]:
+        return None
+    try:
+        adv = json.loads(_meta(db, "panel_sweep_advice") or "null")
+    except ValueError:
+        return None
+    cur = (live or {}).get("system") or {}
+    if not isinstance(adv, dict) or not cur.get("name"):
+        return None
+    if adv.get("id64") and cur.get("id64"):
+        return adv if adv["id64"] == cur["id64"] else None
+    return adv if adv.get("system") == cur["name"] else None
 
 
 def write_close(path: str, live: Optional[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:

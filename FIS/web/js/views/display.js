@@ -60,7 +60,7 @@ export const TEMPLATES = [
   N_("FSS"), N_("DSS"), N_("Panel"), N_("Bodies"), N_("Jump"), N_("Hotspot"), N_("Prospector"), N_("Cargo"),
   N_("Carrier"), N_("Honk: discovery scan"), N_("Finish the FSS: {n} bodies open"), N_("Finish the FSS"),
   N_("DSS: map {body} · {why} · {ls} LS"),
-  N_("Panel sweep: select each system in the NAV panel, then PANEL CHECKED (GALAXY)"),
+  N_("Panel sweep: select each system in the NAV panel, then PANEL CHECKED (FIS)"),
   N_("Fly to {body}: {work} · {ls} LS"), N_("System done – jump: {name} · {ly} ly"),
   N_("System done – pick the next target"), N_("Fly to the hotspot: {name}"), N_("Pick a ring hotspot"),
   N_("Prospect the rocks"), N_("Fill the hold: {n} t free"), N_("Bring the tritium to the carrier"),

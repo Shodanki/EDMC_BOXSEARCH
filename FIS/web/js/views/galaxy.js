@@ -17,7 +17,7 @@
 import { failText, getJSON, postJSON } from "../api.js";
 import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
+import { oneWayText, hopReason, panelSweepParts, sweepNextLine } from "./briefing.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
@@ -626,6 +626,15 @@ function permitParts(msg) {
 function focusGoal(f) {
   return { kind: f.kind === "carrier" ? "carrier" : "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] };
 }
+// N4 (5.6.0, user 21.12.2026): the NAV panel sweep as a standard step of the sphere
+function sphereSweep() {
+  const ps = way && way.panel_sweep;
+  if (!ps || (way && way.active)) return [];              // with WAYFINDER on, its own frame shows the sweep
+  const out = ps.active && ps.sphere ? [el("div", { class: "gal-sub c-cyan", text: t("PANEL SWEEP") }), ...panelSweepParts(ps)] : [];
+  const nx = sweepNextLine(ps);
+  if (nx) out.push(nx);
+  return out;
+}
 function wayFrame() {
   const msg = el("span", { class: "c-dim small" });
   const parts = [];
@@ -812,6 +821,7 @@ function renderSide() {
         el("button", { text: t("sphere"), onclick: () => refit("sphere") }),
         el("button", { text: t("me"), onclick: () => refit("you") }),
         el("button", { text: t("all"), onclick: () => refit() })),
+      ...sphereSweep(),
     ], { appear: false }));
   }
   // SC2 (5.1.0, StellarCartography idea): a legend entry switches its layer

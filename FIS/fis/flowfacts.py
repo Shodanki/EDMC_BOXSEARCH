@@ -171,7 +171,8 @@ def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]
 
 
 def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """PANEL: while WAYFINDER navigation is on and the sweep applies here.
+    """PANEL: while WAYFINDER navigation is on and the sweep applies here, or
+    (N4, 5.6.0) where the survey sphere's advice says a sweep pays.
     The FIS cannot see the plugin's probe queue: one candidate stands for
     'the sweep applies' (the plugin's own lines count them)."""
     wf = live.get("wayfinder") or {}
@@ -179,7 +180,8 @@ def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, An
     on = bool(wf.get("active")) and bool(sw.get("active"))
     last = sw.get("last") or {}
     return {"wayfinder": on, "candidates": 1 if on else 0, "selected": sw.get("selected") or 0,
-            "checked": bool(last.get("here"))}
+            "checked": bool(last.get("here")), "sphere": bool(sw.get("sphere")),      # N4 (5.6.0)
+            "due": int(sw.get("due") or 0)}
 
 
 def session_from(events: List[Dict[str, Any]]) -> Dict[str, Any]:

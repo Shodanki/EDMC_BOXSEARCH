@@ -307,5 +307,31 @@ cfg[state.CFG["flow_overlay"]] = False
 taskstrip.settings_changed()
 check(client.shown("tasks") == [], "switched off: the block is blanked")
 
+print("N4 (5.6.0): the sweep advice - stored for the FIS, worked out again only on a change")
+import json  # noqa: E402
+from SHBOXSEARCH import panelsweep  # noqa: E402
+calls = []
+_due, _next = panelsweep.sweep_due, panelsweep.next_point
+panelsweep.sweep_due = lambda *a: calls.append("due") or 3
+panelsweep.next_point = lambda *a: {"name": "Hop", "ly": 12.0, "candidates": 2}
+_act, _sys = ST.active, ST.cur_system
+ST.active, ST.cur_system = False, "Here"
+panelsweep.SWEEP.reset((1.0, 2.0, 3.0), 77)
+taskstrip._ADVICE.update(key=None, out={})
+check(taskstrip.sweep_advice(panelsweep) == {}, "no sphere: no advice")
+ST.active = True
+a = taskstrip.sweep_advice(panelsweep)
+stored = json.loads(ST.db.get_meta(panelsweep.META_ADVICE) or "{}")
+check(a["due"] == 3 and stored.get("system") == "Here" and stored.get("id64") == 77
+      and stored.get("next", {}).get("name") == "Hop", "advice stored for the FIS (%s)" % stored)
+taskstrip.sweep_advice(panelsweep)
+check(calls == ["due"], "unchanged: not worked out again (%s)" % calls)
+ST.cur_system = "There"
+taskstrip.sweep_advice(panelsweep)
+check(calls == ["due", "due"], "another system: worked out again")
+panelsweep.sweep_due, panelsweep.next_point = _due, _next
+ST.active, ST.cur_system = _act, _sys
+taskstrip._ADVICE.update(key=None, out={})
+
 print("\n%s" % ("ALL OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

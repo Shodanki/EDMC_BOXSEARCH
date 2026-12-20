@@ -2447,7 +2447,7 @@ const DE = /*DE*/{
   "Finish the FSS: {n} bodies open": "FSS fertig machen: {n} Körper offen",
   "Finish the FSS": "FSS fertig machen",
   "DSS: map {body} · {why} · {ls} LS": "DSS: {body} kartieren · {why} · {ls} Ls",
-  "Panel sweep: select each system in the NAV panel, then PANEL CHECKED (GALAXY)": "Panel-Durchlauf: jedes System im NAV-Panel anwählen, dann PANEL DURCHGESEHEN (GALAXY)",
+  "Panel sweep: select each system in the NAV panel, then PANEL CHECKED (FIS)": "Panel-Durchlauf: jedes System im NAV-Panel anwählen, dann PANEL DURCHGESEHEN (FIS)",
   "Fly to {body}: {work} · {ls} LS": "Zu {body} fliegen: {work} · {ls} Ls",
   "System done – jump: {name} · {ly} ly": "System fertig – Sprung: {name} · {ly} Lj",
   "System done – pick the next target": "System fertig – nächstes Ziel wählen",
@@ -3295,5 +3295,8 @@ const DE = /*DE*/{
   "Source: {s}": "Quelle: {s}",
   "Status.json live · last change {t}": "Status.json live · letzte Änderung {t}",
   "as of {t} (hull damage)": "Stand {t} (Hüllenschaden)",
-  "as of {t} (repair)": "Stand {t} (Reparatur)"
+  "as of {t} (repair)": "Stand {t} (Reparatur)",
+  "Survey sphere: a sweep here can rule out {n} own candidates": "Suchsphäre: eine Durchsicht hier kann {n} eigene Kandidaten ausschließen",
+  "A flight target with own candidates inside the NAV panel range and no sweep within one range.": "Ein Flugziel mit eigenen Kandidaten in NAV-Panel-Reichweite, ohne Durchsicht innerhalb einer Reichweite.",
+  "Next sweep point: {s} · {d} ly · {n} candidates": "Nächster Durchsichtspunkt: {s} · {d} Lj · {n} Kandidaten"
 }/*END*/;

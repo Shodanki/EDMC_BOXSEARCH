@@ -334,7 +334,8 @@ def gather() -> Dict[str, Any]:
     with panelsweep.SWEEP.lock:
         selected = len(panelsweep.SWEEP.marked)
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
-                      "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep)}
+                      "candidates": _candidates(panelsweep), "checked": _checked_here(panelsweep),
+                      "sphere": bool(ST.active), "due": sweep_advice(panelsweep).get("due", 0)}
     facts["mining"] = mining_facts(ST.mine, NOTES, bool(ST.carrier))
     facts["alerts"] = ALERTS.facts(_jumps_left(), getattr(ST.fuel, "scoop", None), refuel=refuelguard.fact(),
                                    calm=fuel_calm())
@@ -442,6 +443,32 @@ def _candidates(ps: Any) -> int:
     with ps.SWEEP.lock:
         marked = dict(ps.SWEEP.marked)
     return len(ps.candidates_to_rule_out(list(ST.probe or []), here, ps.panel_ly(), marked))
+
+
+_ADVICE: Dict[str, Any] = {"key": None, "out": {}}
+
+
+def sweep_advice(ps: Any) -> Dict[str, Any]:
+    """N4 (5.6.0, user 21.12.2026): in a survey sphere, whether a NAV panel
+    sweep pays here and the next flight target where one would - worked out
+    again only when the system, the lists or the sweeps change; stored for
+    the FIS (meta panel_sweep_advice). {} outside a sphere."""
+    if not ST.active or ST.db is None or not ST.cur_system or not ps.SWEEP.here:
+        return {}
+    probe, flight = list(ST.probe or []), list(ST.flight or [])
+    with ST.lock:
+        sweeps = ST.db.panel_sweeps()
+    r = ps.panel_ly()
+    key = (ST.cur_system, ps.SWEEP.here, len(probe), len(flight), len(sweeps), r)
+    if key == _ADVICE["key"]:
+        return _ADVICE["out"]
+    here = ps.SWEEP.here
+    out = {"system": ST.cur_system, "id64": ps.SWEEP.here_id64, "range": r, "ts": time.time(),
+           "due": ps.sweep_due(here, probe, sweeps, r), "next": ps.next_point(here, flight, probe, sweeps, r)}
+    with ST.lock:
+        ST.db.set_meta(ps.META_ADVICE, json.dumps(out))
+    _ADVICE.update(key=key, out=out)
+    return out
 
 
 def _checked_here(ps: Any) -> bool:

@@ -87,7 +87,8 @@ class TestFacts(unittest.TestCase):
         f = flowfacts.build_facts(None, {"status": {"flags": 1}, "wayfinder": {"active": True}},
                                   sweep={"active": True, "selected": 4, "last": {"here": True}})
         self.assertTrue(f["docked"])
-        self.assertEqual(f["panel"], {"wayfinder": True, "candidates": 1, "selected": 4, "checked": True})
+        self.assertEqual(f["panel"], {"wayfinder": True, "candidates": 1, "selected": 4, "checked": True,
+                                      "sphere": False, "due": 0})
         self.assertNotIn("fss", f, "no SYSTEM record: no FSS facts, no guess")
 
 
@@ -1039,7 +1040,7 @@ class TestDisplayApi(unittest.TestCase):
             self.cfg.displays = False
         self.assertEqual(d["system"], fx.SYS)
         steps = {s["key"]: s["state"] for s in d["tasks"]["steps"]}
-        self.assertEqual(list(steps), ["fss", "dss", "panel", "bodies", "jump"])
+        self.assertEqual(list(steps), ["fss", "dss", "bodies", "panel", "jump"])
         self.assertEqual(steps["fss"], "done")
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())

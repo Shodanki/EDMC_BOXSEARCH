@@ -169,6 +169,28 @@ def main():
                 json.dump({"ts": time.time() - 2 * ps.FIS_FRESH_S, "id64": 4242}, fh)
             check(not ps.check_fis_file(fis), "an old click: nothing")
 
+        print("N4 (5.6.0): does a sweep pay here, and where next")
+        here = (1000.0, -30.0, 2000.0)
+        near = target(0, here, 7)                          # an a-boxel around here: inside the range
+        far_pt = (here[0] + 60.0, here[1], here[2])
+        far = target(0, far_pt, 3)
+        big = target(2, here, 1)                           # a c-boxel (40 ly) never lies inside 18 ly
+        r = 20.0
+        check(ps.sweep_due(here, [near, far, big], [], r) == 1, "one own a-candidate inside: due 1")
+        sw = [{"x": here[0] + 5.0, "y": here[1], "z": here[2]}]
+        check(ps.swept_near(here, sw, r) and ps.sweep_due(here, [near], sw, r) == 0,
+              "a valid sweep 5 ly away: not due")
+        check(ps.sweep_due(None, [near], [], r) == 0 and ps.sweep_due(here, [], [], r) == 0,
+              "no position or no candidates: not due")
+        hop = Target("HOP", K_PROBE, 0.0, pos=far_pt)
+        none = Target("NOPOS", K_PROBE, 0.0)
+        nx = ps.next_point(here, [none, hop], [near, far], [], r)
+        check(nx is not None and nx["name"] == "HOP" and nx["candidates"] == 1 and abs(nx["ly"] - 60.0) < 0.1,
+              "next point: the flight target with a candidate inside (%r)" % (nx,))
+        sw2 = [{"x": far_pt[0], "y": far_pt[1], "z": far_pt[2] + 3.0}]
+        check(ps.next_point(here, [hop], [near, far], sw2, r) is None, "swept there already: no next point")
+        check(ps.next_point(here, [hop], [near], [], r) is None, "no candidate there: no next point")
+
         print("hooks")
         src = {n: open(os.path.join(HERE, n), encoding="utf-8").read() for n in ("journal.py", "probewin.py")}
         check("panelsweep.on_arrival(entry)" in src["journal.py"] and "panelsweep.note_target(entry)" in src["journal.py"]

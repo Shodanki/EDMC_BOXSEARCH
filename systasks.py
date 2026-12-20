@@ -53,7 +53,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-STEP_KEYS = ("fss", "dss", "panel", "bodies", "jump")
+STEP_KEYS = ("fss", "dss", "bodies", "panel", "jump")     # 5.6.0: PANEL last before the jump (user)
 MINING_KEYS = ("hotspot", "prospector", "cargo", "carrier")
 LINE_MAX = 44                       # characters, as the other overlay blocks
 OVERLAY_MAX = 4                     # lines of the add-on block
@@ -96,7 +96,7 @@ MSG = {
     "do_fss": "Finish the FSS: {n} bodies open",
     "do_fss_unknown": "Finish the FSS",
     "do_dss": "DSS: map {body} · {why} · {ls} LS",
-    "do_panel": "Panel sweep: select each system in the NAV panel, then PANEL CHECKED (GALAXY)",
+    "do_panel": "Panel sweep: select each system in the NAV panel, then PANEL CHECKED (FIS)",
     "do_body": "Fly to {body}: {work} · {ls} LS",
     "do_jump": "System done – jump: {name} · {ly} ly",
     "do_jump_none": "System done – pick the next target",
@@ -333,15 +333,21 @@ def step_dss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def step_panel(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
-    """PANEL: only while WAYFINDER is on and own candidates are in reach; the
-    commander ticks it, in FIS > GALAXY."""
+    """PANEL: while WAYFINDER is on and own candidates are in reach - and
+    (5.6.0, user 21.12.2026) in a survey sphere wherever a sweep pays (N4:
+    candidates inside the panel range, no valid sweep within one range). The
+    commander ticks it, in FIS > BRIEFING or GALAXY; the last step before
+    the jump."""
     f = _d(facts, "panel")
     cand = _n(f.get("candidates")) or 0
-    if not f.get("wayfinder") or cand <= 0:
+    due = _n(f.get("due")) or 0
+    way = bool(f.get("wayfinder")) and cand > 0
+    sphere = bool(f.get("sphere")) and (due > 0 or bool(f.get("checked")))
+    if not (way or sphere):
         return _step("panel", "na", kind="you")
     if f.get("checked"):
         return _step("panel", "done", kind="you", detail=msg("sel", n=_n(f.get("selected")) or 0))
-    return _step("panel", "open", kind="you", detail=msg("cand", n=cand), act=msg("do_panel"))
+    return _step("panel", "open", kind="you", detail=msg("cand", n=cand if way else due), act=msg("do_panel"))
 
 
 def step_bodies(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:

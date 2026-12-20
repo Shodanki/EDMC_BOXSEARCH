@@ -73,16 +73,30 @@ check(r["steps"][1]["count"] == [0, 3], "3 planets count under 'full' (the icy o
 
 print("scenario 3: WAYFINDER on, candidates in reach")
 pl = [dict(p, mapped=True) for p in PLANETS]
-f = sphere(fss={"complete": True}, dss={"planets": pl},
+f = sphere(fss={"complete": True}, dss={"planets": pl}, bodies={"stops": [dict(s, done=True) for s in STOPS]},
            panel={"wayfinder": True, "candidates": 6, "selected": 0})
 r = systasks.build(f)
-check(states(r)["panel"] == "active" and r["steps"][2]["kind"] == "you", "PANEL is the commander's step")
+check(systasks.STEP_KEYS.index("panel") == systasks.STEP_KEYS.index("jump") - 1,
+      "5.6.0 (user 21.12.2026): PANEL is the last step before the jump")
+check(states(r)["panel"] == "active" and r["steps"][3]["kind"] == "you", "PANEL is the commander's step")
 check(systasks.next_text(r).startswith("Panel sweep:"), "next: the panel sweep")
 check("Panel 6 cand." in systasks.strip_text(r), "strip shows the candidates (%s)" % systasks.strip_text(r))
 f["panel"]["checked"] = True
 check(states(systasks.build(f))["panel"] == "done", "PANEL CHECKED in GALAXY ticks it")
 f["panel"] = {"wayfinder": True, "candidates": 0}
 check(states(systasks.build(f))["panel"] == "na", "no candidates in reach: no PANEL step")
+
+print("scenario 3b (N4, 5.6.0): the sweep as a standard step of the sphere, without WAYFINDER")
+f["panel"] = {"wayfinder": False, "candidates": 0, "sphere": True, "due": 4, "selected": 0}
+r = systasks.build(f)
+check(states(r)["panel"] == "active" and "Panel 4 cand." in systasks.strip_text(r),
+      "a sweep pays here: PANEL open with the candidates it can rule out (%s)" % systasks.strip_text(r))
+f["panel"].update(due=0, checked=True, selected=9)
+check(states(systasks.build(f))["panel"] == "done", "PANEL CHECKED in the FIS ticks it (no longer due)")
+f["panel"] = {"wayfinder": False, "sphere": True, "due": 0}
+check(states(systasks.build(f))["panel"] == "na", "a sweep near by already: no PANEL step")
+f["panel"] = {"wayfinder": False, "sphere": False, "due": 4}
+check(states(systasks.build(f))["panel"] == "na", "outside a sphere: no PANEL step")
 
 print("scenario 4: bodies")
 r = systasks.build(sphere(fss={"complete": True}, dss={"planets": pl}))
