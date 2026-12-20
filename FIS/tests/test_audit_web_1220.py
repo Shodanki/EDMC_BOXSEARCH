@@ -37,5 +37,16 @@ class SpinGlobeRingLabels(unittest.TestCase):
         self.assertEqual(js.count("ringLabels();"), 1)
 
 
+class RoomFollowsTheJump(unittest.TestCase):
+    """W-3: in the STAR CHART room the camera stayed at the old ship position after a jump."""
+
+    def test_set_chart_moves_the_room_camera_when_you_moved(self):
+        js = src("js/views/galaxy3d.js")
+        body = js[js.index("    setChart(c) {"):js.index("    room(enter) {")]
+        self.assertIn("const was = chart ? chart.you.clone() : null;", body)
+        self.assertIn("else if (room && (!was || was.distanceToSquared(chart.you) > 1e-6)) roomLook(chart.centroid);",
+                      body)
+
+
 if __name__ == "__main__":
     unittest.main()

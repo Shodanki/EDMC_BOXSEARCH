@@ -251,9 +251,13 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     setLayers(layers) { on = layers; applyLayers(); },
     /** 5.6.0: the star chart from /api/cartography (null: none) */
     setChart(c) {
+      const was = chart ? chart.you.clone() : null;
       if (chart) { scene.remove(chart.group); chart.dispose(); chart = null; }
       if (c && c.you) { chart = createStarChart(THREE, c); scene.add(chart.group); }
       if (room && !chart) leaveRoom();
+      // in the room after a jump: the ship moved with the chart - the camera goes along
+      // (audit 20.12.2026, W-3: it stayed at the old place, outside the new dome)
+      else if (room && (!was || was.distanceToSquared(chart.you) > 1e-6)) roomLook(chart.centroid);
       applyLayers();
     },
     /** 5.6.0: into the ship (true) or back outside (false) */
