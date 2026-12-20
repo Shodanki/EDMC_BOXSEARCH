@@ -1106,6 +1106,11 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .gal-boxbar i.closed { background: rgba(var(--green-rgb), .6); } .gal-boxbar i.open { background: rgba(var(--amber-rgb), .6); }
 .gal-boxbar i.unchecked { background: rgba(var(--dim-rgb), .15); }
 .gal-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; }
+/* 5.6.0 STAR CHART NEARBY: the counts of the near range */
+.chart-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 2px 0 6px; }
+.chart-n { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.chart-n b { font-size: 18px; font-weight: 600; }
+.chart-n span { font-size: 10px; text-align: center; }
 .row-btns { display: flex; gap: 6px; margin-top: 6px; }
 .row-btns button { font: inherit; font-size: 11px; background: transparent; color: var(--text); border: 1px solid rgba(var(--cyan-rgb), .3); padding: 2px 8px; cursor: pointer; }
 .row-btns button:hover { border-color: var(--cyan); color: var(--cyan); }

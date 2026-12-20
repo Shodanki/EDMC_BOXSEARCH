@@ -23,7 +23,8 @@ import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
   ["corridor", N_("corridor")], ["nexthop", N_("next hop")],    // 5.1.0: NEXT HOP can be switched off (user 24.11.)
-  ["regions", N_("regions")]];                                  // SC3 (5.1.0): the codex regions' outlines
+  ["regions", N_("regions")],                                   // SC3 (5.1.0): the codex regions' outlines
+  ["cartography", N_("star chart nearby")]];                    // 5.6.0: 3D only, off until switched on
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
 const MC = "abcdefgh";
 // interface colours: C / alpha() from ui.js (theme tokens)
@@ -42,8 +43,10 @@ let view = { scale: null, cx: 0, cz: 0 };
 let drag = null, picks = [];
 const on = JSON.parse(localStorage.getItem("fis.gal.layers") || "null") ||
   { path: true, carrier: true, systems: true, boxels: true, spheres: true, finds: true, navroute: true };
-// a layer added later (H3 #2 corridor) starts switched on, also with saved settings
-for (const [k] of LAYERS) if (on[k] === undefined) on[k] = true;
+// a layer added later (H3 #2 corridor) starts switched on, also with saved settings -
+// except the star chart (5.6.0, user 20.12.): it loads its own data, so only by choice
+for (const [k] of LAYERS) if (on[k] === undefined) on[k] = k !== "cartography";
+let chartData = null, chartRoom = false;     // 5.6.0 STAR CHART NEARBY: /api/cartography, room view on
 let days = Number(localStorage.getItem("fis.gal.days") || "0");
 let mc = localStorage.getItem("fis.gal.mc") || "";
 let mode = new URLSearchParams(location.search).has("2d") ? "2d" : (localStorage.getItem("fis.gal.mode") || "2d");
@@ -118,6 +121,8 @@ function fromPick(p) {
   if (p.kind === "carrier") return { kind: "stop", name: p.c.name, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z, t: p.c.t };
   if (p.kind === "carriernow") return carrierFocus();
   if (p.kind === "favcarrier") return { kind: "system", name: p.c.system, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z };
+  if (p.kind === "chart") return { kind: "system", name: p.s.n, id: p.s.id, x: p.s.x, y: p.s.y, z: p.s.z };
+  if (p.kind === "chartgap") return { kind: "system", name: p.q.n, id: null, x: p.q.x, y: p.q.y, z: p.q.z };
   return null;
 }
 // 5.1.0: a label beside a point on the side (right, left, above, below) that
@@ -195,7 +200,10 @@ async function setMode(m) {
         new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 30000))]);   // a tablet on Wi-Fi
       const mod = await g3load;
       if (!g3) {
-        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id) });
+        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id),
+          chart: () => chartData, roomChanged: (r) => { chartRoom = r; renderSide(); } });
+        if (chartData) g3.setChart(chartData);
+        else if (on.cartography) loadChart().then(renderSide);
         if (regionSegs) g3.setRegions(regionSegs, regions.labels, regions.names);
         else if (on.regions) loadRegions();
       }
@@ -274,6 +282,7 @@ export async function update(ctx, reason) {
   try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
   await loadReturnPoints();                                                     // 5.3 RETURN POINTS
   if (data && g3) g3.setData(data, on);
+  if (on.cartography) await loadChart();                                        // 5.6.0 STAR CHART
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
   if (data && (!focus || (focusMe && data.you && data.you.id !== before))) {
@@ -528,6 +537,9 @@ function label(p) {
   if (p.kind === "favcarrier") return "★ " + [p.c.name, p.c.callsign].filter(Boolean).join(" ") + " · " + (p.c.system || "?")
     + (p.c.ts ? " · " + t("last seen {d}", { d: String(p.c.ts).slice(0, 10) }) : "");
   if (p.kind === "find") return p.f.name + " · " + p.f.kinds.map(k => t(FIND_NAME[k] || k)).join(", ");
+  if (p.kind === "chart") return p.s.n + (p.s.star ? " · " + p.s.star : "") + " · " + t(CHART_LEVEL[p.s.level]) + " · " + fmt(p.s.ly, 1) + " ly";
+  if (p.kind === "chartgap") return p.q.n + " · " + (p.q.kind === "gap" ? t("number missing in a known boxel") : t("next number after the highest"))
+    + " · " + fmt(p.q.ly, 1) + " ly";
   if (p.kind === "boxel") {
     const keys = p.c.list.filter(b => b.key).map(b => b.key);
     return (keys[0] || t("boxel")) + (keys.length > 1 ? " +" + (keys.length - 1) : "") + " · "
@@ -802,6 +814,7 @@ function renderSide() {
     el("input", { type: "checkbox", checked: on[k] ? true : null, onchange: (e) => setLayer(k, e.target.checked) }),
     " " + t(l), k === "corridor" && !data.corridor
       ? el("span", { class: "c-dim small", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null))), { appear: false }));
+  if (on.cartography) side.append(chartFrame());              // 5.6.0, below its switch
   // survey sphere
   if (data.active) {
     const n = { closed: 0, open: 0, unchecked: 0 };
@@ -894,6 +907,7 @@ function setLayer(k, v) {
   on[k] = v;
   try { localStorage.setItem("fis.gal.layers", JSON.stringify(on)); } catch (e) { /* private window */ }
   if (k === "regions" && v) loadRegions();      // 5.5: the 3D map needs them too
+  if (k === "cartography" && v) loadChart().then(renderSide);   // 5.6.0: its data only when wanted
   if (g3) g3.setLayers(on);
   renderSide();
   draw();
@@ -904,6 +918,43 @@ function legendChip(k, cls, text, style) {
   return el("button", { type: "button", class: "lg-chip " + cls + (on[k] ? "" : " off"), style: style || {},
     "aria-pressed": on[k] ? "true" : "false", title: t(on[k] ? "click: hide this layer" : "click: show this layer"),
     text, onclick: () => setLayer(k, !on[k]) });
+}
+
+// ------------------------------------------------------------ 5.6.0 STAR CHART NEARBY
+// The layer around your ship (fis/cartography.py, drawn by starchart3d.js):
+// stars by class, visited / name only, gaps in known boxels, boxels never
+// checked, the flight order. Tasks stay in BRIEFING - this frame only counts.
+const CHART_LEVEL = { visited: N_("visited"), known: N_("known"), stub: N_("name only") };
+async function loadChart() {
+  try { chartData = await getJSON("/api/cartography"); } catch (e) { chartData = null; }
+  if (g3) g3.setChart(chartData);
+}
+function chartFrame() {
+  if (!view3d()) {
+    return frame(t("STAR CHART"), "", [el("div", { class: "small c-dim", text: t("only in 3D") }),
+      el("div", { class: "row-btns" }, el("button", { text: t("switch to 3D"), onclick: () => { localStorage.setItem("fis.gal.mode", "3d"); setMode("3d"); } }))],
+      { appear: false });
+  }
+  const c = chartData;
+  if (!c || !c.you) return frame(t("STAR CHART"), "", el("div", { class: "empty", text: t("no position yet") }), { appear: false });
+  const n = c.counts, cell = (v, l, cls) => el("div", { class: "chart-n" }, el("b", { class: cls, text: String(v) }), el("span", { class: "c-dim", text: t(l) }));
+  const order = c.order && c.order.points.length
+    ? (c.order.source === "plugin" ? t("dashed line: your flight list, {n} targets", { n: c.order.points.length })
+      : t("dashed line: nearest first, a suggestion ({n})", { n: c.order.points.length }))
+    : t("no flight order");
+  return frame(t("STAR CHART"), t("radius {r} ly", { r: fmt(c.radius, 0) }), [
+    el("div", { class: "chart-grid" }, cell(n.known + n.visited + n.stub, "known", "c-cyan"), cell(n.visited, "visited", "c-green"),
+      cell(n.stub, "name only", "c-dim"), cell(n.gaps, N_("gaps"), "c-amber"), cell(n.unchecked, "never checked", "c-violet")),
+    el("div", { class: "gal-legend small" },
+      el("span", { class: "c-green", text: "○ " + t("visited") }), el("span", { class: "c-dim", text: "○ " + t("name only") }),
+      el("span", { class: "c-amber", text: "◇ " + t("gap") }), el("span", { class: "c-violet", text: "· " + t("never checked") })),
+    el("div", { class: "small c-dim", text: order }),
+    el("div", { class: "row-btns" },
+      el("button", { text: t("room"), "aria-pressed": chartRoom ? "true" : "false", title: t("camera in your ship - drag to look around"),
+        onclick: () => { if (g3) g3.room(true); } }),
+      el("button", { text: t("outside"), "aria-pressed": chartRoom ? "false" : "true", title: t("back to the view from outside"),
+        onclick: () => { if (g3) g3.room(false); } })),
+  ], { appear: false });
 }
 
 function focusFrame() {

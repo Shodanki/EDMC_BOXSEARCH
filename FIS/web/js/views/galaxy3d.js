@@ -12,11 +12,14 @@
 // the time axis. Systems: points. Boxels of the active sphere: real cubes,
 // edges coloured by status. Spheres: wire globes. Carrier and plotted route:
 // dashed lines. Galactic plane: faint grid at y = 0, arrows to Sol and core.
+// 5.6.0 STAR CHART NEARBY (starchart3d.js): an own layer around your ship,
+// off by default, with a "room" view from inside the ship.
 // Labels and the tooltip live on a 2D canvas over the 3D one.
 
 import { C, alpha } from "../ui.js";
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { createStarChart } from "./starchart3d.js";
 
 const CORE = [25.21875, -20.90625, 25899.96875];      // Sagittarius A*
 const P = (o) => new THREE.Vector3(o.x, o.y, -o.z);
@@ -38,6 +41,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
   const layer = {};                // name -> THREE.Object3D
   let data = null, on = {}, W = 1, H = 1, dirty = true, tween = null, picks = [], hover = null;
   let regionsData = null;          // 5.5: the codex regions' borders, from the 2D map's one fetch
+  let chart = null, room = false;  // 5.6.0 star chart layer and its room view
   let segEnd = [], replay = 1, running = true, mark = null;   // mark: the focus (when it is not you)      // segEnd[i]: path index where segment i ends
 
   function dispose(o) { o.traverse((n) => { if (n.geometry) n.geometry.dispose(); if (n.material) n.material.dispose(); }); }
@@ -199,6 +203,9 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     for (const k of ["path", "carrier", "systems", "boxels", "spheres", "finds", "navroute", "corridor", "regions"]) {
       if (layer[k]) layer[k].visible = on[k] !== false;
     }
+    if (chart) chart.group.visible = on.cartography === true;     // 5.6.0: off unless switched on
+    root.visible = !room;                                         // the room shows the star chart alone
+    if (room && on.cartography !== true) leaveRoom();
     dirty = true;
   }
 
@@ -232,9 +239,33 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
   // ------------------------------------------------------------ camera
   function goTo(target, pos) { tween = { t0: performance.now(), ta: controls.target.clone(), tb: target, pa: camera.position.clone(), pb: pos }; }
   function look(target, dist, dirv) { goTo(target, target.clone().addScaledVector(dirv.normalize(), dist)); }
+  // 5.6.0 room view: the camera in your ship, turning only - looking past the ship towards dirv
+  function roomLook(dirv) { goTo(chart.you.clone(), chart.you.clone().addScaledVector(dirv.clone().normalize(), -0.9)); }
+  function leaveRoom() {
+    room = false; controls.minDistance = 2; root.visible = true;
+    if (chart) look(chart.you.clone(), chart.radius * 2.2, new THREE.Vector3(0, 0.6, 0.8));
+    if (hooks.roomChanged) hooks.roomChanged(false);
+  }
   const api = {
     setData(d, layers) { const first = !data; data = d; on = layers || on; build(); if (first) api.view("all", true); },
     setLayers(layers) { on = layers; applyLayers(); },
+    /** 5.6.0: the star chart from /api/cartography (null: none) */
+    setChart(c) {
+      if (chart) { scene.remove(chart.group); chart.dispose(); chart = null; }
+      if (c && c.you) { chart = createStarChart(THREE, c); scene.add(chart.group); }
+      if (room && !chart) leaveRoom();
+      applyLayers();
+    },
+    /** 5.6.0: into the ship (true) or back outside (false) */
+    room(enter) {
+      if (!chart) return false;
+      if (!enter) { if (room) leaveRoom(); return false; }
+      room = true; mark = null; controls.minDistance = 0.3; root.visible = false;
+      roomLook(chart.centroid);
+      if (hooks.roomChanged) hooks.roomChanged(true);
+      return true;
+    },
+    inRoom() { return room; },
     setRegions(segs, labels, names) { regionsData = { segs, labels, names }; build(); },
     setReplay(k) { replay = Math.max(0, Math.min(1, k)); applyReplay(); },
     replayHead() {
@@ -246,6 +277,11 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     focusOn(f, opts = {}) {
       if (!f) return;
       mark = opts.me ? null : f;
+      if (room && chart) {                        // in the room: stay in the ship, turn towards it
+        const d = P(f).sub(chart.you);
+        if (d.lengthSq() > 0.01) roomLook(d);
+        dirty = true; return;
+      }
       const target = P(f);
       let off = camera.position.clone().sub(controls.target);
       if (opts.dist) off = off.lengthSq() > 0 ? off.normalize().multiplyScalar(opts.dist) : new THREE.Vector3(0, 0.7, 0.7).multiplyScalar(opts.dist);
@@ -257,6 +293,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     meDistance() { return Math.max(150, (data && data.boxel_size || 20) * 8); },
     view(what, instant) {
       if (!data) return;
+      if (room) { room = false; controls.minDistance = 2; root.visible = true; if (hooks.roomChanged) hooks.roomChanged(false); }
       let target, dist, dirv = new THREE.Vector3(0, 0.7, 0.7);
       if (what === "sphere" && data.active) { target = P(data.active); dist = data.active.r * 3.2; }
       else if (what === "me" && data.you) { target = P(data.you); dist = api.meDistance(); }
@@ -270,7 +307,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
       else look(target, dist, dirv);
     },
     canvas: renderer.domElement,
-    destroy() { running = false; clear(); renderer.dispose(); renderer.domElement.remove(); },
+    destroy() { running = false; clear(); if (chart) chart.dispose(); renderer.dispose(); renderer.domElement.remove(); },
     redraw() { dirty = true; },
   };
 
@@ -286,6 +323,8 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     if (!data) return;
     g.font = "11px monospace";
     const label = (o, txt, colr) => { const [x, y, ok] = project(o.x, o.y, -o.z); if (!ok) return; g.fillStyle = colr; g.fillText(txt, x + 7, y - 6); };
+    const add = (o, p) => { const [x, y, ok] = project(o.x, o.y, -o.z); if (ok && x > 0 && y > 0 && x < W && y < H) picks.push(Object.assign({ sx: x, sy: y }, p)); };
+    if (room) { chartOverlay(label, add); hoverBox(g); return; }    // 5.6.0: the room has only the chart
     if (on.spheres !== false) for (const sp of data.spheres) label({ x: sp.x, y: sp.y + sp.r, z: sp.z }, sp.label, C.cyan);
     if (data.you) label(data.you, hooks.t ? hooks.t("you") : "you", C.white);
     if (mark) {                                   // the focus: amber ring and name
@@ -326,7 +365,6 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     }
     // pick candidates (screen space, like the 2D map)
     // same shape as the 2D picks, so the view's label() works for both
-    const add = (o, p) => { const [x, y, ok] = project(o.x, o.y, -o.z); if (ok && x > 0 && y > 0 && x < W && y < H) picks.push(Object.assign({ sx: x, sy: y }, p)); };
     if (on.systems !== false) for (const s of data.systems) add(s, { kind: "system", s, id: s.id });
     if (on.path !== false) {
       const last = Math.round((data.path.length - 1) * replay);
@@ -337,6 +375,27 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     if (on.carrier !== false && data.fav_carriers) for (const f of data.fav_carriers)
       if (f.x !== undefined && f.x !== null) add(f, { kind: "favcarrier", c: f, id: f.id });
     if (on.finds !== false) for (const f of data.finds) add(f, { kind: "find", f, id: f.id });
+    chartOverlay(label, add);
+    hoverBox(g);
+  }
+  // 5.6.0 star chart: the flight order's numbers, picks for its stars and gaps; in the room
+  // also the directions to Sol, the core and galactic north
+  function chartOverlay(label, add) {
+    if (!chart || on.cartography !== true || !hooks.chart) return;
+    const c = hooks.chart();
+    if (!c || !c.you) return;
+    if (c.order) c.order.points.slice(0, 12).forEach((o, i) => label(o, String(i + 1), C.amber));
+    if (room) {
+      label(c.you, (hooks.t ? hooks.t("you") : "you"), C.white);
+      const dir = (to, txt) => { const d = new THREE.Vector3(to.x - c.you.x, to.y - c.you.y, -(to.z - c.you.z)).normalize().multiplyScalar(chart.radius * 1.05);
+        label({ x: c.you.x + d.x, y: c.you.y + d.y, z: c.you.z - d.z }, txt, alpha("cyan", .75)); };
+      dir({ x: 0, y: 0, z: 0 }, "▸ SOL"); dir({ x: 25.2, y: -20.9, z: 25900 }, "▸ SAG A*");
+      label({ x: c.you.x, y: c.you.y + chart.radius * 1.05, z: c.you.z }, "▲ " + (hooks.t ? hooks.t("galactic north") : "galactic north"), alpha("cyan", .75));
+    }
+    for (const s of c.systems) add(s, { kind: "chart", s, id: s.id });
+    for (const q of c.gaps) add(q, { kind: "chartgap", q, id: null });
+  }
+  function hoverBox(g) {
     if (hover) {
       const txt = hooks.label ? hooks.label(hover) : "";
       if (txt) {
@@ -391,7 +450,10 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
       dirty = true; if (k >= 1) tween = null;
     }
     controls.update();
-    if (dirty && !document.hidden && host.clientWidth > 0 && renderer.domElement.style.display !== "none") { renderer.render(scene, camera); drawOverlay(); dirty = false; }
+    if (dirty && !document.hidden && host.clientWidth > 0 && renderer.domElement.style.display !== "none") {
+      if (chart && chart.group.visible) chart.tick(camera.position);
+      renderer.render(scene, camera); drawOverlay(); dirty = false;
+    }
     requestAnimationFrame(loop);
   }
   new ResizeObserver(resize).observe(host);

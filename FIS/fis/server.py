@@ -3300,6 +3300,21 @@ class Handler(BaseHTTPRequestHandler):
         out = galaxy.at_time(out, app.db, app.archive, now)
         return self._json(dict(out, fav_carriers=app.favourite_carriers_at()))
 
+    def _get_cartography(self, qs: Dict[str, Any]) -> None:
+        """5.6.0 STAR CHART NEARBY: the GALAXY layer around your ship (cached
+        while the database and your position stay)."""
+        app = self.app
+        from . import cartography, galaxy
+        sysl = app.live_state().get("system") or {}
+        you = None
+        if sysl.get("pos"):
+            p = sysl["pos"]
+            you = {"name": sysl.get("name"), "x": p[0], "y": p[1], "z": p[2]}
+        elif not app.archive_loading():        # FIS started before the game: the last system of the log
+            you = galaxy._you(sysl, [], app.archive)
+        key = (app.db.mtime(), tuple((you or {}).get(k) for k in ("x", "y", "z")))
+        return self._json(app.cached("cartography", key, lambda: cartography.build(app.db, you)))
+
     def _get_survey_export(self, qs: Dict[str, Any]) -> None:
         """The survey sphere as a CSV or JSON file."""
         app = self.app
@@ -3540,6 +3555,7 @@ _GET_ROUTES = {
     "/api/targetbuild": Handler._get_targetbuild,
     "/api/rolecheck": Handler._get_rolecheck,
     "/api/galaxy": Handler._get_galaxy,
+    "/api/cartography": Handler._get_cartography,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
     "/api/permitmarks": Handler._get_permit_marks,
