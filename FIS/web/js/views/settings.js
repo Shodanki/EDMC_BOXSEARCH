@@ -123,7 +123,7 @@ function render() {
   if (!pages[page]) page = "general";
   const tabs = el("div", { class: "kc-tabs st-pages" }, ...PAGES.map(([k, label]) => el("button", { class: page === k ? "on" : "",
     text: t(label), onclick: () => { page = k; localStorage.setItem("fis.set.page", k); render(); } })));
-  root.append(el("div", { class: "st-grid scroll" }, tabs, ...pages[page],
+  root.append(el("div", { class: "st-grid scroll st-p-" + page }, tabs, ...pages[page],
     el("div", { class: "c-dim small st-ini", text: t("Stored in {f}.", { f: data.ini }) })));
 }
 
@@ -229,7 +229,7 @@ function displayLinkRow([, , label], i) {
   const local = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&" + q;
   const lan = lanOn();
   const shown = lan ? data.lan_urls[Math.min(qrIndex, data.lan_urls.length - 1)] + "&solo=display&kiosk=1&" + q : local;
-  const row = el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: shown }),
+  const row = el("div", { class: "st-url st-dlink" }, el("span", { class: "small", text: t(label) }), el("code", { text: shown }),
     el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(shown) }),
     lan ? el("button", { text: "QR", title: t("Show this address as QR code"), onclick: () => { dispQr = dispQr === i ? -1 : i; render(); } }) : null,
     el("button", { text: t("open"), onclick: () => window.open(local, "fis-display", "popup,width=1024,height=600") }));

@@ -877,6 +877,16 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .settings-view .st-grid { max-height: 100%; }
 .st-pages, .st-ini { grid-column: 1 / -1; }   /* SETTINGS pages (5.3): tabs and the ini line span both columns */
 .st-pages { margin: 0; }
+/* audit 20.12.2026 (space): a frame only as high as what it holds - side by side
+   they stretched to the taller one; on COCKPIT the display links get the wide
+   column (they wrapped three lines deep beside a nearly empty COCKPIT frame) and
+   stand in columns: name | address | buttons */
+.settings-view .st-grid { align-items: start; }
+.settings-view .st-grid.st-p-cockpit { grid-template-columns: minmax(320px, 1fr) minmax(300px, 460px); }
+.st-dlink { display: grid; grid-template-columns: minmax(140px, 21em) minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: max-content; }
+.lay-phone .settings-view .st-grid.st-p-cockpit { grid-template-columns: 1fr; }
+.lay-phone .st-dlink { display: flex; flex-wrap: wrap; }
+.st-ini { overflow-wrap: anywhere; }      /* the ini path has no break: on a phone it made the page 440 px wide */
 .role-h { cursor: help; text-decoration: underline dotted rgba(var(--cyan-rgb), .4); }
 .sort-h { cursor: pointer; user-select: none; white-space: nowrap; }
 .sort-h:hover { color: var(--cyan); }
