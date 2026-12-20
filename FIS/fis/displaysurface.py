@@ -18,7 +18,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import linemsg
 
-__all__ = ["page_surface", "surface_now", "lines", "msg_lines", "nearest_open", "surface_answer"]
+__all__ = ["page_surface", "surface_now", "lines", "msg_lines", "nearest_open", "shown_body", "surface_answer"]
 
 
 def _fid(app: Any) -> Optional[str]:
@@ -52,6 +52,8 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
     cached - the bio values (``bio_all``) and the Rhino's ship part come
     once it is loaded; the answer says ``"archive": "loading"``."""
     live = live or {}
+    if not body:
+        id64, body = shown_body(app, live)
     from .fleet import LOADING, loading
     if loading(getattr(app, "archive", None)):
         return dict(app.model.build_surface(app.db, live, id64, body, archive=None, fid=_fid(app)), archive=LOADING)
@@ -68,6 +70,21 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
         from .mining import rhino_hold
         out = dict(out, rhino=rhino_hold(live, evs=ar.events()))
     return out
+
+
+def shown_body(app: Any, live: Dict[str, Any]) -> Tuple[Optional[int], Optional[str]]:
+    """PLANET with no body asked for (user 20.12.2026): the body below you - and
+    off a body the last one shown, so a planet you only flew past stays until
+    you come close to another (it no longer springs back to the last body you
+    landed on). (None, None): the model's own choice - below you, or after a
+    start the last body with marks. Remembered per FIS, for every client."""
+    st = live.get("status") or {}
+    sid = (live.get("system") or {}).get("id64")
+    if st.get("body_name") and st.get("lat") is not None and sid:
+        app.surface_shown = (sid, st["body_name"])
+        return None, None
+    last = getattr(app, "surface_shown", None)
+    return (last[0], last[1]) if last else (None, None)
 
 
 def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
