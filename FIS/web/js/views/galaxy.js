@@ -15,7 +15,7 @@
 // jump by jump, in both modes.
 
 import { failText, getJSON, postJSON } from "../api.js";
-import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText } from "../ui.js";
+import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts, sweepNextLine } from "./briefing.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
@@ -754,7 +754,7 @@ function hopFrame() {
       ? el("button", { type: "button", class: "hop-more", "aria-expanded": hopAll ? "true" : "false",
         text: hopAll ? t("show the best only") : t("show all ({n})", { n: allRows.length + allBox.length }),
         onclick: () => { hopAll = !hopAll; renderSide(); } }) : null,
-    helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.")),
+    helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name."), guideLink("nexthop")),
   ]);
 }
 
@@ -852,6 +852,8 @@ function sphereFrame() {
         el("button", { text: t("me"), onclick: () => refit("you") }),
         el("button", { text: t("all"), onclick: () => refit() })),
       ...sphereSweep(),
+      // 5.6.0 (G5): what the states mean and how a boxel gets closed
+      helpText(t("Closed: every system of the boxel is known or ruled out. Open: candidates still to check. Never checked: nothing looked up yet. Check a boxel in the galaxy map: paste its prefix from the plugin's probe window, click every system the list shows, or close it with \"list ends at\" or \"not there\". An economical route plotted through the sphere finds the most systems for the least work."), guideLink("probe")),
     ], { appear: false });
   }
   return null;

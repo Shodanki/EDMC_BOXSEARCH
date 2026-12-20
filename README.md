@@ -267,6 +267,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 891 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
+| `probehelp.py` | 102 | The probe window's "?": every button in plain words, and the step-by-step guide | the plugin layer |
 | `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4142 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |

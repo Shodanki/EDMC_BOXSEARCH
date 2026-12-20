@@ -5,7 +5,7 @@
 // Copyright (c) 2025-2026 Shodanki
 // BRIEFING – the next jump, Wing-Commander style.
 
-import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine } from "../ui.js";
+import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { postJSON, failText } from "../api.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
@@ -354,6 +354,8 @@ function surveyTile(s, appear) {
   if (n.only_us) extra.push(el("span", { class: "c-violet", text: t("{n} only known to us", { n: n.only_us }) }));
   if (s.carrier && s.carrier.system) extra.push(el("span", { class: "c-dim", text: "Carrier " + (s.carrier.callsign || s.carrier.name || "") + " · " + s.carrier.system }));
   if (extra.length) body.push(el("div", { class: "sv-extra" }, ...extra));
+  // 5.6.0 (G5): what the bars mean and where the sphere is worked
+  body.push(helpText(t("VISITED: systems of the sphere you have flown to, of all known in it. FSS ✓: systems with every body found. BOXEL ✓: boxels whose systems are all known or ruled out. AHEAD: what is left, with time, value and finds learnt from your own flights. Start, Pause and Stop are in the EDMC panel; the galaxy map checks in its probe window."), guideLink("sphere")));
   const tag = s.active ? t("active") : t("resting");
   return frame(t("SPHERE"), tag, el("div", { class: "sv-body" }, ...body), { src: "system.map", cls: "br-survey", appear });
 }

@@ -19,6 +19,7 @@ from .boxelplan import K_EMPTY, K_GAP, K_PROBE
 from .procgen import boxel_prefix
 from .state import CFG, ST, cfg_bool
 from . import panel
+from . import probehelp
 from . import planning
 from . import skin
 from . import survey
@@ -49,6 +50,7 @@ def _probe_window_close() -> None:
     what the log showed.
     """
     global _probe_win
+    probehelp.close()                       # 5.6.0 (G5): its "?" window lives inside it
     if _probe_win is not None:
         try:
             _probe_win.destroy()
@@ -109,6 +111,8 @@ def _probe_window_open() -> None:
     # WF3 (user 05.12.): "panel checked" only in the FIS (GALAXY / BRIEFING), with the WAYFINDER switch
     tk.Checkbutton(bar2, text="carrier start", variable=panel._carrier_var,
                    command=panel._on_carrier_toggle).pack(side=tk.LEFT, padx=(8, 0))
+    # 5.6.0 (G5): what each button does, and the step-by-step guide
+    tk.Button(bar2, text="?", width=2, command=lambda: probehelp.toggle(_probe_win)).pack(side=tk.RIGHT)
 
     _probe_window_refresh()
     skin._theme_tree(_probe_win, skin._theme_colours())

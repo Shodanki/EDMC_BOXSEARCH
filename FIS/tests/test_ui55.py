@@ -167,8 +167,8 @@ class HelpFoldTest(unittest.TestCase):
             return f.read()
 
     def test_folded(self):
-        self.assertIn("export function helpText(text)", self.read("js", "ui.js"))
-        for view, n in (("galaxy.js", 3), ("ledger.js", 3), ("mining.js", 4)):
+        self.assertIn("export function helpText(text, ...more)", self.read("js", "ui.js"))   # 5.6.0: + guide link
+        for view, n in (("galaxy.js", 4), ("ledger.js", 3), ("mining.js", 4)):          # 5.6.0: + SURVEY SPHERE
             self.assertEqual(self.read("js", "views", view).count("helpText(t("), n, view)
         self.assertIn(".help-d > summary {", self.read("css", "fis.css"))
 
