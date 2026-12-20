@@ -183,6 +183,7 @@ body {
   font: 14px/1.35 var(--font-mono);
   display: grid;
   grid-template-rows: auto 1fr auto;
+  grid-template-columns: minmax(0, 1fr);   /* audit 20.12.2026: the page never grows wider than the screen */
   overflow: hidden;
 }
 
@@ -817,7 +818,7 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .ann-band:not(:has(.lamp.on)) { display: none; }
 .lay-phone .ab-lamps { grid-template-columns: repeat(2, 1fr); }
 .lay-phone .lamp { font-size: 12px; padding: 7px 2px; }
-.lay-phone .sh-grid, .lay-phone .ns-grid, .lay-phone .sh-left { grid-template-columns: 1fr; display: grid; }
+.lay-phone .sh-grid, .lay-phone .ns-grid, .lay-phone .sh-left { grid-template-columns: minmax(0, 1fr); display: grid; }
 .lay-phone .sh-right { order: -1; }
 .lay-phone .sh-cutf { display: none; }                      /* the drawing needs width */
 .lay-phone .mrow { grid-template-columns: 1fr 44px 34px 26px; }
@@ -832,7 +833,15 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone #tabs { overflow-x: auto; flex-wrap: nowrap; }
 .lay-phone .tab-grp { flex-wrap: nowrap; }
 .lay-phone .tg-l { display: none; }
-.lay-phone .tac-view { grid-template-rows: 42vh auto; }   /* 5.5 phone A: the map smaller, the report in the first screen */
+.lay-phone .tac-view { grid-template-rows: 42vh auto; }
+/* audit 20.12.2026: on a phone ATLAS (629 px), TRADE (633 px) and CARRIER (446 px)
+   grew past the screen - a 1fr column grows with its widest table or row; now
+   the tables scroll in their frame, tab and filter bars wrap, ATLAS rows drop
+   the "where" column */
+.lay-phone .at-tabs, .lay-phone .at-bar, .lay-phone .kc-tabs { flex-wrap: wrap; }
+.lay-phone .at-bar > * { flex: 1 1 140px; min-width: 0; }
+.lay-phone .at-row { grid-template-columns: 52px minmax(0, 1.3fr) 44px minmax(0, 1.6fr) 22px; }
+.lay-phone .at-row .at-w { display: none; }   /* 5.5 phone A: the map smaller, the report in the first screen */
 .lay-phone #tabs button { flex: none; white-space: nowrap; }   /* "PLANET INFO" stays one line in the swipe bar */
 
 /* desktop: narrow browser window still stacks */
@@ -1088,7 +1097,7 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-spark .sp-hit { fill: transparent; }
 .st-spark .sp-hit:hover { fill: currentColor; fill-opacity: .35; }
 .st-month { grid-template-columns: 64px minmax(0, 1fr) 96px; align-items: center; }
-.lay-phone .stat-grid { grid-template-columns: 1fr; }
+.lay-phone .stat-grid { grid-template-columns: minmax(0, 1fr); }
 .lay-phone .st-cols, .lay-tablet.orient-portrait .st-cols { grid-template-columns: 1fr; }
 .lay-phone .st-pane-rates .st-systime > span:first-child { display: block; }
 .stat-wrap { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 460px); gap: 10px; height: 100%; min-height: 0; }
@@ -1105,7 +1114,7 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-systime { grid-template-columns: minmax(0, 1fr) 52px 76px 36px; align-items: start; }
 .st-systime > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .st-learn-h { margin: 8px 0 2px; }
-.lay-phone .stat-wrap, .lay-tablet.orient-portrait .stat-wrap { grid-template-columns: 1fr; overflow-y: auto; align-content: start; }
+.lay-phone .stat-wrap, .lay-tablet.orient-portrait .stat-wrap { grid-template-columns: minmax(0, 1fr); overflow-y: auto; align-content: start; }
 .lay-phone .stat-wrap > *, .lay-tablet.orient-portrait .stat-wrap > *,
 .lay-phone .stat-main > *, .lay-tablet.orient-portrait .stat-main > * { height: auto; overflow: visible; }
 .gal-stage { flex: 1; position: relative; min-height: 300px; }
