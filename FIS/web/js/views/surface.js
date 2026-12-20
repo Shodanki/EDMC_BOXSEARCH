@@ -383,6 +383,23 @@ function sizeCard(d) {
   return el("div", { class: "sf-sizecard" }, ...rows);
 }
 
+// P2 (5.6.0): what the scans found on this body - bio and geo counts, the genera, other signals
+const SIG_TONE = { violet: "c-violet", cyan: "c-cyan", amber: "c-amber", green: "c-green" };
+function signalCard(gl) {
+  const sg = gl.signals;
+  if (!sg) return null;
+  const rows = [el("div", { class: "sf-park c-cyan", text: "◉ " + t("SIGNALS") })];
+  if (sg.bio !== null && sg.bio !== undefined) {
+    rows.push(el("div", { class: "small c-green", text: t("Biological: {n}", { n: sg.bio })
+      + (sg.genera.length ? " · " + sg.genera.join(", ") : " · " + t("genera not known yet - DSS map the body")) }));
+  }
+  if (sg.geo !== null && sg.geo !== undefined) rows.push(el("div", { class: "small", text: t("Geological: {n}", { n: sg.geo }) }));
+  for (const o of sg.other || []) {
+    rows.push(el("div", { class: "small " + (SIG_TONE[o.tone] || ""), text: o.label + (o.count > 1 ? " ×" + o.count : "") }));
+  }
+  return el("div", { class: "sf-sizecard" }, ...rows);
+}
+
 function kindText(m) {
   return markName(m) || (KIND[m.kind] ? t(KIND[m.kind]) : m.kind);
 }
@@ -552,7 +569,11 @@ function render() {
   info.append(el("div", { class: "sf-title" }, el("span", { class: "c-cyan", text: data.short || data.body }),
     el("span", { class: "c-dim", text: " · " + (data.system || "") + (data.gravity_g !== undefined && data.gravity_g !== null ? " · " + fmt(data.gravity_g, 2) + " g" : "") })));
   info.append(el("div", { class: "c-dim small", text: data.here ? t("LIVE · you are here") : t("last visit – not live") }));
-  if (shown === "3d" && data.globe) info.append(sizeCard(data));
+  if (shown === "3d" && data.globe) {
+    info.append(sizeCard(data));
+    const sig = signalCard(data.globe);
+    if (sig) info.append(sig);
+  }
   if (data.here && data.me && data.me.vehicle) info.append(el("div", { class: "small c-amber", text: t("in the {v}", { v: data.me.vehicle }) }));
   if (data.here && data.rhino) info.append(rhinoHold(data.rhino));
   if (data.life) info.append(lifeSupport(data.life));

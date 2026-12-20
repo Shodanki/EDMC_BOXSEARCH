@@ -137,16 +137,69 @@ def position(st: Dict[str, Any], radius: Optional[float]) -> Optional[Dict[str, 
     return out
 
 
-def rings(brow: Any) -> List[Dict[str, Any]]:
-    """The body's rings from its scan: class, inner and outer radius (m)."""
+def rings(brow: Any, db: Any = None, id64: Optional[int] = None) -> List[Dict[str, Any]]:
+    """The body's rings from its scan: name (without the body's), class, inner
+    and outer radius (m) and (P1, 5.6.0) the hotspots a DSS found in each ring."""
     try:
         lst = json.loads(_col(brow, "rings_json") or "[]")
     except ValueError:
         return []
+    spots = _ring_hotspots(db, id64)
+    body = str(_col(brow, "name") or "")
     out = []
     for r in lst if isinstance(lst, list) else []:
         if isinstance(r, dict) and r.get("inner") and r.get("outer"):
-            out.append({"cls": r.get("cls"), "inner_m": float(r["inner"]), "outer_m": float(r["outer"])})
+            full = str(r.get("name") or "")
+            short = full[len(body):].strip() if body and full.startswith(body) else full
+            out.append({"name": short, "cls": r.get("cls"), "inner_m": float(r["inner"]),
+                        "outer_m": float(r["outer"]), "hotspots": spots.get(full.casefold(), [])})
+    return out
+
+
+def _ring_hotspots(db: Any, id64: Optional[int]) -> Dict[str, List[Dict[str, Any]]]:
+    """P1: ring name (casefold) -> its hotspots [{material, count}], most first."""
+    out: Dict[str, List[Dict[str, Any]]] = {}
+    if db is None or id64 is None:
+        return out
+    try:
+        rows = db.hotspots_of(int(id64))
+    except Exception:
+        return out
+    for h in rows:
+        name = str(_col(h, "body_name") or "").casefold()
+        if name:
+            out.setdefault(name, []).append({"material": _col(h, "label") or _col(h, "material"),
+                                             "count": int(_col(h, "count") or 1)})
+    for lst in out.values():
+        lst.sort(key=lambda h: -h["count"])
+    return out
+
+
+def signals(db: Any, id64: Optional[int], brow: Any) -> Optional[Dict[str, Any]]:
+    """P2 (5.6.0): the body's signals from its scans (FSS / DSS): biological and
+    geological counts, the genera known, and every other kind (mining
+    location, Thargoid, Guardian, codex ...) as SYSTEM shows them. None
+    without any."""
+    body_id = _col(brow, "body_id")
+    if db is None or id64 is None or body_id is None:
+        return None
+    try:
+        rows = db.signals_of(int(id64), int(body_id))
+    except Exception:
+        return None
+    from .model import body_signals
+    out: Dict[str, Any] = {"bio": None, "geo": None, "genera": [], "other": body_signals(rows)}
+    for r in rows:
+        k = str(_col(r, "kind") or "")
+        if k == "biological":
+            out["bio"] = int(_col(r, "count") or 0)
+        elif k == "geological":
+            out["geo"] = int(_col(r, "count") or 0)
+        elif k.startswith("genus:"):
+            out["genera"].append(_col(r, "label") or k[6:])
+    out["genera"].sort()
+    if out["bio"] is None and out["geo"] is None and not out["genera"] and not out["other"]:
+        return None
     return out
 
 
@@ -212,7 +265,8 @@ def globe(db: Any, id64: int, brow: Any, radius: Optional[float], st: Dict[str, 
         "km_per_deg": round(2.0 * math.pi * r / 360000.0, 2),
         "gravity_g": round(g / G0, 3) if g is not None else None,
         "parent": parent_of(db, id64, brow) if brow is not None else None,
-        "rank": size_rank(db, r), "rings": rings(brow), "look": look(brow),
+        "rank": size_rank(db, r), "rings": rings(brow, db, id64), "look": look(brow),
+        "signals": signals(db, id64, brow),
         "compare": {"moon_m": MOON_R_M, "earth_m": EARTH_R_M,
                     "moon_x": round(r / MOON_R_M, 3), "earth_x": round(r / EARTH_R_M, 3)},
         "auto": {"to_2d_below_m": AUTO_2D_BELOW_M, "to_3d_above_m": AUTO_3D_ABOVE_M},

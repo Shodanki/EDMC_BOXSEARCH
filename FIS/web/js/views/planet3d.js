@@ -19,12 +19,22 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { C, alpha, fmt } from "../ui.js";
-import { t } from "../i18n.js";
+import { t, N_ } from "../i18n.js";
 import { LAYERS, markName, missionText } from "./globemode.js";
 import { ICON, TONE } from "../surfacedraw.js";
 import { COLOURS } from "./scene.js";
 
 const D2R = Math.PI / 180;
+// P1 (5.6.0): ring labels - the game's ring class names
+const RING_CLS = { Icy: N_("icy"), Rocky: N_("rocky"), Metalic: N_("metallic"), MetalRich: N_("metal-rich") };
+
+/** "A Ring · metal-rich · ◆ Painite ×2, Monazite" - a ring's label line on the globe. */
+export function ringLabel(r) {
+  const k = String(r.cls || "").replace("eRingClass_", "").replace(/[$;]/g, "");
+  const cls = RING_CLS[k] ? t(RING_CLS[k]) : k;
+  const hs = (r.hotspots || []).map(h => h.material + (h.count > 1 ? " ×" + h.count : "")).join(", ");
+  return [r.name || t("Ring"), cls].filter(Boolean).join(" · ") + (hs ? " · ◆ " + hs : "");
+}
 
 /** Latitude/longitude to a point on the unit sphere: north is +y, longitude 0 is +x, east turns to -z. */
 export function unit(lat, lon) {
@@ -328,6 +338,7 @@ export function createGlobe(box) {
         g2.fillStyle = colr; g2.fillText(label, c.x + 13, c.y);
       }
     }
+    ringLabels();
     const me = d.globe.me;
     if (me) {
       const r = (me.centre_m || d.globe.radius_m) / d.globe.radius_m;
@@ -345,6 +356,28 @@ export function createGlobe(box) {
         g2.fillStyle = C.white; g2.fillText(txt, s.x + 15, s.y - 11);
       }
     }
+  }
+
+  // P1: each ring named at its outer edge, beside the globe as the camera sees it
+  function ringLabels() {
+    const rings = d.globe.rings || [];
+    if (!rings.length) return;
+    let dx = -cam.z, dz = cam.x;
+    const n = Math.hypot(dx, dz);
+    if (n < 1e-6) { dx = 1; dz = 0; } else { dx /= n; dz /= n; }
+    g2.font = "11px monospace"; g2.textAlign = "left"; g2.textBaseline = "middle";
+    rings.forEach((r, i) => {
+      const R = r.outer_m / d.globe.radius_m;
+      // the edge that lies to the right on screen; a label never leaves the view
+      const ends = [1, -1].map(k => { pv.set(k * dx * R, 0, k * dz * R).project(camera); return { x: pv.x, y: pv.y, z: pv.z }; });
+      const e = ends[0].x >= ends[1].x ? ends[0] : ends[1];
+      if (e.z >= 1 || Math.abs(e.x) > 1 || Math.abs(e.y) > 1) return;   // its edge out of view: no label
+      const txt = ringLabel(r), wTxt = g2.measureText(txt).width;
+      const y = Math.max(10, Math.min(H - 10, (1 - e.y) / 2 * H + i * 15));
+      const left = Math.max(4, Math.min((e.x + 1) / 2 * W - wTxt - 6, W - wTxt - 8));
+      g2.fillStyle = alpha("panel", 0.75); g2.fillRect(left - 3, y - 7, wTxt + 6, 14);
+      g2.fillStyle = (r.hotspots || []).length ? C.amber : C.dim; g2.fillText(txt, left, y);
+    });
   }
 
   function resize() {

@@ -128,8 +128,39 @@ class Planet3DTest(unittest.TestCase):
                                 "key": "rocky", "temp_k": None})
         self.assertEqual(planet3d.look(self._row("Sys 1"))["atmo"], "Nitrogen")
         self.assertEqual(planet3d.rings(self._row("Sys 1")),
-                         [{"cls": "Icy", "inner_m": 9000000.0, "outer_m": 12000000.0}])
+                         [{"name": "A Ring", "cls": "Icy", "inner_m": 9000000.0, "outer_m": 12000000.0, "hotspots": []}])
+
+        class Hot:                                   # P1: the ring's hotspots from the hotspots table
+            @staticmethod
+            def hotspots_of(id64):
+                return [{"body_name": "SYS 1 A Ring", "material": "Tritium", "label": None, "count": 1},
+                        {"body_name": "Sys 1 A Ring", "material": "Platinum", "label": "Platinum", "count": 3},
+                        {"body_name": "Sys 2 A Ring", "material": "Painite", "label": None, "count": 1}]
+        self.assertEqual(planet3d.rings(self._row("Sys 1"), Hot, 1)[0]["hotspots"],
+                         [{"material": "Platinum", "count": 3}, {"material": "Tritium", "count": 1}])
         self.assertEqual(planet3d.rings(self._row("Sys 1 a")), [])
+
+    def test_signals(self):
+        """P2: the body's signals - bio and geo counts, the genera, the rest as SYSTEM shows them."""
+        rows = [{"kind": "biological", "label": None, "count": 3}, {"kind": "geological", "label": None, "count": 2},
+                {"kind": "genus:Stratum", "label": "Stratum", "count": 1},
+                {"kind": "genus:Bacterium", "label": None, "count": 1},
+                {"kind": "mining_location", "label": None, "count": 1}]
+
+        class Sig:
+            asked = None
+
+            @classmethod
+            def signals_of(cls, id64, body_id):
+                cls.asked = (id64, body_id)
+                return rows
+        got = planet3d.signals(Sig, 1, self._row("Sys 1 a"))
+        self.assertEqual(Sig.asked, (1, 3))
+        self.assertEqual((got["bio"], got["geo"], got["genera"]), (3, 2, ["Bacterium", "Stratum"]))
+        self.assertEqual([o["label"] for o in got["other"]], ["Planetary Mining Location"])
+        rows[:] = []
+        self.assertIsNone(planet3d.signals(Sig, 1, self._row("Sys 1 a")), "nothing found: no card")
+        self.assertIsNone(planet3d.signals(None, 1, self._row("Sys 1 a")))
 
     def test_colour_keys(self):
         """19.12.2026: gas giants by Sudarsky class, metal rich apart from high metal content - and a
@@ -215,7 +246,8 @@ const stubs = "const C = {}; const alpha = () => ''; const fmt = (v, d) => Numbe
   + " water: 'W', ammonia: 'A', gas: 'G', 'gas-water': 'GW' };";
 const mode = new Function(stubs + strip(fs.readFileSync(process.argv[1], "utf8")) + "; return { autoMode, markName, missionText };")();
 const g = new Function(stubs + "const LAYERS = []; const markName = () => null; const missionText = () => '';"
-  + strip(fs.readFileSync(process.argv[2], "utf8")) + "; return { unit, headingDir, bodyColour, places, clusters, veilColour, heat };")();
+  + strip(fs.readFileSync(process.argv[2], "utf8"))
+  + "; return { unit, headingDir, bodyColour, places, clusters, veilColour, heat, ringLabel };")();
 const auto = { to_2d_below_m: 5000, to_3d_above_m: 8000 };
 const at = (alt, extra) => Object.assign({ here: true, globe: { auto, me: { alt_m: alt } } }, extra || {});
 console.log(JSON.stringify({
@@ -242,6 +274,8 @@ console.log(JSON.stringify({
     new Set(["places", "vehicles", "codex"])).map((p) => p.kind),
   groups: g.clusters([{ x: 1, y: 1, kind: "touchdown" }, { x: 5, y: 5, kind: "settlement" }, { x: 8, y: 2, kind: "bio_log" },
     { x: 200, y: 200, kind: "codex" }], 22).map((c) => [c.top.kind, c.n]),
+  rings: [g.ringLabel({ name: "A Ring", cls: "eRingClass_MetalRich", hotspots: [{ material: "Painite", count: 2 },
+    { material: "Monazite", count: 1 }] }), g.ringLabel({ name: "B Ring", cls: "Icy", hotspots: [] }), g.ringLabel({})],
 }));
 '''
 
@@ -259,6 +293,8 @@ class TestGlobeScript(unittest.TestCase):
         self.assertEqual(got["modes"], ["2d", "3d", "3d", "2d", "2d", "3d", "3d", "2d", "2d", "3d"],
                          "2D below 5 km, 3D above 8 km, between the view holds; SRV and landed go 2D; away is 3D")
         self.assertEqual(got["names"], ["Data point", None, "MISSION", "mission ended", ""])
+        self.assertEqual(got["rings"], ["A Ring · metal-rich · ◆ Painite ×2, Monazite", "B Ring · icy", "Ring"],
+                         "P1: each ring with its class and its hotspots")
         for a, b in ((got["north"], [0, 1, 0]), (got["zero"], [1, 0, 0]), (got["east"], [0, 0, -1]),
                      (got["hdgN"], [0, 1, 0]), (got["hdgE"], [0, 0, -1])):
             for x, y in zip(a, b):
@@ -387,7 +423,7 @@ function fresh() {
     BufferGeometry: Res, SphereGeometry: Res, RingGeometry: Res, LineBasicMaterial: Res, MeshLambertMaterial: Res,
     MeshBasicMaterial: Res, ShaderMaterial: Res, AdditiveBlending: 2,
     Color: class { lerp() { return this; } multiplyScalar() { return this; } }, BackSide: 1, DoubleSide: 2 };
-  const env = { THREE, OrbitControls, C: {}, alpha: () => "", fmt: (v, d) => Number(v).toFixed(d), t: (s) => s,
+  const env = { THREE, OrbitControls, C: {}, alpha: () => "", fmt: (v, d) => Number(v).toFixed(d), t: (s) => s, N_: (s) => s,
     LAYERS: [["places", "P"], ["vehicles", "V"]], markName: () => null, missionText: () => "", ICON: {}, TONE: {}, COLOURS: {},
     document: { hidden: false, createElement: elem, addEventListener() {}, removeEventListener() {} },
     window: { devicePixelRatio: 1 }, matchMedia: () => ({ matches: false }), performance: { now: () => w.clock },
