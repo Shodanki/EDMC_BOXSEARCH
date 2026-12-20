@@ -460,6 +460,7 @@ _SOLD_SQL = {
 # C1: the full journal replay that fills the per-commander tables; until it
 # has run, readers fall back to the shared columns (any commander).
 CMDR_READY = "upgrade_48_cmdr"
+CARRIER_EVENT_TS = "carrier_event_ts"   # journal time of the event behind the carrier position (20.12.2026)
 # LD1 (5.0.1): open_ts keeps the newest journal time of a body's open work
 _OPEN_TS = "open_ts=CASE WHEN open_ts IS NULL OR open_ts < ? THEN ? ELSE open_ts END"
 # a death this close to the clock is played live (or just after): it also
@@ -2846,7 +2847,8 @@ class SystemDB:
         # left it in the old system until the next login.
         if ev == "CarrierJump" and self._own_carrier_event(ev, entry):
             self.set_carrier(entry.get("StarSystem"), entry.get("SystemAddress"),
-                             tuple(pos[:3]) if pos and len(pos) >= 3 else None)
+                             tuple(pos[:3]) if pos and len(pos) >= 3 else None,
+                             ts=entry.get("timestamp"))
         return n
 
     def _ing_fsd_target(self, ev: str, entry: dict) -> int:
@@ -2997,7 +2999,7 @@ class SystemDB:
                         visited=(ev == "CarrierJump"))
         else:
             self.upsert(nm, id64=a, quality=Q_CONFIRMED, source="carrier")
-        self.set_carrier(nm, a, pos)
+        self.set_carrier(nm, a, pos, ts=entry.get("timestamp"))
         return 1
 
     def _ing_carrier_stats(self, ev: str, entry: dict) -> int:
@@ -3027,7 +3029,7 @@ class SystemDB:
         if not nm:
             return 0
         self.set_carrier(nm, entry.get("SystemAddress"),
-                         callsign=entry.get("StationName"))
+                         callsign=entry.get("StationName"), ts=entry.get("timestamp"))
         return 1
 
     def _ing_sell_exploration(self, ev: str, entry: dict) -> int:
@@ -3267,10 +3269,23 @@ class SystemDB:
     def set_carrier(self, name: str, id64: Optional[int] = None,
                     coords: Optional[Sequence[float]] = None,
                     callsign: Optional[str] = None,
-                    label: Optional[str] = None) -> None:
-        """Remember where the fleet carrier is parked."""
+                    label: Optional[str] = None,
+                    ts: Optional[str] = None) -> None:
+        """
+        Remember where the fleet carrier is parked. ts is the journal time of
+        the event: an event older than the one stored is ignored.
+
+        20.12.2026: after a journal rewrite (the game lost the newest part of
+        the journal) a replay of older journals ended on yesterday's carrier
+        position and stored it over today's - the newest file no longer had
+        the event that would have put it right again.
+        """
         if not name:
             return
+        if ts:
+            if (self.get_meta(CARRIER_EVENT_TS) or "") > ts:
+                return
+            self.set_meta(CARRIER_EVENT_TS, ts)
         if coords is None:
             row = self.system(name)
             if row and row["x"] is not None:
