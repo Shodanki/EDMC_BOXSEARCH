@@ -61,6 +61,9 @@ class AtlasSignalsTest(unittest.TestCase):
         self.assertEqual(len(self.db.atlas_signals("mining_location")), 2)      # picked on their own
         kinds = {r["key"] for r in self.db.atlas_kinds("signals")}
         self.assertIn("mining_location", kinds)
+        from fis.model import build_atlas_kinds
+        keys = [k["key"] for k in build_atlas_kinds(self.db, "signals")]
+        self.assertEqual(keys[-1], "mining_location")       # most rows, yet last in the picker
 
 
 if __name__ == "__main__":

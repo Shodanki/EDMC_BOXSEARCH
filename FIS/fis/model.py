@@ -1219,6 +1219,8 @@ def build_atlas_kinds(db: Database, view: str) -> List[Dict[str, Any]]:
         elif view == "materials" and r["category"]:
             label = "%s · %s" % (r["category"], label)
         out.append({"key": r["key"], "label": label, "count": r["n"]})
+    if view == "signals":       # the kinds "all" leaves out come last (stable sort keeps the counts' order)
+        out.sort(key=lambda k: k["key"] in Database.SIGNALS_APART)
     return out
 
 
