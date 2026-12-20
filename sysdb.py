@@ -44,7 +44,7 @@ if __package__:     # inside the plugin package (EDMC)
                           boxel_labels, computed_sector_index, decode_id64,
                           id64_of_slot, id64_slot, make_name, parse_boxel_key,
                           parse_name, star_pos)
-    from .shells import INHABITED, inhabited_event
+    from .shells import INHABITED, PROVEN, inhabited_event
     from .biosig import open_bio
     from . import refuel
     from .shipstate import ALT_FROM_AVERAGE
@@ -53,7 +53,7 @@ else:               # on its own: the FIS, plain imports
                          boxel_labels, computed_sector_index, decode_id64,
                          id64_of_slot, id64_slot, make_name, parse_boxel_key,
                          parse_name, star_pos)
-    from shells import INHABITED, inhabited_event
+    from shells import INHABITED, PROVEN, inhabited_event
     from biosig import open_bio
     import refuel  # type: ignore
     from shipstate import ALT_FROM_AVERAGE  # type: ignore
@@ -2326,8 +2326,23 @@ class SystemDB:
                 if set((r[2] or "").split(",")) & client:
                     new += self.cx.execute("INSERT OR IGNORE INTO absence_proofs (id64, name, service, ts) "
                                            "VALUES (?, ?, ?, ?)", (r[1], r[0], sh[0], sh[4])).rowcount
+        self._mark_proven()
         self.cx.commit()
         return new
+
+    def _mark_proven(self) -> int:
+        """5.6.0: the pseudo source PROVEN on every system with an absence
+        proof (also the ones proven before 5.6.0) - shells.info_level keeps it
+        "in no database" when the databases learn it from our own uploads."""
+        n = 0
+        for id64, srcs in self.cx.execute("SELECT s.id64, s.sources FROM systems s JOIN absence_proofs p "
+                                          "ON p.id64 = s.id64").fetchall():
+            have = set((srcs or "").split(",")) - {""}
+            if PROVEN not in have:
+                have.add(PROVEN)
+                n += self.cx.execute("UPDATE systems SET sources=? WHERE id64=?",
+                                     (",".join(sorted(have)), id64)).rowcount
+        return n
 
     def absence_names(self) -> Set[str]:
         """FX4: the names of the systems with an absence proof (none when
