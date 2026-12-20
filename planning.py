@@ -25,6 +25,7 @@ from . import netgate
 from . import shells
 from .boxelplan import K_EMPTY, K_PROBE, Planner, Target, corridor_targets, set_origin
 from .deepspace import tritium_systems
+from .procgen import star_pos
 from .sysdb import CURRENT, Q_CONFIRMED, Q_EXTERNAL, Q_JOURNAL, Q_UNKNOWN
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, get_masscodes, logger
 from . import cockpit
@@ -699,6 +700,37 @@ def _mark_permits(plan: Dict[str, Any]) -> int:
     return len(hit)
 
 
+def _start_place() -> Tuple[Optional[Tuple[str, int, Tuple[float, float, float]]], str]:
+    """
+    Where we are at start: the newest place in the journals - unless the
+    plugin saw a newer one itself (journalscan.LAST_PLACE) for the same
+    commander. 20.12.2026: the game rewrote the journal; the newest place
+    left on disk was a day old, the plugin had seen the carrier arrive.
+    """
+    j = journalscan.newest_place(maintenance._journal_dir())
+    rec = _own_place()
+    newer = rec and (j["ts"] is None or rec["ts"] > j["ts"])
+    same = rec and (not j["cmdr"] or not rec["cmdr"] or rec["cmdr"] == j["cmdr"])
+    if newer and same:
+        return (rec["system"], rec["id64"], rec["pos"]), "from the plugin's own record (newer than the journals)"
+    return j["place"], "read from journal"
+
+
+def _own_place() -> Optional[Dict[str, Any]]:
+    """The place _remember_place stored last, with its time as Unix time."""
+    try:
+        with ST.lock:
+            raw = ST.db.get_meta(journalscan.LAST_PLACE)
+        rec = json.loads(raw) if raw else None
+        pos = star_pos(rec.get("pos")) if rec else None
+        ts = journalscan.event_time({"timestamp": rec.get("ts")}) if rec else None
+        if not (pos and ts and rec.get("system") and rec.get("id64")):
+            return None
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return {"system": rec["system"], "id64": rec["id64"], "pos": pos, "ts": ts, "cmdr": rec.get("cmdr")}
+
+
 def _current_system_from_journal() -> Optional[Tuple[str, int, Tuple[float, float, float]]]:
     """The current system out of the newest journal (journalscan.newest_location)."""
     return journalscan.newest_location(maintenance._journal_dir())
@@ -791,10 +823,10 @@ def _resolve_current_system() -> None:
     """Establish the current system if no jump has been seen this session."""
     if ST.cur_id64 or not ST.db or ST.awaiting_position:
         return
-    found = _current_system_from_journal()
+    found, how = _start_place()
     if found:
         ST.cur_system, ST.cur_id64, ST.cur_pos = found
-        logger.info("current system read from journal: %s", ST.cur_system)
+        logger.info("current system %s: %s", how, ST.cur_system)
         with ST.lock:
             ST.db.upsert(ST.cur_system, ST.cur_pos[0], ST.cur_pos[1],
                          ST.cur_pos[2], id64=ST.cur_id64, quality=Q_JOURNAL,

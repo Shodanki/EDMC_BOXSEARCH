@@ -288,6 +288,43 @@ with tempfile.TemporaryDirectory() as d:
     check(ST.cur_id64 == 815 and not ST.awaiting_position,
           "the new commander's Location sets the system")
 
+    # 11b) 20.12.2026: the game rewrote the newest journal mid-session - its
+    #      Location went with it. After an EDMC restart the place must not come
+    #      from yesterday's journal when the plugin saw a newer one itself.
+    jd = os.path.join(d, "journals")
+    os.makedirs(jd)
+
+    def jl(name, evs):
+        with open(os.path.join(jd, name), "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in evs))
+
+    jl("Journal.2026-12-19T135422.01.log",
+       [{"timestamp": "2026-12-19T18:39:00Z", "event": "Commander", "FID": "F1", "Name": "Beta"},
+        {"timestamp": "2026-12-19T19:31:07Z", "event": "FSDJump", "StarSystem": "Yesterday",
+         "SystemAddress": 901, "StarPos": [9.0, 9.0, 9.0]}])
+    jl("Journal.2026-12-20T100624.01.log",
+       [{"timestamp": "2026-12-20T09:58:25Z", "event": "Fileheader", "part": 1},
+        {"timestamp": "2026-12-20T09:59:24Z", "event": "FSDTarget", "Name": "Next", "SystemAddress": 77}])
+    real_dir = planning.maintenance._journal_dir
+    planning.maintenance._journal_dir = lambda: jd
+
+    def restart():
+        ST.cur_system = ST.cur_id64 = ST.cur_pos = None
+        ST.awaiting_position = False
+        planning._resolve_current_system()
+        return ST.cur_system
+
+    check(restart() == "Yesterday", "own record older than the journal (11.11.): the journal's place")
+    load.journal_entry("Beta", False, None, None,
+                       {"event": "Location", "StarSystem": "Today", "SystemAddress": 902,
+                        "StarPos": [1551.2, -52.7, -1122.1], "timestamp": "2026-12-20T09:56:30Z"}, {})
+    check(restart() == "Today" and ST.cur_id64 == 902 and ST.cur_pos == (1551.2, -52.7, -1122.1),
+          "journal rewritten: the plugin's own newer place, not yesterday's (%s)" % ST.cur_system)
+    jl("Journal.2026-12-20T110000.01.log",
+       [{"timestamp": "2026-12-20T10:00:00Z", "event": "LoadGame", "Commander": "Gamma"}])
+    check(restart() == "Yesterday", "another commander logged in since: not Beta's record")
+    planning.maintenance._journal_dir = real_dir
+
     # 12) overlay KNOWN POINTS / NAV (4.9): a species lost in a crash is not
     #     "done" - "lost - redo"; picked up within NAV_LOST_S without a new mark
     ev = ST.db.ingest_journal_event

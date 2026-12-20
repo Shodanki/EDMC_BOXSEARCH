@@ -300,6 +300,23 @@ def _restart_route_clock() -> None:
     ST.route_started = None
 
 
+def _remember_place(entry: Dict[str, Any], cmdr: str) -> None:
+    """
+    Keep the place just arrived at, with its journal time and commander, in
+    the database (20.12.2026): when the game rewrites the journal, this is
+    the only record of it left for the next start (planning._resolve_current_system).
+    """
+    if not (ST.db and ST.cur_system and ST.cur_id64 and ST.cur_pos and entry.get("timestamp")):
+        return
+    rec = {"system": ST.cur_system, "id64": ST.cur_id64, "pos": list(ST.cur_pos),
+           "ts": entry["timestamp"], "cmdr": cmdr or ST.cmdr}
+    try:
+        with ST.lock:
+            ST.db.set_meta(journalscan.LAST_PLACE, json.dumps(rec))
+    except Exception:
+        logger.debug("last place not stored", exc_info=True)
+
+
 def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDJump, Location, CarrierJump: a new current system."""
     ST.awaiting_position = False
@@ -319,6 +336,7 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
     pos = star_pos(entry.get("StarPos"))
     if pos:
         ST.cur_pos = pos
+    _remember_place(entry, cmdr)
     if ST.active:
         survey._prune_queues()
         survey._resort_queues()

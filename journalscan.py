@@ -39,10 +39,12 @@ if __package__:     # inside the plugin package (EDMC)
 else:               # on its own: the FIS, plain imports
     from procgen import star_pos
 
-__all__ = ["journal_files", "session_files", "newest_location", "last_body", "approached_bodies", "WorkMeter",
+__all__ = ["journal_files", "session_files", "newest_location", "newest_place", "LAST_PLACE",
+           "last_body", "approached_bodies", "WorkMeter",
            "replay_work", "replay_fuel", "replay_fuel_events", "read_events", "read_events_matching"]
 
 LOCATION_EVENTS = ("FSDJump", "Location", "CarrierJump")
+LAST_PLACE = "last_place"   # meta key: the last place the plugin saw live (20.12.2026)
 BODY_EVENTS = ("ApproachBody", "SupercruiseExit", "Touchdown", "Liftoff", "SAAScanComplete")
 
 
@@ -143,6 +145,42 @@ def newest_location(folder: Optional[str]
         if e.get("StarSystem") and e.get("SystemAddress") and pos:
             return (e["StarSystem"], e["SystemAddress"], pos)
     return None
+
+
+def newest_place(folder: Optional[str]) -> Dict[str, Any]:
+    """
+    newest_location with the time of its event and the commander of the
+    newest session: {"place": (name, id64, pos) or None, "ts": Unix time or
+    None, "cmdr": name or None}.
+
+    20.12.2026: the game rewrote the newest journal mid-session; the
+    Location went with it, and the newest place left on disk was a day old.
+    The time lets the caller prefer a newer place it saw itself.
+    """
+    out: Dict[str, Any] = {"place": None, "ts": None, "cmdr": None}
+    for line in _lines_backwards(journal_files(folder, 3)):
+        if out["cmdr"] is None and ('"Commander"' in line or '"LoadGame"' in line):
+            e = _event(line)
+            if e.get("event") in ("Commander", "LoadGame"):
+                out["cmdr"] = e.get("Name") or e.get("Commander") or None
+        elif out["place"] is None and '"StarSystem"' in line:
+            e = _event(line)
+            pos = star_pos(e.get("StarPos"))
+            if e.get("event") in LOCATION_EVENTS and e.get("StarSystem") and e.get("SystemAddress") and pos:
+                out["place"] = (e["StarSystem"], e["SystemAddress"], pos)
+                out["ts"] = event_time(e)
+        if out["place"] is not None and out["cmdr"] is not None:
+            break
+    return out
+
+
+def _event(line: str) -> Dict[str, Any]:
+    """One journal line as a dict; {} if it is not JSON."""
+    try:
+        e = json.loads(line)
+    except ValueError:
+        return {}
+    return e if isinstance(e, dict) else {}
 
 
 def last_body(folder: Optional[str]) -> Optional[Dict[str, Any]]:

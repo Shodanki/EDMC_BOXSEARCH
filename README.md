@@ -254,8 +254,8 @@ on first run and is **your data** - never overwrite it on an update.
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
 | `state.py` | 342 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
-| `journal.py` | 1186 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 850 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `journal.py` | 1204 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
+| `planning.py` | 882 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 866 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
@@ -303,7 +303,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `shipstate.py` | 90 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 89 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 170 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
-| `journalscan.py` | 335 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
+| `journalscan.py` | 373 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
 | `systasks.py` | 1290 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
