@@ -1100,8 +1100,6 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .gal-side { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; }
 .gal-big { font-size: 20px; margin-bottom: 4px; }
 .gal-row { display: flex; gap: 8px; align-items: center; font-size: 12px; margin: 4px 0; }
-.gal-layers { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; font-size: 12px; }
-.gal-lay { cursor: pointer; white-space: nowrap; }
 .gal-boxbar { display: flex; height: 10px; border: 1px solid rgba(var(--cyan-rgb), .25); margin: 6px 0 3px; }
 .gal-boxbar i.closed { background: rgba(var(--green-rgb), .6); } .gal-boxbar i.open { background: rgba(var(--amber-rgb), .6); }
 .gal-boxbar i.unchecked { background: rgba(var(--dim-rgb), .15); }
@@ -1973,10 +1971,6 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 
 
 /* -- SC2 (5.1.0): legend entries that switch their layer -- */
-.legend .lg-chip { font: inherit; background: none; border: 0; padding: 0 2px; cursor: pointer; text-align: left; }
-.legend .lg-chip:hover { text-decoration: underline; }
-.legend .lg-chip.off { opacity: .35; text-decoration: line-through; }
-.legend .lg-chip:focus-visible { outline: 1px solid var(--cyan); }
 
 /* -- SV1b (5.1.0): the game rewrote its journal - in the ship bar -- */
 .sb-server .v { color: var(--amber); }
@@ -2317,6 +2311,45 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-src { margin-top: .4em; font-size: .7em; color: var(--dim); }
 .frame-title:has(> .chip.src) { justify-content: flex-start; }
 .frame-title:has(> .chip.src) > .tag { margin-left: auto; }
+
+/* 20.12.2026 GALAXY: the layer switches under the map, side frames that fold */
+.gal-layerbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; }
+.gal-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 3px 10px; font-size: 12px;
+  border-radius: 14px; opacity: .55; }
+.gal-chip .sw { width: 10px; height: 10px; border-radius: 50%; flex: none; opacity: .45; }
+.gal-chip.on { opacity: 1; color: var(--text); border-color: rgba(var(--cyan-rgb), .55); background: rgba(var(--cyan-rgb), .10); }
+.gal-chip.on .sw { opacity: 1; box-shadow: 0 0 6px currentColor; }
+.gal-chip:hover { opacity: 1; }
+.gal-chip:focus-visible, .fold:focus-visible, .hop-more:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.gal-legend-d { margin: 0 0 0 auto; position: relative; }
+.gal-legend-d > summary { width: 28px; height: 28px; border-radius: 50%; }
+.gal-legend-d[open] { flex-basis: 100%; margin-left: 0; }
+.gal-legend-d .legend { padding: 6px 0 0; gap: 4px 14px; font-size: 12px; }
+.gal-side .frame.foldable > .frame-in > .frame-title { cursor: pointer; user-select: none; }
+.gal-side .frame.folded > .frame-in > :not(.frame-title) { display: none; }
+.gal-side .frame.folded > .frame-in > .frame-title { margin-bottom: 0; }
+.fold { flex: none; width: 24px; height: 24px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 13px; line-height: 1; }
+.fold:hover { color: var(--cyan); }
+.gal-side .frame.foldable > .frame-in > .frame-title { align-items: center; gap: 6px; }
+/* the title beside its fold button - Bridge keeps its own order (tag left, title right) */
+:root:not([data-theme="bridge"]) .gal-side .frame.foldable > .frame-in > .frame-title { justify-content: flex-start; }
+:root:not([data-theme="bridge"]) .gal-side .frame.foldable > .frame-in > .frame-title h2 { flex: 1 1 auto; text-align: left; margin: 0; }
+:root:not([data-theme="bridge"]) .gal-side .frame.foldable > .frame-in > .frame-title .tag { margin-left: auto; text-align: right; }
+.hop-card { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 6px; align-items: baseline;
+  padding: 5px 0; border-bottom: 1px solid var(--line-dim); }
+.hop-card:last-of-type { border-bottom: 0; }
+.hop-card .hop-copy { grid-row: span 2; align-self: start; }
+.hop-name { overflow-wrap: anywhere; font-weight: 600; }
+.hop-ly { white-space: nowrap; color: var(--cyan); }
+.hop-meta, .hop-card .hop-why { grid-column: 2 / -1; }
+.hop-card .hop-why { padding-left: 0; }
+.hop-sub { margin-top: 10px; }
+.hop-more { margin-top: 8px; width: 100%; min-height: 28px; font-size: 12px; }
+@media (pointer: coarse) {                /* a finger, not a mouse: bigger targets */
+  .gal-chip, .hop-more { min-height: 36px; }
+  .fold { width: 34px; height: 34px; }
+  .gal-legend-d > summary { width: 34px; height: 34px; }
+}
 
 /* 20.12.2026 PLANET INFO situation scan: the globe in the middle, the figures left and right */
 .pl-scan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 340px) minmax(0, 1fr); gap: 14px; align-items: start; margin: 6px 0 4px; }

@@ -138,7 +138,7 @@ class TH8Test(unittest.TestCase):
         LAYERS (on by default, kept per browser), re-drawing the side column."""
         js = _read("js", "views", "galaxy.js")
         self.assertIn('["nexthop", N_("next hop")]', js)
-        self.assertIn("if (hop && on.nexthop) side.append(hopFrame());", js)
+        self.assertIn('if (hop && on.nexthop) add(foldable("hop", hopFrame()));', js)
         self.assertIn("function setLayer(k, v) {", js)          # SC2: the side (NEXT HOP, legend) redrawn for every layer
         self.assertIn("  if (g3) g3.setLayers(on);\n  renderSide();\n  draw();", js)
         # new layers start on - except the star chart (5.6.0, user 20.12.: only by choice)

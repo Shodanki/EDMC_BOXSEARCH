@@ -68,7 +68,9 @@ export function mount(r) {
   ov = el("canvas", { class: "gal-ov", style: { display: "none" } });
   stage = el("div", { class: "gal-stage" }, cv, ov);
   side = el("div", { class: "gal-side scroll" });
-  root.append(el("div", { class: "gal-grid" }, withPopout(frame(t("GALAXY"), "", [tools(), stage], { cls: "gal-main", appear: false }), "galaxy"), side));
+  // 20.12.2026: the layers sit right under the map they change, as switches with their colour
+  ui.layers = el("div", { class: "gal-layerbar", role: "group", "aria-label": t("LAYERS") });
+  root.append(el("div", { class: "gal-grid" }, withPopout(frame(t("GALAXY"), "", [tools(), stage, ui.layers], { cls: "gal-main", appear: false }), "galaxy"), side));
   g = cv.getContext("2d");
   cv.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -693,23 +695,29 @@ function wayFrame() {
 let hop = null;
 const HOP_LEVEL = { unchecked: N_("not checked"), checked: N_("in no database"), stub: N_("name only"), known: N_("in a database"), inhabited: N_("inhabited") };
 
+// 20.12.2026: NEXT HOP shows the best five hops and three boxels; "all" opens the rest
+const HOP_TOP = 5, BOX_TOP = 3;
+let hopAll = false;
 function hopFrame() {
-  const rows = (hop.rows || []).map((h) => {
+  const allRows = hop.rows || [], allBox = hop.boxels || [];
+  const rows = (hopAll ? allRows : allRows.slice(0, HOP_TOP)).map((h) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(h.name, btn) });
     const why = hopReason(h);                               // LN3 (5.2.0): the value and its reason
-    return el("div", { class: "hop-row" + (h.dead_end ? " c-dim" : "") }, btn,
-      el("span", { class: h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green", text: " " + h.name }),
-      el("span", { class: "c-dim", text: " · " + (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly · " + t(HOP_LEVEL[h.level] || h.level)
+    return el("div", { class: "hop-card" + (h.dead_end ? " c-dim" : "") }, btn,
+      el("span", { class: "hop-name " + (h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green"), text: h.name }),
+      el("span", { class: "hop-ly num", text: (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly" }),
+      el("div", { class: "hop-meta c-dim small", text: t(HOP_LEVEL[h.level] || h.level)
         + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "")
         + (hop.fuel && h.scoop ? " · " + t("scoopable") : "") }),
       ...(why ? [el("div", { class: "hop-why c-dim small", text: why })] : []));
   });
-  const box = (hop.boxels || []).map((b) => {
+  const box = (hopAll ? allBox : allBox.slice(0, BOX_TOP)).map((b) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the search prefix - the map lists every system of this boxel"),
       onclick: () => copyText(b.prefix, btn) });
-    return el("div", { class: "hop-row" }, btn, el("span", { class: b.known ? "" : "c-green", text: " " + b.prefix + "…" }),
-      el("span", { class: "c-dim", text: " · " + t("centre ~{d} ly (±{h})", { d: fmt(b.ly, 0), h: fmt(b.half, 0) })
+    return el("div", { class: "hop-card" }, btn, el("span", { class: "hop-name " + (b.known ? "" : "c-green"), text: b.prefix + "…" }),
+      el("span", { class: "hop-ly num" }),
+      el("div", { class: "hop-meta c-dim small", text: t("centre ~{d} ly (±{h})", { d: fmt(b.ly, 0), h: fmt(b.half, 0) })
         + " · " + (b.known ? t("{n} known", { n: b.known }) : t("none known")) }));
   });
   // SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first
@@ -741,7 +749,11 @@ function hopFrame() {
   return frame(t("NEXT HOP"), tag, [
     ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
-    ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
+    ...(box.length ? [el("div", { class: "c-dim small hop-sub", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
+    allRows.length > HOP_TOP || allBox.length > BOX_TOP
+      ? el("button", { type: "button", class: "hop-more", "aria-expanded": hopAll ? "true" : "false",
+        text: hopAll ? t("show the best only") : t("show all ({n})", { n: allRows.length + allBox.length }),
+        onclick: () => { hopAll = !hopAll; renderSide(); } }) : null,
     helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.")),
   ]);
 }
@@ -790,32 +802,35 @@ function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats || {};
-  if (hop && on.nexthop) side.append(hopFrame());             // 5.5 GALAXY A: the next step first
-  if (focus) side.append(focusFrame());
-  if (way) side.append(wayFrame());                           // WF3 (5.2.0)
-  side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
+  renderLayers();
+  const add = (f) => { if (f) side.append(f); };      // a frame that is not there leaves no "null"
+  // 20.12.2026: in the order of the work - the next step (5.5 GALAXY A: first), where you are, the
+  // survey, the search tools, the log; every frame folds by its title (kept per frame)
+  if (hop && on.nexthop) add(foldable("hop", hopFrame()));
+  if (focus) add(foldable("focus", focusFrame()));
+  add(foldable("sphere", sphereFrame()));
+  add(foldable("bio", bioTargetFrame()));                                  // BZ1 (5.2.0)
+  add(foldable("return", returnFrame(gctx, {         // 5.3 RETURN POINTS
     here: data.you ? { name: data.you.name, id: data.you.id } : null,
     focus: focus && !focusMe && focus.name ? { name: focus.name, id: focus.id } : null,
     onShow: (p) => setFocus(Object.assign({ kind: "system", id: null }, p), false, { zoom: true }),
-    redraw: () => { loadReturnPoints().then(renderSide); } }));
-  side.append(bioTargetFrame());                             // BZ1 (5.2.0)
+    redraw: () => { loadReturnPoints().then(renderSide); } })));
+  if (on.cartography) add(foldable("chart", chartFrame()));   // 5.6.0, while its layer is on
+  if (way) add(foldable("way", wayFrame()));                  // WF3 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";
   const daySel = el("select", { class: "lay-pick", onchange: (e) => { days = Number(e.target.value); localStorage.setItem("fis.gal.days", String(days)); view.scale = null; update(null, "data"); } },
     ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   daySel.value = String(days);
-  side.append(frame(t("FLIGHT LOG"), period, [
+  add(foldable("log", frame(t("FLIGHT LOG"), period, [
     archiveLoading(data) ? journalsLine()
       : el("div", { class: "gal-big" }, el("span", { class: "c-cyan", text: fmt(st.ly, 0) + " ly" }), el("span", { class: "c-dim", text: "  " + t("{n} jumps · {s} systems", { n: st.jumps, s: st.systems }) })),
     el("div", { class: "gal-row" }, el("span", { class: "c-dim", text: t("Period") }), daySel),
     data.you ? el("div", { class: "small c-dim", text: t("You: {n} · {d} ly from Sol", { n: data.you.name, d: fmt(Math.hypot(data.you.x, data.you.y, data.you.z), 0) }) }) : null,
-  ], { appear: false }));
-  // layers
-  side.append(frame(t("LAYERS"), "", el("div", { class: "gal-layers" }, ...LAYERS.map(([k, l]) => el("label", { class: "gal-lay" },
-    el("input", { type: "checkbox", checked: on[k] ? true : null, onchange: (e) => setLayer(k, e.target.checked) }),
-    " " + t(l), k === "corridor" && !data.corridor
-      ? el("span", { class: "c-dim small", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null))), { appear: false }));
-  if (on.cartography) side.append(chartFrame());              // 5.6.0, below its switch
-  // survey sphere
+  ], { appear: false })));
+}
+
+// survey sphere: its boxels by state, the mass code, the sweep (null without an active sphere)
+function sphereFrame() {
   if (data.active) {
     const n = { closed: 0, open: 0, unchecked: 0 };
     for (const b of data.boxels) n[b.status]++;
@@ -823,7 +838,7 @@ function renderSide() {
       el("option", { value: "", text: t("auto") }), ...(data.active.masscodes.length ? data.active.masscodes : [0, 1, 2, 3, 4, 5, 6, 7]).map(m =>
         el("option", { value: String(m), text: MC[m] + " · " + fmt(10 * (1 << m), 0) + " ly" })));
     mcSel.value = mc;
-    side.append(frame(t("SURVEY SPHERE"), data.active.label, [
+    return frame(t("SURVEY SPHERE"), data.active.label, [
       el("div", { class: "gal-row" }, el("span", { class: "c-dim", text: t("Mass code") }), mcSel,
         el("span", { class: "c-dim", text: data.mc !== undefined ? MC[data.mc] : "" })),
       el("div", { class: "gal-boxbar" },
@@ -837,19 +852,60 @@ function renderSide() {
         el("button", { text: t("me"), onclick: () => refit("you") }),
         el("button", { text: t("all"), onclick: () => refit() })),
       ...sphereSweep(),
-    ], { appear: false }));
+    ], { appear: false });
   }
-  // SC2 (5.1.0, StellarCartography idea): a legend entry switches its layer
-  side.append(el("div", { class: "legend" },
-    legendChip("systems", "c-violet", "■ " + t("only known to us")), legendChip("systems", "c-green", "■ " + t("visited")),
-    legendChip("carrier", "c-amber", "┄ " + t("carrier")),
-    pm.marks.length ? legendChip("systems", "c-amber", "▨ " + t("map shows permit (own mark)")) : null,
-    ...Object.entries(FIND_COL).map(([k, c]) => legendChip("finds", "", "◆ " + t(FIND_NAME[k]), { color: c })),
-    legendChip("path", "c-cyan", "━ " + t("flight path")),
+  return null;
+}
+
+// 20.12.2026: the layer switches under the map - each with the colour it draws in (SC2: the legend
+// switches its layer); the legend and the mouse help fold behind "?"
+const SWATCH = { path: "linear-gradient(90deg, var(--violet), var(--cyan))", carrier: "var(--amber)", systems: "var(--green)",
+  boxels: "var(--amber)", spheres: "var(--cyan)", finds: "var(--violet)", navroute: "var(--amber)", corridor: "var(--violet)",
+  nexthop: "var(--green)", regions: "var(--dim)", cartography: "var(--violet)" };
+function renderLayers() {
+  if (!ui.layers) return;
+  const chips = LAYERS.map(([k, l]) => el("button", { type: "button", class: "gal-chip" + (on[k] ? " on" : ""),
+    "aria-pressed": on[k] ? "true" : "false", title: t(on[k] ? "click: hide this layer" : "click: show this layer"),
+    onclick: () => setLayer(k, !on[k]) },
+  el("i", { class: "sw", style: { background: SWATCH[k] || "var(--dim)" } }), t(l),
+  k === "corridor" && data && !data.corridor ? el("span", { class: "c-dim", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null));
+  const legend = el("details", { class: "gal-legend-d help-d", open: legendOpen ? true : null,
+    ontoggle: (e) => { legendOpen = e.target.open; } },
+  el("summary", { title: t("legend and mouse"), "aria-label": t("legend and mouse"), text: "?" }),
+  el("div", { class: "legend" },
+    el("span", { class: "c-violet", text: "■ " + t("only known to us") }), el("span", { class: "c-green", text: "■ " + t("visited") }),
+    el("span", { class: "c-amber", text: "┄ " + t("carrier") }),
+    pm.marks.length ? el("span", { class: "c-amber", text: "▨ " + t("map shows permit (own mark)") }) : null,
+    ...Object.entries(FIND_COL).map(([k, c]) => el("span", { style: { color: c }, text: "◆ " + t(FIND_NAME[k]) })),
+    el("span", { class: "c-cyan", text: "━ " + t("flight path") }),
     el("span", { class: "c-dim", text: view3d()
       ? t("path: violet = old, cyan = recent · drag turns · right drag or two fingers pan · wheel zooms")
       : t("path: violet = old, cyan = recent · wheel zoom · drag · double click fits") }),
     el("span", { class: "c-dim", text: t("click: focus there · double click: details in SYSTEM, ← back here") })));
+  ui.layers.replaceChildren(...chips, legend);
+}
+let legendOpen = false;
+
+// 20.12.2026: a side frame folds by its title - the button keeps it reachable by keyboard
+const FOLD_KEY = "fis.gal.fold";
+const folded = (() => {
+  try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || "null") || ["way", "log"]); } catch (e) { return new Set(["way", "log"]); }
+})();
+function toggleFold(id) {
+  if (folded.has(id)) folded.delete(id); else folded.add(id);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (e) { /* private window */ }
+  renderSide();
+}
+function foldable(id, f) {
+  const title = f && f.querySelector(".frame-title");
+  if (!title) return f;
+  const shut = folded.has(id);
+  f.classList.add("foldable");
+  f.classList.toggle("folded", shut);
+  title.prepend(el("button", { type: "button", class: "fold", "aria-expanded": shut ? "false" : "true",
+    title: t(shut ? "open this frame" : "fold this frame"), text: shut ? "▸" : "▾", onclick: (e) => { e.stopPropagation(); toggleFold(id); } }));
+  title.addEventListener("click", (e) => { if (!e.target.closest("button, select, input, a, summary")) toggleFold(id); });
+  return f;
 }
 
 // SC3 (5.1.0, StellarCartography idea): the 42 codex regions as outlines on
@@ -913,12 +969,6 @@ function setLayer(k, v) {
   draw();
 }
 
-/** SC2: a legend entry as a button for its layer; dim while the layer is off. */
-function legendChip(k, cls, text, style) {
-  return el("button", { type: "button", class: "lg-chip " + cls + (on[k] ? "" : " off"), style: style || {},
-    "aria-pressed": on[k] ? "true" : "false", title: t(on[k] ? "click: hide this layer" : "click: show this layer"),
-    text, onclick: () => setLayer(k, !on[k]) });
-}
 
 // ------------------------------------------------------------ 5.6.0 STAR CHART NEARBY
 // The layer around your ship (fis/cartography.py, drawn by starchart3d.js):

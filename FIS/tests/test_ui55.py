@@ -175,7 +175,7 @@ class HelpFoldTest(unittest.TestCase):
     def test_next_hop_first(self):
         js = self.read("js", "views", "galaxy.js")
         side = js[js.index("function renderSide()"):]
-        self.assertLess(side.index("side.append(hopFrame())"), side.index("side.append(focusFrame())"))
+        self.assertLess(side.index('add(foldable("hop", hopFrame()))'), side.index('add(foldable("focus", focusFrame()))'))
 
 
 class StatsHeadTest(unittest.TestCase):
@@ -242,7 +242,7 @@ class GalaxyLayersTest(unittest.TestCase):
         gal = self._read("js", "views", "galaxy.js")
         self.assertIn("function regionAt(x, z)", gal)
         self.assertIn('t("REGION") + " · " + here', gal)
-        self.assertIn('k === "corridor" && !data.corridor', gal)
+        self.assertIn('k === "corridor" && data && !data.corridor', gal)   # 20.12.2026: on its switch under the map
         self.assertIn('"none now": "gerade keiner"', self._read("js", "i18n.js"))
 
 
