@@ -329,6 +329,12 @@ function existRows(X, line, head) {
       t("probe {a} · learned from {n}", { a: pc(r.next), n: r.next.n }), !r.next.learnt));
     const sub = [t("empty boxel {b} · gap {c}", { b: pc(r.empty), c: pc(r.gap) })];
     if (r.boxels) sub.push(t("≥ {k} systems per boxel known (90 %: {q}) · {b} boxels", { k: r.median, q: r.q90, b: r.boxels }));
+    // N3 (5.6.0): where this mass code's known systems lie in height - for a, the plan's band
+    if (r.band) {
+      const v = { lo: fmt(r.band.low, 1), hi: fmt(r.band.high, 1), m: fmt(r.band.margin || 0, 0), n: r.band.n };
+      sub.push(r.band.used ? t("height band y {lo} … {hi} ± {m} ly from {n} systems – the plan skips empty boxels outside", v)
+        : t("known at y {lo} … {hi} ({n} systems)", v));
+    }
     rows.push(el("div", { class: "c-dim small", text: sub.join(" · ") }));
   }
   const M = X.met;

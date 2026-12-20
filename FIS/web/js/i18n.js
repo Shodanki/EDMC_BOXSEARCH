@@ -3301,5 +3301,7 @@ const DE = /*DE*/{
   "Next sweep point: {s} · {d} ly · {n} candidates": "Nächster Durchsichtspunkt: {s} · {d} Lj · {n} Kandidaten",
   "NAME ONLY": "NUR NAME BEKANNT",
   "Spansh knows the name but no body – nobody has scanned the system yet; a find is likely": "Spansh kennt den Namen, aber keinen Körper – niemand hat das System bisher gescannt; ein Fund ist wahrscheinlich",
-  "name only": "nur Name"
+  "name only": "nur Name",
+  "height band y {lo} … {hi} ± {m} ly from {n} systems – the plan skips empty boxels outside": "Höhenband y {lo} … {hi} ± {m} Lj aus {n} Systemen – der Plan überspringt leere Boxel außerhalb",
+  "known at y {lo} … {hi} ({n} systems)": "bekannt bei y {lo} … {hi} ({n} Systeme)"
 }/*END*/;

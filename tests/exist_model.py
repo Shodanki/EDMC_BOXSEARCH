@@ -181,6 +181,16 @@ def part_band(d):
     check(m.cells.get(("empty", 0, "*")) == [1.0, 1.0] and m.cells.get(("next", 0, "*")) is None,
           "misses below the band left out, the find kept: %r" % m.cells)
     check(m.impossible_n == 3, "three impossible misses counted aside (%d)" % m.impossible_n)
+    rows = {r["mc"]: r for r in m.summary()["rows"]}
+    ba = (rows.get("a") or {}).get("band")
+    check(ba is not None and ba["used"] and ba["n"] == 30 and (ba["low"], ba["high"]) == (-30.0, -20.0)
+          and ba["margin"] == procgen.A_BAND_MARGIN_LY,
+          "N3 (5.6.0): LEARNING STATUS shows the a band the plan uses (%r)" % (ba,))
+    m.bands[1] = (-700.0, 500.0, 12)
+    bb = m._band_row(1)
+    check(bb is not None and not bb["used"] and bb["margin"] is None and bb["n"] == 12,
+          "another mass code: where it was seen, not used by the plan (%r)" % (bb,))
+    check(m._band_row(5) is None and m._band_row("*") is None, "no systems seen: no band")
     # no double counting: the mass-code cell leans on the outcomes outside it
     m = em.ExistModel()
     for _ in range(8):

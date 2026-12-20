@@ -144,6 +144,7 @@ class ExistModel:
         self.since: Optional[float] = None
         self.a_band: Optional[Tuple[float, float]] = None            # S1+: where mass code a occurs (y)
         self.impossible_n = 0                                        # misses left out as impossible
+        self.bands: Dict[int, Tuple[float, float, int]] = {}        # N3: mc -> (lowest y, highest y, systems)
 
     def impossible(self, name: Any) -> bool:
         """S1+ (5.6.0): a mass-code-a slot outside the learnt height band was never
@@ -215,6 +216,17 @@ class ExistModel:
             miss *= (1.0 - self.p_slot("gap", mc, region)) ** gaps
         return 1.0 - miss
 
+    def _band_row(self, mc: Any) -> Optional[Dict[str, Any]]:
+        """N3 (5.6.0, user 21.12.2026): where the known systems of a mass code
+        lie in height, and whether the plan uses it (mass code a, from
+        procgen.A_BAND_MIN_N systems on)."""
+        b = self.bands.get(mc) if isinstance(mc, int) else None
+        if not b:
+            return None
+        used = mc == 0 and self.a_band is not None
+        return {"low": round(b[0], 1), "high": round(b[1], 1), "n": b[2], "used": used,
+                "margin": procgen.A_BAND_MARGIN_LY if used else None}
+
     def summary(self) -> Dict[str, Any]:
         """Per mass code for LEARNING STATUS: the three chances, the systems
         per boxel known, and the side values."""
@@ -229,6 +241,7 @@ class ExistModel:
             row["median"] = tops[len(tops) // 2] if tops else None
             row["q90"] = tops[min(len(tops) - 1, int(0.9 * len(tops)))] if tops else None
             row["size_ly"] = procgen.boxel_size(mc) if isinstance(mc, int) else None
+            row["band"] = self._band_row(mc)
             rows.append(row)
         met_lo, met_hi = wilson(self.met[0], self.met[1])
         ed_lo, ed_hi = wilson(self.edsm[0], self.edsm[1])
@@ -309,14 +322,19 @@ def _exist_log(query: Query, m: ExistModel, since: Optional[float],
     return logged
 
 
-def _a_band(rows: List[Any]) -> Optional[Tuple[float, float]]:
-    """S1+ (5.6.0): the height band of the known mass-code-a systems (procgen.height_band)."""
-    ys = []
+def _heights(rows: List[Any]) -> Dict[int, List[float]]:
+    """N3 (5.6.0): the heights (y) of the known systems per mass code."""
+    out: Dict[int, List[float]] = {}
     for r in rows:
         p = procgen.parse_name(_row(r, 0, "name") or "")
-        if p is not None and p.mc == 0 and _row(r, 3, "y") is not None:
-            ys.append(_row(r, 3, "y"))
-    return procgen.height_band(ys)
+        if p is not None and _row(r, 3, "y") is not None:
+            out.setdefault(p.mc, []).append(float(_row(r, 3, "y")))
+    return out
+
+
+def _a_band(rows: List[Any]) -> Optional[Tuple[float, float]]:
+    """S1+ (5.6.0): the height band of the known mass-code-a systems (procgen.height_band)."""
+    return procgen.height_band(_heights(rows).get(0, []))
 
 
 def _has(query: Query, table: str) -> bool:
@@ -335,7 +353,9 @@ def build(query: Query, since: Optional[float] = None, region_of: Optional[Regio
     if _has(query, "absence_proofs"):
         proofs = {_row(r, 0, "id64"): _row(r, 1, "ts") for r in query("SELECT id64, ts FROM absence_proofs", ())}
     regions = _boxel_regions(rows, region_of)
-    m.a_band = _a_band(rows)
+    hts = _heights(rows)
+    m.a_band = procgen.height_band(hts.get(0, []))
+    m.bands = {mc: (min(ys), max(ys), len(ys)) for mc, ys in hts.items() if ys}       # N3
     top: Dict[str, int] = {}          # highest number known, any source
     for r in rows:
         p = procgen.parse_name(_row(r, 0, "name") or "")
