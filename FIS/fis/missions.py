@@ -40,11 +40,19 @@ def _accepted(e: Dict[str, Any]) -> Dict[str, Any]:
             "system": e.get("DestinationSystem")}
 
 
+def _ids(e: Dict[str, Any], key: str) -> set:
+    return {m.get("MissionID") for m in e.get(key) or [] if isinstance(m, dict)}
+
+
 def _still_active(ms: Dict[Any, Dict[str, Any]], e: Dict[str, Any]) -> None:
-    """The login's Missions list: what the game no longer lists has ended."""
-    active = {m.get("MissionID") for m in e.get("Active") or [] if isinstance(m, dict)}
-    for mid in [k for k in ms if k not in active]:
+    """The login's Missions list: what the game no longer lists has ended. "Complete" holds the
+    missions whose goal is met but which wait to be handed in - they stay, marked done (audit
+    20.12.2026, P-1: they vanished after a relog with their "hand in at" line)."""
+    active, done = _ids(e, "Active"), _ids(e, "Complete")
+    for mid in [k for k in ms if k not in active and k not in done]:
         del ms[mid]
+    for mid in done & set(ms):
+        ms[mid]["done"] = True
 
 
 def conflict_missions(evs: Iterable[Dict[str, Any]], now: float) -> List[Dict[str, Any]]:

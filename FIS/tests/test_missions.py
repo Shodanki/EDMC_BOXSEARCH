@@ -46,6 +46,17 @@ class TestConflictMissions(unittest.TestCase):
         old = _accept(7, 5, expiry="2026-12-19T09:00:00Z")
         self.assertEqual(missions.conflict_missions([old], NOW), [], "expired")
 
+    def test_a_done_mission_survives_the_relog(self):
+        """Audit 20.12.2026, P-1: the login lists a done mission not yet handed in under "Complete";
+        it vanished with its "hand in at" line. It stays, done."""
+        relog = dict(LOGIN, Active=[{"MissionID": 1074106454}], Complete=[{"MissionID": 1074106437}])
+        ms = missions.conflict_missions([_accept(1074106437, 20), _accept(1074106454, 45), REDIRECT, relog], NOW)
+        self.assertEqual([(m["id"], m["done"]) for m in ms], [(1074106437, True), (1074106454, False)])
+        self.assertEqual(ms[0]["station"], "Al-Khujandi Enterprise")
+        no_redirect = missions.conflict_missions([_accept(1074106437, 20), relog], NOW)
+        self.assertEqual([(m["id"], m["done"]) for m in no_redirect], [(1074106437, True)],
+                         "listed as complete: done even without a redirect in the archive")
+
     def test_only_conflict_missions_with_both_sides(self):
         courier = {"event": "MissionAccepted", "MissionID": 9, "Name": "Mission_Courier", "Faction": "X"}
         pirates = dict(_accept(8, 10), Name="Mission_Massacre")
