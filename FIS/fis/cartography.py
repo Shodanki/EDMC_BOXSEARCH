@@ -167,7 +167,9 @@ def _unchecked(pg: Any, box: Dict[tuple, Dict[str, Any]], you: Sequence[float],
                 continue
             lab = pg.boxel_labels(g, mc)
             nm = pg.make_name(lab[0][0], mc, lab[0][1], 0) if lab else None
-            if nm and any(pg.make_name(sec, mc, idx, 0).rsplit("-", 1)[0] in surveyed for sec, idx in lab):
+            # the boxels key, not the name cut at its last dash: with n1 = 0 there is no dash before
+            # n2 ("Synuefe ZO-A a0") - audit 20.12.2026, P-3
+            if nm and any(pg.boxel_key_of(sec, mc, idx) in surveyed for sec, idx in lab):
                 continue
             out.append({"n": nm, "x": _r(c[0], 1), "y": _r(c[1], 1), "z": _r(c[2], 1), "mc": "ab"[mc],
                         "ly": _r(math.dist(c, you), 1)})

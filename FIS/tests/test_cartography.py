@@ -113,6 +113,23 @@ class CartographyTest(unittest.TestCase):
         self.assertEqual(len(after), len(before) - 1)
         self.assertNotIn(self.name_at(YOU, 0, 0), {u["n"] for u in after})
 
+    def test_a_surveyed_boxel_without_n1_is_not_unchecked(self):
+        """Audit 20.12.2026, P-3: with n1 = 0 the name has no dash before n2 ("Sector ZO-A a0");
+        cutting at the last dash gave "Sector ZO" and the surveyed boxel stayed "unchecked"."""
+        z = next(z for z in range(-1300, 1300, 10)                  # an a boxel at its sector's z start
+                 if self.pg.boxel_labels(self.pg.boxel_index_of_coords(YOU[0], YOU[1], YOU[2] + z, 0), 0)[0][1][2] == 0)
+        g = tuple(self.pg.boxel_index_of_coords(YOU[0], YOU[1], YOU[2] + z, 0))
+        sec, idx = self.pg.boxel_labels(g, 0)[0]
+        self.assertEqual(self.pg.make_name(sec, 0, idx, 0).count("-"), 1)       # "Sector AB-C a0": n1 = 0
+        c = self.pg.boxel_center(g, 0)
+        at = {"name": "Here", "x": c[0], "y": c[1], "z": c[2]}
+        before = self.ca.build(Database(self.path), at)["unchecked"]
+        self.assertIn(self.pg.make_name(sec, 0, idx, 0), {u["n"] for u in before})
+        self.cx.execute("INSERT INTO boxels VALUES (?)", (self.pg.boxel_key_of(sec, 0, idx),))
+        self.cx.commit()
+        after = self.ca.build(Database(self.path), at)["unchecked"]
+        self.assertNotIn(self.pg.make_name(sec, 0, idx, 0), {u["n"] for u in after})
+
     def test_plugin_flight_list_wins(self):
         self.add("Somewhere", (YOU[0] + 1, YOU[1], YOU[2]), 21)
         rec = {"ts": "2026-12-20T12:00:00Z", "targets": [
