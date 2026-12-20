@@ -37,6 +37,14 @@ class PhoneWidthTest(unittest.TestCase):
         self.assertIn(".lay-phone .at-row { grid-template-columns: 52px minmax(0, 1.3fr) 44px minmax(0, 1.6fr) 22px; }", self.css)
         self.assertIn(".lay-phone .at-row .at-w { display: none; }", self.css)
 
+    def test_galaxy_layer_bar_scrolls_on_a_phone(self):
+        """W-2: the layer bar wrapped to 4-5 rows below the fixed 62vh map frame;
+        its last switches ("star chart nearby", "?") were cut off by the frame."""
+        self.assertIn(".lay-phone .gal-layerbar { flex-wrap: nowrap; overflow-x: auto;", self.css)
+        self.assertIn(".lay-phone .gal-layerbar > * { flex: none; }", self.css)
+        self.assertIn(".gal-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px;", self.css)
+        self.assertIn(".lay-tablet.orient-portrait .gal-grid, .lay-phone .gal-grid { grid-template-columns: minmax(0, 1fr);", self.css)
+
 
 if __name__ == "__main__":
     unittest.main()
