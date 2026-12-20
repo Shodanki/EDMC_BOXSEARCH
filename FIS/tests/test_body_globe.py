@@ -36,7 +36,10 @@ class BodyGlobeTest(unittest.TestCase):
     def test_a_tab_click_shows_the_body_you_are_on(self):
         js = _read("app.js")
         self.assertIn("openBody: (sys, body) => surface.openBody(ctx, sys, body),", js)
-        self.assertEqual(js.count("surface.unpick();"), 2)                    # tab click and address
+        # tab click, address and keys 1-0 share goTab() since the audit of 20.12.2026 (W-10)
+        self.assertEqual(js.count("surface.unpick();"), 1)
+        self.assertIn('b.addEventListener("click", () => goTab(b.dataset.view));', js)
+        self.assertIn("goTab(name);", js)
 
     def test_the_api_answers_a_body_you_are_not_on(self):
         from fis.config import Config

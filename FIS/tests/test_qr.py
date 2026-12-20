@@ -253,7 +253,8 @@ class SettingsScrollTest(unittest.TestCase):
     def test_settings_grid_scrolls_inside_the_view(self):
         web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
         with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
-            self.assertIn('el("div", { class: "st-grid scroll" },', fh.read())
+            # the page class (st-p-cockpit ...) since the audit of 20.12.2026
+            self.assertIn('el("div", { class: "st-grid scroll st-p-" + page },', fh.read())
         with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
             self.assertIn(".settings-view .st-grid { max-height: 100%; }", fh.read())
 
