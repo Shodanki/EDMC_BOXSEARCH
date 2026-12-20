@@ -56,6 +56,7 @@ CFG = {
     "probe_depth": "%s_probe_depth" % PLUGIN_NAME,
     "panel_ly": "%s_panel_ly" % PLUGIN_NAME,          # WF2 (5.2.0): the NAV panel's range
     "include_empty": "%s_include_empty" % PLUGIN_NAME,
+    "flight_value_first": "%s_flight_value_first" % PLUGIN_NAME,   # N2 (5.6.0): best find per ly first
     "include_tasks": "%s_include_tasks" % PLUGIN_NAME,
     "autocopy": "%s_autocopy" % PLUGIN_NAME,
     "src_edd": "%s_src_edd" % PLUGIN_NAME,

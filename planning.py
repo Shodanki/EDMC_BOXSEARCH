@@ -23,12 +23,13 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from . import journalscan
 from . import netgate
 from . import shells
-from .boxelplan import K_EMPTY, K_PROBE, Planner, Target, corridor_targets
+from .boxelplan import K_EMPTY, K_PROBE, Planner, Target, corridor_targets, set_origin
 from .deepspace import tritium_systems
 from .sysdb import CURRENT, Q_CONFIRMED, Q_EXTERNAL, Q_JOURNAL, Q_UNKNOWN
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, get_masscodes, logger
 from . import cockpit
 from . import existmodel
+from . import findlog
 from . import learnreset
 from . import regionmap
 from . import maintenance
@@ -620,6 +621,14 @@ def _rebuild_plan() -> None:
         return
     plan = _fill_probes(_plan_build())
     _mark_permits(plan)
+    if cfg_bool(CFG["flight_value_first"], False):          # N2 (5.6.0): the option is on
+        try:
+            findlog.flight_odds(plan["flight"])
+            if ST.cur_pos:
+                set_origin(plan["flight"], ST.cur_pos)
+            survey.order_flight(plan["flight"], True)
+        except Exception:
+            logger.exception("value first: the find chances failed - nearest first")
     with ST.lock:
         ST.stats = ST.planner.statistics(plan)
     ST.flight = plan["flight"]

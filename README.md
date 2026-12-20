@@ -252,11 +252,11 @@ on first run and is **your data** - never overwrite it on an update.
 |---|---|---|---|
 | `load.py` | 232 | EDMC entry point: start, stop, carrier data; hands the other hooks to the modules below | the plugin layer |
 | `__init__.py` | 12 | Makes the folder a Python package (runs nothing) | — |
-| `state.py` | 341 | Version, settings keys, the shared state of the survey | the helpers below |
+| `state.py` | 342 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 1186 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 841 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
-| `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
+| `planning.py` | 850 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `survey.py` | 866 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
 | `taskstrip.py` | 548 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
@@ -266,7 +266,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 891 | In-system route and its window with the system map | the plugin layer |
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
-| `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
+| `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4083 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |

@@ -114,6 +114,8 @@ def _tab_survey(r: _Rows) -> None:
     r.field("NAV panel range (ly)", nb.EntryMenu(r.f, textvariable=_p["panel_ly"], width=5))
     r.check("empty", "include_empty", True, "probe unexplored boxels")
     r.check("tasks", "include_tasks", True, "queue outstanding scans")
+    r.check("value_first", "flight_value_first", False,
+            "flight list: best chance of a find per ly first (else nearest first)")     # N2 (5.6.0)
     r.check("carrier_start", "carrier_start", False, "carrier start (centre on the carrier)")
     r.head("What counts as needing a visit")
     r.note("Any ticked reason is enough.")
@@ -324,6 +326,7 @@ def prefs_changed(cmdr: str, is_beta: bool) -> None:
             pass
         cfg_set(CFG["include_empty"], bool(_p["empty"].get()))
         cfg_set(CFG["include_tasks"], bool(_p["tasks"].get()))
+        cfg_set(CFG["flight_value_first"], bool(_p["value_first"].get()))
         cfg_set(CFG["jump_range"], int(float(_p["jump"].get() or 0)))
         cfg_set(CFG["src_edd"], bool(_p["edd"].get()))
         cfg_set(CFG["src_spansh"], bool(_p["spansh"].get()))

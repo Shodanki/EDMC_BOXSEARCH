@@ -798,6 +798,22 @@ def _copy_probe() -> None:
         _copy(t.name)
 
 
+VALUE_MIN_LY = 5.0       # N2: nearer than this counts as this far (no division by ~0)
+
+
+def order_flight(flight: List[Target], value_first: Optional[bool] = None) -> None:
+    """The flight queue's order: nearest first (5 ly steps) - or, with the
+    option "value first" (N2, user 21.12.2026), the best chance of a find per
+    light year first; targets without a chance (outstanding scans) follow by
+    distance."""
+    if value_first is None:
+        value_first = cfg_bool(CFG["flight_value_first"], False)
+    if not value_first:
+        flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+        return
+    flight.sort(key=lambda t: (t.p is None, -(t.p or 0.0) / max(t.dist_origin, VALUE_MIN_LY), t.dist_origin))
+
+
 def _resort_queues() -> None:
     """Re-rank both queues from the commander's current position: flight
     targets by distance, probes by distance per expected find (LN2: the
@@ -807,7 +823,7 @@ def _resort_queues() -> None:
         return
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
-    ST.flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+    order_flight(ST.flight)
     # WF4: own permit marks last - the marks read once (one stat), not per probe:
     # this runs on the main thread after every jump (audit addendum 05.12.)
     boxelplan.order_probes(ST.probe, marked=permitmarks.index().match)

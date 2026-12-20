@@ -227,5 +227,33 @@ check(findlog.star_class_before({"StarSystem": "Nowhere AA-A a0-0"}) is None,
 check(findlog.star_class_before({"StarSystem": C, "StarClass": "K"}) == "K",
       "a star class in the event itself wins")
 
+print("N2 (5.6.0): the flight list, best chance of a find per ly first (option)")
+from SHBOXSEARCH import survey  # noqa: E402
+from SHBOXSEARCH.boxelplan import K_NEW, K_SCAN, Target  # noqa: E402
+
+
+def tgt(name, kind, d, p=None):
+    t = Target(name, kind, d)
+    t.dist_origin, t.p = d, p
+    return t
+
+
+near_low, far_high, scan = tgt("near", K_NEW, 6.0, 0.05), tgt("far", K_NEW, 30.0, 0.9), tgt("scan", K_SCAN, 2.0)
+q = [far_high, scan, near_low]
+survey.order_flight(q, False)
+check([t.name for t in q] == ["scan", "near", "far"], "the default: nearest first (%s)" % [t.name for t in q])
+survey.order_flight(q, True)
+check([t.name for t in q] == ["far", "near", "scan"],
+      "value first: 0.9/30 before 0.05/6, a target without a chance last (%s)" % [t.name for t in q])
+q = [tgt("a", K_NEW, 0.1, 0.1), tgt("b", K_NEW, 4.0, 0.12)]
+survey.order_flight(q, True)
+check([t.name for t in q] == ["b", "a"], "nearer than %.0f ly counts as that far" % survey.VALUE_MIN_LY)
+ST.db.upsert("Oddsys AB-C a1-1", 10.0, -30.0, 10.0, source="Spansh")
+odd = tgt("Oddsys AB-C a1-1", K_NEW, 10.0)
+odd.x, odd.y, odd.z = 10.0, -30.0, 10.0
+other = tgt("scan", K_SCAN, 3.0)
+check(findlog.flight_odds([odd, other]) == 1 and odd.p is not None and 0.0 <= odd.p <= 1.0 and other.p is None,
+      "flight_odds: a chance for each unvisited system, none for a scan task (%r)" % odd.p)
+
 print("%d failure(s)" % fails)
 sys.exit(1 if fails else 0)
