@@ -8,6 +8,7 @@
 import { getJSON } from "../api.js";
 import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText, archiveLoading, journalsLine } from "../ui.js";
 import { t, N_, lang } from "../i18n.js";
+import { hasWebGL } from "./displaysystem.js";
 
 let root = null;
 let current = null;     // datasheet JSON
@@ -17,6 +18,46 @@ let loading = null;
 let stale = false;      // something changed while PLANET INFO was hidden
 
 export function mount(r) { root = r; root.classList.add("planet-view"); }
+
+// 20.12.2026 SITUATION SCAN: a small globe in the middle that turns by itself
+// (no input), with every known point; the figures left and right of it. One
+// globe for the page - it moves with each redraw, a new body only gets new data.
+let scanBox = null, scanGlobe = null, scanLoading = null, scanFailed = false, scanKey = null;
+
+function scanGlobeBox() {
+  if (!scanBox) scanBox = el("div", { class: "pl-scan-globe", "aria-hidden": "true" });
+  return scanBox;
+}
+
+async function scanFill(sel, b) {
+  const key = sel.id64 + "/" + b.name;
+  if (scanFailed || new URLSearchParams(location.search).has("2d") || !hasWebGL()) { scanFailed = true; return; }
+  if (!scanGlobe) {
+    scanLoading = scanLoading || import("./planet3d.js").then(mod => { scanGlobe = mod.createGlobe(scanGlobeBox(), { spin: true }); })
+      .catch(() => { scanFailed = true; });
+    await scanLoading;
+    if (!scanGlobe) { if (scanBox) scanBox.classList.add("off"); return; }
+  }
+  if (key === scanKey) { scanGlobe.redraw(); return; }
+  scanKey = key;
+  let d = null;
+  try { d = await getJSON("/api/surface?" + new URLSearchParams({ sys: String(sel.id64), body: b.name }).toString()); } catch (e) { d = null; }
+  if (scanKey === key) scanGlobe.setData(d);
+}
+
+// left: what the body is; right: how it moves - the tiles the datasheet had
+function scanFrame(ctx, b, tiles) {
+  const half = Math.ceil(tiles.length / 2);
+  const side = (list, cls) => el("div", { class: "pl-scan-side tiles " + cls }, ...list);
+  const box = scanGlobeBox();
+  scanFill(ctx.store.selected, b);
+  return el("div", { class: "pl-scan" + (scanFailed ? " flat" : "") },
+    side(tiles.slice(0, half), "left"),
+    el("div", { class: "pl-scan-mid" }, box,
+      el("div", { class: "pl-scan-cap c-dim small", text: scanFailed ? t("no 3D here - the figures only")
+        : t("known points: your landings, finds and marks - positions only from the ground") })),
+    side(tiles.slice(half), "right"));
+}
 
 // user 25.11.: PLANET INFO reads like a report - what the body is (datasheet,
 // air and ground, the star), what the science says and what lives there,
@@ -247,7 +288,10 @@ function render(ctx) {
     : pv.updated ? t("from the plugin database, {a}", { a: ageText(t, pv.updated) }) : "";
   if (src) extra.push(el("div", { class: "pl-line small c-dim" }, el("span", { text: t("Data") + " " }), src
     + (pv.system_sources && pv.system_sources.length ? " · " + t("system known: {s}", { s: pv.system_sources.join(", ") }) : "")));
-  put("datasheet", frame(t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }), [head, tiles, ...extra], { src: "planet.info", kind: "hot" }));
+  // a planet or moon: the scan with the globe; a star keeps the tiles in its sheet
+  const scan = b.kind !== "Star";
+  put("datasheet", frame(scan ? t("SITUATION SCAN") : t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }),
+    scan ? [head, scanFrame(ctx, b, [...tiles.children]), ...extra] : [head, tiles, ...extra], { src: "planet.info", kind: "hot" }));
 
   if (b.star) {
     put("star", frame(t("STAR"), "", el("div", { class: "kv" },
@@ -383,6 +427,8 @@ function render(ctx) {
     put("collected", frame(t("COLLECTED HERE"), b.materials_found.length + "", mf));
   }
 
+  // the scan runs across the top; the report flows in columns below it
+  if (scan) { root.append(sec.datasheet); delete sec.datasheet; }
   const frames = REPORT_ORDER.map(k => sec[k]).filter(Boolean);
   root.append(el("div", { class: "pl-report", style: { "--cols": String(Math.min(3, frames.length)) } }, ...frames));
   countUp(root);

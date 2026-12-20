@@ -126,14 +126,18 @@ export function isClick(down, e) {
 
 // how far the camera stands when the globe opens (radius 1): the whole body in the picture
 const OVERVIEW = 3.2;
+// 20.12.2026 PLANET INFO scan: the globe turns by itself, no controls - one turn in 40 s
+const SPIN = (2 * Math.PI) / 40000, SPIN_DIST = 3.4;
 
-export function createGlobe(box) {
+/** The globe in `box`. opts.spin (PLANET INFO): turns by itself, takes no input. */
+export function createGlobe(box, opts = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   renderer.domElement.className = "sf-gl";
   const over = document.createElement("canvas");
   over.className = "sf-gl-over";
   box.append(renderer.domElement, over);
+  if (opts.spin) renderer.domElement.style.pointerEvents = "none";     // a picture to look at, not to handle
   const g2 = over.getContext("2d");
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(40, 1, 0.0002, 200);
@@ -149,6 +153,9 @@ export function createGlobe(box) {
   controls.dampingFactor = 0.12;
   controls.minDistance = 1.0015;
   controls.maxDistance = 14;
+  const spin = !!opts.spin && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let spinAt = 0;
+  if (opts.spin) controls.enabled = false;
   const world = new THREE.Group();
   scene.add(world);
   const api = { layers: new Set(LAYERS.map(l => l[0])), follow: true, onPick: null };
@@ -287,8 +294,10 @@ export function createGlobe(box) {
       buildBody(gl);
       const me = gl.me;
       const first = me ? unit(me.lat, me.lon) : (places(d, api.layers)[0] ? unit(places(d, api.layers)[0].lat, places(d, api.layers)[0].lon) : [0.3, 0.5, 1]);
-      look(first, me ? OVERVIEW : 3.6, true);
-    } else if (api.follow && gl.me && !tween && !active) {
+      // the scan looks from 20 degrees above the equator, towards you or the first known point
+      const p0 = me || places(d, api.layers)[0];
+      look(opts.spin ? unit(20, p0 ? p0.lon : 30) : first, opts.spin ? SPIN_DIST : me ? OVERVIEW : 3.6, true);
+    } else if (!opts.spin && api.follow && gl.me && !tween && !active) {
       // following keeps the distance, but never below you: your marker stays in front of the camera
       const r = (gl.me.centre_m || gl.radius_m) / gl.radius_m;
       look(unit(gl.me.lat, gl.me.lon), Math.max(camera.position.length(), r * 1.003), true);
@@ -434,14 +443,19 @@ export function createGlobe(box) {
     if (!running) return;
     const seen = !document.hidden && box.offsetParent !== null;
     const flying = step(now, seen);
-    if (!seen) return;                              // 2D or another view: no frames until shown again
+    if (!seen) { spinAt = 0; return; }              // 2D or another view: no frames until shown again
+    let spun = false;
+    if (spin && !tween && d && d.globe) {           // PLANET INFO: a slow turn round the pole
+      if (spinAt) camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), Math.min(100, now - spinAt) * SPIN);
+      spinAt = now; dirty = true; spun = true;
+    }
     const moved = controls.update();                // damping still turning
     if (dirty) {
       renderer.render(scene, camera);
       overlay();
       dirty = false;
     }
-    if (flying || moved) kick();
+    if (flying || moved || spun) kick();
   }
   kick();
   const ro = new ResizeObserver(resize);
