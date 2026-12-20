@@ -34,6 +34,11 @@ const VIEWS = { briefing, tactical, planet, surface, atlas, ship, vehicle, carri
 // ?solo=ship: one view alone in its own window (second screen, tablet)
 // ?system=<id64> pins another system (detail window from GALAXY, review)
 const PINNED = (/^\d+$/.exec(new URLSearchParams(location.search).get("system") || "") || [null])[0];
+// 20.12.2026: a system opened from GALAXY shows in this window, pinned; "back"
+// returns to the view it was opened from, as it was left (views are only hidden)
+const pin = { id: null, from: null };
+const pinnedId = () => pin.id || PINNED;
+const BASE_TITLE = document.title;
 const SOLO = (() => { const v = new URLSearchParams(location.search).get("solo"); return v && VIEWS[v] ? v : null; })();
 if (SOLO) document.body.classList.add("solo");
 // E6/P7 display profile - links made on the settings page, never typed:
@@ -198,7 +203,42 @@ const ctx = {
   },
   show: (v) => show(v),
   refresh: (what) => refresh(what),
+  openSystem: (id, from) => openSystem(id, from),
+  pin: () => (pin.id ? { id: pin.id, from: pin.from, label: viewLabel(pin.from) } : null),
+  unpin: (goBack) => unpin(goBack),
 };
+
+/** Open another system in this window (pinned) - from a view that "back" returns to.
+ *  A display window (?solo=) keeps the old way: its own detail window. */
+function openSystem(id, from) {
+  if (!/^\d+$/.test(String(id || ""))) return;
+  if (SOLO) {
+    const w = window.open(location.pathname + "?solo=tactical&system=" + id, "fis-detail", "popup,width=1280,height=860");
+    if (w) w.focus();
+    return;
+  }
+  pin.id = String(id);
+  pin.from = from && VIEWS[from] ? from : null;
+  store.system = null;
+  store.selected = null;
+  show("tactical");
+  refresh("system");
+}
+/** End the pin: the live system again, and with goBack the view it came from. */
+function unpin(goBack) {
+  const from = pin.from;
+  pin.id = null;
+  pin.from = null;
+  document.title = BASE_TITLE;
+  store.selected = null;
+  refresh("system");
+  if (goBack && from) show(from);
+}
+/** The name on a view's tab (GALAXY, ...), for "back to ...". */
+function viewLabel(name) {
+  const b = name && document.querySelector('#tabs button[data-view="' + name + '"]');
+  return b ? b.textContent.trim() : "";
+}
 
 // ------------------------------------------------------------- settings
 const OPTS = { scan: "fis.scanlines", motion: "fis.motion", autoview: "fis.autoview" };
@@ -245,13 +285,20 @@ function show(name) {
   footSources(name);
   if (location.hash !== "#" + name) history.replaceState(null, "", location.pathname + location.search + "#" + name);
 }
-for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => show(b.dataset.view));
+// a tab click ends a pinned system (PLANET keeps it: the body picked belongs to it)
+for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => {
+  if (pin.id && b.dataset.view !== "planet") unpin(false);
+  show(b.dataset.view);
+});
 // hand-edited URL hash / bookmarks (#briefing, #tactical, #planet)
 // the names on the tabs work as addresses too (#system, #planetinfo)
 const ALIAS = { system: "tactical", planetinfo: "planet", stats: "statistics", pnl: "ledger", guv: "ledger", handel: "trade", communitygoals: "cg", ingenieure: "engineers", srv: "vehicle", nomad: "vehicle" };
 window.addEventListener("hashchange", () => {
   const name = ALIAS[location.hash.slice(1)] || location.hash.slice(1);
-  if (!SOLO && VIEWS[name] && name !== store.view) show(name);
+  if (!SOLO && VIEWS[name] && name !== store.view) {
+    if (pin.id && name !== "planet") unpin(false);
+    show(name);
+  }
 });
 window.addEventListener("keydown", (e) => {
   if (e.target && e.target.matches && e.target.matches("input, textarea, select")) return;
@@ -276,8 +323,10 @@ async function refresh(what) {
       // ?system=<id64> pins another system (review, second screen)
       // Z3a: "Positions: scan time | now" as chosen on this device (none: the FIS decides)
       const pos = localStorage.getItem("fis.sys.pos");
-      store.system = await getJSON((PINNED ? "/api/system/" + PINNED : "/api/system/current") + (pos ? "?pos=" + pos : ""));
-      if (PINNED && store.system && store.system.name) document.title = store.system.name + " · " + t("DETAIL VIEW") + " · SHBOX FIS";
+      const pid = pinnedId();
+      store.system = await getJSON((pid ? "/api/system/" + pid : "/api/system/current") + (pos ? "?pos=" + pos : ""));
+      if (pid && pid !== pinnedId()) return;      // unpinned meanwhile: the newer request decides
+      if (pid && store.system && store.system.name) document.title = store.system.name + " · " + t("DETAIL VIEW") + " · SHBOX FIS";
       if (store.system && (!store.selected || store.selected.id64 !== store.system.id64)) {
         store.selected = null;
       }

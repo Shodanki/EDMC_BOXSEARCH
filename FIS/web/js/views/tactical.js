@@ -303,11 +303,27 @@ function poiFrame(sys) {
 // another system pinned (?system=, from ATLAS, GALAXY, MINING): one click
 // back to the live system you are in - the rest of the address stays
 function backToCurrent() {
+  const p = ctxRef.pin && ctxRef.pin();
+  if (p) return pinnedBack(p);
   const q = new URLSearchParams(location.search);
   if (!/^\d+$/.test(q.get("system") || "")) return null;
   return el("button", { class: "sys-back", text: "⟲ " + t("back to the current system"),
     title: t("show the system you are in, live"),
     onclick: () => { q.delete("system"); const s = q.toString(); location.href = location.pathname + (s ? "?" + s : "") + "#tactical"; } });
+}
+
+// 20.12.2026: a system opened in this window from GALAXY - back to the map as it
+// was left (open the next one from there), or to the live system, or its own window
+function pinnedBack(p) {
+  const row = el("div", { class: "sys-back-row" });
+  if (p.from) row.append(el("button", { class: "sys-back sys-back-main", text: "← " + t("back to {v}", { v: p.label || p.from }),
+    title: t("back to the map where you opened this system"), onclick: () => ctxRef.unpin(true) }));
+  row.append(el("button", { class: "sys-back", text: "⟲ " + t("back to the current system"),
+    title: t("show the system you are in, live"), onclick: () => ctxRef.unpin(false) }));
+  row.append(el("button", { class: "sys-back", text: "↗ " + t("own window"),
+    title: t("open this system in a window of its own"),
+    onclick: () => { const w = window.open(location.pathname + "?solo=tactical&system=" + p.id, "fis-detail", "popup,width=1280,height=860"); if (w) w.focus(); } }));
+  return row;
 }
 
 // 5.3: the FSS discovery scan only counts bodies - their place comes with a scan

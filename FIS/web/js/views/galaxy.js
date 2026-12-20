@@ -103,6 +103,8 @@ export function mount(r) {
 // the detail view: SYSTEM alone in one popup window, pinned to that system
 function openDetail(id) {
   if (!id) return;
+  // 20.12.2026: in this window, with "back to GALAXY" to this very spot
+  if (gctx && gctx.openSystem) { gctx.openSystem(id, "galaxy"); return; }
   const w = window.open(location.pathname + "?solo=tactical&system=" + id, "fis-detail", "popup,width=1280,height=860");
   if (w) w.focus();
 }
@@ -834,7 +836,7 @@ function renderSide() {
     el("span", { class: "c-dim", text: view3d()
       ? t("path: violet = old, cyan = recent · drag turns · right drag or two fingers pan · wheel zooms")
       : t("path: violet = old, cyan = recent · wheel zoom · drag · double click fits") }),
-    el("span", { class: "c-dim", text: t("click: focus there · double click: details in their own window") })));
+    el("span", { class: "c-dim", text: t("click: focus there · double click: details in SYSTEM, ← back here") })));
 }
 
 // SC3 (5.1.0, StellarCartography idea): the 42 codex regions as outlines on
@@ -922,7 +924,7 @@ function focusFrame() {
     el("div", { class: "gal-big c-amber", text: f.name || "?" }),
     el("div", { class: "small c-dim", text: facts.filter(Boolean).join(" · ") }),
     el("div", { class: "row-btns" },
-      el("button", { text: t("details") + " ⧉", title: t("open this system in SYSTEM, in its own window"),
+      el("button", { text: t("details") + " ›", title: t("open this system in SYSTEM - the back button returns to this spot"),
         disabled: f.id ? null : true, onclick: () => openDetail(f.id) }),
       // G1: the name for the game's galaxy map - paste it there to plot the jump
       el("button", { text: t("copy name"), title: t("copy the system name - paste it in the galaxy map to plot the jump"),

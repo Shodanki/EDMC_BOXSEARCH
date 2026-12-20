@@ -348,7 +348,7 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
       }
     }
   }
-  let downAt = null;
+  let downAt = null, lastPick = null, lastPickAt = 0;
   function nearest(e, rad) {
     const r = renderer.domElement.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     let best = null, bd = rad * rad;
@@ -366,10 +366,12 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     // a click or tap puts the focus there (touch: also shows the label)
     const p = nearest(e, e.pointerType === "touch" ? 22 : 10);
     if (e.pointerType === "touch") setHover(p);
+    if (p) { lastPick = p; lastPickAt = performance.now(); }
     if (p && hooks.pick) hooks.pick(p);
   });
   renderer.domElement.addEventListener("dblclick", (e) => {
-    const p = nearest(e, 14);
+    // the first click turns the camera to the point: the double click means what that click hit
+    const p = lastPick && performance.now() - lastPickAt < 800 ? lastPick : nearest(e, 14);
     if (p && p.id && hooks.open) hooks.open(p);
   });
 

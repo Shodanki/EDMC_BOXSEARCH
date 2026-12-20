@@ -302,6 +302,10 @@ body.motion .frame.appear > .frame-in { animation: frame-fill var(--t-draw) ease
 .sys-back { width: 100%; margin: 0 0 6px; padding: 4px 8px; font: 600 12px var(--font-display); letter-spacing: .08em;
   color: var(--amber); background: rgba(var(--amber-rgb), .08); border: 1px solid rgba(var(--amber-rgb), .55); cursor: pointer; }
 .sys-back:hover { background: rgba(var(--amber-rgb), .18); }
+/* 20.12.2026: a system opened from GALAXY - back to the map first, the rest beside it */
+.sys-back-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 6px; }
+.sys-back-row .sys-back { width: auto; flex: 1 1 auto; margin: 0; }
+.sys-back-row .sys-back-main { flex: 1 1 100%; padding: 7px 8px; font-size: 13px; background: rgba(var(--amber-rgb), .16); }
 /* M13: cockpit configuration rows */
 .ck-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0; }
 .ck-num { display: inline-flex; gap: 3px; align-items: center; font-size: 11px; }
