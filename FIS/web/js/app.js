@@ -287,22 +287,20 @@ function show(name) {
   footSources(name);
   if (location.hash !== "#" + name) history.replaceState(null, "", location.pathname + location.search + "#" + name);
 }
-// a tab click ends a pinned system (PLANET keeps it: the body picked belongs to it)
-for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => {
-  if (pin.id && b.dataset.view !== "planet") unpin(false);
+// a tab click ends a pinned system (PLANET keeps it: the body picked belongs to it);
+// the address and the keys 1-0 go the same way (audit 20.12.2026, W-10: the keys skipped it)
+function goTab(name) {
+  if (pin.id && name !== "planet") unpin(false);
   surface.unpick();                         // PLANET by its tab: the body you are on again
-  show(b.dataset.view);
-});
+  show(name);
+}
+for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => goTab(b.dataset.view));
 // hand-edited URL hash / bookmarks (#briefing, #tactical, #planet)
 // the names on the tabs work as addresses too (#system, #planetinfo)
 const ALIAS = { system: "tactical", planetinfo: "planet", stats: "statistics", pnl: "ledger", guv: "ledger", handel: "trade", communitygoals: "cg", ingenieure: "engineers", srv: "vehicle", nomad: "vehicle" };
 window.addEventListener("hashchange", () => {
   const name = ALIAS[location.hash.slice(1)] || location.hash.slice(1);
-  if (!SOLO && VIEWS[name] && name !== store.view) {
-    if (pin.id && name !== "planet") unpin(false);
-    surface.unpick();
-    show(name);
-  }
+  if (!SOLO && VIEWS[name] && name !== store.view) goTab(name);
 });
 window.addEventListener("keydown", (e) => {
   if (e.target && e.target.matches && e.target.matches("input, textarea, select")) return;
@@ -311,7 +309,7 @@ window.addEventListener("keydown", (e) => {
   // keys follow the tab order (5.5): briefing, system, planet info, planet, galaxy ...
   const map = { "1": "briefing", "2": "tactical", "3": "planet", "4": "surface", "5": "galaxy",
     "6": "atlas", "7": "ship", "8": "carrier", "9": "mining", "0": "statistics" };
-  if (map[e.key]) show(map[e.key]);
+  if (map[e.key]) goTab(map[e.key]);
 });
 
 // ------------------------------------------------------------ refreshing

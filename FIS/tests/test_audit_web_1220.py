@@ -79,5 +79,16 @@ class FoldButtonName(unittest.TestCase):
         self.assertIn('"aria-label": name ? what + " – " + name : what', js)
 
 
+class KeysEndAPinLikeTheTabs(unittest.TestCase):
+    """W-10: the keys 1-0 called show() directly - a pinned system or a picked body stayed."""
+
+    def test_tab_click_address_and_keys_share_one_way(self):
+        js = src("js/app.js")
+        self.assertIn('b.addEventListener("click", () => goTab(b.dataset.view));', js)
+        self.assertIn("if (!SOLO && VIEWS[name] && name !== store.view) goTab(name);", js)
+        self.assertIn("if (map[e.key]) goTab(map[e.key]);", js)
+        self.assertEqual(js.count("unpin(false);\n  surface.unpick();"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
