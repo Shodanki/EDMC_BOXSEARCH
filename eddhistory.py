@@ -54,7 +54,8 @@ def find(edd_system_path: Optional[str] = None) -> Optional[str]:
 
 def connect(path: str) -> sqlite3.Connection:
     """The file, read only."""
-    uri = "file:" + path.replace("\\", "/").replace("?", "%3f").replace("#", "%23") + "?mode=ro"
+    # '%' first, or SQLite decodes it (audit 20.12.2026, S-2: the H-3 fix had missed this file)
+    uri = "file:" + path.replace("\\", "/").replace("%", "%25").replace("?", "%3f").replace("#", "%23") + "?mode=ro"
     return sqlite3.connect(uri, uri=True, timeout=5)
 
 
