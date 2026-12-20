@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import os
 
+from . import flightshare
 from . import groundmine
 from . import journalscan
 from . import learnreset
@@ -561,6 +562,7 @@ def _stop_survey() -> None:
         ST.db.save_survey(False, ST.start_system, ST.center, ST.radius, get_masscodes())
     ST.flight = []
     ST.probe = []
+    flightshare.publish(ST.flight)
     panel._refresh()
 
 
@@ -761,6 +763,7 @@ def _probe_skip() -> None:
 def _flight_skip() -> None:
     if ST.flight:
         ST.flight.append(ST.flight.pop(0))
+    flightshare.publish(ST.flight)
     panel._refresh()
     _copy_flight()
 
@@ -824,6 +827,7 @@ def _resort_queues() -> None:
     for q in (ST.flight, ST.probe):
         set_origin(q, ST.cur_pos)
     order_flight(ST.flight)
+    flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
     # WF4: own permit marks last - the marks read once (one stat), not per probe:
     # this runs on the main thread after every jump (audit addendum 05.12.)
     boxelplan.order_probes(ST.probe, marked=permitmarks.index().match)
@@ -863,4 +867,5 @@ def _prune_queues() -> None:
             ST.probe = keep
             changed = True
     if changed:
+        flightshare.publish(ST.flight)
         panel._refresh()

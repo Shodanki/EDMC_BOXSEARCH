@@ -20,6 +20,7 @@ import threading
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from . import flightshare
 from . import journalscan
 from . import netgate
 from . import shells
@@ -633,6 +634,7 @@ def _rebuild_plan() -> None:
     with ST.lock:
         ST.stats = ST.planner.statistics(plan)
     ST.flight = plan["flight"]
+    flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
     ST.probe = plan["probe"]
     ST.plan_counts = plan["counts"]
     ST.plan_info = Planner.summary(plan)

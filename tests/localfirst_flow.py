@@ -33,7 +33,7 @@ except ImportError:
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
 from SHBOXSEARCH import cockpit, journal, panel, planning, state, survey, sysdb, uithread  # noqa: E402
-from SHBOXSEARCH import netgate, shells  # noqa: E402
+from SHBOXSEARCH import flightshare, netgate, shells  # noqa: E402
 netgate.MIN_INTERVAL = {"edsm": 0.0, "spansh": 0.0, "github": 0.0}
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
 from SHBOXSEARCH.boxelplan import Planner  # noqa: E402
@@ -324,6 +324,30 @@ with tempfile.TemporaryDirectory() as d:
        [{"timestamp": "2026-12-20T10:00:00Z", "event": "LoadGame", "Commander": "Gamma"}])
     check(restart() == "Yesterday", "another commander logged in since: not Beta's record")
     planning.maintenance._journal_dir = real_dir
+
+    # 11c) 5.6.0: the flight queue's head goes to meta flight_order for the FIS
+    #      star chart - from a worker thread, an unchanged list not again
+    from SHBOXSEARCH.boxelplan import Target
+
+    def stored(wait=3.0):
+        end = time.time() + wait
+        while time.time() < end and flightshare._running[0]:
+            time.sleep(0.02)
+        raw = ST.db.get_meta(flightshare.FLIGHT_ORDER)
+        return json.loads(raw) if raw else None
+
+    uithread.config.shutting_down = False          # the config stub answers a MagicMock otherwise
+    q = [Target("Fly %d" % i, "new", 10.0 + i, pos=(1.0 * i, 2.0, 3.0)) for i in range(30)]
+    q.append(Target("No Pos", "gap", 50.0))
+    flightshare.publish(q)
+    rec = stored()
+    check(rec and len(rec["targets"]) == flightshare.SHOWN and rec["targets"][0] == {"name": "Fly 0", "kind": "new", "p": [0.0, 2.0, 3.0]},
+          "flight list: the first %d targets with kind and position" % flightshare.SHOWN)
+    ST.db.set_meta(flightshare.FLIGHT_ORDER, json.dumps(dict(rec, ts="old")))
+    flightshare.publish(q)
+    check(stored()["ts"] == "old", "an unchanged list is not written again")
+    flightshare.publish([Target("No Pos", "gap", 50.0)])
+    check(stored()["targets"] == [{"name": "No Pos", "kind": "gap", "p": None}], "a target without position: p null")
 
     # 12) overlay KNOWN POINTS / NAV (4.9): a species lost in a crash is not
     #     "done" - "lost - redo"; picked up within NAV_LOST_S without a new mark
