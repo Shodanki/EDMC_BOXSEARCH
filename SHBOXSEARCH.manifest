@@ -143,7 +143,7 @@ e64c2bd1c21a83d9bd0ff113aa6d1cb4abfe000d9236dfd74b69bb3bb3712cee  FIS/web/js/vie
 2f348d2023138b95ead5f1dce9c0caf581f3f15f42405b110aa0f328aa95677a  FIS/web/js/views/mining.js
 a221ce18d666bb0da48683bc908343f9f5bb5746e246ff439a7495e714129584  FIS/web/js/views/padmap.js
 7c0a347db6c03e379983a950a5eab14d6b426179eee6b1719dc19e908caf122e  FIS/web/js/views/planet.js
-270e79f7b96f35d80fc4839945e6e1587fe8ffb7a61fe99baa4ede4403fc79ad  FIS/web/js/views/planet3d.js
+6edbeaa18867c6696cf155b9d82815498034f8fc805856483d9dad37ec100b30  FIS/web/js/views/planet3d.js
 1c7da8d5204adb0395e5c50c31cb040778eb0756650b23df207ee56dde1b3952  FIS/web/js/views/render2d.js
 cc949b604f442d2653d9470b67f19b02e3020ba6605fc295d0f587d1c4e82989  FIS/web/js/views/render3d.js
 b7eac1d56997e41c3ba600ff1974230d9cd22414f248b0b62d43ba8de50e5bf6  FIS/web/js/views/returnpoints.js

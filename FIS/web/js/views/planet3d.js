@@ -347,7 +347,9 @@ export function createGlobe(box, opts = {}) {
         g2.fillStyle = colr; g2.fillText(label, c.x + 13, c.y);
       }
     }
-    ringLabels();
+    // the small turning globe of PLANET INFO carries no ring names: they were cut off at its edge,
+    // and the ring lines stand beside it (audit 20.12.2026, W-7)
+    if (!opts.spin) ringLabels();
     const me = d.globe.me;
     if (me) {
       const r = (me.centre_m || d.globe.radius_m) / d.globe.radius_m;

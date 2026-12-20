@@ -28,5 +28,14 @@ class StaleSystemAnswer(unittest.TestCase):
         self.assertLess(check, store)
 
 
+class SpinGlobeRingLabels(unittest.TestCase):
+    """W-7: the ring names were drawn on the small PLANET INFO scan globe and cut off at its edge."""
+
+    def test_no_ring_names_on_the_spinning_globe(self):
+        js = src("js/views/planet3d.js")
+        self.assertIn("if (!opts.spin) ringLabels();", js)
+        self.assertEqual(js.count("ringLabels();"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
