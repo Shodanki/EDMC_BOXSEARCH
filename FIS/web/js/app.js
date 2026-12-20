@@ -204,6 +204,8 @@ const ctx = {
   show: (v) => show(v),
   refresh: (what) => refresh(what),
   openSystem: (id, from) => openSystem(id, from),
+  // 20.12.2026: a body from the SYSTEM map as a globe in PLANET, with the way back
+  openBody: (sys, body) => surface.openBody(ctx, sys, body),
   pin: () => (pin.id ? { id: pin.id, from: pin.from, label: viewLabel(pin.from) } : null),
   unpin: (goBack) => unpin(goBack),
 };
@@ -288,6 +290,7 @@ function show(name) {
 // a tab click ends a pinned system (PLANET keeps it: the body picked belongs to it)
 for (const b of document.querySelectorAll("#tabs button")) b.addEventListener("click", () => {
   if (pin.id && b.dataset.view !== "planet") unpin(false);
+  surface.unpick();                         // PLANET by its tab: the body you are on again
   show(b.dataset.view);
 });
 // hand-edited URL hash / bookmarks (#briefing, #tactical, #planet)
@@ -297,6 +300,7 @@ window.addEventListener("hashchange", () => {
   const name = ALIAS[location.hash.slice(1)] || location.hash.slice(1);
   if (!SOLO && VIEWS[name] && name !== store.view) {
     if (pin.id && name !== "planet") unpin(false);
+    surface.unpick();
     show(name);
   }
 });

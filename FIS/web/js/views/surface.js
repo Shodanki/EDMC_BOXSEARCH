@@ -29,6 +29,9 @@ let btn = {};
 // until you leave the body) and the layer chips
 let globe = null, globeBox = null, globeLoading = null, shown = "2d", choice = { mode: "auto", body: null };
 let layerBar = null, wasHere = false;
+// 20.12.2026: a body opened from the SYSTEM map ({sys, body}) - shown instead of
+// the one you are on, as a globe, until "back" or a tab click
+let pick = null, ctxRef = null;
 const LAYER_KEY = "fis.globe.layers";
 // I-1: without WebGL, with ?2d or when Three.js does not load, PLANET stays on the 2D map; why, once it
 // failed (no new try until the page is reloaded)
@@ -250,9 +253,30 @@ function recentre() {
   lastCenter = { lat: c.lat, lon: c.lon, body: data.body };
 }
 
+/** SYSTEM map: show this body as a globe here, with the way back. */
+export function openBody(ctx, sys, body) {
+  pick = { sys: sys ? String(sys) : null, body };
+  choice = { mode: "3d", body };
+  ctx.show("surface");
+}
+/** A tab click: PLANET shows the body you are on again. */
+export function unpick() { if (pick) { pick = null; choice = { mode: "auto", body: null }; } }
+
+function surfaceUrl() {
+  if (!pick) return "/api/surface";
+  const q = new URLSearchParams({ body: pick.body });
+  if (pick.sys) q.set("sys", pick.sys);
+  return "/api/surface?" + q.toString();
+}
+
 export async function update(ctx, reason) {
   if (!root) return;
-  try { data = await getJSON("/api/surface"); } catch (e) { data = null; }
+  ctxRef = ctx || ctxRef;
+  const asked = pick;
+  let got = null;
+  try { got = await getJSON(surfaceUrl()); } catch (e) { got = null; }
+  if (asked !== pick) return;                       // another body was picked meanwhile
+  data = got;
   // a view picked by hand holds until you leave the body
   if (choice.mode !== "auto" && (!data || data.body !== choice.body || (wasHere && !data.here))) choice = { mode: "auto", body: null };
   wasHere = !!(data && data.here);
@@ -558,9 +582,20 @@ function bioRows(d) {
   return out;
 }
 
+// a body from the SYSTEM map: back there first, or to the body you are on
+function pickBack() {
+  return el("div", { class: "sys-back-row" },
+    el("button", { class: "sys-back sys-back-main", text: "← " + t("back to SYSTEM"),
+      title: t("back to the system map where you opened this body"),
+      onclick: () => { unpick(); if (ctxRef) ctxRef.show("tactical"); } }),
+    el("button", { class: "sys-back", text: "⟲ " + t("the body you are on"),
+      onclick: () => { unpick(); if (ctxRef) update(ctxRef, "data"); } }));
+}
+
 function render() {
   if (!root) return;
   info.replaceChildren(); list.replaceChildren();
+  if (pick) info.append(pickBack());
   if (!data || !data.body) {
     info.append(el("div", { class: "empty" }, t("NO SURFACE DATA"), el("br"),
       el("span", { class: "c-dim", text: t("Land on a body – your track and finds appear here.") })));
