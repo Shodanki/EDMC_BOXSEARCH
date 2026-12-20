@@ -112,12 +112,32 @@ def _boxel_rows(pg: Any, systems: List[Dict[str, Any]]) -> Dict[tuple, Dict[str,
     return box
 
 
-def _gaps(pg: Any, box: Dict[tuple, Dict[str, Any]], names: set, absent: set,
-          you: Sequence[float]) -> List[Dict[str, Any]]:
+def _known_n2(db: Database, pg: Any, pn: Any) -> set:
+    """Every number n2 the database knows in this boxel, near or not: a boxel of mass code d to h
+    is 80 to 1280 ly wide, most of its known systems lie outside the chart's query cube (audit
+    20.12.2026, P-2: they were reported as gaps)."""
+    key = pn.boxel_key
+    pre = pg.boxel_prefix(key)
+    out = set()
+    # a range on the name key, not LIKE: it walks the primary key index, LIKE would read every row
+    for r in db.query("SELECT name FROM systems WHERE name >= ? AND name < ?", (pre, pre + "\uffff")):
+        p = pg.parse_name(r["name"] or "")
+        if p is not None and p.boxel_key == key:
+            out.add(p.n2)
+    return out
+
+
+def _gaps(db: Database, pg: Any, box: Dict[tuple, Dict[str, Any]], names: set, absent: set,
+          you: Sequence[float], radius: float) -> List[Dict[str, Any]]:
+    """Unknown numbers between and just after the known ones of each boxel with a known system near -
+    only boxels whose centre (where a gap is drawn) lies inside the chart."""
     out = []
     for (mc, g), b in box.items():
-        top = max(b["n2"])
         c = pg.boxel_center(g, mc)
+        if math.dist(c, you) > radius:
+            continue
+        b["n2"] |= _known_n2(db, pg, b["pn"])
+        top = max(b["n2"])
         for n2 in range(0, top + 2):
             if n2 in b["n2"]:
                 continue
@@ -191,7 +211,7 @@ def build(db: Database, you: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     pg = _plugin().procgen
     systems, radius, names = _systems(db, at)
     box = _boxel_rows(pg, systems)
-    gaps = _gaps(pg, box, names, _absent(db), at)
+    gaps = _gaps(db, pg, box, names, _absent(db), at, radius)
     unchecked = _unchecked(pg, box, at, radius, _surveyed(db))
     pts = plugin_order(db.meta())
     order = {"source": "plugin", "points": pts} if pts else {

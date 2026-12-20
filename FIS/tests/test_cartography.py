@@ -81,6 +81,28 @@ class CartographyTest(unittest.TestCase):
         self.assertEqual(out["counts"]["visited"], 1)
         self.assertEqual(out["counts"]["stub"], 1)
 
+    def test_known_siblings_far_off_are_no_gaps(self):
+        """Audit 20.12.2026, P-2: an e boxel is 160 ly wide - its known systems beyond the chart's
+        query cube were reported as gaps. Gaps of a boxel whose centre lies outside the chart go too."""
+        g = self.pg.boxel_index_of_coords(YOU[0], YOU[1], YOU[2], 4)
+        c = self.pg.boxel_center(g, 4)
+        lab = self.pg.boxel_labels(g, 4)
+        nm = [self.pg.make_name(lab[0][0], 4, lab[0][1], n2) for n2 in range(4)]
+        self.add(nm[0], (c[0] + 2, c[1], c[2]), 31)
+        self.add(nm[1], (c[0] + 75, c[1], c[2]), 32)          # same boxel, 75 ly off: outside the cube
+        self.add(nm[3], (c[0] - 75, c[1], c[2]), 33)
+        self.cx.commit()
+        here = {"name": "Here", "x": c[0], "y": c[1], "z": c[2]}
+        out = self.ca.build(Database(self.path), here)
+        gaps = {(x["n"], x["kind"]) for x in out["gaps"] if x["mc"] == "e"}
+        self.assertEqual(gaps, {(nm[2], "gap"), (self.pg.make_name(lab[0][0], 4, lab[0][1], 4), "after")})
+        away = {"name": "Edge", "x": c[0] + 70, "y": c[1], "z": c[2]}    # the boxel centre 70 ly off
+        self.add(self.pg.make_name(lab[0][0], 4, lab[0][1], 9), (c[0] + 69, c[1], c[2]), 34)
+        self.cx.commit()
+        out = self.ca.build(Database(self.path), away)
+        self.assertGreater(70, out["radius"] - 0.01)
+        self.assertFalse([x for x in out["gaps"] if x["mc"] == "e"], "drawn at a centre outside the chart")
+
     def test_a_surveyed_boxel_is_not_unchecked(self):
         at = {"name": "Here", "x": YOU[0], "y": YOU[1], "z": YOU[2]}
         before = self.ca.build(Database(self.path), at)["unchecked"]
