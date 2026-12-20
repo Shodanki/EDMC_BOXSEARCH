@@ -328,8 +328,11 @@ async function refresh(what) {
       // Z3a: "Positions: scan time | now" as chosen on this device (none: the FIS decides)
       const pos = localStorage.getItem("fis.sys.pos");
       const pid = pinnedId();
-      store.system = await getJSON((pid ? "/api/system/" + pid : "/api/system/current") + (pos ? "?pos=" + pos : ""));
-      if (pid && pid !== pinnedId()) return;      // unpinned meanwhile: the newer request decides
+      const sys = await getJSON((pid ? "/api/system/" + pid : "/api/system/current") + (pos ? "?pos=" + pos : ""));
+      // pinned or unpinned meanwhile: the newer request decides - and this answer is never stored
+      // (audit 20.12.2026, W-1: it was stored first, so an old system could stand in SYSTEM)
+      if (pid !== pinnedId()) return;
+      store.system = sys;
       if (pid && store.system && store.system.name) document.title = store.system.name + " · " + t("DETAIL VIEW") + " · SHBOX FIS";
       if (store.system && (!store.selected || store.selected.id64 !== store.system.id64)) {
         store.selected = null;
