@@ -420,6 +420,10 @@ EDD_WALK_MAX = 64          # numbers walked upwards per boxel in one lookup
 EDSM_NAMES_MAX = 40        # H3 #5: probe names in the one EDSM request (as the route check)
 EDSM_NAMES_TTL_S = 14 * 86400
 EDSM_NAMES_PER_DAY = 10    # of EDSM's 50 a day - the shells of the sphere come first
+# N5 (5.6.0): 400 names asked 05./06.12.2026, EDSM knew none - after
+# EDSM_NAMES_BARREN answers without a single known name, one request a day
+EDSM_NAMES_BARREN = 200
+EDSM_NAMES_PER_DAY_BARREN = 1
 EDSM_NAMES_LABEL = "systems/names"
 
 
@@ -545,7 +549,8 @@ def _edsm_names(probe: Sequence[Target]) -> int:
     Fair use: ONE request with up to EDSM_NAMES_MAX names (the same bundled
     request as the route check), through the gateway (pacing, daily cap,
     offline switch, EDSM switch), at most EDSM_NAMES_PER_DAY of EDSM's daily
-    50 (the sphere's shells come first); a name asked is not asked again for
+    50 (the sphere's shells come first) - one a day once EDSM_NAMES_BARREN
+    answers brought no known name (N5); a name asked is not asked again for
     EDSM_NAMES_TTL_S - also when EDSM did not know it (which does not make
     it absent). Returns the number of names EDSM knew.
     """
@@ -558,7 +563,9 @@ def _edsm_names(probe: Sequence[Target]) -> int:
     with ST.lock:
         asked = ST.db.edsm_names_asked()
         today = ST.db.external_calls_since(time.time() // 86400 * 86400, "edsm", EDSM_NAMES_LABEL)
-    if today >= EDSM_NAMES_PER_DAY:
+        knew, answered = ST.db.edsm_names_yield()
+    if today >= (EDSM_NAMES_PER_DAY_BARREN if knew == 0 and answered >= EDSM_NAMES_BARREN
+                 else EDSM_NAMES_PER_DAY):
         return 0
     todo = [t for t in probe if t.name and t.id64 and t.name not in asked][:EDSM_NAMES_MAX]
     if not todo:

@@ -1092,6 +1092,12 @@ class SystemDB:
         return {r["name"] for r in self.cx.execute(
             "SELECT name FROM edsm_names WHERE expires_at > ?", (now,))}
 
+    def edsm_names_yield(self) -> Tuple[int, int]:
+        """N5 (5.6.0): (names EDSM knew, names with a recorded answer) - all time."""
+        k, n = self.cx.execute("SELECT SUM(result IN ('pos', 'name')), COUNT(*) FROM edsm_names "
+                               "WHERE result IS NOT NULL").fetchone()
+        return int(k or 0), int(n or 0)
+
     def edsm_names_mark(self, names: Sequence[str], ttl_s: float,
                         now: Optional[float] = None, results: Optional[Dict[str, str]] = None) -> None:
         """H3 #5: these names were asked at EDSM - not again for ttl_s. EN1:

@@ -255,7 +255,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `state.py` | 341 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 1186 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 830 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `planning.py` | 837 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 850 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
@@ -268,7 +268,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `prefs.py` | 399 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 4062 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `sysdb.py` | 4068 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1239 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 870 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
