@@ -6,7 +6,7 @@
 // PLANET – datasheet of one body.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText, archiveLoading, journalsLine } from "../ui.js";
+import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText, archiveLoading, journalsLine, helpText } from "../ui.js";
 import { t, N_, lang } from "../i18n.js";
 import { hasWebGL } from "./displaysystem.js";
 
@@ -45,18 +45,22 @@ async function scanFill(sel, b) {
   if (scanKey === key) scanGlobe.setData(d);
 }
 
-// left: what the body is; right: how it moves - the tiles the datasheet had
-function scanFrame(ctx, b, tiles) {
+// left: what the body is; right: how it moves - the tiles the datasheet had.
+// User 20.12.2026 (space): the lines under the tiles (orbits, DSS / visits,
+// data) stand in the side columns, not below the globe, and the globe is
+// smaller - the scan takes about a third of the screen, the report follows.
+function scanFrame(ctx, b, tiles, notesLeft, notesRight) {
   const half = Math.ceil(tiles.length / 2);
-  const side = (list, cls) => el("div", { class: "pl-scan-side tiles " + cls }, ...list);
+  const side = (list, notes, cls) => el("div", { class: "pl-scan-side " + cls },
+    el("div", { class: "tiles" }, ...list), ...notes);
   const box = scanGlobeBox();
   scanFill(ctx.store.selected, b);
   return el("div", { class: "pl-scan" + (scanFailed ? " flat" : "") },
-    side(tiles.slice(0, half), "left"),
+    side(tiles.slice(0, half), notesLeft, "left"),
     el("div", { class: "pl-scan-mid" }, box,
-      el("div", { class: "pl-scan-cap c-dim small", text: scanFailed ? t("no 3D here - the figures only")
-        : t("known points: your landings, finds and marks - positions only from the ground") })),
-    side(tiles.slice(half), "right"));
+      scanFailed ? el("div", { class: "pl-scan-cap c-dim small", text: t("no 3D here - the figures only") })
+        : helpText(t("known points: your landings, finds and marks - positions only from the ground"))),
+    side(tiles.slice(half), notesRight, "right"));
 }
 
 // user 25.11.: PLANET INFO reads like a report - what the body is (datasheet,
@@ -268,14 +272,14 @@ function render(ctx) {
   if (b.orbit.sma_ls) tiles.append(tile(t("Semi-major axis"), num(b.orbit.sma_ls, 2), "LS"));
   if (b.orbit.peri_deg !== null && b.orbit.peri_deg !== undefined) tiles.append(tile(t("Periapsis"), num(b.orbit.peri_deg, 1), "°"));
 
-  const extra = [];
+  const extra = [], seen = [];         // what the body is and what was done | your visits and the data
   if (b.parent) extra.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Orbits") + " " }),
     String(b.parent).startsWith("barycentre") ? t("a barycentre") + String(b.parent).slice(10) : b.parent));
   if (b.dss) extra.push(el("div", { class: "pl-line " + (b.dss.efficient ? "c-green" : "") },
     el("span", { class: "c-dim", text: "DSS " }), t("{p} probes, target {target}", { p: b.dss.probes, target: b.dss.target })
       + (b.dss.efficient ? " · " + t("efficient") : "") + (b.dss.ts ? " · " + b.dss.ts.slice(0, 10) : "")));
   else if (archiveLoading(b)) extra.push(journalsLine("DSS · "));   // F9 (5.4): DSS, sale values, rings follow
-  if (b.visits) extra.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Your visits") + " " }),
+  if (b.visits) seen.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Your visits") + " " }),
     t("{l} landings · {m} marks · last {d}", { l: b.visits.landings, m: b.visits.marks, d: b.visits.last || "–" })));
   // user 25.11.: one report in reading order; the frames flow into balanced
   // columns, as many as the screen and the frames shown allow - a section
@@ -286,12 +290,12 @@ function render(ctx) {
   const pv = b.provenance || {};
   const src = pv.scan_ts ? t("your scan (journal), {a}", { a: ageText(t, pv.scan_ts) })
     : pv.updated ? t("from the plugin database, {a}", { a: ageText(t, pv.updated) }) : "";
-  if (src) extra.push(el("div", { class: "pl-line small c-dim" }, el("span", { text: t("Data") + " " }), src
+  if (src) seen.push(el("div", { class: "pl-line small c-dim" }, el("span", { text: t("Data") + " " }), src
     + (pv.system_sources && pv.system_sources.length ? " · " + t("system known: {s}", { s: pv.system_sources.join(", ") }) : "")));
   // a planet or moon: the scan with the globe; a star keeps the tiles in its sheet
   const scan = b.kind !== "Star";
   put("datasheet", frame(scan ? t("SITUATION SCAN") : t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }),
-    scan ? [head, scanFrame(ctx, b, [...tiles.children]), ...extra] : [head, tiles, ...extra], { src: "planet.info", kind: "hot" }));
+    scan ? [head, scanFrame(ctx, b, [...tiles.children], extra, seen)] : [head, tiles, ...extra, ...seen], { src: "planet.info", kind: "hot" }));
 
   if (b.star) {
     put("star", frame(t("STAR"), "", el("div", { class: "kv" },

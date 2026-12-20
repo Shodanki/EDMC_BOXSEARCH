@@ -33,8 +33,24 @@ class PlanetScanTest(unittest.TestCase):
         js = _read("planet.js")
         self.assertIn('const scan = b.kind !== "Star";', js)
         self.assertIn('frame(scan ? t("SITUATION SCAN") : t("DATASHEET")', js)
-        self.assertIn("scan ? [head, scanFrame(ctx, b, [...tiles.children]), ...extra] : [head, tiles, ...extra]", js)
+        self.assertIn("scan ? [head, scanFrame(ctx, b, [...tiles.children], extra, seen)] : [head, tiles, ...extra, ...seen]", js)
         self.assertIn("if (scan) { root.append(sec.datasheet); delete sec.datasheet; }", js)
+
+    def test_the_scan_keeps_to_a_third_of_the_screen(self):
+        """User 20.12.2026: the scan wasted room - a 340 px globe with the tiles
+        in its top third and the orbit, DSS, visit and data lines below it all.
+        Now the lines stand under the tiles in the side columns, the globe is
+        at most 210 px and its caption folds behind "?"."""
+        js = _read("planet.js")
+        self.assertIn('side(tiles.slice(0, half), notesLeft, "left")', js)
+        self.assertIn('side(tiles.slice(half), notesRight, "right")', js)
+        self.assertIn('el("div", { class: "tiles" }, ...list), ...notes);', js)
+        self.assertIn(': helpText(t("known points: your landings, finds and marks - positions only from the ground"))', js)
+        with open(os.path.join(os.path.dirname(WEB), "..", "css", "fis.css"), encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertIn("minmax(0, 1fr) minmax(150px, 210px) minmax(0, 1fr)", css)
+        self.assertIn("aspect-ratio: 1 / 1; max-width: 210px;", css)
+        self.assertNotIn(".pl-scan-side.tiles", css)
 
     def test_one_globe_for_the_page(self):
         js = _read("planet.js")

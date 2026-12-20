@@ -2356,16 +2356,20 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 }
 
 /* 20.12.2026 PLANET INFO situation scan: the globe in the middle, the figures left and right */
-.pl-scan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 340px) minmax(0, 1fr); gap: 14px; align-items: start; margin: 6px 0 4px; }
-.pl-scan-side.tiles { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); align-content: start; }
-.pl-scan-mid { display: flex; flex-direction: column; align-items: center; gap: 4px; }
-.pl-scan-globe { position: relative; width: 100%; aspect-ratio: 1 / 1; max-width: 340px; border-radius: 50%;
+/* user 20.12.2026 (space): a smaller globe, the lines under the tiles in the side columns */
+.pl-scan { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px) minmax(0, 1fr); gap: 16px; align-items: start; margin: 2px 0 0; }
+.pl-scan-side { display: flex; flex-direction: column; gap: 8px; }
+.pl-scan-side > .tiles { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px 8px; align-content: start; }
+.pl-scan-side .pl-line { margin: 1px 0; }
+.pl-scan-mid { display: flex; flex-direction: column; align-items: center; gap: 2px; align-self: center; }
+.pl-scan-mid .help-d { align-self: center; text-align: center; max-width: 210px; }
+.pl-scan-globe { position: relative; width: 100%; aspect-ratio: 1 / 1; max-width: 210px; border-radius: 50%;
   background: radial-gradient(circle, rgba(var(--cyan-rgb), .06) 0%, transparent 68%); }
 .pl-scan-globe .sf-gl { cursor: default; }
 .pl-scan-globe.off, .pl-scan.flat .pl-scan-globe { display: none; }
 .pl-scan.flat { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .pl-scan.flat .pl-scan-mid { order: 3; grid-column: 1 / -1; }
-.pl-scan-cap { text-align: center; max-width: 320px; }
+.pl-scan-cap { text-align: center; max-width: 210px; }
 .planet-view > .frame + .pl-report { margin-top: 10px; }
 @media (max-width: 760px) {
   .pl-scan { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
