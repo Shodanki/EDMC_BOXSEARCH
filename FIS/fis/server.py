@@ -2638,7 +2638,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             max_ly = None
         near = (app.live_state().get("system") or {}).get("pos")
-        return self._json(m.build_atlas(app.db, view, kind, near, limit, q, max_ly))
+        return self._json(m.build_atlas(app.db, view, kind, near, limit, q, max_ly, archive=app.archive))
 
     def _get_shipstatus(self, qs: Dict[str, Any]) -> None:
         """SHIP: status, modules, fuel, data at risk, ships lost or hidden -

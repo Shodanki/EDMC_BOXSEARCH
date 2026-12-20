@@ -105,7 +105,7 @@ function where(it) {
     const kind = state.kind ? "" : t(FIND_SHORT[it.key] || it.key) + " · ";
     return kind + (it.lat !== null && it.lat !== undefined ? fmt(it.lat, 4) + " / " + fmt(it.lon, 4) : t("no position"));
   }
-  if (state.view === "rings") return it.ring_class || "";
+  if (state.view === "rings") return it.secondary ? secondaryNote(it) : (it.ring_class || "");
   if (state.view === "bio") {
     const parts = [];
     if (it.missing && it.missing.length) parts.push(t("to find: {g}", { g: it.missing.join(", ") }));
@@ -125,6 +125,15 @@ function where(it) {
   return "";
 }
 
+// user 20.12.2026: a ring where the material came only beside another hotspot
+// (LTD primary, tritium secondary) - what your prospector and refinery saw there
+function secondaryNote(it) {
+  const parts = [t("primary: {h}", { h: (it.primary || []).join(", ") })];
+  if (it.rocks) parts.push(t("in {k} of {n} rocks, Ø {p} %", { k: it.rocks, n: it.of_rocks, p: fmt(it.avg, 1) }));
+  if (it.refined) parts.push(t("{t} t refined", { t: it.refined }));
+  return parts.join(" · ");
+}
+
 function render() {
   list.replaceChildren();
   hover = -1;
@@ -141,10 +150,11 @@ function render() {
     drawMap(); return;
   }
   info.textContent = t("{n} of {total} · nearest first · click opens the datasheet", { n: data.items.length, total: data.total });
+  if (data.secondary) info.textContent += " · " + t("{n} only secondary – no hotspot, far less yield", { n: data.secondary });
   if (data.totals) info.textContent += " · " + t("bio: {o} open signals on {b} bodies · {a} of {s} analysed",
     { o: data.totals.open, b: data.totals.bodies_open, a: data.totals.analysed, s: data.totals.signals });
   data.items.forEach((it, i) => {
-    const row = el("div", { class: "at-row", "data-i": i, onclick: () => open(it),
+    const row = el("div", { class: "at-row" + (it.secondary ? " at-sec" : ""), "data-i": i, onclick: () => open(it),
       onmouseenter: () => setHover(i), onmouseleave: () => setHover(-1) },
       el("span", { class: "at-d", text: it.dist_ly !== null && it.dist_ly !== undefined ? fmt(it.dist_ly, 1) + " ly" : "–" }),
       el("span", { class: "at-sys", text: it.system }),
@@ -154,8 +164,9 @@ function render() {
         text: state.view === "bio"
         ? (it.open ? t("{o} of {n} open", { o: it.open, n: it.signals }) : t("all {n} done", { n: it.signals }))
         : state.view === "systems" ? t(SYS_SHORT[it.key] || it.key) + (it.only_us ? " ★" : "")
+        : it.secondary ? (it.label || "") + " · " + t("secondary – no hotspot")
         : (it.label || "") + (it.count > 1 ? " ×" + it.count : "") }),
-      el("span", { class: "at-w c-dim", text: where(it) }),
+      el("span", { class: "at-w c-dim", text: where(it), title: it.secondary ? where(it) : null }),
       el("button", { class: "at-copy", title: t("copy system name"), text: "⧉",
         onclick: (e) => { e.stopPropagation(); copy(it.system, e.target); } }));
     list.append(row);
@@ -294,8 +305,8 @@ function drawMap() {
     dots.push({ x, y, i: p.i });
     const hot = p.i === hover;
     g.fillStyle = hot ? C.white : col; g.strokeStyle = hot ? C.white : col;
-    g.globalAlpha = hot ? 1 : 0.75;
-    mapHit(g, style, x, y, hot ? 5 : 3);
+    g.globalAlpha = hot ? 1 : p.it.secondary ? 0.35 : 0.75;     // secondary: no hotspot, faint
+    mapHit(g, style, x, y, hot ? 5 : p.it.secondary ? 2 : 3);
     if (hot) { g.fillStyle = C.white; g.font = "11px monospace"; g.fillText(p.it.system + (p.it.body_short ? " " + p.it.body_short : ""), x + 8, y - 6); }
   }
   g.globalAlpha = 1;

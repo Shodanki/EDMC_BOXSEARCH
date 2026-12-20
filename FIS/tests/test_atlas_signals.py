@@ -66,5 +66,75 @@ class AtlasSignalsTest(unittest.TestCase):
         self.assertEqual(keys[-1], "mining_location")       # most rows, yet last in the picker
 
 
+def _mined(ring, sid, rocks, refined, other=("Bromellite",)):
+    """A supercruise exit at a ring, prospected rocks (some with tritium), refined tonnes."""
+    ev = [{"event": "SupercruiseExit", "Body": ring, "BodyType": "PlanetaryRing", "SystemAddress": sid}]
+    for i in range(rocks):
+        mats = [{"Name": o, "Proportion": 20.0} for o in other]
+        if i % 2 == 0:
+            mats.append({"Name": "Tritium", "Proportion": 6.0})
+        ev.append({"event": "ProspectedAsteroid", "Materials": mats})
+    ev += [{"event": "MiningRefined", "Type": "$tritium_name;", "Type_Localised": "Tritium"}] * refined
+    return ev + [{"event": "SupercruiseEntry"}]
+
+
+class _Archive:
+    rev = 1
+
+    def __init__(self, events):
+        self._ev = events
+
+    def events(self, _who):
+        return iter(self._ev)
+
+
+class AtlasSecondaryTest(unittest.TestCase):
+    """User 20.12.2026: a ring with a tritium hotspot always comes first; the
+    prospector and refinery add a ring only where tritium came beside another
+    hotspot (LTD primary, tritium secondary), marked - far less yield."""
+
+    tearDown = AtlasSignalsTest.tearDown
+
+    def setUp(self):
+        AtlasSignalsTest.setUp(self)
+        sid = self.db.query("SELECT sys_id64 FROM hotspots LIMIT 1")[0]["sys_id64"]
+        self.sid = sid
+        cx = sqlite3.connect(self.db.path)
+        cx.executemany("INSERT INTO hotspots(sys_id64,body_id,body_name,material,label,count,ring_class,found) "
+                       "VALUES (?,?,?,?,?,?,?,?)",
+                       [(sid, 7, "R 5 A Ring", "LowTemperatureDiamond", "Low Temp. Diamonds", 2, "Icy", "2026-12-01")])
+        cx.commit()
+        cx.close()
+        from fis import model
+        model._YIELDS["key"] = None
+        self.archive = _Archive(_mined("R 5 A Ring", sid, 10, 4, ("LowTemperatureDiamond",))
+                                + _mined("R 2 A Ring", sid, 6, 9)        # has a tritium hotspot itself
+                                + _mined("R 9 A Ring", sid, 4, 2))       # no hotspot known: not a mix
+
+    def test_yields_per_ring(self):
+        from fis import prospect
+        y = prospect.ring_yields(self.archive.events(None))
+        t = y["R 5 A Ring"]["mats"]["tritium"]
+        self.assertEqual((y["R 5 A Ring"]["rocks"], t["rocks"], t["refined"], t["sum"]), (10, 5, 4, 30.0))
+        self.assertEqual(y["R 5 A Ring"]["sys"], self.sid)
+
+    def test_hotspots_first_then_secondary(self):
+        from fis.model import build_atlas
+        res = build_atlas(self.db, "rings", "Tritium", (0.0, 0.0, 0.0), archive=self.archive)
+        names = [(i["body"], bool(i.get("secondary"))) for i in res["items"]]
+        self.assertEqual(names[-1], ("R 5 A Ring", True))
+        self.assertTrue(all(not sec for _b, sec in names[:-1]), names)
+        self.assertEqual(sorted(b for b, _s in names), ["R 2 A Ring", "R 2 B Ring", "R 5 A Ring"])
+        sec = res["items"][-1]
+        self.assertEqual((sec["primary"], sec["rocks"], sec["of_rocks"], sec["refined"], sec["avg"], sec["count"]),
+                         (["Low Temp. Diamonds"], 5, 10, 4, 6.0, None))
+        self.assertEqual(res["secondary"], 1)
+
+    def test_no_secondary_without_a_material_or_journals(self):
+        from fis.model import build_atlas
+        self.assertNotIn("secondary", build_atlas(self.db, "rings", None, None, archive=self.archive))
+        self.assertNotIn("secondary", build_atlas(self.db, "rings", "Tritium", None))
+
+
 if __name__ == "__main__":
     unittest.main()

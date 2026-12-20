@@ -1097,11 +1097,14 @@ def _ring_class(v: Optional[str]) -> str:
 
 def build_atlas(db: Database, view: str, kind: Optional[str],
                 near: Optional[Sequence[float]], limit: int = 40,
-                q: Optional[str] = None, max_ly: Optional[float] = None) -> Dict[str, Any]:
+                q: Optional[str] = None, max_ly: Optional[float] = None,
+                archive: Any = None) -> Dict[str, Any]:
     """
     ATLAS: everything found of one kind, nearest system first.
 
-    rings     ring hotspots (material, count, ring class)
+    rings     ring hotspots (material, count, ring class); with one material
+              picked, after them the rings where it came only beside another
+              hotspot (secondary, from your prospecting and refining)
     signals   body signals, DSS genera, codex and pickup-marked sites
     materials materials picked up, per body
     finds     ground finds with latitude/longitude (codex, analysed species,
@@ -1120,8 +1123,9 @@ def build_atlas(db: Database, view: str, kind: Optional[str],
             "finds": db.atlas_finds, "bio": db.atlas_bio}.get(view, db.atlas_signals)(kind)
     text = q.strip().lower() if q else None
     items = []
-    for r in rows:
-        it = _atlas_item(view, kind, r)
+    extra = _atlas_secondary(db, kind, archive) if view == "rings" and kind else []
+    for r in list(rows) + extra:
+        it = r.pop("_item") if isinstance(r, dict) and "_item" in r else _atlas_item(view, kind, r)
         if it is None:
             continue
         if text and not any(text in str(v or "").lower()
@@ -1134,7 +1138,9 @@ def build_atlas(db: Database, view: str, kind: Optional[str],
         if max_ly and near and (it["dist_ly"] is None or it["dist_ly"] > max_ly):
             continue
         items.append(it)
-    items.sort(key=lambda x: (x["dist_ly"] if x["dist_ly"] is not None else 1e9,
+    # user 20.12.2026: a hotspot of the material always comes first, the rings
+    # where it is only secondary after all of them
+    items.sort(key=lambda x: (bool(x.get("secondary")), x["dist_ly"] if x["dist_ly"] is not None else 1e9,
                               -(x["count"] or 0)))
     totals = None
     if view == "bio":
@@ -1150,7 +1156,60 @@ def build_atlas(db: Database, view: str, kind: Optional[str],
            "total": len(items), "items": out}
     if totals is not None:
         res["totals"] = totals
+    if extra:
+        res["secondary"] = sum(1 for it in items if it.get("secondary"))
     return res
+
+
+_YIELDS: Dict[str, Any] = {"key": None, "rings": {}}
+
+
+def _ring_yields(archive: Any) -> Dict[str, Dict[str, Any]]:
+    """prospect.ring_yields over every commander's journals, once per archive change."""
+    if archive is None:
+        return {}
+    from . import prospect
+    from .fleet import ALL_COMMANDERS
+    key = (id(archive), getattr(archive, "rev", None))
+    if _YIELDS["key"] != key:
+        _YIELDS["rings"] = prospect.ring_yields(archive.events(ALL_COMMANDERS))
+        _YIELDS["key"] = key
+    return _YIELDS["rings"]
+
+
+def _atlas_secondary(db: Database, kind: str, archive: Any) -> List[Dict[str, Any]]:
+    """
+    User 20.12.2026: rings where the material came only beside another hotspot
+    (LTD primary, tritium secondary) - your prospector found it in the rocks or
+    your refinery made it, but the ring has no hotspot of it. The yield is far
+    lower, so they are marked and come after every hotspot. Rings without a
+    known hotspot stay out (the user: only where the ring is a mix).
+    """
+    from . import prospect
+    yields = _ring_yields(archive)
+    want = prospect._key(kind)
+    if not yields or not want:
+        return []
+    rings: Dict[str, Dict[str, Any]] = {}
+    for r in db.atlas_rings():
+        g = rings.setdefault(r["body_name"], {"row": r, "keys": set(), "labels": []})
+        g["keys"].add(prospect._key(r["material"]))
+        g["labels"].append(r["label"] or r["material"])
+    out = []
+    for name, y in yields.items():
+        m = (y.get("mats") or {}).get(want)
+        g = rings.get(name)
+        if not m or not g or want in g["keys"] or not (m["rocks"] or m["refined"]):
+            continue
+        r = g["row"]
+        it = _atlas_item("rings", kind, r)
+        n = y.get("rocks") or 0
+        it.update(key=kind, label=m["name"], count=None, secondary=True, primary=sorted(g["labels"]),
+                  rocks=m["rocks"], of_rocks=n, refined=m["refined"],
+                  share=round(100.0 * m["rocks"] / n) if n else None,
+                  avg=round(m["sum"] / m["rocks"], 1) if m["rocks"] else None)
+        out.append({"_item": it, "x": r["x"], "y": r["y"], "z": r["z"]})
+    return out
 
 
 def _atlas_item(view: str, kind: Optional[str], r: Any) -> Optional[Dict[str, Any]]:

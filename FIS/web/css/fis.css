@@ -570,6 +570,10 @@ body.motion .blink { animation: pulse 0.9s steps(2) 4; }
 .at-row { display: grid; grid-template-columns: 62px minmax(120px, 1.3fr) 70px minmax(120px, 1.6fr) minmax(80px, 1fr) 22px;
   gap: 8px; align-items: baseline; padding: 2px 4px; font-size: 12px; cursor: pointer; border-bottom: 1px solid rgba(var(--cyan-rgb), .05); }
 .at-row:hover, .at-row.hot { background: rgba(var(--cyan-rgb), .08); }
+/* user 20.12.2026: secondary - the material only beside another hotspot */
+.at-row.at-sec { opacity: .62; }
+.at-row.at-sec .at-lab { font-style: italic; }
+.at-row.at-sec:hover, .at-row.at-sec.hot { opacity: 1; }
 .at-row .at-d { text-align: right; color: var(--amber); }
 .at-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-copy { font: inherit; background: transparent; border: 0; color: var(--dim); cursor: pointer; padding: 0; }
