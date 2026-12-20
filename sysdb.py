@@ -497,6 +497,15 @@ def _in_body_count(r: Any) -> bool:
 ABSENT_DAYS = 90          # F2 (5.1.0): a 'not in the galaxy map' is asked again after this long
 
 
+def hotspot_material(raw: str) -> str:
+    """One spelling per ring material (20.12.2026): the game sometimes writes
+    a hotspot all lower case ("tritium" beside "Tritium") - the first letter
+    goes up then, so ATLAS, the briefing and the mining views find one
+    material, not two. Mixed case ("LowTemperatureDiamond") stays."""
+    t = (raw or "").strip()
+    return t[:1].upper() + t[1:] if t and t == t.lower() else t
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -505,7 +514,7 @@ def _now() -> str:
 # still misses one of them (or has another schema version) gets a backup
 # before it is touched.
 REPAIRS = ("fix_phantoms", "fix_marks45", "fix_n1zero", "fix_lost_ticks",
-           "fix_boxel_end410", "fix_prediscovered")
+           "fix_boxel_end410", "fix_prediscovered", "fix_hotspot_case")
 BACKUP_KEEP = 3          # newest backups kept next to the database
 
 
@@ -861,6 +870,9 @@ class SystemDB:
         self._repair_once("fix_prediscovered", self.repair_prediscovered,
                           "database repair (systems known before the discovery tags): %s",
                           "database repair (known systems) failed")
+        self._repair_once("fix_hotspot_case", self.repair_hotspot_case,
+                          "database repair (ring materials in one spelling): %s",
+                          "database repair (ring materials) failed")
         try:                                    # LM1: on every start, not once
             self.lost_taken_back = self.repair_false_losses()
         except Exception:
@@ -875,6 +887,33 @@ class SystemDB:
             logger.info(done, res)
         except Exception:
             logger.exception(failed)
+
+    def repair_hotspot_case(self) -> Dict[str, int]:
+        """One-time repair (5.6, 20.12.2026): ring hotspots stored in lower case
+        ("tritium") get the one spelling (hotspot_material); where the ring
+        already has the material in that spelling, the newer scan stays."""
+        renamed = merged = 0
+        rows = self.cx.execute("SELECT rowid, sys_id64, body_id, material, label, found FROM hotspots").fetchall()
+        for r in rows:
+            canon = hotspot_material(r["material"])
+            if canon == r["material"]:
+                continue
+            label = hotspot_material(r["label"]) if r["label"] == r["material"] else r["label"]
+            twin = self.cx.execute("SELECT rowid, found FROM hotspots WHERE sys_id64=? AND body_id=? AND material=?",
+                                   (r["sys_id64"], r["body_id"], canon)).fetchone()
+            if twin is None:
+                self.cx.execute("UPDATE hotspots SET material=?, label=? WHERE rowid=?", (canon, label, r["rowid"]))
+                renamed += 1
+                continue
+            if (r["found"] or "") > (twin["found"] or ""):      # the lower-case row is the newer scan
+                self.cx.execute("DELETE FROM hotspots WHERE rowid=?", (twin["rowid"],))
+                self.cx.execute("UPDATE hotspots SET material=?, label=? WHERE rowid=?", (canon, label, r["rowid"]))
+            else:
+                self.cx.execute("DELETE FROM hotspots WHERE rowid=?", (r["rowid"],))
+            merged += 1
+        self.set_meta("fix_hotspot_case", _now())
+        self.cx.commit()
+        return {"renamed": renamed, "merged": merged}
 
     def repair_prediscovered(self) -> Dict[str, int]:
         """One-time repair (5.6, 19.12.2026 Muang): the systems stored with a
@@ -3452,7 +3491,7 @@ class SystemDB:
         if row:
             ring_class = row["ring_classes"]
         for sig in entry.get("Signals") or []:
-            t = sig.get("Type") or ""
+            t = hotspot_material(sig.get("Type") or "")
             if not t or "Biological" in t or "Geological" in t:
                 continue
             self.cx.execute(
@@ -3621,6 +3660,11 @@ class SystemDB:
         if kind:
             sql += " WHERE g.kind = ?"
             args.append(kind)
+        else:
+            # 20.12.2026: since the game update of 07.09.2026 nearly every planet reports a
+            # planetary mining location - in "all" they buried biology, geology and the sites;
+            # picked on their own they still show
+            sql += " WHERE g.kind <> 'mining_location'"
         rows = self._with_dist(self.cx.execute(sql, args).fetchall(), near)
         for r in rows:
             r["system"] = r["sys_name"] or str(r["sys_id64"])

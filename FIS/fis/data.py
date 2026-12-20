@@ -153,7 +153,15 @@ class Database:
             return []
         sql = ("SELECT g.*, s.name sys_name, s.x, s.y, s.z FROM signals g "
                + self._BEST_SYS + "g.sys_id64")
-        return self.query(sql + (" WHERE g.kind=?" if kind else ""), (kind,) if kind else ())
+        if kind:
+            return self.query(sql + " WHERE g.kind=?", (kind,))
+        # 20.12.2026: since the game update of 07.09.2026 nearly every planet reports a
+        # planetary mining location - in "all signals" they buried biology, geology and
+        # the sites (889 of 1524 rows). They stay a kind of their own in the picker.
+        return self.query(sql + " WHERE g.kind NOT IN (%s)" % ",".join("?" * len(self.SIGNALS_APART)),
+                          self.SIGNALS_APART)
+
+    SIGNALS_APART = ("mining_location",)       # only when picked on their own
 
     def atlas_materials(self, material: Optional[str] = None) -> List[sqlite3.Row]:
         """Materials picked up, per place, with system and position - for
@@ -178,7 +186,8 @@ class Database:
             return []
         sql = ("SELECT h.*, s.name sys_name, s.x, s.y, s.z FROM hotspots h "
                + self._BEST_SYS + "h.sys_id64")
-        return self.query(sql + (" WHERE h.material=?" if material else ""),
+        # 20.12.2026: one material whatever the game's case ("tritium" beside "Tritium")
+        return self.query(sql + (" WHERE lower(h.material)=lower(?)" if material else ""),
                           (material,) if material else ())
 
     def atlas_finds(self, kind: Optional[str] = None) -> List[sqlite3.Row]:
@@ -253,8 +262,9 @@ class Database:
     def atlas_kinds(self, view: str) -> List[sqlite3.Row]:
         """What the second picker offers per atlas view, with counts."""
         if view == "rings" and self.has_table("hotspots"):
-            return self.query("SELECT material key, MAX(label) label, COUNT(*) n "
-                              "FROM hotspots GROUP BY material ORDER BY n DESC")
+            # one entry per material, whatever the case; the key in its capitalised spelling
+            return self.query("SELECT MIN(material) key, MAX(label) label, COUNT(*) n "
+                              "FROM hotspots GROUP BY lower(material) ORDER BY n DESC")
         if view == "materials" and self.has_table("material_finds"):
             return self.query("SELECT material key, MAX(label) label, MAX(category) category, "
                               "COUNT(DISTINCT sys_id64 || '/' || IFNULL(body_name,'')) n "
