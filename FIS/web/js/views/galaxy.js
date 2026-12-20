@@ -904,8 +904,11 @@ function foldable(id, f) {
   const shut = folded.has(id);
   f.classList.add("foldable");
   f.classList.toggle("folded", shut);
+  // a screen reader names the frame, not the glyph (audit 20.12.2026, W-8)
+  const what = t(shut ? "open this frame" : "fold this frame"), name = (title.querySelector("h2") || title).textContent.trim();
   title.prepend(el("button", { type: "button", class: "fold", "aria-expanded": shut ? "false" : "true",
-    title: t(shut ? "open this frame" : "fold this frame"), text: shut ? "▸" : "▾", onclick: (e) => { e.stopPropagation(); toggleFold(id); } }));
+    title: what, "aria-label": name ? what + " – " + name : what, text: shut ? "▸" : "▾",
+    onclick: (e) => { e.stopPropagation(); toggleFold(id); } }));
   title.addEventListener("click", (e) => { if (!e.target.closest("button, select, input, a, summary")) toggleFold(id); });
   return f;
 }

@@ -71,5 +71,13 @@ class DoubleClickOpensWhatItHit(unittest.TestCase):
         self.assertIn("    lastPick = p; lastPickAt = performance.now();", js)
 
 
+class FoldButtonName(unittest.TestCase):
+    """W-8: the fold button's accessible name was its glyph."""
+
+    def test_the_fold_button_names_its_frame(self):
+        js = src("js/views/galaxy.js")
+        self.assertIn('"aria-label": name ? what + " – " + name : what', js)
+
+
 if __name__ == "__main__":
     unittest.main()
