@@ -62,5 +62,14 @@ class ThemeButtonsKeepSmallButtons(unittest.TestCase):
         self.assertGreater(css.index(":root[data-theme] button.fold {"), themes)
 
 
+class DoubleClickOpensWhatItHit(unittest.TestCase):
+    """W-4: a click that missed kept the earlier lastPick, so a double click opened the earlier star."""
+
+    def test_every_click_sets_the_last_pick(self):
+        js = src("js/views/galaxy3d.js")
+        self.assertNotIn("if (p) { lastPick = p;", js)
+        self.assertIn("    lastPick = p; lastPickAt = performance.now();", js)
+
+
 if __name__ == "__main__":
     unittest.main()

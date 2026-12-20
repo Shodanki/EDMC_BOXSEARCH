@@ -429,7 +429,8 @@ export function createGalaxy3D(host, overlay, hooks = {}) {
     // a click or tap puts the focus there (touch: also shows the label)
     const p = nearest(e, e.pointerType === "touch" ? 22 : 10);
     if (e.pointerType === "touch") setHover(p);
-    if (p) { lastPick = p; lastPickAt = performance.now(); }
+    // every click counts, a miss too: a double click never opens what an earlier click hit (audit 20.12.2026, W-4)
+    lastPick = p; lastPickAt = performance.now();
     if (p && hooks.pick) hooks.pick(p);
   });
   renderer.domElement.addEventListener("dblclick", (e) => {
