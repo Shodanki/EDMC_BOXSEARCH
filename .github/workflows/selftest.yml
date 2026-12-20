@@ -55,6 +55,8 @@ jobs:
         run: python tests/sysdb_selftest.py
       - name: Known systems - mapped but undiscovered means no first discovery (Muang, 19.12.2026)
         run: python tests/prediscovered.py
+      - name: ring hotspot materials in one spelling, mining locations out of "all signals" (ATLAS, 20.12.2026)
+        run: python tests/hotspot_case.py
       - name: network gateway self test (no network)
         run: python tests/netgate_selftest.py
       - name: EDDiscovery name decoding self test
