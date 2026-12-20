@@ -344,7 +344,12 @@ body.combat-mode .shipbar { box-shadow: inset 0 -2px 0 rgba(var(--red-rgb), .6);
 .view[hidden] { display: none !important; }
 
 #foot { display: flex; justify-content: space-between; gap: 12px; padding: 4px 14px 6px;
-        color: var(--dim); font-size: 11px; border-top: 1px solid var(--line-dim); }
+        color: var(--dim); font-size: 11px; border-top: 1px solid var(--line-dim);
+        flex-wrap: wrap; row-gap: 2px; align-items: center; }
+/* audit 20.12.2026: since "This page:" (5.6) the footer was 512 px wide on a phone -
+   the page grew past the screen and its right edge was cut, the note above went
+   one word per line; now the footer wraps and the note keeps a readable width */
+#foot-msg { flex: 1 1 22em; min-width: 0; }
 #foot label { margin-left: 12px; cursor: pointer; }
 #foot input { accent-color: var(--cyan); vertical-align: -2px; }
 
