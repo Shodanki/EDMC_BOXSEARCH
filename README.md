@@ -161,7 +161,7 @@ SHBOXSEARCH sends them nothing.
 |---|---|---|
 | **EDMC** (Elite Dangerous Market Connector) 5.10 or newer | required | the plugin runs inside it; tested against 6.1.2 / Python 3.13 |
 | **Elite Dangerous: Odyssey** | required | the plugin reads its journals and status files |
-| **EDDiscovery** | recommended | its system database is the local source: while it is current the plugin does not ask Spansh at all, EDSM once per shell (see [Fair use](#7-external-sources)). Open it now and then so its data stays current, then close it |
+| **EDDiscovery** | recommended | its system database is the local source: while it is current the plugin reads Spansh's systems from it and asks Spansh only once per shell for which of them have no body yet, EDSM once per shell (see [Fair use](#7-external-sources)). Open it now and then so its data stays current, then close it |
 | **Python 3.11 or newer** (python.org) | for SHBOX FIS only | the flight information system runs on it; the plugin itself needs nothing beyond EDMC |
 | **EDMCModernOverlay** | optional | backup for the cockpit overlay (route targets, surface compass, mining block, situation column) - by default the plugin draws it in a window of its own (5.2.0) |
 
@@ -259,7 +259,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `state.py` | 342 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 1204 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 887 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `planning.py` | 888 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 878 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
@@ -845,10 +845,11 @@ purpose, paced like everything else. With both online sources switched off
 or unreachable, the plan uses the local data for the whole sphere.
 
 *EDDiscovery first.* EDDiscovery's system database is a copy of Spansh's
-galaxy dump. When it was updated within the last two days, Spansh is not
-asked at all - the same systems are read from the local file instead, shell
-by shell; EDSM is still asked, because not everyone reports to every
-network. Tip: open EDDiscovery once before you start a survey (it fetches
+galaxy dump. When it was updated within the last two days, the systems are
+read from the local file instead, shell by shell. The file does not say
+which systems have no body yet, so Spansh is still asked once per shell for
+that (through the same gateway and daily limit); EDSM is still asked,
+because not everyone reports to every network. Tip: open EDDiscovery once before you start a survey (it fetches
 the latest changes), then close it - while it runs, its file can be locked.
 The plugin notices a locked file and reads it again later.
 
@@ -2457,8 +2458,9 @@ the survey allows (details in "External sources", *Fair use*):
   a random 5 to 14 days, so many installations do not ask at the same time.
   *reload online data* asks again on purpose.
 * **EDDiscovery first.** Its system database is a copy of Spansh's dump;
-  when it was updated within two days, Spansh is not asked at all and the
-  local file is read shell by shell. A locked file (EDDiscovery running) is
+  when it was updated within two days, the systems are read from the local
+  file shell by shell, and Spansh is asked once per shell only for which of
+  them have no body yet. A locked file (EDDiscovery running) is
   read again later. Catalogue names (`HIP 12345`) are now read from it too.
 * **One polite gateway** for every request, the update check included:
   pacing per service, the services' own rate-limit headers, back-off and a

@@ -206,8 +206,8 @@ with tempfile.TemporaryDirectory() as d:
           "EDSM off: only Spansh asked")
     cfg[state.CFG["src_edsm"]] = True
 
-    # 8) EDDiscovery current (its source is Spansh): Spansh is not asked,
-    #    its systems come from EDD's file; EDSM is still asked (L4e)
+    # 8) EDDiscovery current (its source is Spansh): its systems come from EDD's file; Spansh is asked
+    #    once per shell for the body status only (5.6.0); EDSM is still asked (L4e)
     class FakeEDD:
         name, priority, last_ok, truncated = "EDDiscovery", 10, False, False
         busy, current, reads = False, True, []
@@ -239,8 +239,9 @@ with tempfile.TemporaryDirectory() as d:
           "EDD current: 5.6.0 - Spansh still asked once per shell (body status), EDSM too")
     check(any(r == (0.0, 25.0) for r in edd.reads),
           "EDD read locally for the shell instead")
-    check("Spansh covered by EDDiscovery" in planning._external_today_line(),
-          "statistics say so")
+    check("Spansh systems from EDDiscovery (current), body status online" in planning._external_today_line()
+          and "covered" not in planning._external_today_line(),
+          "statistics say so - and no longer that Spansh is not asked (audit 20.12.2026, S-1)")
 
     # 9) EDDiscovery busy (EDD running): noted, read again later - no
     #    online request instead of it

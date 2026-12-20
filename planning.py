@@ -142,7 +142,8 @@ def _fetch_local(r_min: float = 0.0, r_max: float = 0.0) -> bool:
 
 def _edd_holds(service: str) -> bool:
     """Is EDDiscovery's file current and built from this service's data?
-    Then the same systems are not asked online again (user, 10.11.)."""
+    Then its systems are read from the file (user, 10.11.); since 5.6.0
+    Spansh is still asked once per shell for which have no body yet."""
     if not cfg_bool(CFG["src_edd"], True) or ST.edd_pending:
         return False
     try:
@@ -293,7 +294,7 @@ def _external_today_line() -> str:
     if ST.edd_pending:
         line += " | EDDiscovery busy - read again later"
     elif _edd_holds("spansh"):
-        line += " | Spansh covered by EDDiscovery (current)"
+        line += " | Spansh systems from EDDiscovery (current), body status online"
     return line
 
 
