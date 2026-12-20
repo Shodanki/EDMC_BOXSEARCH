@@ -204,8 +204,8 @@ async function setMode(m) {
       if (!g3) {
         g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id),
           chart: () => chartData, roomChanged: (r) => { chartRoom = r; renderSide(); } });
-        if (chartData) g3.setChart(chartData);
-        else if (on.cartography) loadChart().then(renderSide);
+        chartText = null;                                     // a new map holds no chart yet
+        if (on.cartography) loadChart().then(renderSide);      // fresh: in 2D it was not asked
         if (regionSegs) g3.setRegions(regionSegs, regions.labels, regions.names);
         else if (on.regions) loadRegions();
       }
@@ -216,7 +216,7 @@ async function setMode(m) {
       g3load = null; mode = "2d";
       ui.eng.textContent = t("2D · offline (Three.js not reachable)"); ui.eng.className = "gal-eng small c-amber";
     }
-  }
+  } else if (m === "3d" && on.cartography) loadChart().then(renderSide);     // back in 3D: since then you may have jumped
   applyMode();
 }
 
@@ -284,7 +284,7 @@ export async function update(ctx, reason) {
   try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
   await loadReturnPoints();                                                     // 5.3 RETURN POINTS
   if (data && g3) g3.setData(data, on);
-  if (on.cartography) await loadChart();                                        // 5.6.0 STAR CHART
+  if (on.cartography && view3d()) await loadChart();                            // 5.6.0 STAR CHART: a 3D layer
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
   if (data && (!focus || (focusMe && data.you && data.you.id !== before))) {
@@ -968,7 +968,7 @@ function setLayer(k, v) {
   on[k] = v;
   try { localStorage.setItem("fis.gal.layers", JSON.stringify(on)); } catch (e) { /* private window */ }
   if (k === "regions" && v) loadRegions();      // 5.5: the 3D map needs them too
-  if (k === "cartography" && v) loadChart().then(renderSide);   // 5.6.0: its data only when wanted
+  if (k === "cartography" && v && view3d()) loadChart().then(renderSide);   // 5.6.0: its data only when wanted, in 3D
   if (g3) g3.setLayers(on);
   renderSide();
   draw();
@@ -980,9 +980,13 @@ function setLayer(k, v) {
 // stars by class, visited / name only, gaps in known boxels, boxels never
 // checked, the flight order. Tasks stay in BRIEFING - this frame only counts.
 const CHART_LEVEL = { visited: N_("visited"), known: N_("known"), stub: N_("name only") };
+// audit 20.12.2026 (W-5): asked only in 3D (in 2D the frame says "only in 3D"), and the chart
+// is built again only when the answer changed - each build makes textures and a line per system
+let chartText = null;
 async function loadChart() {
   try { chartData = await getJSON("/api/cartography"); } catch (e) { chartData = null; }
-  if (g3) g3.setChart(chartData);
+  const text = JSON.stringify(chartData);
+  if (g3 && text !== chartText) { chartText = text; g3.setChart(chartData); }
 }
 function chartFrame() {
   if (!view3d()) {

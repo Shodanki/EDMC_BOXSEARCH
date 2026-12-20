@@ -101,5 +101,16 @@ class PinnedSystemWayBack(unittest.TestCase):
         self.assertIn('t(back ? "loading …" : "No system known yet – reading the journal …")', body)
 
 
+class StarChartOnlyIn3D(unittest.TestCase):
+    """W-5: /api/cartography was asked and the chart rebuilt on every GALAXY update, in 2D too."""
+
+    def test_asked_in_3d_and_rebuilt_only_when_changed(self):
+        js = src("js/views/galaxy.js")
+        self.assertIn("if (on.cartography && view3d()) await loadChart();", js)
+        self.assertIn('if (k === "cartography" && v && view3d()) loadChart().then(renderSide);', js)
+        self.assertIn("if (g3 && text !== chartText) { chartText = text; g3.setChart(chartData); }", js)
+        self.assertNotIn("if (on.cartography) await loadChart();", js)
+
+
 if __name__ == "__main__":
     unittest.main()
