@@ -2221,6 +2221,20 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-rock-name { font-size: 1.4em; color: var(--text); font-family: var(--font-mono); word-break: break-word; }
 .disp-S .disp-mining { gap: .5em; }
 .disp-S .disp-rock-name { font-size: 1.15em; }
+/* 21.12.2026 (user): REFINED ticks and the last rock's materials as bars - the MFD page had room left */
+.disp-ref-head { display: flex; justify-content: space-between; align-items: baseline; gap: .6em; }
+.disp-ref-bar { position: relative; height: 1.1em; margin-top: .3em; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-ref-bar b { position: absolute; top: 2px; bottom: 2px; width: 2px; background: var(--green); }
+.disp-ref-key { display: flex; justify-content: space-between; gap: .6em; margin-top: .2em; font-size: .85em; font-family: var(--font-mono); }
+.disp-rock-mats { display: flex; flex-direction: column; gap: .25em; margin: .3em 0; }
+.disp-rock-mat { display: grid; grid-template-columns: minmax(0, 1fr) minmax(4em, 40%) 4.2em; gap: .5em; align-items: center; font-family: var(--font-mono); }
+.disp-rock-mn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.disp-rock-bar { height: .7em; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
+.disp-rock-bar i { display: block; height: 100%; background: var(--amber); opacity: .55; }
+.disp-rock-mat.key { color: var(--cyan); }
+.disp-rock-mat.key .disp-rock-bar i { background: var(--cyan); opacity: 1; }
+.disp-rock-pct { text-align: right; }
+.disp-S .disp-rock-mats { gap: .1em; } .disp-S .disp-ref-bar { height: .9em; }
 
 /* SYSTEM (5.4.0): the SYSTEM tab's 3D map without controls - a drag or swipe passes through to the page */
 .disp-sysmap { flex: 1; display: flex; min-height: 0; }

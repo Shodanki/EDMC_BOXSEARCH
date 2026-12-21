@@ -185,28 +185,37 @@ def _ore(goods: Any) -> Optional[int]:
     return None
 
 
+ROCK_MATS = 6               # 21.12.2026: the last rock's materials on the MINING page, richest first
+
+
 def _last_rock(hold: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The last prospected rock of the hold: its material (the target's if it is in the rock,
-    else the richest), the content, the richest material, its share."""
+    else the richest), the content, the richest material, its share - and (21.12.2026, user)
+    every material with its share for the bars, the one followed marked."""
     rock = hold.get("last") or next(iter(hold.get("rocks") or []), None)
     mats = [m for m in (rock or {}).get("materials") or [] if isinstance(m, dict)]
     if not mats:
         return None
     top = max(mats, key=lambda m: m.get("pct") or 0)
     mat = next((m for m in mats if hold.get("key") and m.get("key") == hold["key"]), top)
-    return {"name": mat.get("name"), "content": rock.get("content"), "best": top.get("name"), "pct": mat.get("pct")}
+    mats_out = [{"name": m.get("name"), "pct": m.get("pct"), "key": m is mat}
+                for m in sorted(mats, key=lambda m: -(m.get("pct") or 0))[:ROCK_MATS]]
+    return {"name": mat.get("name"), "content": rock.get("content"), "best": top.get("name"), "pct": mat.get("pct"),
+            "mats": mats_out, "remaining": rock.get("remaining"), "motherlode": rock.get("motherlode")}
 
 
 def page_mining(hold: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """MINING (5.4.0): the hold (limpets, ore, free), the rate per hour and the
-    last rock, from mining.build_live's hold. Without a hold (the mining gate
+    last rock, from mining.build_live's hold; 21.12.2026: the tonnes refined in the last
+    ten minutes (seconds ago) for the REFINED bar. Without a hold (the mining gate
     is shut, or the hold could not be read) `mining` is None. Level 0 always."""
     if not isinstance(hold, dict):
         return {"id": "mining", "level": 0, "mining": None}
     per_hour = hold["per_hour"] if "per_hour" in hold else hold.get("rate_h")
     return {"id": "mining", "level": 0,
             "mining": {"limpets": hold.get("limpets"), "ore": _ore(hold.get("goods")), "free": hold.get("free"),
-                       "capacity": hold.get("capacity"), "per_hour": per_hour, "last": _last_rock(hold)}}
+                       "capacity": hold.get("capacity"), "per_hour": per_hour, "last": _last_rock(hold),
+                       "ticks": [t for t in hold.get("ticks") or [] if isinstance(t, (int, float))][-300:]}}
 
 
 def page_system(sig: str) -> Dict[str, Any]:

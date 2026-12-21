@@ -555,12 +555,38 @@ export function holdWidths(m) {
   return { limpets: l, ore: o, free: Math.max(0, 100 - l - o) };
 }
 
+// 21.12.2026 (user): REFINED - each tonne of the last ten minutes as a tick (−10 min … now), the rate beside it
+function refinedBar(m, n) {
+  const ticks = m.ticks || [];
+  return el("div", { class: "disp-ref" },
+    el("div", { class: "disp-ref-head" }, el("span", { class: "disp-tgt-k", text: t("Refined") }),
+      el("span", { class: "disp-big", text: m.per_hour === null || m.per_hour === undefined ? "—" : t("{n} t/h", { n: n(m.per_hour) }) })),
+    el("div", { class: "disp-ref-bar", title: t("each tonne refined in the last 10 minutes") },
+      ticks.filter((s) => s >= 0 && s <= 600).map((s) => el("b", { style: { left: (100 - 100 * s / 600).toFixed(2) + "%" } }))),
+    el("div", { class: "disp-ref-key c-dim" }, el("span", { text: "−10 min" }),
+      el("span", { text: ticks.length ? t("{n} t in 10 min", { n: fmt(ticks.length, 0) }) : t("nothing refined in 10 min") }),
+      el("span", { text: t("now") })));
+}
+
+// 21.12.2026 (user): the last rock's materials as bars (50 % fills the bar), the one followed marked
+function rockMats(last) {
+  const mats = last.mats || [];
+  if (!mats.length) return null;
+  return el("div", { class: "disp-rock-mats" }, mats.map((x) => el("div", { class: "disp-rock-mat" + (x.key ? " key" : "") },
+    el("span", { class: "disp-rock-mn", text: x.name || "—" }),
+    el("span", { class: "disp-rock-bar" }, el("i", { style: { width: Math.min(100, (x.pct || 0) * 2).toFixed(1) + "%" } })),
+    el("span", { class: "disp-rock-pct", text: fmt(x.pct || 0, 1) + " %" }))));
+}
+
 function miningPage(m) {
   const dash = "—", n = (v) => (v === null || v === undefined ? dash : fmt(v, 0));
   if (!m) return el("div", { class: "disp-mining" }, el("div", { class: "disp-empty c-dim", text: dash }),
     el("div", { class: "c-dim", text: t("hold not read yet") }));
   const wd = holdWidths(m);
   const last = m.last;
+  const note = last ? [last.content ? t(CONTENT[last.content] || last.content) : "",
+    last.remaining !== null && last.remaining !== undefined && last.remaining < 100 ? t("{r} % left", { r: fmt(last.remaining, 0) }) : "",
+    last.motherlode ? "◆ " + t("motherlode") + ": " + last.motherlode : ""].filter(Boolean).join(" · ") : "";
   return el("div", { class: "disp-mining" },
     el("div", { class: "disp-hold" },
       el("div", { class: "disp-hold-bar" }, wd ? [["limpets", wd.limpets], ["ore", wd.ore], ["free", wd.free]].map(([k, w]) =>
@@ -569,12 +595,12 @@ function miningPage(m) {
         el("span", { class: "disp-hold-l", text: m.limpets === null || m.limpets === undefined ? dash : t("{n} limpets", { n: n(m.limpets) }) }),
         el("span", { class: "disp-hold-o", text: m.ore === null || m.ore === undefined ? dash : t("{n} t ore", { n: n(m.ore) }) }),
         el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) }))),
-    el("div", { class: "disp-kv" }, el("span", { class: "disp-big", text: m.per_hour === null || m.per_hour === undefined ? dash : t("{n} t/h", { n: n(m.per_hour) }) })),
+    refinedBar(m, n),
     el("div", { class: "disp-rock" },
       el("div", { class: "disp-tgt-k", text: t("Last rock") }),
       last ? [el("div", { class: "disp-rock-name", text: (last.name || dash) + (last.pct === null || last.pct === undefined ? "" : " " + fmt(last.pct, 1) + " %") }),
-        el("div", { class: "c-dim", text: [last.content ? t(CONTENT[last.content] || last.content) : "",
-          last.best && last.best !== last.name ? t("richest: {m}", { m: last.best }) : ""].filter(Boolean).join(" · ") || dash })]
+        rockMats(last),
+        el("div", { class: "c-dim", text: note || dash })]
         : el("div", { class: "disp-rock-name", text: dash })));
 }
 

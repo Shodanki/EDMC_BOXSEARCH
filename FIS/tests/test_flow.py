@@ -971,20 +971,25 @@ class TestMiningPage(unittest.TestCase):
 
     HOLD = {"limpets": 40, "goods": [{"key": "platinum", "name": "Platinum", "count": 12},
                                      {"key": "gold", "name": "Gold", "count": 8}],
-            "used": 60, "free": 4, "capacity": 64, "rate_h": 120, "key": "platinum",
+            "used": 60, "free": 4, "capacity": 64, "rate_h": 120, "key": "platinum", "ticks": [5, 70, "x"],
             "rocks": [{"materials": [{"key": "gold", "name": "Gold", "pct": 11.0},
                                      {"key": "platinum", "name": "Platinum", "pct": 32.5}],
-                       "content": "high", "t": 1.0}]}
+                       "content": "high", "t": 1.0, "remaining": 80.0, "motherlode": None}]}
 
     def test_mining_page_fields(self):
         page = flowdisplay.page_mining(self.HOLD)
         self.assertEqual((page["id"], page["level"]), ("mining", 0))
         m = page["mining"]
-        self.assertEqual(sorted(m), ["capacity", "free", "last", "limpets", "ore", "per_hour"])
+        self.assertEqual(sorted(m), ["capacity", "free", "last", "limpets", "ore", "per_hour", "ticks"])
+        self.assertEqual(m["ticks"], [5, 70])          # 21.12.2026: the REFINED bar, seconds ago
         self.assertEqual((m["limpets"], m["ore"], m["free"], m["capacity"], m["per_hour"]), (40, 20, 4, 64, 120))
-        self.assertEqual(m["last"], {"name": "Platinum", "content": "high", "best": "Platinum", "pct": 32.5})
+        self.assertEqual(m["last"], {"name": "Platinum", "content": "high", "best": "Platinum", "pct": 32.5,
+                                     "mats": [{"name": "Platinum", "pct": 32.5, "key": True},
+                                              {"name": "Gold", "pct": 11.0, "key": False}],
+                                     "remaining": 80.0, "motherlode": None})
         flat = flowdisplay.page_mining({"limpets": 1, "goods": 7, "free": 2, "per_hour": 9, "last": None})
         self.assertEqual((flat["mining"]["ore"], flat["mining"]["per_hour"], flat["mining"]["last"]), (7, 9, None))
+        self.assertEqual(flat["mining"]["ticks"], [])
 
     def test_mining_page_without_hold(self):
         page = flowdisplay.page_mining(None)
