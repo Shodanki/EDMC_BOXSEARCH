@@ -46,6 +46,11 @@ GAP_S = 30 * 60            # a break this long starts a new session
 ACTIVE_S = 10 * 60         # the overlay block shows this long after the last mining event
 RATE_S = 10 * 60
 DEFAULT_RATIO = 0.4        # limpets per refined tonne until the session says better
+# 21.12.2026 (user: LIMPETS "last vs room" jumped about): the limpets of a rock go out before
+# its tonnes come in, so a running ratio swung 0.4 -> 1.05 -> 0.65 -> 0.98 in one session and
+# "room" (free / (1 - ratio)) with it, up to 6600 t. The ratio now counts finished rocks only
+# (up to the last prospector) and starts from DEFAULT_RATIO as if PRIOR_T tonnes had been mined.
+PRIOR_T = 40
 MIN_LIMPETS = 5            # kept back: one more rock (15.11.2026: 1.2 prospectors and 2.6
 #                            collectors per rock mined)
 SPARE_WHEN = 0.25          # spare limpets are named once the free space is down to this share
@@ -163,6 +168,7 @@ class MiningTracker:
         self.names: Dict[str, str] = {}
         self.ticks: Deque[float] = deque(maxlen=400)
         self.limpets_used = 0
+        self.done: Tuple[int, int] = (0, 0)    # limpets and tonnes of the finished rocks
         self.rock: Optional[Dict[str, Any]] = None
         self.best = 0.0
         self.ended = False
@@ -229,7 +235,7 @@ class MiningTracker:
             self.names[k] = e.get("Type_Localised") or k.capitalize()
             self.ticks.append(t)
         elif ev == "LaunchDrone":
-            self.limpets_used += 1
+            self._launched(e)
         elif ev == "ProspectedAsteroid":
             mats = [(type_key(m.get("Name")), m.get("Name_Localised") or m.get("Name") or "?",
                      float(m.get("Proportion") or 0)) for m in e.get("Materials") or []]
@@ -242,6 +248,12 @@ class MiningTracker:
             self.rock["best_before"] = self.best
             self.best = max(self.best, share)
         return True
+
+    def _launched(self, e: Dict[str, Any]) -> None:
+        """A mining limpet out; a prospector means a new rock - the ones before are done (ratio)."""
+        if (e.get("Type") or "").lower() == "prospector":
+            self.done = (self.limpets_used, sum(self.refined.values()))
+        self.limpets_used += 1
 
     def status(self, entry: Dict[str, Any]) -> None:
         """Status.json: the target hotspot ('Tritium Hotspot') sets the material."""
@@ -286,10 +298,10 @@ class MiningTracker:
         return round(n * 3600.0 / RATE_S)
 
     def ratio(self) -> float:
-        """Limpets used per refined tonne - measured after 20 t, else the
-        default."""
-        total = sum(self.refined.values())
-        return self.limpets_used / total if total >= 20 and self.limpets_used else DEFAULT_RATIO
+        """Limpets used per refined tonne over the finished rocks, drawn to
+        DEFAULT_RATIO as if PRIOR_T tonnes had been mined at it."""
+        used, tonnes = self.done
+        return (used + DEFAULT_RATIO * PRIOR_T) / (tonnes + PRIOR_T)
 
     # -- the five lines ------------------------------------------------------
     def lines(self, now: Optional[float] = None, col: Optional[Dict[str, str]] = None) -> List[Line]:
@@ -366,7 +378,9 @@ class MiningTracker:
         ore = sum(v for n, v in self.cargo.items() if n != "drones")
         free = max(0, self.capacity - ore - limpets) if self.capacity else None
         ratio = self.ratio()
-        room = int(free / (1.0 - ratio)) if free is not None and ratio < 1 else free
+        room = None
+        if free is not None:            # never more than with every limpet out (21.12.2026)
+            room = min(int(free / (1.0 - ratio)), free + limpets) if ratio < 1 else free + limpets
         reach = int(limpets / ratio) if ratio else 0
         spare = None
         if room is not None:

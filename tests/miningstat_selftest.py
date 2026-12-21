@@ -124,8 +124,25 @@ def _selftest() -> int:
     ex.feed({"timestamp": t0 % 0, "event": "Loadout", "CargoCapacity": 16,
              "Modules": [{"Item": "int_fuelscoop_size5_class5"}]})
     ex.status({"Flags": 1 << 24})
+    # 21.12.2026: a rock's limpets go out before its tonnes come in - the ratio counts finished rocks only,
+    # drawn to the default, and "room" never exceeds free + limpets (it read "room for 6600 t")
+    sw = MiningTracker()
+    sw.feed({"event": "Loadout", "CargoCapacity": 322, "Modules": [{"Item": "hpt_mininglaser_fixed_small"}]})
+    sw.feed({"timestamp": t0 % 1, "event": "LaunchDrone", "Type": "Prospector"})
+    for i in range(20):
+        sw.feed({"timestamp": t0 % 2, "event": "LaunchDrone", "Type": "Collection"})
+        sw.feed({"timestamp": t0 % 3, "event": "MiningRefined", "Type": "$tritium_name;"})
+    sw_open = sw.ratio()                       # 21 limpets for 20 t of a rock still being mined
+    sw.feed({"timestamp": t0 % 4, "event": "LaunchDrone", "Type": "Prospector"})
+    sw_done = sw.ratio()                       # (21 + 0.4 * 40) / (20 + 40)
+    sw.done = (57, 60)                         # a ratio near 1: free / (1 - r) would be 950 t
+    sw.feed({"timestamp": t0 % 5, "event": "Cargo"}, cargo={"drones": 20, "tritium": 252})
+    sw_hold = sw.hold()
     fails = 0
     checks = [
+        (sw_open == 0.4, "the open rock does not count: %r" % sw_open),
+        (round(sw_done, 3) == round(37 / 60, 3), "the finished rock counts, with the prior: %r" % sw_done),
+        (sw_hold["room"] == 70, "room at most free + limpets (50 + 20): %r" % sw_hold),
         (fl_docked == [], "MO1: docked - no hold line"),
         (fl_flying and fl_flying[0][0] == "HOLD  40 limpets | 100 t ore | 180 t free",
          "MO1: flying a mining ship - the free room: %r" % (fl_flying,)),
