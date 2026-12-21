@@ -127,6 +127,7 @@ class _Reader:
         self.out: List[Row] = []
 
     def feed(self, e: Row) -> None:
+        """One journal event: a new rock, a tonne, a collector, a break."""
         ev = e.get("event")
         if ev not in _NEEDED:                       # the FIS passes every event of every journal
             return
