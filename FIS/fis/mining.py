@@ -644,8 +644,9 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
         # only while mining: docked, loading more limpets takes room too - LIMPET LOAD says how many
         out["balance"] = None
         if run:
-            out["balance"] = (limpet_balance(limpets, out["free"], live_r, pending, cap) if rocks >= BALANCE_ROCKS
-                              else {"state": "learning", "rocks": rocks, "need": BALANCE_ROCKS})
+            out["balance"] = {"state": "learning", "rocks": rocks, "need": BALANCE_ROCKS}
+            if rocks >= BALANCE_ROCKS:
+                out["balance"] = limpet_balance(limpets, out["free"], live_r, pending, cap, rock_mix(run))
 
 
 # 21.12.2026 (user): the goal is a hold that ends full of ore, no limpet left
@@ -666,8 +667,10 @@ RATIO_CAP = 0.95                 # above this a limpet hardly frees room - no en
 # 21.12.2026 evening: the balance takes this session's limpets per kept tonne over its finished
 # rocks (up to the last prospector), drawn to the plan as if PRIOR_T tonnes had gone at it, and
 # shows only from BALANCE_ROCKS finished rocks (the first rock alone read "139 short" for a
-# session that ended 92 over). Leaving or taking y limpets at the carrier changes the free room
-# too: L - y - (F + y) r / (1 - r) = 0 gives y = n (1 - r).
+# session that ended 92 over). While mining you do not fly back to the carrier (user, 21.12.2026
+# evening) - the lever is collectors per rock: to use L limpets on the F t still free, a tonne
+# may take r* = L / (F + L). Prospectors take p per tonne (you keep prospecting as you do), the
+# collectors the rest: at c per rock you mine, the target is c* = c (r* - p) / (r - p).
 PRIOR_T = 40
 BALANCE_ROCKS = 3
 
@@ -694,6 +697,32 @@ def session_ratio(run: List[Dict[str, Any]], prior: float) -> Tuple[float, int]:
     return (u + prior * PRIOR_T) / (max(0, t) + PRIOR_T), max(0, pros - 1)
 
 
+def rock_mix(run: List[Dict[str, Any]]) -> Optional[Dict[str, float]]:
+    """Over the finished rocks of this run (up to the last prospector): the
+    collectors per rock you sent collectors to ("c") and the prospectors per
+    kept tonne ("p"); None before a rock with collectors is finished."""
+    cols = pros = kept = mined = 0
+    rock_cols = 0
+    done = None
+    for e in run:
+        ev = e["event"]
+        kind = (e.get("Type") or "").lower() if ev == "LaunchDrone" else ""
+        if kind == "prospector":
+            mined += 1 if rock_cols else 0
+            if mined and kept > 0:
+                done = {"c": cols / mined, "p": pros / kept}
+            pros += 1
+            rock_cols = 0
+        elif kind == "collection" and pros:
+            cols += 1
+            rock_cols += 1
+        elif ev == "MiningRefined":
+            kept += 1
+        elif ev == "EjectCargo" and type_key(e.get("Type")) != "drones":
+            kept -= int(e.get("Count") or 0)
+    return done
+
+
 def pending_ore(run: List[Dict[str, Any]], now: float, t_per_collector: float, work_s: float) -> float:
     """Tonnes the collectors launched in this run are still to bring: each
     t_per_collector, by the share of work_s it still has."""
@@ -707,11 +736,12 @@ def pending_ore(run: List[Dict[str, Any]], now: float, t_per_collector: float, w
 
 
 def limpet_balance(limpets: int, free: Optional[int], ratio: float, pending_t: float = 0.0,
-                   capacity: int = 0) -> Optional[Dict[str, Any]]:
+                   capacity: int = 0, mix: Optional[Dict[str, float]] = None) -> Optional[Dict[str, Any]]:
     """The limpets over (n > 0) or short (n < 0) of a hold that ends full with
     none left, and what to do: 'full' (no room, limpets aboard - launch them,
-    the refinery fills the room), 'ok' (within tol), 'over' (leave `carrier`
-    limpets on the carrier), 'short' (take `carrier` more from it)."""
+    the refinery fills the room), 'ok' (within tol), 'over' (more collectors
+    per rock), 'short' (good rocks only, fewer). With the session's rock_mix
+    also the collectors per rock it takes (`per_rock`) and so far (`now`)."""
     if free is None or not ratio:
         return None
     r = min(ratio, RATIO_CAP)
@@ -724,7 +754,12 @@ def limpet_balance(limpets: int, free: Optional[int], ratio: float, pending_t: f
         state = "ok"
     else:
         state = "over" if n > 0 else "short"
-    return {"n": n, "state": state, "tol": tol, "carrier": int(math.ceil(abs(n) * (1.0 - r)))}
+    out = {"n": n, "state": state, "tol": tol, "per_rock": None, "now": None}
+    room = max(0.0, free - pending_t) + limpets
+    if mix and room > 0 and r - mix["p"] > 0.01:
+        target = mix["c"] * (limpets / room - mix["p"]) / (r - mix["p"])
+        out["per_rock"], out["now"] = round(max(0.0, target), 1), round(mix["c"], 1)
+    return out
 
 
 def _junk(hist: List[Dict[str, Any]], s: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:

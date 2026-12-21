@@ -106,14 +106,15 @@ function counter(n) {
 const BALANCE = {
   full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
   ok: [N_("limpets on target: hold full with none left"), "c-green"],
-  over: [N_("+{n} limpets over full - leave {c} on the carrier"), "c-amber"],
-  short: [N_("{n} limpets short of full - take {c} more at the carrier"), "c-amber"],
+  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber", N_("+{n} limpets spare at full - about {c} collectors per rock mined (so far {c0})")],
+  short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber", N_("{n} limpets short of full - good rocks only, about {c} collectors per rock mined (so far {c0})")],
   learning: [N_("limpet balance from {need} finished rocks ({d} so far)"), "c-dim"],
 };
 function balanceLine(B, pending) {
   const b = B && BALANCE[B.state];
   if (!b) return null;
-  return el("div", { class: "small " + b[1], text: t(b[0], { n: Math.abs(B.n || 0), c: B.carrier, need: B.need, d: B.rocks }),
+  return el("div", { class: "small " + b[1], text: t(b[2] && B.per_rock !== null && B.per_rock !== undefined ? b[2] : b[0],
+    { n: Math.abs(B.n || 0), c: fmt(B.per_rock, 1), c0: fmt(B.now, 1), need: B.need, d: B.rocks }),
     title: pending ? t("counts {p} t the collectors out now still bring", { p: fmt(pending, 0) }) : "" });
 }
 
@@ -261,11 +262,11 @@ function limpets() {
     cur ? el("div", { class: "small " + (Math.abs(cur.diff) <= 2 ? "c-green" : "c-amber"),
       text: t("On board {h}", { h: cur.on_board }) + (cur.ore_aboard ? " · " + t("{t} t ore aboard", { t: cur.ore_aboard }) : "") + " · " + (Math.abs(cur.diff) <= 2 ? t("about right")
         : cur.diff > 0 ? t("take {n} more", { n: cur.diff }) : t("{n} too many - room for ore", { n: -cur.diff })) })
-      : mining ? el("div", { class: "small c-dim", text: t("While you mine, the balance in MINING STATUS says how many to leave on the carrier or take from it.") }) : null,
+      : mining ? el("div", { class: "small c-dim", text: t("While you mine, the balance in MINING STATUS says how many collectors per rock use the limpets up as the hold fills.") }) : null,
     el("div", { class: "c-dim small", text: basis }),
     ...learning(P),
     ...collectorLife(P),
-    helpText(t("Limpets = r × cargo, r the median of the last {w} sessions with this hull (until {m} sessions: recent sessions + {p} %): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. Rich or poor rocks change r - while you mine, the balance says how many to leave on the carrier or take from it. * no session with this hull - your average.",
+    helpText(t("Limpets = r × cargo, r the median of the last {w} sessions with this hull (until {m} sessions: recent sessions + {p} %): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. Rich or poor rocks change r - while you mine, the balance says how many collectors per rock use the limpets up as the hold fills. * no session with this hull - your average.",
       { w: P.window || 10, m: P.learn_sessions || 5, p: Math.round(P.reserve * 100) })),
   ], { appear: false });
 }

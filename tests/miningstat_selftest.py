@@ -100,6 +100,11 @@ def _selftest() -> int:
     full.feed({"timestamp": "2026-11-06T09:02:00Z", "event": "EjectCargo", "Type": "bromellite", "Count": 5})
     full.feed({"timestamp": "2026-11-06T09:02:01Z", "event": "EjectCargo", "Type": "drones", "Count": 3})
     kept = full.kept()                        # 30 refined, 5 t thrown out; limpets are no ore
+    # 21.12.2026 evening (user: you fly on until the hold is full, not back to the carrier): with a
+    # finished rock you mined, the line names the collectors per rock that use the limpets up
+    full.feed({"timestamp": "2026-11-06T09:02:02Z", "event": "LaunchDrone", "Type": "Prospector"})
+    full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 60, "tritium": 240})
+    aim_line = full.lines(later)[-1][0]       # r* 60/82, p 4/25 (the three rocks above), r 28/65, c 11
     # MP1: tonnes per rock, by the main material's share; the ROCK line says what to expect
     y = RockYield()
 
@@ -146,7 +151,7 @@ def _selftest() -> int:
     sw_open = sw.ratio()                       # 21 limpets for 20 t of a rock still being mined
     sw.feed({"timestamp": t0 % 4, "event": "LaunchDrone", "Type": "Prospector"})
     sw_done = sw.ratio()                       # (21 + 0.4 * 40) / (20 + 40)
-    sw.done = (57, 60, 0)                      # a ratio near 1: free / (1 - r) would be 950 t
+    sw.done = (57, 60, 0, 0, 0)                    # a ratio near 1: free / (1 - r) would be 950 t
     sw.feed({"timestamp": t0 % 5, "event": "Cargo"}, cargo={"drones": 20, "tritium": 252})
     sw_hold = sw.hold()
     fails = 0
@@ -167,10 +172,12 @@ def _selftest() -> int:
         (lines[2][0] == "RATE  60 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
         (lines[3][0].startswith("SESSION  10 t Tritium") and "| full ~" in lines[3][0], "session line: " + lines[3][0]),
         (gate_line == "LIMPETS  balance from 3 rocks (0 done) | last ~150 t", "balance gate: " + gate_line),
-        (over_line == "LIMPETS  +45 over full - leave 27 on the carrier", "limpets over: " + over_line),
-        (pending_line == "LIMPETS  +56 over full - leave 34 on the carrier",
+        (over_line == "LIMPETS  +45 spare at full - more collectors per rock", "limpets over: " + over_line),
+        (pending_line == "LIMPETS  +56 spare at full - more collectors per rock",
          "collectors out count in: " + pending_line),
-        (short_line == "LIMPETS  93 short of full - take 56 more at the carrier", "short: " + short_line),
+        (short_line == "LIMPETS  93 short - good rocks only, fewer collectors", "short: " + short_line),
+        (aim_line.startswith("LIMPETS  +") and aim_line.endswith(" - ~23.2 collectors/rock (now 11.0)"),
+         "collectors per rock to use them up: " + aim_line),
         (target_line == "LIMPETS  on target - full with none left", "on target: " + target_line),
         (full_line == "LIMPETS  hold full, 10 aboard - launch as collectors, refinery fills", "full: " + full_line),
         (kept == 25, "ore thrown out is not kept: %r" % kept),

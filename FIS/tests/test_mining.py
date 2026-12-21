@@ -185,17 +185,34 @@ class MiningTest(unittest.TestCase):
         r, rocks = mining.session_ratio([], 0.49)
         self.assertEqual((round(r, 6), rocks), (0.49, 0))
 
-    def test_balance_carrier(self):
-        """No dumping (user): over or short is fixed at the carrier - leaving
-        or taking y limpets changes the room too, y = n (1 - r)."""
-        b = mining.limpet_balance(140, 85, 0.35, 0, 322)
-        self.assertEqual((b["state"], b["n"]), ("over", 94))
-        self.assertEqual(b["carrier"], 62)
-        left = mining.limpet_balance(140 - 62, 85 + 62, 0.35, 0, 322)
-        self.assertEqual(left["state"], "ok", "after leaving them, the hold ends full with none left")
-        b = mining.limpet_balance(20, 100, 0.5, 0, 322)
-        self.assertEqual((b["state"], b["n"], b["carrier"]), ("short", -80, 40))
-        self.assertEqual(mining.limpet_balance(20 + 40, 100 - 40, 0.5, 0, 322)["state"], "ok")
+    def test_balance_per_rock(self):
+        """While mining you fly on until the hold is full (user, 21.12.2026
+        evening) - the balance says how many collectors per rock you mine use
+        the limpets up: 125 limpets, 87 t free, 0.331 limpets per tonne at 3.6
+        collectors per rock and 0.1 prospectors per tonne (the live session)."""
+        b = mining.limpet_balance(125, 87, 0.331, 0, 322, {"c": 3.6, "p": 0.1})
+        self.assertEqual((b["state"], b["n"], b["per_rock"], b["now"]), ("over", 82, 7.6, 3.6))
+        b = mining.limpet_balance(20, 100, 0.5, 0, 322, {"c": 3.0, "p": 0.1})
+        self.assertEqual((b["state"], b["n"], b["per_rock"]), ("short", -80, 0.5))           # 3 x (20/120 - 0.1) / 0.4
+        self.assertIsNone(mining.limpet_balance(20, 100, 0.5, 0, 322)["per_rock"], "no rock finished: no target")
+        self.assertNotIn("carrier", b, "you do not fly back to the carrier while mining")
+
+    def test_rock_mix(self):
+        """Collectors per rock you mine (rocks left alone do not count) and
+        prospectors per kept tonne, over the finished rocks."""
+        def at(i):
+            return _sec(i)
+        run = [{"timestamp": at(0), "event": "LaunchDrone", "Type": "Prospector"}]
+        run += [{"timestamp": at(1 + i), "event": "LaunchDrone", "Type": "Collection"} for i in range(4)]
+        run += [{"timestamp": at(10 + i), "event": "MiningRefined", "Type": "$tritium_name;"} for i in range(10)]
+        run += [{"timestamp": at(30), "event": "LaunchDrone", "Type": "Prospector"}]       # left alone
+        run += [{"timestamp": at(40), "event": "LaunchDrone", "Type": "Prospector"}]
+        run += [{"timestamp": at(41 + i), "event": "LaunchDrone", "Type": "Collection"} for i in range(2)]
+        run += [{"timestamp": at(50 + i), "event": "MiningRefined", "Type": "$tritium_name;"} for i in range(10)]
+        self.assertIsNone(mining.rock_mix(run[:5]))
+        self.assertEqual(mining.rock_mix(run), {"c": 4.0, "p": 0.2})
+        run += [{"timestamp": at(70), "event": "LaunchDrone", "Type": "Prospector"}]
+        self.assertEqual(mining.rock_mix(run), {"c": 3.0, "p": 0.15})
 
     def test_plan_counts_ore_aboard(self):
         """Docked at the carrier with ore still aboard: "take N more" counts the
