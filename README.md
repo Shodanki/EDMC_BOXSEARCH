@@ -260,7 +260,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 1204 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
 | `planning.py` | 888 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
-| `survey.py` | 878 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
+| `survey.py` | 882 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
 | `taskstrip.py` | 548 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
@@ -295,7 +295,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `biopredict.py` | 212 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 456 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
 | `approach.py` | 927 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
-| `miningstat.py` | 481 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
+| `miningstat.py` | 538 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `minecal.py` | 314 | Mining calibration from your own journals, per ship and mining tool: tonnes per rock by the prospector's share, prospectors and collectors per rock, the load for a field (FIS and overlay) | — |
 | `groundmine.py` | 172 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
@@ -1625,6 +1625,15 @@ Three later parts are described where they arrived, in the version history:
   [Learning from your own data](#learning-from-your-own-data); the genus
   forecast from your own samples is in
   [Bio prediction from your own finds](#bio-prediction-from-your-own-finds).
+* **Limpets per ship and mining tool** (5.6) - how many limpets a session
+  takes, from your own prospected rocks: the tonnes a rock of a given share
+  gives, the prospectors and collectors you use per rock and the shares of
+  each field you mined, learnt per ship and tool (a Type-11 with the volley
+  repeater apart from a Type-10 with lasers). FIS LIMPET LOAD plans for the
+  field you are at, the balance in MINING STATUS, the MFD and the overlay's
+  LIMPETS line use it from the first rock; LEARNING STATUS shows what it
+  rests on. Back-tested on 17 own sessions: about 9 % off per session,
+  against 17 % for one fixed rate.
 * **Fuel** - the model is in [Deep space operations](#13-deep-space-operations).
   The burn curve is learnt per ship and commander (4.7, [Plugin](#plugin)); on
   a plotted route the briefing names the star to scoop at the latest, with one
@@ -2408,14 +2417,21 @@ ten minutes after the last mining event.
   and nothing thrown out: the limpets over or short of that end, at the
   rate this session uses them per tonne kept (every limpet launched leaves
   the hold, so its tonne is free for ore again; the collectors out now
-  still bring ore and count in), from the third finished rock on - rich
-  or poor rocks change the rate a lot. Nothing needs dumping, and you mine
-  on until the hold is full: the line names the collectors per rock you
-  mine that use the limpets up as the hold fills - `+28 spare at full -
-  ~4.5 collectors/rock (now 3.0)`, `12 short - good rocks only - ~2.4
-  collectors/rock (now 3.0)`, `on target - full with none left`, and with
-  the hold full and limpets aboard `launch as collectors, refinery fills` -
-  the refinery's last tonnes take the room a launched limpet frees (5.6)
+  still bring ore and count in) - rich or poor rocks change the rate a
+  lot. The rate comes from the prospector's share from the first rock on:
+  your own journals say how many tonnes a rock of that share gives and how
+  many prospectors and collectors you use per rock, learnt per ship and
+  mining tool (a Type-11 with the volley repeater apart from a Type-10 with
+  lasers); without that, from the third finished rock on. Nothing needs
+  dumping, and you mine on until the hold is full: the line names the
+  collectors per rock you mine that use the limpets up as the hold fills -
+  `+28 spare at full - ~4.5 collectors/rock (now 3.0)`, `12 short - good
+  rocks only - ~2.4 collectors/rock (now 3.0)`, `on target - full with none
+  left`; when even the most collectors you ever send to a rock would leave
+  limpets, `+86 spare - over your 10 collectors/rock; rocks this rich: ~34
+  fewer`; and with the hold full and limpets aboard `launch as collectors,
+  refinery fills` - the refinery's last tonnes take the room a launched
+  limpet frees (5.6)
 
 Switch it off under "mining" in the settings.
 

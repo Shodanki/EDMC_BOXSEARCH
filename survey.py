@@ -271,15 +271,19 @@ def _bootstrap_fields() -> None:
     """5.1.0 SP2 + ST13 (worker): one pass over all journals (and
     EDDiscovery's archive when switched on) for the overlay - the mining
     events for the SPOT item (fields rated, their chance) and the vouchers
-    for the RISK line; live events follow from the hook."""
-    from . import cockpitinfo, miningfields, vouchers
+    for the RISK line; 5.6.0 the mining calibration for LIMPETS (minecal,
+    per ship and tool); live events follow from the hook."""
+    from . import cockpitinfo, minecal, miningfields, vouchers
     d = maintenance._journal_dir()
     files = journalscan.journal_files(d) if d else []
-    names = tuple(dict.fromkeys(miningfields.NEEDED + vouchers.EVENTS))
+    names = tuple(dict.fromkeys(miningfields.NEEDED + vouchers.EVENTS + minecal.NEEDED))
     evs = _archive_lines(names, files, "mining fields and vouchers")
     evs += list(journalscan.read_events_matching(files, tuple('"event":"%s"' % n for n in names)))
     cockpitinfo.FIELDS.load(evs)
     cockpitinfo.VOUCHERS.load(evs)
+    rocks = minecal.rocks(evs)
+    ST.mine.calibrate(minecal, rocks)
+    logger.info("mining calibration: %d rocks prospected in the journals", len(rocks))
     logger.info("mining fields | %d events, %d fields rated; vouchers held %s Cr", len(evs),
                 len(cockpitinfo.FIELDS.rated()), cockpitinfo.VOUCHERS.totals()["total"])
 
