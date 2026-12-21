@@ -102,8 +102,9 @@ class MiningTest(unittest.TestCase):
 
     def test_limpet_load(self):
         # 0.42 limpets per tonne, 322 t: launched limpets free their space, so
-        # 322 * 0.42 = 135.2 -> +10 % = 149; at the end ~14 spare, 308 t ore
-        self.assertEqual(mining.limpet_load(322, 0.42), {"limpets": 149, "ore": 308})
+        # 322 * 0.42 = 135.2 -> +5 % = 143 (21.12.2026; 149 with 10 %); at the
+        # end ~7 spare, 315 t ore
+        self.assertEqual(mining.limpet_load(322, 0.42), {"limpets": 143, "ore": 315})
         self.assertEqual(mining.room_for(120, 0.42), 206)        # 120 t free hold 206 t more ore
         self.assertEqual(mining.limpet_load(0, 0.42), {"limpets": 0, "ore": 0})
         runs = [{"total": 200, "asteroids": 30, "drones": {"prospector": 33, "collection": 55}, "ship_type": "lakonminer"},
@@ -115,7 +116,8 @@ class MiningTest(unittest.TestCase):
 
     def test_limpet_learning(self):
         """MO2 (5.1.0): recent sessions weigh more, the reserve follows the
-        spread once five sessions of the hull are in; before that 10 %."""
+        spread once five sessions of the hull are in; before that the flat
+        LIMPET_RESERVE (5 % since 21.12.2026)."""
         def run(i, lim, t):
             return {"start": 1000.0 * i, "total": t, "kind": "space", "asteroids": 30, "ship_type": "lakonminer",
                     "drones": {"prospector": lim // 3, "collection": lim - lim // 3}}
@@ -142,7 +144,7 @@ class MiningTest(unittest.TestCase):
                                            {"name": "OTHER", "type": "Type-9", "type_key": "type9",
                                             "cargo": 256, "current": False}], 0)
         self.assertTrue(plans[0]["learnt"] and plans[0]["own"] and plans[0]["sessions"] == 7)
-        self.assertEqual(plans[0]["limpets"], 147)          # 149 with the plain mean and 10 %
+        self.assertEqual(plans[0]["limpets"], 140)          # 143 with the plain mean and 5 %
         self.assertFalse(plans[1]["learnt"] or plans[1]["own"])
         self.assertEqual(plans[1]["reserve"], mining.LIMPET_RESERVE)
 
@@ -258,7 +260,7 @@ class CollectorLife(unittest.TestCase):
                 return evs
         out = mining.build_live(A(), {"loadout": None}, None, parse_ts(at(2, 3600)))
         self.assertEqual(out["ratio"], 0.4, "the Type-11's own sessions, not the Panther's")
-        self.assertEqual(out["advice"]["limpets"], 142)            # 0.4 x 322 + 10 %; every hull: 191
+        self.assertEqual(out["advice"]["limpets"], 136)            # 0.4 x 322 + 5 %; every hull: 183
         self.assertEqual(out["limpets_for_t"], 0)
 
     def test_live_line(self):

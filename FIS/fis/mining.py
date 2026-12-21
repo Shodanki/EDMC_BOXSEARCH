@@ -289,7 +289,12 @@ DEFAULT_RATIO = 0.4          # laser mining, until your own sessions say better
 # median 108 s, 90 % 258 s, max 730 s (80 waves).
 WAVE_GAP_S = 60.0
 _GRADE = {"1": "E", "2": "D", "3": "C", "4": "B", "5": "A"}
-LIMPET_RESERVE = 0.10
+# 21.12.2026 (user: "the advice is too high"; a full Type-11 hold took 149
+# limpets, LIMPET LOAD said 175): on the last eight full-hold sessions a 10 %
+# reserve left 15 limpets over on average, 5 % left 8 and three times fell
+# short by at most 12 - the user chose 5 %. The learnt reserve now lies
+# between RESERVE_MIN and this.
+LIMPET_RESERVE = 0.05
 MIN_TONNES = 20              # sessions shorter than this tell nothing
 # MO2 (5.1.0, user 24.11.: "still too many"): on the developer's journals
 # (7 sessions, Type-11, 0.37-0.47 limpets per tonne, the last two 0.40 and
@@ -300,7 +305,7 @@ MIN_TONNES = 20              # sessions shorter than this tell nothing
 # LIMPET_RESERVE instead of a flat 10 %.
 LEARN_SESSIONS = 5
 RECENT_HALF = 3.0
-RESERVE_MIN = 0.05
+RESERVE_MIN = 0.03
 # MO2b (5.1.0, user's test 24.11.: "spread ±59 %" on 38 Type-11 sessions):
 # the plain SD took the whole EDD history and one 23 t / 55 limpet session
 # (r 2.4). The spread is now the median deviation (x 1.4826, an SD for normal
