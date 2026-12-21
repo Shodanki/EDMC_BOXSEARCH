@@ -26,6 +26,12 @@ hardpoints are out. In supercruise bit 6 means a scanner (DSS, analysis
 tools) is selected - no weapons can be out there (L1, 5.3.0), so it is no
 "ready" or "combat"; interdiction and danger still count.
 
+Mining (21.12.2026, user): mining tools fire with the HUD in either mode, so
+hardpoints out alone looked like a fight (COMBAT MODE) or READY. While the journal shows mining
+(a prospector or collector limpet, a prospected or cracked rock, a refined
+tonne) within MINING_S, hardpoints out are mining - no level; a ship
+locked within TARGET_S and every alert still count.
+
 `until` tells the browser when the state ends by itself (no new file write
 needed to calm down).
 """
@@ -36,6 +42,8 @@ from typing import Any, Dict, Optional
 
 ALERT_S = 30.0
 TARGET_S = 60.0
+MINING_S = 300.0
+MINING_EVENTS = ("ProspectedAsteroid", "MiningRefined", "AsteroidCracked")
 HARDPOINTS, DANGER, INTERDICTED, ANALYSIS = 6, 22, 23, 27
 DOCKED, LANDED, SUPERCRUISE = 0, 1, 4
 
@@ -68,6 +76,9 @@ def note_event(hits: Dict[str, float], e: Dict[str, Any], ts: Optional[float]) -
         hits["interdicted"] = ts
     elif ev == "ShipTargeted" and e.get("TargetLocked"):
         hits["target"] = ts
+    elif ev in MINING_EVENTS or (ev == "LaunchDrone" and str(e.get("Type") or "").lower()
+                                 in ("prospector", "collection")):
+        hits["mining"] = ts
     elif ev in ("Docked", "Died", "Shutdown", "LoadGame", "Resurrect"):
         hits.clear()                # the fight is over, whatever happened
         return True
@@ -119,9 +130,14 @@ def combat_state(live: Dict[str, Any], now: float, tw: Any = None) -> Dict[str, 
         reasons.append("hardpoints")
         reasons.append("analysis_hud" if analysis else "combat_hud")
         ts = hits.get("target")
-        if ts is not None and 0 <= now - ts < TARGET_S:
+        target = ts is not None and 0 <= now - ts < TARGET_S
+        if target:
             reasons.append("target")
             if level is None:
                 until = max(until or 0, ts + TARGET_S)
+        mined = hits.get("mining")
+        if level is None and not target and mined is not None and 0 <= now - mined < MINING_S:
+            reasons[-2:] = ["hardpoints", "mining"]          # 21.12.2026: mining tools, no fight
+            return {"level": None, "reasons": reasons, "until": mined + MINING_S, "threat": threat}
         level = level or ("ready" if analysis else "combat")
     return {"level": level, "reasons": reasons, "until": until, "threat": threat}

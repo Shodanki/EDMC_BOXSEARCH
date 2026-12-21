@@ -60,6 +60,27 @@ class TestCombat(unittest.TestCase):
         c = combat.combat_state(_live(HP | sc | 1 << combat.DANGER), NOW)
         self.assertEqual((c["level"], c["reasons"]), ("alert", ["danger"]))
 
+    def test_mining_is_no_combat(self):
+        """21.12.2026: mining tools fire in either HUD mode - while the journal shows mining no COMBAT MODE or READY;
+        a locked ship, an attack or a stale mining event still make it one."""
+        hits = {}
+        self.assertTrue(combat.note_event(hits, {"event": "LaunchDrone", "Type": "Collection"}, NOW - 20))
+        self.assertFalse(combat.note_event(hits, {"event": "LaunchDrone", "Type": "Repair"}, NOW - 10))
+        self.assertEqual(hits, {"mining": NOW - 20})
+        c = combat.combat_state(_live(HP, {"mining": NOW - 20}), NOW)
+        self.assertIsNone(c["level"])
+        self.assertEqual(c["reasons"], ["hardpoints", "mining"])
+        self.assertEqual(c["until"], NOW - 20 + combat.MINING_S)
+        for ev in ("ProspectedAsteroid", "MiningRefined", "AsteroidCracked"):
+            self.assertTrue(combat.note_event({}, {"event": ev}, NOW))
+        self.assertEqual(combat.combat_state(_live(HP, {"mining": NOW - combat.MINING_S - 1}), NOW)["level"],
+                         "combat")
+        self.assertEqual(combat.combat_state(_live(HP, {"mining": NOW - 20, "target": NOW - 5}), NOW)["level"],
+                         "combat")
+        self.assertEqual(combat.combat_state(_live(HP, {"mining": NOW - 20, "attacked": NOW - 5}), NOW)["level"],
+                         "alert")
+        self.assertIsNone(combat.combat_state(_live(HP | 1 << combat.ANALYSIS, {"mining": NOW - 20}), NOW)["level"])
+
     def test_alert_and_decay(self):
         c = combat.combat_state(_live(0, {"attacked": NOW - 5, "shields_down": NOW - 20}), NOW)
         self.assertEqual((c["level"], c["reasons"], c["until"]), ("alert", ["attacked", "shields_down"], NOW + 25))
