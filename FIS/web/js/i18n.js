@@ -3348,6 +3348,6 @@ const DE = /*DE*/{
   "NAME ONLY": "NUR NAME BEKANNT",
   "Spansh knows the name but no body – nobody has scanned the system yet; a find is likely": "Spansh kennt den Namen, aber keinen Körper – niemand hat das System bisher gescannt; ein Fund ist wahrscheinlich",
   "name only": "nur Name",
-  "height band y {lo} … {hi} ± {m} ly from {n} systems – the plan skips empty boxels outside": "Höhenband y {lo} … {hi} ± {m} Lj aus {n} Systemen – der Plan überspringt leere Boxel außerhalb",
+  "height band y {lo} … {hi} ± {m} ly from {n} systems, learnt per sector layer ({l}) – outside it the plan probes only every {e}th empty boxel": "Höhenband y {lo} … {hi} ± {m} Lj aus {n} Systemen, je Sektor-Ebene gelernt ({l}) – außerhalb prüft der Plan nur jeden {e}. leeren Boxel",
   "known at y {lo} … {hi} ({n} systems)": "bekannt bei y {lo} … {hi} ({n} Systeme)"
 }/*END*/;

@@ -142,18 +142,19 @@ class ExistModel:
         self.panel: Dict[str, Any] = {"range": None, "n": 0}
         self.log: List[Tuple[float, int]] = []                       # exist_log: (p, outcome)
         self.since: Optional[float] = None
-        self.a_band: Optional[Tuple[float, float]] = None            # S1+: where mass code a occurs (y)
+        self.a_bands: Dict[int, Tuple[float, float]] = {}  # S1+/P-5: mass code a heights per sector layer
         self.impossible_n = 0                                        # misses left out as impossible
         self.bands: Dict[int, Tuple[float, float, int]] = {}        # N3: mc -> (lowest y, highest y, systems)
 
     def impossible(self, name: Any) -> bool:
         """S1+ (5.6.0): a mass-code-a slot outside the learnt height band was never
-        there to find - its "not there" is no miss (157 old Synuefe misses)."""
+        there to find - its "not there" is no miss (157 old Synuefe misses).
+        P-5: against the band of the slot's own sector layer."""
         p = procgen.parse_name(name or "")
-        if p is None or p.mc != 0 or self.a_band is None:
+        if p is None or p.mc != 0 or not self.a_bands:
             return False
         y = procgen.slot_y(name)
-        out = y is not None and not procgen.in_band(y, self.a_band)
+        out = y is not None and not procgen.in_bands(y, self.a_bands)
         self.impossible_n += 1 if out else 0
         return out
 
@@ -223,9 +224,11 @@ class ExistModel:
         b = self.bands.get(mc) if isinstance(mc, int) else None
         if not b:
             return None
-        used = mc == 0 and self.a_band is not None
+        used = mc == 0 and bool(self.a_bands)
         return {"low": round(b[0], 1), "high": round(b[1], 1), "n": b[2], "used": used,
-                "margin": procgen.A_BAND_MARGIN_LY if used else None}
+                "margin": procgen.A_BAND_MARGIN_LY if used else None,
+                "layers": len(self.a_bands) if used else 0,                 # P-5
+                "probe_every": procgen.A_BAND_PROBE_EVERY if used else None}
 
     def summary(self) -> Dict[str, Any]:
         """Per mass code for LEARNING STATUS: the three chances, the systems
@@ -332,9 +335,10 @@ def _heights(rows: List[Any]) -> Dict[int, List[float]]:
     return out
 
 
-def _a_band(rows: List[Any]) -> Optional[Tuple[float, float]]:
-    """S1+ (5.6.0): the height band of the known mass-code-a systems (procgen.height_band)."""
-    return procgen.height_band(_heights(rows).get(0, []))
+def _a_bands(rows: List[Any]) -> Dict[int, Tuple[float, float]]:
+    """S1+ (5.6.0) / P-5: the height bands of the known mass-code-a systems per
+    sector layer (procgen.height_bands)."""
+    return procgen.height_bands(_heights(rows).get(0, []))
 
 
 def _has(query: Query, table: str) -> bool:
@@ -354,7 +358,7 @@ def build(query: Query, since: Optional[float] = None, region_of: Optional[Regio
         proofs = {_row(r, 0, "id64"): _row(r, 1, "ts") for r in query("SELECT id64, ts FROM absence_proofs", ())}
     regions = _boxel_regions(rows, region_of)
     hts = _heights(rows)
-    m.a_band = procgen.height_band(hts.get(0, []))
+    m.a_bands = procgen.height_bands(hts.get(0, []))
     m.bands = {mc: (min(ys), max(ys), len(ys)) for mc, ys in hts.items() if ys}       # N3
     top: Dict[str, int] = {}          # highest number known, any source
     for r in rows:

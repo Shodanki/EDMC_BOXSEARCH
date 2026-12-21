@@ -157,18 +157,33 @@ def part_model(d):
 
 
 def part_band(d):
-    print("S1+: mass code a only in its learnt height band")
+    print("S1+: mass code a only in its learnt height band (P-5: per sector layer, a few probes outside)")
     check(procgen.height_band([-30.0] * (procgen.A_BAND_MIN_N - 1)) is None, "too few heights: no band")
-    ys = [-30.0 + 10.0 * i / 29 for i in range(30)]
+    ys = [-45.0 + 10.0 * i / 29 for i in range(30)]          # y -45 .. -35: all in sector layer 31
     band = procgen.height_band(ys)
-    check(band == (-30.0 - procgen.A_BAND_MARGIN_LY, -20.0 + procgen.A_BAND_MARGIN_LY), "band with margin %r" % (band,))
-    check(procgen.in_band(-500.0, None) and procgen.in_band(-22.0, band) and not procgen.in_band(-200.0, band),
+    check(band == (-45.0 - procgen.A_BAND_MARGIN_LY, -35.0 + procgen.A_BAND_MARGIN_LY), "band with margin %r" % (band,))
+    check(procgen.in_band(-500.0, None) and procgen.in_band(-42.0, band) and not procgen.in_band(-200.0, band),
           "no band: everything inside; with it: only the band")
+    # P-5: y = -25 is a sector-layer boundary (GALAXY_ORIGIN y -40985 + 32 x 1280)
+    check(procgen.sector_layer(-25.1) == 31 and procgen.sector_layer(-25.0) == 32 and procgen.sector_layer(300.0) == 32,
+          "sector layers meet at y -25")
+    split = [-30.0 + 10.0 * i / 29 for i in range(30)]       # -30 .. -20: 15 below the boundary, 15 above
+    check(procgen.height_bands(split) == {}, "a band across two layers: neither has enough heights")
+    bands = procgen.height_bands(ys)
+    check(bands == {31: band}, "the band belongs to its own layer %r" % (bands,))
+    check(not procgen.in_bands(-200.0, bands) and procgen.in_bands(-42.0, bands)
+          and procgen.in_bands(-22.0, bands) and procgen.in_bands(300.0, bands) and procgen.in_bands(-200.0, None),
+          "only the layer that learnt a band is limited by it")
+    keys = ["Synuefe AB-C a%d" % i for i in range(2000)]
+    kept = [k for k in keys if procgen.band_probe(k)]
+    check(kept == [k for k in keys if procgen.band_probe(k)]
+          and 0.07 < len(kept) / len(keys) < 0.13, "about one in %d boxels kept as a probe, the same every run (%d)"
+          % (procgen.A_BAND_PROBE_EVERY, len(kept)))
     name, id64 = slot(0, P0, 3)
     _, g, _ = procgen.id64_slot(id64)
     check(procgen.slot_y(name) == procgen.boxel_center(g, 0)[1], "slot_y: the boxel centre's height")
     db = SystemDB(os.path.join(d, "b.sqlite"))
-    for i, y in enumerate(ys):           # 30 known a-systems at y -30 .. -20
+    for i, y in enumerate(ys):           # 30 known a-systems at y -45 .. -35
         nm, i64 = slot(0, (P0[0] + 40 * i, y, P0[2]), 0)
         db.upsert(nm, P0[0] + 40 * i, y, P0[2], id64=i64, source="navroute")
     low = (P0[0], -200.0, P0[2])
@@ -177,18 +192,20 @@ def part_band(d):
     db.log_exist(slot(0, (P0[0], -210.0, P0[2] + 40), 0)[0], 0, "empty", 0.05, True, "pick")
     db.cx.commit()
     m = em.build(query(db))
-    check(m.a_band is not None and m.a_band[0] < -30 < -20 < m.a_band[1], "the model learns the band %r" % (m.a_band,))
+    check(list(m.a_bands) == [31] and m.a_bands[31][0] < -45 < -35 < m.a_bands[31][1],
+          "the model learns the band of layer 31 %r" % (m.a_bands,))
     check(m.cells.get(("empty", 0, "*")) == [1.0, 1.0] and m.cells.get(("next", 0, "*")) is None,
           "misses below the band left out, the find kept: %r" % m.cells)
     check(m.impossible_n == 3, "three impossible misses counted aside (%d)" % m.impossible_n)
     rows = {r["mc"]: r for r in m.summary()["rows"]}
     ba = (rows.get("a") or {}).get("band")
-    check(ba is not None and ba["used"] and ba["n"] == 30 and (ba["low"], ba["high"]) == (-30.0, -20.0)
-          and ba["margin"] == procgen.A_BAND_MARGIN_LY,
+    check(ba is not None and ba["used"] and ba["n"] == 30 and (ba["low"], ba["high"]) == (-45.0, -35.0)
+          and ba["margin"] == procgen.A_BAND_MARGIN_LY and ba["layers"] == 1
+          and ba["probe_every"] == procgen.A_BAND_PROBE_EVERY,
           "N3 (5.6.0): LEARNING STATUS shows the a band the plan uses (%r)" % (ba,))
     m.bands[1] = (-700.0, 500.0, 12)
     bb = m._band_row(1)
-    check(bb is not None and not bb["used"] and bb["margin"] is None and bb["n"] == 12,
+    check(bb is not None and not bb["used"] and bb["margin"] is None and bb["n"] == 12 and bb["layers"] == 0,
           "another mass code: where it was seen, not used by the plan (%r)" % (bb,))
     check(m._band_row(5) is None and m._band_row("*") is None, "no systems seen: no band")
     # no double counting: the mass-code cell leans on the outcomes outside it
@@ -199,16 +216,23 @@ def part_band(d):
     want = (8 + em.W * base) / (8 + em.W)
     check(abs(m.p("empty", 0)["p"] - want) < 1e-9,
           "8 of 8: %.3f, not pulled to the prior twice (%.3f)" % (m.p("empty", 0)["p"], want))
-    # the planner leaves out a-boxels outside the band
-    plan = Planner(db).build(low, 15.0, masscodes=(0,), origin=low, probe_depth=1)
+    # the planner leaves out a-boxels outside the band - all but the few kept as probes
+    plan = Planner(db).build(low, 40.0, masscodes=(0,), origin=low, probe_depth=1)
     a_slots = [t for t in plan["targets"] if t.mc == 0 and t.kind in (K_EMPTY, K_PROBE)]
-    check(plan["boxel_offband"] > 0 and not a_slots,
-          "%d a-boxels below the band, no empty or probe target there" % plan["boxel_offband"])
-    mid = (P0[0], -25.0, P0[2])
+    kept = {t.boxel_key for t in a_slots}
+    check(plan["boxel_offband"] > 10 * len(kept) / 2 and kept and all(procgen.band_probe(k) for k in kept)
+          and plan["boxel_offband_probe"] == len(kept),
+          "%d a-boxels below the band, only the %d kept as probes are targets"
+          % (plan["boxel_offband"], plan["boxel_offband_probe"]))
+    mid = (P0[0], -45.0, P0[2])
     plan = Planner(db).build(mid, 15.0, masscodes=(0,), origin=mid, probe_depth=1)
-    empties = {round(t.y) for t in plan["targets"] if t.kind == K_EMPTY}
-    check(empties == {-30, -20} and plan["boxel_offband"] > 0,
-          "at the band's edge: the boxels inside it are targets (%r), the ones above and below not" % empties)
+    empties = {round(t.y) for t in plan["targets"] if t.kind == K_EMPTY and not procgen.band_probe(t.boxel_key)}
+    check(empties == {-50, -40, -30} and plan["boxel_offband"] > 0,
+          "at the band's edge: the boxels inside it are targets (%r), the ones below not" % empties)
+    high = (P0[0], 300.0, P0[2])          # P-5: another sector layer - no a-system known there yet
+    plan = Planner(db).build(high, 15.0, masscodes=(0,), origin=high, probe_depth=1)
+    check(plan["boxel_offband"] == 0 and any(t.kind == K_EMPTY for t in plan["targets"]),
+          "a layer without its own band is not limited by another layer's (%d off band)" % plan["boxel_offband"])
     db.cx.close()
 
 
