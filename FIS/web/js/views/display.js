@@ -582,14 +582,18 @@ function rockMats(last) {
 const LIMPET_BAL = {
   full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
   ok: [N_("limpets on target: hold full with none left"), "c-green"],
-  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber", N_("+{n} limpets spare at full - about {c} collectors per rock mined (so far {c0})")],
+  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber", N_("+{n} limpets spare at full - about {c} collectors per rock mined (so far {c0})"),
+    N_("+{n} limpets spare at full - more than the {c90} collectors per rock you ever send; for rocks this rich load about {f} fewer")],
   short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber", N_("{n} limpets short of full - good rocks only, about {c} collectors per rock mined (so far {c0})")],
   learning: [N_("limpet balance from {need} finished rocks ({d} so far)"), "c-dim"],
 };
 function limpetBalance(B) {
   const b = B && LIMPET_BAL[B.state];
-  return b ? el("div", { class: "disp-bal " + b[1], text: t(b[2] && B.per_rock !== null && B.per_rock !== undefined ? b[2] : b[0],
-    { n: Math.abs(B.n || 0), c: fmt(B.per_rock, 1), c0: fmt(B.now, 1), need: B.need, d: B.rocks }) }) : null;
+  if (!b) return null;
+  const key = b[3] && B.fewer !== null && B.fewer !== undefined ? b[3]
+    : b[2] && B.per_rock !== null && B.per_rock !== undefined ? b[2] : b[0];
+  return el("div", { class: "disp-bal " + b[1], text: t(key, { n: Math.abs(B.n || 0), c: fmt(B.per_rock, 1), c0: fmt(B.now, 1),
+    need: B.need, d: B.rocks, c90: fmt(B.cap, 0), f: B.fewer }) });
 }
 
 function miningPage(m) {

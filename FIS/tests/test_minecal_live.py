@@ -1,0 +1,149 @@
+# This Source Code Form is subject to the terms of the Mozilla Public
+# License, v. 2.0. If a copy of the MPL was not distributed with this
+# file, You can obtain one at https://mozilla.org/MPL/2.0/.
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2025-2026 Shodanki
+"""5.6.0 (user 21.12.2026: "the whole picture"): MINING STATUS's balance
+from the prospectors' shares from the first rock on, and LIMPET LOAD for the
+field you are at - the plugin's calibration (minecal), per ship and tool."""
+
+import datetime
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+from tests import fixtures as fx
+from fis import mining
+from fis.live import parse_ts
+
+if fx.PLUGIN_DIR not in sys.path:
+    sys.path.append(fx.PLUGIN_DIR)          # as Config.use_plugin_path: the plugin's pure modules
+
+RING = "Oochoxt CZ-J b56-0 3 B Ring"
+SYSTEM = "Oochoxt CZ-J b56-0"
+VOLLEY = [{"Item": "hpt_miningtoolv2_fixed_large"}, {"Item": "int_refinery_size3_class5"}]
+
+
+def at(s):
+    t = datetime.datetime(2026, 12, 21, 8, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=s)
+    return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class Clock:
+    def __init__(self, start):
+        self.s = start
+        self.out = []
+
+    def add(self, name, step=5, **kw):
+        self.s += step
+        self.out.append(dict({"timestamp": at(self.s), "event": name}, **kw))
+
+    def rock(self, share, collectors, tonnes):
+        self.add("LaunchDrone", Type="Prospector")
+        self.add("ProspectedAsteroid", Materials=[{"Name": "Tritium", "Proportion": share}],
+                 Content="$AsteroidMaterialContent_Medium;")
+        for _ in range(collectors):
+            self.add("LaunchDrone", Type="Collection")
+        for _ in range(tonnes):
+            self.add("MiningRefined", Type="$tritium_name;", Type_Localised="Tritium")
+
+
+def history():
+    """30 rocks a Type-11 with the volley repeater mined in the ring, then docked."""
+    c = Clock(0)
+    c.add("Loadout", Ship="LakonMiner", ShipName="MINER", CargoCapacity=322, Modules=VOLLEY)
+    c.add("SupercruiseExit", Body=RING, BodyType="PlanetaryRing", StarSystem=SYSTEM)
+    for i in range(30):
+        share = (6.0, 14.0, 22.0)[i % 3]
+        c.rock(share, 3, int(share * 0.7))
+    c.add("Docked", StationName="carrier")
+    return c
+
+
+class Archive:
+    def __init__(self, evs):
+        self.evs = evs
+
+    def refresh(self, force=False):
+        pass
+
+    def events(self, *_a):
+        return self.evs
+
+
+class LiveCalibration(unittest.TestCase):
+    def setUp(self):
+        mining._CAL["key"] = None
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _cargo(self, drones, tritium=0):
+        inv = [{"Name": "drones", "Count": drones}] + ([{"Name": "tritium", "Count": tritium}] if tritium else [])
+        with open(os.path.join(self.tmp, "Cargo.json"), "w", encoding="utf-8") as fh:
+            json.dump({"Vessel": "Ship", "Inventory": inv}, fh)
+
+    def _session(self, rocks):
+        c = history()
+        c.add("Undocked", step=600)
+        c.add("SupercruiseExit", BodyType="PlanetaryRing", Body=RING, StarSystem=SYSTEM)
+        for share, cols, t in rocks:
+            c.rock(share, cols, t)
+        return c
+
+    def test_balance_from_the_first_rock(self):
+        """One rich rock prospected: the balance shows at once, at the rate its share predicts."""
+        c = self._session([(25.0, 2, 0)])
+        self._cargo(150)
+        live = {"loadout": None, "system": {"name": SYSTEM}}
+        out = mining.build_live(Archive(c.out), live, self.tmp, parse_ts(at(c.s + 10)))
+        self.assertNotEqual(out["balance"]["state"], "learning", out["balance"])
+        self.assertIsNotNone(out["session_ratio"])
+        cal = out["calib"]
+        self.assertEqual((cal["setup"], cal["rocks"], cal["mined"]), ("lakonminer|volley", 30, 0))
+        self.assertLess(cal["ratio"], 0.4, "a 25 % rock takes fewer limpets per tonne than the average")
+
+    def test_beyond_the_habit(self):
+        """More collectors per rock than you ever send would be needed: say how many fewer to load."""
+        c = self._session([(25.0, 3, 17), (27.0, 3, 18), (26.0, 3, 18)])
+        self._cargo(250, 53)
+        out = mining.build_live(Archive(c.out), {"loadout": None, "system": {"name": SYSTEM}}, self.tmp,
+                                parse_ts(at(c.s + 600)))
+        b = out["balance"]
+        self.assertEqual(b["state"], "over", b)
+        self.assertEqual(b["cap"], 3.0, "the most collectors per rock you sent (90 %)")
+        self.assertGreater(b["fewer"], 100)
+        self.assertLessEqual(b["fewer"], 250)
+
+    def test_no_calibration_no_change(self):
+        """A ship without a mining tool in its Loadout: the balance waits for three rocks as before."""
+        c = self._session([(25.0, 2, 0)])
+        for e in c.out:
+            if e["event"] == "Loadout":
+                e["Modules"] = []
+        self._cargo(150)
+        out = mining.build_live(Archive(c.out), {"loadout": None}, self.tmp, parse_ts(at(c.s + 10)))
+        self.assertEqual(out["balance"]["state"], "learning")
+        self.assertIsNone(out["calib"])
+
+    def test_field_load(self):
+        """In the system of a field this ship mined: the plan is that field's."""
+        evs = history().out
+        lo = evs[0]
+        fl = mining._field_for(evs, lo, {"system": {"name": SYSTEM}}, 322, "tritium")
+        self.assertEqual((fl["ring"], fl["rocks"]), (RING, 30))
+        self.assertIsNone(mining._field_for(evs, lo, {"system": {"name": "Sol"}}, 322, "tritium"))
+        p = {"cargo": 322, "current": True, "on_board": 100, "limpets": 0, "ore": 0}
+        mining._with_field(p, fl, 0, 100)
+        self.assertEqual((p["ratio"], p["field"]["rocks"]), (fl["ratio"], 30))
+        self.assertEqual(p["diff"], p["limpets"] - 100)
+        out = mining.build_live(Archive(evs), {"loadout": None, "system": {"name": SYSTEM}}, None,
+                                parse_ts(at(99999)))
+        self.assertEqual(out["advice"]["limpets"], mining.limpet_load(322, fl["ratio"], 0.0)["limpets"],
+                         "the hold bar's mark is the field's plan too")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -55,7 +55,7 @@ PARTS = {
     "/api/surface?sys=%d&body=%s" % (SYS_ID, BODY.replace(" ", "%20")): (),
     "/api/survey": ("forecast",),
     "/api/mining/live": ("ratio", "advice", "room_t", "limpets_for_t", "full_in_min", "collectors", "odds",
-                         "balance", "pending_t", "junk", "session_ratio"),
+                         "balance", "pending_t", "junk", "session_ratio", "calib"),
     "/api/galaxy": ("path", "carrier", "carrier_now", "stats", "fav_carriers"),
     "/api/returnpoints": ("carrier",),
     "/api/biotarget": (),

@@ -106,16 +106,27 @@ function counter(n) {
 const BALANCE = {
   full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
   ok: [N_("limpets on target: hold full with none left"), "c-green"],
-  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber", N_("+{n} limpets spare at full - about {c} collectors per rock mined (so far {c0})")],
+  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber", N_("+{n} limpets spare at full - about {c} collectors per rock mined (so far {c0})"),
+    N_("+{n} limpets spare at full - more than the {c90} collectors per rock you ever send; for rocks this rich load about {f} fewer")],
   short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber", N_("{n} limpets short of full - good rocks only, about {c} collectors per rock mined (so far {c0})")],
   learning: [N_("limpet balance from {need} finished rocks ({d} so far)"), "c-dim"],
 };
-function balanceLine(B, pending) {
+// 5.6.0: which words - more collectors than you ever send (b[3]), the aim per rock (b[2]) or plain
+function balanceKey(b, B) {
+  if (b[3] && B.fewer !== null && B.fewer !== undefined) return b[3];
+  return b[2] && B.per_rock !== null && B.per_rock !== undefined ? b[2] : b[0];
+}
+function balanceArgs(B) {
+  return { n: Math.abs(B.n || 0), c: fmt(B.per_rock, 1), c0: fmt(B.now, 1), need: B.need, d: B.rocks,
+    c90: fmt(B.cap, 0), f: B.fewer };
+}
+function balanceLine(B, pending, cal) {
   const b = B && BALANCE[B.state];
   if (!b) return null;
-  return el("div", { class: "small " + b[1], text: t(b[2] && B.per_rock !== null && B.per_rock !== undefined ? b[2] : b[0],
-    { n: Math.abs(B.n || 0), c: fmt(B.per_rock, 1), c0: fmt(B.now, 1), need: B.need, d: B.rocks }),
-    title: pending ? t("counts {p} t the collectors out now still bring", { p: fmt(pending, 0) }) : "" });
+  const why = [];
+  if (cal) why.push(t("rate from the prospectors' shares: about {t} t per rock, {r} limpets per tonne", { t: fmt(cal.t_rock, 1), r: fmt(cal.ratio, 2) }));
+  if (pending) why.push(t("counts {p} t the collectors out now still bring", { p: fmt(pending, 0) }));
+  return el("div", { class: "small " + b[1], text: t(balanceKey(b, B), balanceArgs(B)), title: why.join(" · ") });
 }
 
 // ore thrown out before is refined again: purge the bin instead
@@ -167,7 +178,7 @@ function liveStatus() {
   const re = reach(L);
   if (re) rows.push(re);
   if (!archiveLoading(L)) {
-    const bl = balanceLine(L.balance, L.pending_t);
+    const bl = balanceLine(L.balance, L.pending_t, L.calib);
     if (bl) rows.push(bl);
     rows.push(...junkLines(L));
   }
@@ -264,11 +275,21 @@ function limpets() {
         : cur.diff > 0 ? t("take {n} more", { n: cur.diff }) : t("{n} too many - room for ore", { n: -cur.diff })) })
       : mining ? el("div", { class: "small c-dim", text: t("While you mine, the balance in MINING STATUS says how many collectors per rock use the limpets up as the hold fills.") }) : null,
     el("div", { class: "c-dim small", text: basis }),
+    ...fieldLine(P),
     ...learning(P),
     ...collectorLife(P),
     helpText(t("Limpets = r × cargo, r the median of the last {w} sessions with this hull (until {m} sessions: recent sessions + {p} %): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. Rich or poor rocks change r - while you mine, the balance says how many collectors per rock use the limpets up as the hold fills. * no session with this hull - your average.",
       { w: P.window || 10, m: P.learn_sessions || 5, p: Math.round(P.reserve * 100) })),
   ], { appear: false });
+}
+
+// 5.6.0: the ship you are in plans for the field it mined in this system (the hotspot you target first)
+function fieldLine(P) {
+  const s = P.ships.find(x => x.current && x.field);
+  if (!s) return [];
+  const F = s.field;
+  return [el("div", { class: "small c-cyan", text: t("{s}: planned for {f} - {n} rocks you mined there, median share {p} %, {r} limpets per tonne",
+    { s: s.name, f: F.ring.replace(/^.* Sector /, ""), n: F.rocks, p: fmt(F.share, 1), r: fmt(F.ratio, 2) }) })];
 }
 
 // MO2 (5.1.0): from when the limpet count is learnt, per hull with own sessions

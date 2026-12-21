@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import miningmethods
 from .live import parse_ts
+from .model import _optional
 
 GAP_S = 30 * 60
 RANK_NEAREST = 40          # L3: rank the nearest hotspots ...
@@ -518,7 +519,7 @@ def _target_material(live: Dict[str, Any]) -> Optional[str]:
 # F9 (5.4): what /api/mining/live learns from your earlier sessions - None,
 # with {"archive": "loading"}, until the journal archive is loaded
 LIVE_ARCHIVE_PARTS = ("ratio", "advice", "room_t", "limpets_for_t", "full_in_min", "collectors", "odds",
-                      "balance", "pending_t", "junk", "session_ratio")
+                      "balance", "pending_t", "junk", "session_ratio", "calib")
 
 
 def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
@@ -594,6 +595,9 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
     _limpet_reach(out, evs, lo, cap, limpets, now, hist,
                   runs[-1] if s and s["active"] else [], (out["collectors"] or {}).get("life"))
     out["junk"] = _junk(hist[:-1] if s else hist, s)
+    fl = _field_for(evs, lo, live, cap, out.get("key") or out.get("target") or "tritium")
+    if fl:                                              # the bar's mark: the same plan as LIMPET LOAD
+        out["advice"] = limpet_load(cap, fl["ratio"], 0.0)
     return out
 
 
@@ -628,11 +632,15 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
     out["ratio"] = ratio
     if cap:
         out["advice"] = limpet_load(cap, ratio, reserve)
-    # 21.12.2026 evening: rich or poor rocks change the rate - once BALANCE_ROCKS rocks are done,
-    # this session's own (drawn to the plan), as the overlay
-    live_r, rocks = session_ratio(run, ratio)
-    out["session_ratio"] = round(live_r, 3) if rocks >= BALANCE_ROCKS else None
-    use_r = live_r if rocks >= BALANCE_ROCKS else ratio
+    # 21.12.2026 evening: rich or poor rocks change the rate. The calibration (minecal: yield by
+    # prospector share, habit, per ship + tool) predicts it from the first rock prospected; the
+    # session's own tonnes are drawn to that prediction, so the balance shows from the first rock.
+    pred, cal = _predicted(evs, lo, run, out.get("key") or out.get("target") or "tritium")
+    live_r, rocks = session_ratio(run, pred["ratio"] if pred else ratio)
+    ready = rocks >= BALANCE_ROCKS or pred is not None
+    out["session_ratio"] = round(live_r, 3) if ready else None
+    out["calib"] = _calib_line(cal, pred)
+    use_r = live_r if ready else ratio
     if out.get("free") is not None:
         out["limpets_for_t"] = int(limpets / use_r) if use_r else None
         out["room_t"] = room_for(out["free"], use_r)
@@ -645,8 +653,9 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
         out["balance"] = None
         if run:
             out["balance"] = {"state": "learning", "rocks": rocks, "need": BALANCE_ROCKS}
-            if rocks >= BALANCE_ROCKS:
+            if ready:
                 out["balance"] = limpet_balance(limpets, out["free"], live_r, pending, cap, rock_mix(run))
+                _beyond(out["balance"], cal, pred, limpets, max(0.0, out["free"] - pending))
 
 
 # 21.12.2026 (user): the goal is a hold that ends full of ore, no limpet left
@@ -673,6 +682,65 @@ RATIO_CAP = 0.95                 # above this a limpet hardly frees room - no en
 # collectors the rest: at c per rock you mine, the target is c* = c (r* - p) / (r - p).
 PRIOR_T = 40
 BALANCE_ROCKS = 3
+
+
+_CAL: Dict[str, Any] = {"key": None, "rocks": [], "by_mat": {}}
+
+
+def _calibration(evs: List[Dict[str, Any]], mat: str) -> Dict[str, Any]:
+    """The mining calibration per setup (the plugin's minecal) for one
+    material, learnt up to the last docking - cached until the next one."""
+    mc = _optional("minecal")
+    if mc is None:
+        return {}
+    last = next((i for i in range(len(evs) - 1, -1, -1) if evs[i]["event"] == "Docked"), -1)
+    key = (evs[0].get("timestamp") if evs else None, last)
+    if _CAL["key"] != key:
+        _CAL.update(key=key, rocks=mc.rocks(evs[:last + 1]), by_mat={})
+    if mat not in _CAL["by_mat"]:
+        _CAL["by_mat"][mat] = mc.learn(_CAL["rocks"], mat)
+    return _CAL["by_mat"][mat]
+
+
+def _predicted(evs: List[Dict[str, Any]], lo: Dict[str, Any], run: List[Dict[str, Any]],
+               mat: str) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
+    """This session's limpets per tonne as the prospector's shares predict
+    them (None before the first rock with the material), and the setup's
+    calibration."""
+    mc = _optional("minecal")
+    setup = mc.setup_of(lo) if mc else None
+    if not setup:
+        return None, None
+    cal = _calibration(evs, mat).get(setup)
+    pred = mc.session(cal, mc.rocks(run), mat) if run else None
+    return (pred if pred and pred.get("ratio") else None), cal
+
+
+def _calib_line(cal: Optional[Dict[str, Any]], pred: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What the prediction rests on, for the balance's title."""
+    if not pred:
+        return None
+    return {"ratio": round(pred["ratio"], 3), "t_rock": pred["tonnes"], "mined": pred["mined"],
+            "learnt": bool(cal and cal.get("learnt")), "rocks": (cal or {}).get("mined", 0),
+            "setup": (cal or {}).get("setup")}
+
+
+def _beyond(b: Optional[Dict[str, Any]], cal: Optional[Dict[str, Any]], pred: Optional[Dict[str, Any]],
+            limpets: int, free: float) -> None:
+    """More collectors per rock than you ever sent (your 90 %) still leave
+    limpets: say how many fewer to load next time instead of a target no
+    one flies. With c90 collectors a tonne takes r = (p + c90) / t; the hold
+    is full after x = F r / (1 - r) more limpets - the rest is too many."""
+    c90 = (cal or {}).get("col90")
+    if not b or b.get("state") != "over" or not c90 or not pred or b.get("per_rock") is None:
+        return
+    if b["per_rock"] <= c90:
+        return
+    r = min(RATIO_CAP, (pred["pros"] + c90) / pred["tonnes"]) if pred["tonnes"] else None
+    if r is None:
+        return
+    b["cap"] = round(c90, 1)
+    b["fewer"] = max(0, int(round(limpets - free * r / (1.0 - r))))
 
 
 def session_ratio(run: List[Dict[str, Any]], prior: float) -> Tuple[float, int]:
@@ -923,6 +991,12 @@ def build_mining(archive: Any, db: Any, live: Dict[str, Any], journal_dir: Optio
                           "ships": _limpet_plans(rat, out["ships"], out["limpets"],
                                                  max(0, out["cargo_used"] - out["limpets"])),
                           "collector_life": list(collector_life(evs).values())}
+    cur = next((p for p in out["limpet_plan"]["ships"] if p["current"]), None)
+    if cur:
+        lo = next((e for e in reversed(evs) if e["event"] == "Loadout"), None) or {}
+        mat = (hist[-1].get("main") if hist else None) or "tritium"
+        _with_field(cur, _field_for(evs, lo, live, int(cur["cargo"] or 0), mat),
+                    max(0, out["cargo_used"] - out["limpets"]), out["limpets"])
     return out
 
 
@@ -1064,6 +1138,32 @@ def _plan_basis(rat: Dict[str, Any], typ: str) -> Tuple[float, float, bool, Opti
         return basis["median"], 0.0, own, basis
     r = (basis.get("recent") or basis["ratio"]) if basis and basis["ratio"] else DEFAULT_RATIO
     return r, (basis["reserve"] if basis and own else LIMPET_RESERVE), own, basis
+
+
+def _field_for(evs: List[Dict[str, Any]], lo: Dict[str, Any], live: Dict[str, Any], cap: int,
+               mat: str) -> Optional[Dict[str, Any]]:
+    """5.6.0: the load for the field this ship (and tool) mined in this
+    system - the hotspot you target first: its rocks' shares through the
+    yield curve and your habit (minecal.field_load); None elsewhere or
+    before FIELD_MIN rocks."""
+    mc = _optional("minecal")
+    setup = mc.setup_of(lo) if mc else None
+    if not setup or not cap:
+        return None
+    cal = _calibration(evs, mat).get(setup)
+    dest = (((live or {}).get("status") or {}).get("destination") or {}).get("name")
+    ring = mc.field_here(cal, ((live or {}).get("system") or {}).get("name"), dest)
+    return mc.field_load(cal, ring, cap) if ring else None
+
+
+def _with_field(p: Dict[str, Any], fl: Optional[Dict[str, Any]], ore: int, limpets: int) -> None:
+    """The ship's plan from its field's load instead of the hull's median."""
+    if not fl:
+        return
+    p.update(limpet_load(int(p["cargo"] or 0), fl["ratio"], 0.0), ratio=fl["ratio"], reserve=0.0, field=fl)
+    if "on_board" in p:
+        room = limpet_load(max(0, int(p["cargo"] or 0) - ore), fl["ratio"], 0.0)
+        p["diff"] = room["limpets"] - limpets
 
 
 def _limpet_plans(rat: Dict[str, Any], ships: List[Dict[str, Any]], limpets: int,
