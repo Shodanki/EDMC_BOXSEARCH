@@ -843,6 +843,25 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .lay-phone .at-row { grid-template-columns: 52px minmax(0, 1.3fr) 44px minmax(0, 1.6fr) 22px; }
 .lay-phone .at-row .at-w { display: none; }   /* 5.5 phone A: the map smaller, the report in the first screen */
 .lay-phone #tabs button { flex: none; white-space: nowrap; }   /* "PLANET INFO" stays one line in the swipe bar */
+/* phone (user 21.12.2026): header and footer took ~310 of 812 px - the brand
+   shares the tab row, clock and full screen sit beside the system name, and the
+   footer options fold away behind "⋯" (the footer note goes with them) */
+.lay-phone #top { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; padding: 4px 10px; margin: 4px 4px 0; }
+.lay-phone .brand { font-size: 13px; letter-spacing: .08em; }
+.lay-phone .shipbar { column-gap: 10px; row-gap: 2px; }
+.lay-phone .shipbar > * { order: 4; }
+.lay-phone .shipbar .sb-system { order: 0; flex: 1 1 calc(100% - 60px); }   /* only the full-screen button beside it */
+.lay-phone .shipbar .fs-btn { order: 1; padding: 2px 8px; }
+.lay-phone .shipbar .sb-fuel { order: 2; }
+.lay-phone .shipbar .sb-fuel .bar { width: 60px; }
+.lay-phone .shipbar .sb-link { order: 3; margin-left: auto; }
+#foot-more { display: none; font: inherit; font-size: 14px; line-height: 1; padding: 1px 8px; background: transparent;
+             color: var(--dim); border: 1px solid var(--line-dim); cursor: pointer; }
+#foot-more:hover, #foot-more[aria-expanded="true"] { color: var(--cyan); border-color: var(--cyan); }
+.lay-phone #foot-more { display: inline-block; margin-left: auto; }
+.lay-phone #foot { padding: 3px 10px 4px; }
+.lay-phone #foot:not(.open) #foot-msg,
+.lay-phone #foot:not(.open) .foot-opts > :not(#foot-settings) { display: none; }
 
 /* desktop: narrow browser window still stacks */
 @media (max-width: 1100px) { .lay-desktop .sh-grid, .lay-desktop .ns-grid { grid-template-columns: 1fr; } }

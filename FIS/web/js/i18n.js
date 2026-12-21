@@ -1344,6 +1344,7 @@ const DE = /*DE*/{
   "No carrier of your own known yet - your ships are listed below. If you own one, open the carrier management once.": "Noch kein eigener Träger bekannt - deine Schiffe stehen unten. Hast du einen, öffne einmal die Trägerverwaltung.",
   "SETTINGS": "EINSTELLUNGEN",
   "Settings": "Einstellungen",
+  "More options": "Weitere Optionen",
   "Settings only on the game PC.": "Einstellungen nur am Spiel-PC.",
   "Open the FIS there (http://127.0.0.1:{p}/) or use fis_settings.bat.": "Öffne das FIS dort (http://127.0.0.1:{p}/) oder nutze fis_settings.bat.",
   "Saved. Restart the FIS (or EDMC with autostart) for the home network change.": "Gespeichert. Für das Heimnetz das FIS neu starten (oder EDMC mit Autostart).",

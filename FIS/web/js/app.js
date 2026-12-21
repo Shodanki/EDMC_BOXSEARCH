@@ -104,6 +104,11 @@ const FOOT = N_("Reads game files only · no input to the game · no AI at runti
 layout.apply();
 document.querySelector("#foot .foot-opts").prepend(layout.picker("lay-pick"));
 document.getElementById("shipbar").append(fullscreen.button());
+// phone (user 21.12.2026): the footer options fold away behind "⋯"
+const footMore = document.getElementById("foot-more");
+footMore.addEventListener("click", () => {
+  footMore.setAttribute("aria-expanded", String(document.getElementById("foot").classList.toggle("open")));
+});
 if (SOLO) {
   const ctl = document.createElement("div");
   ctl.id = "solo-ctl";
