@@ -1381,6 +1381,7 @@ const DE = /*DE*/{
   "{n} limpets short of full - take {c} more at the carrier": "{n} Limpets zu wenig bis voll - {c} am Träger nachholen",
   "limpet balance from {need} finished rocks ({d} so far)": "Limpet-Bilanz ab {need} fertigen Asteroiden ({d} bisher)",
   "{t} t ore aboard": "{t} t Erz an Bord",
+  "While you mine, the balance in MINING STATUS says how many to leave on the carrier or take from it.": "Beim Abbau sagt die Bilanz in MINING-STATUS, wie viele du auf dem Träger lassen oder dort nachholen sollst.",
   "counts {p} t the collectors out now still bring": "rechnet {p} t ein, die die Sammler draußen noch bringen",
   "{m}: thrown out before - purge its refinery bin instead of refining it ({n} t so far)": "{m}: früher abgeworfen - den Raffinerie-Behälter leeren statt raffinieren ({n} t bisher)",
   "room for ~{f} t, limpets last for ~{t} t - enough": "Platz für ~{f} t, Limpets reichen für ~{t} t - genug",

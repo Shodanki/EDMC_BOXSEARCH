@@ -251,13 +251,17 @@ function limpets() {
     el("td", { text: s.name + (s.current ? " ◂" : "") }), el("td", { class: "num", text: fmt(s.cargo, 0) + " t" }),
     el("td", { class: "num c-amber", text: fmt(s.limpets, 0) }), el("td", { class: "num", text: fmt(s.ore, 0) + " t" }),
     el("td", { class: "num c-dim", text: fmt(s.ratio, 2) + (s.own ? "" : " *") })));
-  const cur = P.ships.find(s => s.current);
+  // 21.12.2026: while a session runs, MINING STATUS's balance (this session's rate) says what to
+  // leave or take - "take N more" at the plan's rate beside it gave a second number
+  const cur = (data.sessions || []).some(s => s.active) ? null : P.ships.find(s => s.current);
+  const mining = !cur && P.ships.some(s => s.current);
   return frame(t("LIMPET LOAD"), "", [
     el("table", { class: "mine-table" },
       el("tr", {}, ...[t("Ship"), t("Cargo"), t("Limpets"), t("Ore"), t("per t")].map(h => el("th", { text: h }))), ...rows),
     cur ? el("div", { class: "small " + (Math.abs(cur.diff) <= 2 ? "c-green" : "c-amber"),
       text: t("On board {h}", { h: cur.on_board }) + (cur.ore_aboard ? " · " + t("{t} t ore aboard", { t: cur.ore_aboard }) : "") + " · " + (Math.abs(cur.diff) <= 2 ? t("about right")
-        : cur.diff > 0 ? t("take {n} more", { n: cur.diff }) : t("{n} too many - room for ore", { n: -cur.diff })) }) : null,
+        : cur.diff > 0 ? t("take {n} more", { n: cur.diff }) : t("{n} too many - room for ore", { n: -cur.diff })) })
+      : mining ? el("div", { class: "small c-dim", text: t("While you mine, the balance in MINING STATUS says how many to leave on the carrier or take from it.") }) : null,
     el("div", { class: "c-dim small", text: basis }),
     ...learning(P),
     ...collectorLife(P),

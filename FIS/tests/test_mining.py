@@ -264,6 +264,16 @@ class MiningTest(unittest.TestCase):
         js = _mining_js()
         self.assertIn("({n} wave)", js)                         # singular, not "1 waves"
 
+    def test_load_line_not_while_mining(self):
+        """21.12.2026: mining, LIMPET LOAD said "take 43 more" (plan rate + 5 %)
+        beside the balance's "take 15 more at the carrier" (this session's
+        rate) - while a session runs only the balance counts."""
+        js = _mining_js()
+        i = js.index("function limpets()")
+        body = js[i:js.index("\nfunction ", i + 1)]
+        self.assertIn("(data.sessions || []).some(s => s.active) ? null", body)
+        self.assertIn("the balance in MINING STATUS", body)
+
     def test_tritium_only_under_live(self):
         """User's test 24.11.: TRITIUM -> CARRIER stood under LIVE and HISTORY."""
         js = _mining_js()
