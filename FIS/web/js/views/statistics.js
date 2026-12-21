@@ -262,6 +262,24 @@ function edsmNameRows(E, head) {
 }
 
 // L4: what the FIS has learnt from your own data - and where it is still thin
+// 5.6.0: the limpet calibration per ship and mining tool - tonnes per rock by the prospector's
+// share, your habit, the fields LIMPET LOAD plans for
+const CAL_TOOL = { volley: N_("volley repeater"), laser: N_("mining lasers") };
+function limpetCalRows(C, line, head) {
+  const rows = [head(t("Limpet calibration per ship and mining tool (needs {n} rocks mined)", { n: C[0].need }))];
+  for (const c of C) {
+    const mat = c.mat.charAt(0).toUpperCase() + c.mat.slice(1);
+    rows.push(line(c.ship + " · " + t(CAL_TOOL[c.tool] || c.tool) + " · " + mat,
+      t("{m} rocks mined of {p} prospected · {c} collectors per rock (90 % {c90})",
+        { m: c.mined, p: c.prospected, c: fmt(c.col, 1), c90: fmt(c.col90, 0) }), !c.learnt));
+    rows.push(el("div", { class: "small c-dim st-cal-bands", text: t("t per rock by share") + ": " + c.bands.map(b =>
+      (b.hi > 100 ? "≥" + fmt(b.lo, 0) : fmt(b.lo, 0) + "–" + fmt(b.hi, 0)) + " % " + fmt(b.t, 1) + " t (" + b.n + ")").join(" · ") }));
+    for (const f of c.fields) rows.push(el("div", { class: "small c-dim", text: "  " + t("{f}: {n} rocks - {r} limpets per tonne",
+      { f: f.ring.replace(/^.* Sector /, ""), n: f.rocks, r: fmt(f.ratio, 2) }) }));
+  }
+  return rows;
+}
+
 function learning() {
   const L = data.learning;
   if (!L) return null;
@@ -289,6 +307,7 @@ function learning() {
     rows.push(head(t("Mining runs per ring class and material (needs {n})", { n: L.thin_runs })));
     for (const r of L.runs) rows.push(line(r.cls + " · " + (r.name || r.mat), (r.runs === 1 ? t("1 run") : t("{n} runs", { n: r.runs })) + " · " + fmt(r.t_h, 1) + " t/h", r.thin));
   }
+  if (L.limpet_cal && L.limpet_cal.length) rows.push(...limpetCalRows(L.limpet_cal, line, head));
   if (L.rigs.length) {
     rows.push(head(t("Rhino rigs per planet class (needs {n})", { n: L.thin_rigs })));
     for (const r of L.rigs) rows.push(line(r.cls, t("{n} rigs", { n: r.rigs }) + " · " + fmt(r.t_per_rig, 1) + " t/rig", r.thin));

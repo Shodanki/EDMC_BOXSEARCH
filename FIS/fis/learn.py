@@ -290,9 +290,45 @@ def learning_status(archive: Any, db: Any) -> Dict[str, Any]:
     except Exception:
         pass
     out["bio"] = bio
+    try:
+        out["limpet_cal"] = limpet_calibration(archive.events())
+    except Exception:
+        out["limpet_cal"] = []
     out["thin"] = {"rocks": sum(1 for r in rocks if r["thin"]), "runs": sum(1 for r in runs if r["thin"]),
                    "rigs": sum(1 for r in out["rigs"] if r["thin"]),
                    "genera": sum(1 for g in bio["genera"] if g["thin"])}
+    return out
+
+
+CAL_MATERIALS = 3                # materials shown per setup, the most mined first
+
+
+def limpet_calibration(evs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """5.6.0: what the limpet calibration (the plugin's minecal) has learnt
+    per ship and mining tool and material - tonnes per rock by share, the
+    habit and the fields it plans for - learnt up to the last docking."""
+    from . import mining
+    from .model import _optional
+    from .targetnames import ship_name
+    mc = _optional("minecal")
+    if mc is None:
+        return []
+    mining._calibration(evs, "tritium")                  # fills the shared cache of rocks
+    counts: Dict[str, int] = {}
+    for r in mining._CAL["rocks"]:
+        for m in r["tonnes"] if r["collectors"] else ():
+            counts[m] = counts.get(m, 0) + 1
+    out = []
+    for mat in sorted(counts, key=lambda m: -counts[m])[:CAL_MATERIALS]:
+        for setup, c in mining._calibration(evs, mat).items():
+            ship, tool = setup.split("|", 1)
+            fields = sorted(({"ring": k, "rocks": len(v), "ratio": round(mc.ratio_for(c, v) or 0.0, 3)}
+                             for k, v in c["fields"].items() if len(v) >= mc.FIELD_MIN), key=lambda f: -f["rocks"])
+            out.append({"setup": setup, "ship": ship_name(ship) or ship, "tool": tool, "mat": mat,
+                        "mined": c["mined"], "prospected": c["prospected"], "learnt": c["learnt"],
+                        "need": mc.MIN_ROCKS, "bands": c["bands"], "k": c["k"], "col": c["col"],
+                        "col90": c["col90"], "pros": c["pros"], "fields": fields[:4]})
+    out.sort(key=lambda x: (x["mat"] != "tritium", -x["mined"]))
     return out
 
 

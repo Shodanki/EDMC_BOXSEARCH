@@ -145,5 +145,22 @@ class LiveCalibration(unittest.TestCase):
                          "the hold bar's mark is the field's plan too")
 
 
+class LearningStatus(unittest.TestCase):
+    def setUp(self):
+        mining._CAL["key"] = None
+
+    def test_calibration_in_learning_status(self):
+        """LEARNING STATUS shows what the calibration learnt per ship, tool and material."""
+        from fis import learn
+        cal = learn.limpet_calibration(history().out)
+        self.assertEqual(len(cal), 1, cal)
+        c = cal[0]
+        self.assertEqual((c["ship"], c["tool"], c["mat"], c["mined"], c["learnt"]),
+                         ("Type-11 Prospector", "volley", "tritium", 30, True))
+        self.assertEqual([f["ring"] for f in c["fields"]], [RING])
+        self.assertGreater(c["fields"][0]["ratio"], 0)
+        self.assertEqual(learn.limpet_calibration([]), [])
+
+
 if __name__ == "__main__":
     unittest.main()
