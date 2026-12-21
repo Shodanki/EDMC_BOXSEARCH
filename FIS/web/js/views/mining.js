@@ -100,6 +100,28 @@ function counter(n) {
   return el("span", { class: "mh-count", title: String(n) }, ...String(n).split("").map(d => el("b", { text: d })));
 }
 
+// 21.12.2026 (user): steer to a hold that ends full with no limpet left -
+// over: more collectors per rock, short: good rocks only; the collectors out
+// now still bring ore (pending_t), counted in
+const BALANCE = {
+  full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
+  ok: [N_("limpets on target: hold full with none left"), "c-green"],
+  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber"],
+  short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber"],
+};
+function balanceLine(B, pending) {
+  const b = B && BALANCE[B.state];
+  if (!b) return null;
+  return el("div", { class: "small " + b[1], text: t(b[0], { n: Math.abs(B.n) }),
+    title: pending ? t("counts {p} t the collectors out now still bring", { p: fmt(pending, 0) }) : "" });
+}
+
+// ore thrown out before is refined again: purge the bin instead
+function junkLines(L) {
+  return (L.junk || []).map(j => el("div", { class: "small c-amber",
+    text: t("{m}: thrown out before - purge its refinery bin instead of refining it ({n} t so far)", { m: j.name, n: j.refined }) }));
+}
+
 // how far cargo space and limpets go - F9 (5.4): learnt from your sessions, so
 // "reading" while the journals are read
 function reach(L) {
@@ -142,6 +164,11 @@ function liveStatus() {
       text: t("{r}: {p} % chance of a good field ({n} fields)", { r: O.ring.replace(/^.* Sector /, ""), p: fmt(100 * O.p, 0), n: O.n }) }));
   const re = reach(L);
   if (re) rows.push(re);
+  if (!archiveLoading(L)) {
+    const bl = balanceLine(L.balance, L.pending_t);
+    if (bl) rows.push(bl);
+    rows.push(...junkLines(L));
+  }
   // ML1: collectors out - how long waves were seen working so far
   const CL = L.collectors;
   if (CL && CL.life && CL.last_wave_ago !== null && CL.last_wave_ago !== undefined) {
@@ -216,7 +243,7 @@ function limpets() {
   const P = data.limpet_plan;
   if (!P || !P.ships.length) return null;
   const a = P.ratio.all;
-  const basis = a ? t("Your sessions: {r} limpets per refined tonne ({n} sessions, {t} t) · per rock {p} prospector, {c} collector, {tr} t",
+  const basis = a ? t("Your sessions: {r} limpets per tonne kept ({n} sessions, {t} t) · per rock {p} prospector, {c} collector, {tr} t",
     { r: fmt(a.ratio, 2), n: a.sessions, t: fmt(a.tonnes, 0), p: fmt(a.per_rock_prospector, 1), c: fmt(a.per_rock_collector, 1), tr: fmt(a.tonnes_per_rock, 1) })
     : t("No mining session yet - assumed {r} limpets per tonne.", { r: fmt(P.default, 2) });
   const rows = P.ships.map(s => el("tr", { class: s.current ? "c-cyan" : "" },

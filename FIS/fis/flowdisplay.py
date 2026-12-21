@@ -207,7 +207,8 @@ def _last_rock(hold: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def page_mining(hold: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """MINING (5.4.0): the hold (limpets, ore, free), the rate per hour and the
     last rock, from mining.build_live's hold; 21.12.2026: the tonnes refined in the last
-    ten minutes (seconds ago) for the REFINED bar. Without a hold (the mining gate
+    ten minutes (seconds ago) for the REFINED bar, and the limpet balance (limpets over or
+    short of a hold that ends full with none left, mining.limpet_balance). Without a hold (the mining gate
     is shut, or the hold could not be read) `mining` is None. Level 0 always."""
     if not isinstance(hold, dict):
         return {"id": "mining", "level": 0, "mining": None}
@@ -215,7 +216,8 @@ def page_mining(hold: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return {"id": "mining", "level": 0,
             "mining": {"limpets": hold.get("limpets"), "ore": _ore(hold.get("goods")), "free": hold.get("free"),
                        "capacity": hold.get("capacity"), "per_hour": per_hour, "last": _last_rock(hold),
-                       "ticks": [t for t in hold.get("ticks") or [] if isinstance(t, (int, float))][-300:]}}
+                       "ticks": [t for t in hold.get("ticks") or [] if isinstance(t, (int, float))][-300:],
+                       "balance": hold.get("balance")}}
 
 
 def page_system(sig: str) -> Dict[str, Any]:

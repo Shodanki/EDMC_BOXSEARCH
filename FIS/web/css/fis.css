@@ -2213,6 +2213,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-hold-limpets { background: var(--cyan); }
 .disp-hold-ore { background: var(--amber); }
 .disp-hold-free { background: transparent; }
+.disp-bal { margin-top: .25em; font-size: .85em; }
 .disp-hold-key { display: flex; justify-content: space-between; gap: .6em; flex-wrap: wrap; margin-top: .3em; font-family: var(--font-mono); }
 .disp-hold-l { color: var(--cyan); }
 .disp-hold-o { color: var(--amber); }

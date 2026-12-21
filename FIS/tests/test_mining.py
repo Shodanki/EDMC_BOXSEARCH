@@ -168,6 +168,57 @@ class MiningTest(unittest.TestCase):
                                        "cargo": 322, "current": False}], 0)
         self.assertEqual(plans[0]["spread_of"], mining.SPREAD_WINDOW)
 
+    def test_kept_tonnes_and_ejects(self):
+        """21.12.2026 (user: full hold, no limpet left, nothing dumped): a
+        session counts the ore thrown out and the limpets ejected; the ratio
+        is limpets per tonne kept - collecting junk costs limpets."""
+        run = EVENTS[2:-1] + [ev("07:08", "MiningRefined", Type="$bromellite_name;", Type_Localised="Bromellite"),
+                              ev("07:09", "EjectCargo", Type="bromellite", Count=1, Abandoned=True),
+                              ev("07:10", "EjectCargo", Type="drones", Type_Localised="Limpet", Count=8)]
+        s = mining.session(run, now=parse_ts("2026-05-30T07:20:00Z"))
+        self.assertEqual((s["total"], s["kept"], s["ejected"], s["ejected_limpets"]), (4, 3, {"bromellite": 1}, 8))
+
+        def sess(lim, total, kept):
+            return {"total": total, "kept": kept, "asteroids": 10, "drones": {"prospector": 0, "collection": lim}}
+        r = mining.limpet_ratio([sess(150, 320, 300)])["all"]
+        self.assertEqual((r["ratio"], r["tonnes"], r["collectors"]), (0.5, 300, 150))
+
+    def test_limpet_balance(self):
+        """Over or short of a hold that ends full with no limpet left:
+        launching x limpets frees x t and brings x/r t - full when
+        F + x = x / r."""
+        self.assertEqual(mining.limpet_balance(158, 164, 0.49, 0, 322)["n"], 0)     # 0.49 x 322 loaded
+        self.assertEqual(mining.limpet_balance(158, 164, 0.49, 0, 322)["state"], "ok")
+        b = mining.limpet_balance(28, 4, 0.49, 0, 322)                              # 13:22 today: 28 aboard
+        self.assertEqual((b["n"], b["state"]), (24, "over"))
+        self.assertEqual(mining.limpet_balance(28, 0, 0.49, 0, 322)["state"], "full")
+        b = mining.limpet_balance(10, 60, 0.49, 0, 322)
+        self.assertEqual((b["n"], b["state"]), (-48, "short"))
+        # collectors out still bring 20 t: they fill part of the 60 t
+        self.assertEqual(mining.limpet_balance(10, 60, 0.49, 20, 322)["n"], -28)
+        self.assertIsNone(mining.limpet_balance(10, None, 0.49))
+        self.assertEqual(mining.limpet_balance(10, 5, 2.0)["n"], -85, "a ratio of 1 or more is capped")
+
+    def test_pending_ore(self):
+        now = parse_ts("2026-05-30T07:10:00Z")
+        run = [ev("07:09", "LaunchDrone", Type="Collection"), ev("07:08", "LaunchDrone", Type="Collection"),
+               ev("07:00", "LaunchDrone", Type="Collection"), ev("07:09", "LaunchDrone", Type="Prospector")]
+        # 60 s and 120 s of 240 s working time gone: 3 t x (0.75 + 0.5); the 10-min-old one is done
+        self.assertAlmostEqual(mining.pending_ore(run, now, 3.0, 240.0), 3.75)
+        self.assertEqual(mining.pending_ore([], now, 3.0, 240.0), 0.0)
+
+    def test_junk(self):
+        """A material thrown out in a mining session before is named while it is refined again."""
+        before = [{"ejected": {"bromellite": 17}}, {"ejected": {}}]
+        now = {"active": True, "main": "tritium", "ejected": {},
+               "refined": [{"key": "tritium", "name": "Tritium", "count": 90},
+                           {"key": "bromellite", "name": "Bromellite", "count": 4},
+                           {"key": "lowtemperaturediamond", "name": "Low Temp. Diamonds", "count": 2}]}
+        self.assertEqual(mining._junk(before, now), [{"key": "bromellite", "name": "Bromellite", "refined": 4}])
+        self.assertEqual(mining._junk(before, dict(now, active=False)), [])
+        self.assertEqual(mining._junk([], dict(now, ejected={"lowtemperaturediamond": 1}))[0]["key"],
+                         "lowtemperaturediamond")
+
     def test_collector_wave_singular(self):
         js = _mining_js()
         self.assertIn("({n} wave)", js)                         # singular, not "1 waves"
@@ -262,6 +313,8 @@ class CollectorLife(unittest.TestCase):
         self.assertEqual(out["ratio"], 0.4, "the Type-11's own sessions, not the Panther's")
         self.assertEqual(out["advice"]["limpets"], 136)            # 0.4 x 322 + 5 %; every hull: 183
         self.assertEqual(out["limpets_for_t"], 0)
+        self.assertEqual(out["balance"]["state"], "short")         # an empty hold: 215 short of full
+        self.assertEqual((out["pending_t"], out["junk"]), (0, []))
 
     def test_live_line(self):
         class A:

@@ -578,6 +578,18 @@ function rockMats(last) {
     el("span", { class: "disp-rock-pct", text: fmt(x.pct || 0, 1) + " %" }))));
 }
 
+// 21.12.2026: steer to a hold that ends full with no limpet left (the MINING view's words)
+const LIMPET_BAL = {
+  full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
+  ok: [N_("limpets on target: hold full with none left"), "c-green"],
+  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber"],
+  short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber"],
+};
+function limpetBalance(B) {
+  const b = B && LIMPET_BAL[B.state];
+  return b ? el("div", { class: "disp-bal " + b[1], text: t(b[0], { n: Math.abs(B.n) }) }) : null;
+}
+
 function miningPage(m) {
   const dash = "—", n = (v) => (v === null || v === undefined ? dash : fmt(v, 0));
   if (!m) return el("div", { class: "disp-mining" }, el("div", { class: "disp-empty c-dim", text: dash }),
@@ -594,7 +606,8 @@ function miningPage(m) {
       el("div", { class: "disp-hold-key" },
         el("span", { class: "disp-hold-l", text: m.limpets === null || m.limpets === undefined ? dash : t("{n} limpets", { n: n(m.limpets) }) }),
         el("span", { class: "disp-hold-o", text: m.ore === null || m.ore === undefined ? dash : t("{n} t ore", { n: n(m.ore) }) }),
-        el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) }))),
+        el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) })),
+      limpetBalance(m.balance)),
     refinedBar(m, n),
     el("div", { class: "disp-rock" },
       el("div", { class: "disp-tgt-k", text: t("Last rock") }),

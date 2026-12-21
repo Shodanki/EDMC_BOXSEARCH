@@ -188,7 +188,7 @@ def _cut_runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
         if ev in VEHICLE_IN:
             vehicle = None
             continue
-        if not ((ev in EVENTS or ev == "Docked") and parse_ts(e.get("timestamp"))):
+        if not ((ev in EVENTS or ev in ("Docked", "EjectCargo")) and parse_ts(e.get("timestamp"))):
             continue
         if ev == "LaunchDrone" and (e.get("Type") or "").lower() not in ("prospector", "collection"):
             continue
@@ -231,9 +231,13 @@ def _summary(run: List[Dict[str, Any]], now: Optional[float] = None) -> Dict[str
     drones = {"prospector": 0, "collection": 0}
     asteroids: List[Dict[str, Any]] = []
     cracked = 0
+    thrown: Dict[str, int] = {}               # EjectCargo in the run: ore by key, limpets as "drones"
     for e in run:
         ev = e["event"]
-        if ev == "MiningRefined":
+        if ev == "EjectCargo":
+            k = type_key(e.get("Type"))
+            thrown[k] = thrown.get(k, 0) + int(e.get("Count") or 0)
+        elif ev == "MiningRefined":
             k = type_key(e.get("Type"))
             r = refined.setdefault(k, {"key": k, "name": e.get("Type_Localised") or k.capitalize(), "count": 0})
             r["count"] += 1
@@ -270,6 +274,10 @@ def _summary(run: List[Dict[str, Any]], now: Optional[float] = None) -> Dict[str
         "tritium": refined.get("tritium", {}).get("count", 0),
         "main_name": out_ref[0]["name"] if out_ref else None,
         "rocks": asteroids[-8:], "ticks": ticks[-40:],
+        # 21.12.2026 (user: full hold, no limpet left, nothing dumped): what stayed in the hold
+        "kept": max(0, total - sum(n for k, n in thrown.items() if k != "drones")),
+        "ejected": {k: n for k, n in thrown.items() if k != "drones"},
+        "ejected_limpets": thrown.get("drones", 0),
     }
 
 
@@ -430,8 +438,8 @@ def _ratio_learning(lst: List[Dict[str, Any]]) -> Dict[str, Any]:
     n = len(lst)
     w = [0.5 ** ((n - 1 - i) / RECENT_HALF) for i in range(n)]
     lim = sum(wi * (r["drones"]["prospector"] + r["drones"]["collection"]) for wi, r in zip(w, lst))
-    ton = sum(wi * r["total"] for wi, r in zip(w, lst))
-    rs = [(r["drones"]["prospector"] + r["drones"]["collection"]) / r["total"] for r in lst if r["total"]]
+    ton = sum(wi * _kept(r) for wi, r in zip(w, lst))
+    rs = [(r["drones"]["prospector"] + r["drones"]["collection"]) / _kept(r) for r in lst if _kept(r)]
     rs = rs[-SPREAD_WINDOW:]
     spread = None
     if len(rs) >= 3:
@@ -450,17 +458,27 @@ def _median(xs: List[float]) -> float:
     return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
 
 
+def _kept(run: Dict[str, Any]) -> int:
+    """The tonnes a session left in the hold: refined less the ore thrown
+    out (older summaries without it: all refined)."""
+    return run.get("kept", run["total"])
+
+
 def limpet_ratio(runs: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Limpets launched per refined tonne over your sessions, overall and
-    per hull type, with what it rests on."""
-    use = [r for r in runs if r["total"] >= MIN_TONNES and r.get("kind") != "ground"
+    """Limpets launched per tonne kept in the hold over your sessions,
+    overall and per hull type, with what it rests on. 21.12.2026 (user: the
+    hold full, no limpet left, nothing dumped): the tonnes are those that
+    stayed - limpets that collected ore thrown out again count as cost,
+    limpets thrown out are not launched and count as nothing."""
+    use = [r for r in runs if r["total"] >= MIN_TONNES and _kept(r) and r.get("kind") != "ground"
            and (r["drones"]["prospector"] + r["drones"]["collection"])]
 
     def agg(lst):
         lim = sum(r["drones"]["prospector"] + r["drones"]["collection"] for r in lst)
-        t = sum(r["total"] for r in lst)
+        t = sum(_kept(r) for r in lst)
         rocks = sum(r["asteroids"] for r in lst)
         return {"ratio": round(lim / t, 3) if t else None, "sessions": len(lst), "tonnes": t, "limpets": lim,
+                "collectors": sum(r["drones"]["collection"] for r in lst),
                 **_ratio_learning(lst),
                 "per_rock_prospector": round(sum(r["drones"]["prospector"] for r in lst) / rocks, 2) if rocks else None,
                 "per_rock_collector": round(sum(r["drones"]["collection"] for r in lst) / rocks, 2) if rocks else None,
@@ -495,7 +513,8 @@ def _target_material(live: Dict[str, Any]) -> Optional[str]:
 
 # F9 (5.4): what /api/mining/live learns from your earlier sessions - None,
 # with {"archive": "loading"}, until the journal archive is loaded
-LIVE_ARCHIVE_PARTS = ("ratio", "advice", "room_t", "limpets_for_t", "full_in_min", "collectors", "odds")
+LIVE_ARCHIVE_PARTS = ("ratio", "advice", "room_t", "limpets_for_t", "full_in_min", "collectors", "odds",
+                      "balance", "pending_t", "junk")
 
 
 def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
@@ -565,9 +584,12 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
     if loading:
         out.update({k: None for k in LIVE_ARCHIVE_PARTS}, archive="loading")
         return out
-    # how far cargo space and limpets go (limpets per refined tonne from your sessions)
+    # how far cargo space and limpets go (limpets per kept tonne from your sessions)
     out["collectors"] = _collectors_now(evs, runs, lo, s, now)
-    _limpet_reach(out, evs, lo, cap, limpets, now)
+    hist = sessions(evs, now)
+    _limpet_reach(out, evs, lo, cap, limpets, now, hist,
+                  runs[-1] if s and s["active"] else [], (out["collectors"] or {}).get("life"))
+    out["junk"] = _junk(hist[:-1] if s else hist, s)
     return out
 
 
@@ -587,16 +609,18 @@ def _refresh_now(archive: Any) -> None:
 
 
 def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, Any], cap: int, limpets: int,
-                  now: float) -> None:
+                  now: float, hist: List[Dict[str, Any]], run: List[Dict[str, Any]],
+                  life: Optional[Dict[str, Any]]) -> None:
     """How far cargo space and limpets go: the limpets per refined tonne
     from your sessions (of this ship type, else all), the advised load, the
     room and when the hold is full at this rate. 21.12.2026 (user: the advice
     is too high): the hold bar's mark took every hull's plain ratio (a
     Panther's 0.7 in a Type-11's advice: 186 limpets where LIMPET LOAD said
-    175) - now it is the same plan, _plan_basis."""
-    hist = sessions(evs, now)
+    175) - now it is the same plan, _plan_basis. And the balance: the limpets
+    over (+) or short (-) of a hold that ends full with none left, the ore
+    the collectors out now still bring counted in (limpet_balance)."""
     _session_ships(hist, evs)          # 21.12.2026: the hull's own sessions, as in LIMPET LOAD
-    ratio, reserve, _own, _basis = _plan_basis(limpet_ratio(hist), (lo.get("Ship") or "").lower())
+    ratio, reserve, _own, basis = _plan_basis(limpet_ratio(hist), (lo.get("Ship") or "").lower())
     out["ratio"] = ratio
     if cap:
         out["advice"] = limpet_load(cap, ratio, reserve)
@@ -605,6 +629,73 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
         out["room_t"] = room_for(out["free"], ratio)
         if out.get("rate_h"):
             out["full_in_min"] = round(min(out["room_t"], out["limpets_for_t"] or out["room_t"]) / out["rate_h"] * 60)
+        tpc = (basis["tonnes"] / basis["collectors"]) if basis and basis.get("collectors") else T_PER_COLLECTOR
+        pending = pending_ore(run, now, tpc, (life or {}).get("median_s") or COLLECTOR_WORK_S)
+        out["pending_t"] = round(pending, 1)
+        out["balance"] = limpet_balance(limpets, out["free"], ratio, pending, cap)
+
+
+# 21.12.2026 (user): the goal is a hold that ends full of ore, no limpet left
+# and nothing thrown out. Per session the limpets a tonne takes still varies
+# about +-15 % (0.38-0.53 on a Type-11), +-25 limpets on 322 t - no load
+# fits every time, but steering does: the balance says, while you mine, how
+# many limpets are over or short of that end. With L limpets aboard, F t free
+# and r limpets per kept tonne, launching x limpets frees x t and brings x/r t:
+# the hold is full when F + x = x/r, x = F r / (1 - r); over = L - x.
+# Collectors out now still bring ore (the refinery's bins too - the game
+# writes nothing of them): PENDING, their tonnes by how much of a wave's
+# working time is left. A wave works ~COLLECTOR_WORK_S (ML1 median, 17.11.)
+# until the controller's own waves say better; T_PER_COLLECTOR (6.0 t per
+# rock / 1.86 collectors) until your sessions say better.
+COLLECTOR_WORK_S = 108.0
+T_PER_COLLECTOR = 3.0
+RATIO_CAP = 0.95                 # above this a limpet hardly frees room - no endless x
+
+
+def pending_ore(run: List[Dict[str, Any]], now: float, t_per_collector: float, work_s: float) -> float:
+    """Tonnes the collectors launched in this run are still to bring: each
+    t_per_collector, by the share of work_s it still has."""
+    out = 0.0
+    for e in run:
+        if e["event"] == "LaunchDrone" and (e.get("Type") or "").lower() == "collection":
+            age = now - (parse_ts(e.get("timestamp")) or now)
+            if 0 <= age < work_s:
+                out += t_per_collector * (1.0 - age / work_s)
+    return out
+
+
+def limpet_balance(limpets: int, free: Optional[int], ratio: float, pending_t: float = 0.0,
+                   capacity: int = 0) -> Optional[Dict[str, Any]]:
+    """The limpets over (n > 0) or short (n < 0) of a hold that ends full with
+    none left, and what to do: 'full' (no room, limpets aboard - launch them,
+    the refinery fills the room), 'ok' (within tol), 'over' (more collectors
+    per rock), 'short' (good rocks only, fewer collectors)."""
+    if free is None or not ratio:
+        return None
+    r = min(ratio, RATIO_CAP)
+    need = max(0.0, free - pending_t) * r / (1.0 - r)
+    n = int(round(limpets - need))
+    tol = max(2, int(round(0.01 * capacity)))
+    if free == 0 and limpets:
+        state = "full"
+    elif abs(n) <= tol:
+        state = "ok"
+    else:
+        state = "over" if n > 0 else "short"
+    return {"n": n, "state": state, "tol": tol}
+
+
+def _junk(hist: List[Dict[str, Any]], s: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Materials of the running session that you threw out in a mining session
+    before (or in this one): purge their refinery bin instead - refined, a
+    tonne took a limpet's worth of room and is dumped again (21.12.2026: 17 t
+    Bromellite ejected from a tritium hold)."""
+    if not s or not s.get("active"):
+        return []
+    thrown = {k for h in hist for k in (h.get("ejected") or {})} | set(s.get("ejected") or {})
+    main = s.get("main")
+    return [{"key": r["key"], "name": r["name"], "refined": r["count"]}
+            for r in s["refined"] if r["key"] in thrown and r["key"] != main]
 
 
 def _collectors_now(evs: List[Dict[str, Any]], runs: List[List[Dict[str, Any]]], lo: Dict[str, Any],
