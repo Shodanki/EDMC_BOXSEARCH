@@ -90,6 +90,13 @@ check(cal["pros"] == round(36 / 30, 2) and cal["col"] == 3.0, "habit: %r prospec
 check(minecal.expect(cal, 14.0) == 9.0, "the band's mean: %r" % minecal.expect(cal, 14.0))
 check(abs(minecal.expect(None, 10.0) - 6.8) < 1e-9 and minecal.expect(None, 40.0) == minecal.CAP_DEFAULT,
       "unlearnt: 0.68 t per % up to the cap")
+thin = {"k": 1.0, "cap": 26.0, "bands": [{"lo": 8.0, "hi": 12.0, "n": 1, "t": 20.0}]}
+check(minecal.expect(thin, 10.0) == 12.0, "a band of one rock is drawn to K t per %%: %r" % minecal.expect(thin, 10.0))
+skew = [VOLLEY, ring]
+for share, t in ((10.0, 4), (10.0, 4), (10.0, 5), (10.0, 20), (10.0, 22)) * 4:
+    skew += rock(share, 2, t)[0]
+k = minecal.learn(minecal.rocks(skew + [ev("Docked")]))["lakonminer|volley"]["k"]
+check(abs(k - 1.1) < 1e-9, "K is tonnes over shares (1.1), not the median of t per %% (0.5): %r" % k)
 r = minecal.ratio_for(cal, [22.0, 22.0])
 check(abs(r - (1.2 + 3.0) / 15.0) < 1e-9, "ratio for rich rocks: (p + c) / t = %r" % r)
 check(minecal.ratio_for(cal, [6.0]) > 2 * r, "poor rocks take more than twice as many limpets per tonne")

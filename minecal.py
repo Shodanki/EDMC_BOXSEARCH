@@ -206,7 +206,8 @@ def _calib(setup: str, mat: str, all_rocks: List[Row]) -> Optional[Row]:
     mined = [r for r in seen if _mined(r, mat)][-RECENT:]
     first = mined[0]["t"] or 0.0
     prospected = sum(1 for r in seen if (r["t"] or 0.0) >= first)
-    low = [r["tonnes"][mat] / r["share"][mat] for r in mined if r["share"][mat] < 25.0]
+    low = [r for r in mined if r["share"][mat] < 25.0]
+    low_share = sum(r["share"][mat] for r in low)
     high = [float(r["tonnes"][mat]) for r in mined if r["share"][mat] >= 25.0]
     cols = [float(r["collectors"]) for r in mined]
     fields: Dict[str, List[float]] = {}
@@ -217,7 +218,7 @@ def _calib(setup: str, mat: str, all_rocks: List[Row]) -> Optional[Row]:
             field_t[r["ring"]] = r["t"] or 0.0
     return {"setup": setup, "mat": mat, "mined": len(mined), "prospected": prospected,
             "learnt": len(mined) >= MIN_ROCKS, "bands": _bands(mined, mat),
-            "k": round(_median(low), 3) if len(low) >= MIN_BAND else K_DEFAULT,
+            "k": round(sum(r["tonnes"][mat] for r in low) / low_share, 3) if len(low) >= MIN_BAND else K_DEFAULT,
             "cap": round(_quantile(high, 0.75), 1) if len(high) >= MIN_BAND else CAP_DEFAULT,
             "col": round(sum(cols) / len(cols), 2), "col90": _quantile(cols, 0.9),
             "pros": round(prospected / len(mined), 2),
@@ -241,13 +242,17 @@ def learn(all_rocks: List[Row], mat: str = "tritium") -> Dict[str, Row]:
 
 
 def expect(cal: Optional[Row], share: float) -> float:
-    """Tonnes a rock of this share gives: its band's median once learnt,
-    else K t per % up to the cap."""
-    for b in (cal or {}).get("bands") or []:
-        if b["lo"] <= share < b["hi"] and b["n"] >= MIN_BAND:
-            return b["t"]
+    """Tonnes a rock of this share gives: its band's mean, drawn to K t per
+    % (up to the cap) while the band has fewer than MIN_BAND rocks. K is the
+    tonnes over the shares of all rocks under 25 % - a median of t per %
+    said 10.5 t a rock where the same 34 rocks gave 13.0."""
     k = (cal or {}).get("k") or K_DEFAULT
-    return max(0.5, min(k * share, (cal or {}).get("cap") or CAP_DEFAULT))
+    line = max(0.5, min(k * share, (cal or {}).get("cap") or CAP_DEFAULT))
+    for b in (cal or {}).get("bands") or []:
+        if b["lo"] <= share < b["hi"]:
+            n = min(b["n"], MIN_BAND)
+            return (n * b["t"] + (MIN_BAND - n) * line) / MIN_BAND
+    return line
 
 
 def ratio_for(cal: Optional[Row], shares: List[float], col: Optional[float] = None,
