@@ -305,7 +305,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
 | `codexnew.py` | 75 | Genera new to your codex in this galactic region, marked in the route's bio hint | — |
-| `cockpitinfo.py` | 611 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
+| `cockpitinfo.py` | 621 | Feeds the situation column from the journal and Status.json, draws it every 5 s | `situation`, `bodyvalue` |
 | `shipstate.py` | 90 | Out of supercruise: landing gear, lights, hardpoints, cargo scoop still out in the ship, SRV or Nomad - one overlay line on the left | — |
 | `suittemp.py` | 89 | On foot in heat or cold: the suit's health and the time left at the rate it falls now | — |
 | `biosig.py` | 170 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |

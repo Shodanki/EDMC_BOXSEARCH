@@ -314,5 +314,22 @@ check(threatwarn.scan_lines({"ScanType": "Cargo"}, threatlive._cargo["stolen"])
 check(threatwarn.scan_lines({"ScanType": "Unknown"}, None) == [("You are being scanned (unknown)", "data")],
       "an unknown scan: a plain note")
 
+print("RISK while mining (21.12.2026: 'in danger' in a ring, no attack in the journal)")
+raised = []
+real_risk, cockpitinfo._risk = cockpitinfo._risk, raised.append
+cockpitinfo._danger = None
+mine = state.ST.mine
+mine.reset()
+mine.feed({"event": "Loadout", "CargoCapacity": 322, "Modules": [{"Item": "hpt_mininglaser_fixed_small"}]})
+mine.feed({"timestamp": stamp(), "event": "LaunchDrone", "Type": "Prospector"})
+cockpitinfo.dashboard({"Flags": 1 << 22})
+check(raised == [] and cockpitinfo._danger is None, "mining: the in-danger flag alone raises no RISK: %s" % raised)
+cockpitinfo._on_risk_event({"event": "UnderAttack", "Target": "You"})
+check(raised == ["under attack"], "mining: an attack still does: %s" % raised)
+mine.reset()
+cockpitinfo.dashboard({"Flags": 1 << 22})
+check(raised[-1:] == ["in danger"], "no mining: the flag raises RISK: %s" % raised)
+cockpitinfo._risk = real_risk
+cockpitinfo._danger = None
 print("fails = %d" % fails)
 sys.exit(1 if fails else 0)
