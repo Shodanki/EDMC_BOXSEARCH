@@ -36,6 +36,7 @@ about the refinery's bins - only each finished tonne (MiningRefined).
 
 from __future__ import annotations
 
+import math
 import time
 from collections import deque
 from datetime import datetime, timezone
@@ -60,6 +61,11 @@ PRIOR_T = 40
 T_PER_COLLECTOR = 3.0
 COLLECTOR_WORK_S = 108.0
 RATIO_CAP = 0.95
+# 21.12.2026 evening: after one rock the line read "139 short" for a session that ended 92 over
+# (rocks twice as rich, 0.35 limpets per tonne) - the balance shows from BALANCE_ROCKS finished
+# rocks. And nothing is dumped (user): over or short is fixed at the carrier in the same system -
+# leaving or taking y limpets changes the free room too, L - y = (F + y) r / (1 - r): y = n (1 - r).
+BALANCE_ROCKS = 3
 EVENTS = ("MiningRefined", "ProspectedAsteroid", "LaunchDrone", "AsteroidCracked", "Loadout", "Docked",
           "EjectCargo")
 # what makes a mining ship: a tool that takes ore out of a rock, or a refinery.
@@ -176,6 +182,7 @@ class MiningTracker:
         self.ticks: Deque[float] = deque(maxlen=400)
         self.limpets_used = 0
         self.collectors = 0
+        self.prospectors = 0
         self.thrown = 0                         # ore thrown out (EjectCargo) this session
         self.out: Deque[float] = deque(maxlen=60)   # when collectors went out
         self.done: Tuple[int, int, int] = (0, 0, 0)  # limpets, tonnes kept, collectors - finished rocks
@@ -270,6 +277,7 @@ class MiningTracker:
         """A mining limpet out; a prospector means a new rock - the ones before are done (ratio)."""
         if (e.get("Type") or "").lower() == "prospector":
             self.done = (self.limpets_used, self.kept(), self.collectors)
+            self.prospectors += 1
         else:
             self.collectors += 1
             self.out.append(_ts(e))
@@ -414,12 +422,13 @@ class MiningTracker:
         if free is not None:            # never more than with every limpet out (21.12.2026)
             room = min(int(free / (1.0 - ratio)), free + limpets) if ratio < 1 else free + limpets
         reach = int(limpets / ratio) if ratio else 0
-        balance = None
+        balance = carrier = None
         if free is not None:
             r = min(ratio, RATIO_CAP)
             balance = int(round(limpets - max(0.0, free - self.pending(now)) * r / (1.0 - r)))
+            carrier = int(math.ceil(abs(balance) * (1.0 - r)))
         return {"limpets": limpets, "ore": ore, "free": free, "ratio": ratio, "room": room,
-                "reach": reach, "balance": balance}
+                "reach": reach, "balance": balance, "carrier": carrier, "rocks": max(0, self.prospectors - 1)}
 
     def _session_line(self, now: float, full: Optional[int], c: Dict[str, str]) -> Line:
         """SESSION or, in a ring, HOTSPOT: tonnes, minutes, full in."""
@@ -437,15 +446,18 @@ class MiningTracker:
 
     def _limpet_line(self, h: Dict[str, Any], c: Dict[str, str]) -> Line:
         """LIMPETS: over or short of a hold that ends full with no limpet left,
-        and what to do (21.12.2026, user: full, none left, nothing thrown out;
-        15.11.2026: the hold full with 43 limpets aboard)."""
+        and what to do at the carrier (21.12.2026, user: full, none left, nothing
+        thrown out; 15.11.2026: the hold full with 43 limpets aboard)."""
         n = h["balance"]
         if n is None:
             return "LIMPETS  last ~%d t" % h["reach"], c["dim"]
         if h["free"] == 0 and h["limpets"]:
             return "LIMPETS  hold full, %d aboard - launch as collectors, refinery fills" % h["limpets"], c["warn"]
+        if h["rocks"] < BALANCE_ROCKS:
+            return ("LIMPETS  balance from %d rocks (%d done) | last ~%d t"
+                    % (BALANCE_ROCKS, h["rocks"], h["reach"]), c["dim"])
         if abs(n) <= max(2, round(0.01 * self.capacity)):
             return "LIMPETS  on target - full with none left", c["data"]
         if n > 0:
-            return "LIMPETS  +%d over full - more collectors per rock" % n, c["warn"]
-        return "LIMPETS  %d short of full - good rocks only, fewer collectors" % -n, c["warn"]
+            return "LIMPETS  +%d over full - leave %d on the carrier" % (n, h["carrier"]), c["warn"]
+        return "LIMPETS  %d short of full - take %d more at the carrier" % (-n, h["carrier"]), c["warn"]

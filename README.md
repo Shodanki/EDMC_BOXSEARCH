@@ -295,7 +295,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `biopredict.py` | 212 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 456 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
 | `approach.py` | 927 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
-| `miningstat.py` | 451 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
+| `miningstat.py` | 463 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
 | `groundmine.py` | 172 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
@@ -2381,7 +2381,7 @@ ROCK  Tritium 18.3 % | low | GOOD
 HOLD  122 limpets | 59 t ore | 141 t free
 RATE  336 t/h | 0.40 limpets/t
 SESSION  59 t Tritium | 36 min | full ~25 min
-LIMPETS  +28 over full - more collectors per rock
+LIMPETS  +28 over full - leave 17 on the carrier
 ```
 
 In a ring the SESSION line becomes `HOTSPOT  Tritium Hotspot targeted | 59 t
@@ -2407,11 +2407,13 @@ ten minutes after the last mining event.
   and nothing thrown out: the limpets over or short of that end, at the
   rate this session uses them per tonne kept (every limpet launched leaves
   the hold, so its tonne is free for ore again; the collectors out now
-  still bring ore and count in). `+28 over full - more collectors per
-  rock`, `12 short of full - good rocks only, fewer collectors`, `on target
-  - full with none left`, and with the hold full and limpets aboard
-  `launch as collectors, refinery fills` - the refinery's last tonnes take
-  the room a launched limpet frees (5.6)
+  still bring ore and count in), from the third finished rock on - rich
+  or poor rocks change the rate a lot. Nothing needs dumping: `+28 over
+  full - leave 17 on the carrier`, `12 short of full - take 8 more at the
+  carrier` (a limpet left or taken changes the free room too, so it is
+  fewer than over or short), `on target - full with none left`, and with
+  the hold full and limpets aboard `launch as collectors, refinery fills` -
+  the refinery's last tonnes take the room a launched limpet frees (5.6)
 
 Switch it off under "mining" in the settings.
 

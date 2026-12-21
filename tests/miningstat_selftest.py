@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
-from SHBOXSEARCH.miningstat import (MiningTracker, RockYield, _ts)  # noqa: E402
+from SHBOXSEARCH.miningstat import (BALANCE_ROCKS, MiningTracker, RockYield, _ts)  # noqa: E402
 
 
 def _selftest() -> int:
@@ -87,6 +87,8 @@ def _selftest() -> int:
                    "Type": "$tritium_name;", "Type_Localised": "Tritium"})
     later = now + 300                         # the collectors' working time is over
     full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 60, "tritium": 240})
+    gate_line = full.lines(later)[-1][0]      # one rock alone tells too little (21.12.2026 evening)
+    full.prospectors += BALANCE_ROCKS         # as if three rocks had been finished at the same rate
     over_line = full.lines(later)[-1][0]      # 22 t free at 0.4: 15 needed, 45 over
     pending_line = full.lines(now)[-1][0]     # 11 collectors 57 s out still bring ~16 t
     full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 25, "tritium": 120})
@@ -164,10 +166,11 @@ def _selftest() -> int:
         ("HOLD  120 limpets | 10 t ore | 192 t free" == lines[1][0], "hold line: " + lines[1][0]),
         (lines[2][0] == "RATE  60 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
         (lines[3][0].startswith("SESSION  10 t Tritium") and "| full ~" in lines[3][0], "session line: " + lines[3][0]),
-        (over_line == "LIMPETS  +45 over full - more collectors per rock", "limpets over: " + over_line),
-        (pending_line == "LIMPETS  +56 over full - more collectors per rock",
+        (gate_line == "LIMPETS  balance from 3 rocks (0 done) | last ~150 t", "balance gate: " + gate_line),
+        (over_line == "LIMPETS  +45 over full - leave 27 on the carrier", "limpets over: " + over_line),
+        (pending_line == "LIMPETS  +56 over full - leave 34 on the carrier",
          "collectors out count in: " + pending_line),
-        (short_line == "LIMPETS  93 short of full - good rocks only, fewer collectors", "short: " + short_line),
+        (short_line == "LIMPETS  93 short of full - take 56 more at the carrier", "short: " + short_line),
         (target_line == "LIMPETS  on target - full with none left", "on target: " + target_line),
         (full_line == "LIMPETS  hold full, 10 aboard - launch as collectors, refinery fills", "full: " + full_line),
         (kept == 25, "ore thrown out is not kept: %r" % kept),
