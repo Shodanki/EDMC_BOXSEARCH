@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 from fis import qr, setup
 from fis.server import App, Handler, make_server
@@ -81,7 +82,6 @@ class TestQrEndpoint(_Base):
     def test_svg_is_the_address(self):
         # M13 (audit 21.11.): this timed out in 1 of 4 full runs - every QR
         # code asked the firewall (netsh) for the settings page; it must not
-        from unittest import mock
         with mock.patch.object(setup, "firewall_rule_ok", side_effect=AssertionError("netsh for a QR")):
             self._svg_is_the_address()
 
@@ -155,9 +155,14 @@ class TestNewToken(_Base):
         cls.cfg.port = cls.srv.server_address[1]
         cls.base = "http://127.0.0.1:%d" % cls.cfg.port
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        # 21.12.2026: the settings answer asks the firewall (netsh) - 3.5 s a call on a busy PC, two
+        # calls ran past the 5 s timeout here. The renewal is what is tested, not netsh.
+        cls.fw = mock.patch.object(setup, "firewall_rule_ok", return_value="SHBOX FIS")
+        cls.fw.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls.fw.stop()
         cls.srv.shutdown()
         cls.srv.server_close()
 
