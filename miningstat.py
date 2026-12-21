@@ -19,10 +19,11 @@ to five lines for the cockpit overlay:
   HOTSPOT  whether the hotspot is your target (then the game's own HUD
            compass points to its centre; the game gives no position in a
            ring, so nothing here can draw a map or a compass of its own)
-  LIMPETS  how far the limpets go at the rate your session uses them,
-           against the room left (a launched limpet frees its tonne); with
-           the hold filling up, the limpets more than it still needs - ore
-           you would leave behind
+  LIMPETS  21.12.2026 (user: a full hold, no limpet left, nothing thrown
+           out): the limpets over or short of that end at the rate your
+           session uses them per tonne kept (a launched limpet frees its
+           tonne; the collectors out now still bring ore) - over: more
+           collectors per rock, short: good rocks only
 
 Only a prospector limpet starts a session - collectors serve other work too
 (refining alone - the
@@ -35,7 +36,6 @@ about the refinery's bins - only each finished tonne (MiningRefined).
 
 from __future__ import annotations
 
-import math
 import time
 from collections import deque
 from datetime import datetime, timezone
@@ -51,10 +51,17 @@ DEFAULT_RATIO = 0.4        # limpets per refined tonne until the session says be
 # "room" (free / (1 - ratio)) with it, up to 6600 t. The ratio now counts finished rocks only
 # (up to the last prospector) and starts from DEFAULT_RATIO as if PRIOR_T tonnes had been mined.
 PRIOR_T = 40
-MIN_LIMPETS = 5            # kept back: one more rock (15.11.2026: 1.2 prospectors and 2.6
-#                            collectors per rock mined)
-SPARE_WHEN = 0.25          # spare limpets are named once the free space is down to this share
-EVENTS = ("MiningRefined", "ProspectedAsteroid", "LaunchDrone", "AsteroidCracked", "Loadout", "Docked")
+# 21.12.2026 (user): steer to a hold that ends full with no limpet left. With L limpets, F t
+# free and r limpets per kept tonne, launching x limpets frees x t and brings x/r t: full when
+# F + x = x/r, so over = L - F r / (1 - r). The collectors out now still bring ore (and the
+# refinery's bins - the journal says nothing of them): each about T_PER_COLLECTOR t (6.0 t per
+# rock / 1.86 collectors, 17.11.) by the share of COLLECTOR_WORK_S (ML1: median wave 108 s)
+# it still has; the session's finished rocks say better, drawn to it like the ratio.
+T_PER_COLLECTOR = 3.0
+COLLECTOR_WORK_S = 108.0
+RATIO_CAP = 0.95
+EVENTS = ("MiningRefined", "ProspectedAsteroid", "LaunchDrone", "AsteroidCracked", "Loadout", "Docked",
+          "EjectCargo")
 # what makes a mining ship: a tool that takes ore out of a rock, or a refinery.
 # Not the Pulse Wave Analyser alone - explorers fit it too (live flight 12.12.2026:
 # an Anaconda explorer with one and a cargo rack got the HOLD line)
@@ -168,7 +175,10 @@ class MiningTracker:
         self.names: Dict[str, str] = {}
         self.ticks: Deque[float] = deque(maxlen=400)
         self.limpets_used = 0
-        self.done: Tuple[int, int] = (0, 0)    # limpets and tonnes of the finished rocks
+        self.collectors = 0
+        self.thrown = 0                         # ore thrown out (EjectCargo) this session
+        self.out: Deque[float] = deque(maxlen=60)   # when collectors went out
+        self.done: Tuple[int, int, int] = (0, 0, 0)  # limpets, tonnes kept, collectors - finished rocks
         self.rock: Optional[Dict[str, Any]] = None
         self.best = 0.0
         self.ended = False
@@ -229,7 +239,15 @@ class MiningTracker:
                 return False
             self.start = t
         self.last = t
-        if ev == "MiningRefined":
+        self._take(e, ev, t)
+        return True
+
+    def _take(self, e: Dict[str, Any], ev: str, t: float) -> None:
+        """One mining event of the running session into its counts."""
+        if ev == "EjectCargo":
+            if type_key(e.get("Type")) != "drones":
+                self.thrown += int(e.get("Count") or 0)
+        elif ev == "MiningRefined":
             k = type_key(e.get("Type"))
             self.refined[k] = self.refined.get(k, 0) + 1
             self.names[k] = e.get("Type_Localised") or k.capitalize()
@@ -247,13 +265,19 @@ class MiningTracker:
             self.rock["share"] = share
             self.rock["best_before"] = self.best
             self.best = max(self.best, share)
-        return True
 
     def _launched(self, e: Dict[str, Any]) -> None:
         """A mining limpet out; a prospector means a new rock - the ones before are done (ratio)."""
         if (e.get("Type") or "").lower() == "prospector":
-            self.done = (self.limpets_used, sum(self.refined.values()))
+            self.done = (self.limpets_used, self.kept(), self.collectors)
+        else:
+            self.collectors += 1
+            self.out.append(_ts(e))
         self.limpets_used += 1
+
+    def kept(self) -> int:
+        """Tonnes refined this session less the ore thrown out again."""
+        return max(0, sum(self.refined.values()) - self.thrown)
 
     def status(self, entry: Dict[str, Any]) -> None:
         """Status.json: the target hotspot ('Tritium Hotspot') sets the material."""
@@ -298,10 +322,17 @@ class MiningTracker:
         return round(n * 3600.0 / RATE_S)
 
     def ratio(self) -> float:
-        """Limpets used per refined tonne over the finished rocks, drawn to
+        """Limpets used per tonne kept over the finished rocks, drawn to
         DEFAULT_RATIO as if PRIOR_T tonnes had been mined at it."""
-        used, tonnes = self.done
+        used, tonnes, _c = self.done
         return (used + DEFAULT_RATIO * PRIOR_T) / (tonnes + PRIOR_T)
+
+    def pending(self, now: Optional[float] = None) -> float:
+        """Tonnes the collectors out now are still to bring (see T_PER_COLLECTOR)."""
+        now = time.time() if now is None else now
+        _u, tonnes, cols = self.done
+        tpc = (tonnes + PRIOR_T) / (cols + PRIOR_T / T_PER_COLLECTOR)
+        return sum(tpc * (1.0 - (now - t) / COLLECTOR_WORK_S) for t in self.out if 0 <= now - t < COLLECTOR_WORK_S)
 
     # -- the five lines ------------------------------------------------------
     def lines(self, now: Optional[float] = None, col: Optional[Dict[str, str]] = None) -> List[Line]:
@@ -312,7 +343,7 @@ class MiningTracker:
         out: List[Line] = []
         if self.rock:
             out.append(self._rock_line(c))
-        h = self.hold()
+        h = self.hold(now)
         out.append(self._hold_line(h, c))
         rate = self.rate_h(now)
         full = None
@@ -370,10 +401,11 @@ class MiningTracker:
             return []
         return [self._hold_line(self.hold(), dict(COLOURS, **(col or {})))]
 
-    def hold(self) -> Dict[str, Any]:
+    def hold(self, now: Optional[float] = None) -> Dict[str, Any]:
         """The hold now: limpets, ore, free (None without the capacity), the
         ore that still fits (a launched limpet frees its tonne), how far the
-        limpets go, and the limpets more than that needs (spare)."""
+        limpets go, and the balance: limpets over (+) or short (-) of a hold
+        that ends full with none left (None without the capacity)."""
         limpets = self.cargo.get("drones", 0)
         ore = sum(v for n, v in self.cargo.items() if n != "drones")
         free = max(0, self.capacity - ore - limpets) if self.capacity else None
@@ -382,11 +414,12 @@ class MiningTracker:
         if free is not None:            # never more than with every limpet out (21.12.2026)
             room = min(int(free / (1.0 - ratio)), free + limpets) if ratio < 1 else free + limpets
         reach = int(limpets / ratio) if ratio else 0
-        spare = None
-        if room is not None:
-            spare = max(0, limpets - int(math.ceil(ratio * room)) - MIN_LIMPETS)
+        balance = None
+        if free is not None:
+            r = min(ratio, RATIO_CAP)
+            balance = int(round(limpets - max(0.0, free - self.pending(now)) * r / (1.0 - r)))
         return {"limpets": limpets, "ore": ore, "free": free, "ratio": ratio, "room": room,
-                "reach": reach, "spare": spare}
+                "reach": reach, "balance": balance}
 
     def _session_line(self, now: float, full: Optional[int], c: Dict[str, str]) -> Line:
         """SESSION or, in a ring, HOTSPOT: tonnes, minutes, full in."""
@@ -403,13 +436,16 @@ class MiningTracker:
         return "SESSION  %d t%s | %d min%s" % (total, what, mins, tail), c["head"]
 
     def _limpet_line(self, h: Dict[str, Any], c: Dict[str, str]) -> Line:
-        """LIMPETS: too few for the room left - or, with the hold filling up,
-        more than it needs: those tonnes are ore you leave behind (15.11.2026:
-        the hold full with 43 limpets aboard)."""
-        if h["room"] is not None and h["reach"] < h["room"]:
-            return "LIMPETS  last ~%d t - room for %d t" % (h["reach"], h["room"]), c["warn"]
-        filling = h["free"] is not None and self.capacity and h["free"] <= SPARE_WHEN * self.capacity
-        if filling and h["spare"] and h["spare"] >= MIN_LIMPETS:
-            return ("LIMPETS  ~%d spare - eject them for ~%d t more ore" % (h["spare"], h["spare"]),
-                    c["warn"])
-        return "LIMPETS  last ~%d t OK" % h["reach"], c["dim"]
+        """LIMPETS: over or short of a hold that ends full with no limpet left,
+        and what to do (21.12.2026, user: full, none left, nothing thrown out;
+        15.11.2026: the hold full with 43 limpets aboard)."""
+        n = h["balance"]
+        if n is None:
+            return "LIMPETS  last ~%d t" % h["reach"], c["dim"]
+        if h["free"] == 0 and h["limpets"]:
+            return "LIMPETS  hold full, %d aboard - launch as collectors, refinery fills" % h["limpets"], c["warn"]
+        if abs(n) <= max(2, round(0.01 * self.capacity)):
+            return "LIMPETS  on target - full with none left", c["data"]
+        if n > 0:
+            return "LIMPETS  +%d over full - more collectors per rock" % n, c["warn"]
+        return "LIMPETS  %d short of full - good rocks only, fewer collectors" % -n, c["warn"]

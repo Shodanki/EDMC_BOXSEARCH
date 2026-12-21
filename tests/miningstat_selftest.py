@@ -75,8 +75,8 @@ def _selftest() -> int:
     # undocked again: the next limpet starts a new session from zero
     m.feed({"timestamp": "2026-11-06T10:05:00Z", "event": "LaunchDrone", "Type": "Prospector"})
     fresh = sum(m.refined.values()) == 0 and m.limpets_used == 1
-    # 15.11.2026: the hold full with 43 limpets aboard - with the hold filling
-    # up, the limpets more than it still needs are named
+    # 21.12.2026 (user: a full hold, no limpet left, nothing thrown out): the LIMPETS line
+    # steers - limpets over or short of that end (15.11.2026: the hold full with 43 aboard)
     full = MiningTracker()
     full.feed({"event": "Loadout", "CargoCapacity": 322, "Modules": [{"Item": "hpt_mininglaser_fixed_small"}]})
     full.feed({"timestamp": t0 % 1, "event": "LaunchDrone", "Type": "Prospector"})
@@ -85,10 +85,19 @@ def _selftest() -> int:
     for i in range(30):
         full.feed({"timestamp": "2026-11-06T09:%02d:%02dZ" % (1 + i // 30, 10 + i), "event": "MiningRefined",
                    "Type": "$tritium_name;", "Type_Localised": "Tritium"})
+    later = now + 300                         # the collectors' working time is over
     full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 60, "tritium": 240})
-    spare_line = full.lines(now)[-1][0]
+    over_line = full.lines(later)[-1][0]      # 22 t free at 0.4: 15 needed, 45 over
+    pending_line = full.lines(now)[-1][0]     # 11 collectors 57 s out still bring ~16 t
     full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 25, "tritium": 120})
-    early_line = full.lines(now)[-1][0]
+    short_line = full.lines(later)[-1][0]     # 177 t free: 118 needed, 93 short
+    full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 40, "tritium": 222})
+    target_line = full.lines(later)[-1][0]    # 60 t free: 40 needed
+    full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 10, "tritium": 312})
+    full_line = full.lines(later)[-1][0]
+    full.feed({"timestamp": "2026-11-06T09:02:00Z", "event": "EjectCargo", "Type": "bromellite", "Count": 5})
+    full.feed({"timestamp": "2026-11-06T09:02:01Z", "event": "EjectCargo", "Type": "drones", "Count": 3})
+    kept = full.kept()                        # 30 refined, 5 t thrown out; limpets are no ore
     # MP1: tonnes per rock, by the main material's share; the ROCK line says what to expect
     y = RockYield()
 
@@ -135,7 +144,7 @@ def _selftest() -> int:
     sw_open = sw.ratio()                       # 21 limpets for 20 t of a rock still being mined
     sw.feed({"timestamp": t0 % 4, "event": "LaunchDrone", "Type": "Prospector"})
     sw_done = sw.ratio()                       # (21 + 0.4 * 40) / (20 + 40)
-    sw.done = (57, 60)                         # a ratio near 1: free / (1 - r) would be 950 t
+    sw.done = (57, 60, 0)                      # a ratio near 1: free / (1 - r) would be 950 t
     sw.feed({"timestamp": t0 % 5, "event": "Cargo"}, cargo={"drones": 20, "tritium": 252})
     sw_hold = sw.hold()
     fails = 0
@@ -155,8 +164,13 @@ def _selftest() -> int:
         ("HOLD  120 limpets | 10 t ore | 192 t free" == lines[1][0], "hold line: " + lines[1][0]),
         (lines[2][0] == "RATE  60 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
         (lines[3][0].startswith("SESSION  10 t Tritium") and "| full ~" in lines[3][0], "session line: " + lines[3][0]),
-        (spare_line == "LIMPETS  ~40 spare - eject them for ~40 t more ore", "spare limpets: " + spare_line),
-        (early_line.startswith("LIMPETS  last ~"), "plenty of room: no spare advice yet: " + early_line),
+        (over_line == "LIMPETS  +45 over full - more collectors per rock", "limpets over: " + over_line),
+        (pending_line == "LIMPETS  +56 over full - more collectors per rock",
+         "collectors out count in: " + pending_line),
+        (short_line == "LIMPETS  93 short of full - good rocks only, fewer collectors", "short: " + short_line),
+        (target_line == "LIMPETS  on target - full with none left", "on target: " + target_line),
+        (full_line == "LIMPETS  hold full, 10 aboard - launch as collectors, refinery fills", "full: " + full_line),
+        (kept == 25, "ore thrown out is not kept: %r" % kept),
         (targeted == "tritium", "target from hotspot"),
         (was_active, "active"),
         (not docked_active, "docking ends the session"),
