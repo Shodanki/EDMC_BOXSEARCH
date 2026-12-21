@@ -585,14 +585,16 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
                   now: float) -> None:
     """How far cargo space and limpets go: the limpets per refined tonne
     from your sessions (of this ship type, else all), the advised load, the
-    room and when the hold is full at this rate."""
-    rat = limpet_ratio(sessions(evs, now))
-    typ = (lo.get("Ship") or "").lower()
-    basis = rat["by_type"].get(typ) or rat["all"]
-    ratio = basis["ratio"] if basis and basis["ratio"] else DEFAULT_RATIO
+    room and when the hold is full at this rate. 21.12.2026 (user: the advice
+    is too high): the hold bar's mark took every hull's plain ratio (a
+    Panther's 0.7 in a Type-11's advice: 186 limpets where LIMPET LOAD said
+    175) - now it is the same plan, _plan_basis."""
+    hist = sessions(evs, now)
+    _session_ships(hist, evs)          # 21.12.2026: the hull's own sessions, as in LIMPET LOAD
+    ratio, reserve, _own, _basis = _plan_basis(limpet_ratio(hist), (lo.get("Ship") or "").lower())
     out["ratio"] = ratio
     if cap:
-        out["advice"] = limpet_load(cap, ratio)
+        out["advice"] = limpet_load(cap, ratio, reserve)
     if out.get("free") is not None:
         out["limpets_for_t"] = int(limpets / ratio) if ratio else None
         out["room_t"] = room_for(out["free"], ratio)
@@ -877,15 +879,21 @@ def _mining_ships(archive: Any) -> List[Dict[str, Any]]:
     return ships
 
 
+def _plan_basis(rat: Dict[str, Any], typ: str) -> Tuple[float, float, bool, Optional[Dict[str, Any]]]:
+    """The limpets per tonne and the reserve for a hull: its own sessions'
+    recent ratio and learnt reserve, else every hull's ratio with the flat
+    reserve, else DEFAULT_RATIO. Returns (ratio, reserve, own, basis)."""
+    basis = rat["by_type"].get(typ) or rat["all"]
+    r = (basis.get("recent") or basis["ratio"]) if basis and basis["ratio"] else DEFAULT_RATIO
+    own = bool(rat["by_type"].get(typ))
+    return r, (basis["reserve"] if basis and own else LIMPET_RESERVE), own, basis
+
+
 def _limpet_plans(rat: Dict[str, Any], ships: List[Dict[str, Any]], limpets: int) -> List[Dict[str, Any]]:
     """Limpets to take per mining ship, from your own ratio for that ship type."""
     plans = []
     for s in ships:
-        typ = (s.get("type_key") or "").lower()
-        basis = rat["by_type"].get(typ) or rat["all"]
-        r = (basis.get("recent") or basis["ratio"]) if basis and basis["ratio"] else DEFAULT_RATIO
-        own = bool(rat["by_type"].get(typ))
-        reserve = basis["reserve"] if basis and own else LIMPET_RESERVE
+        r, reserve, own, basis = _plan_basis(rat, (s.get("type_key") or "").lower())
         p = dict(limpet_load(int(s["cargo"] or 0), r, reserve), name=s["name"] or s["type"], cargo=s["cargo"],
                  ratio=r, own=own, current=s["current"], reserve=reserve,
                  learnt=bool(own and basis["learnt"]), sessions=basis["sessions"] if own else 0,

@@ -230,6 +230,37 @@ class CollectorLife(unittest.TestCase):
         evs = [dict(x) for x in self._events() if x["event"] != "Loadout"]
         self.assertEqual(mining.collector_life(evs), {})
 
+    def test_live_advice_is_the_ships_plan(self):
+        """21.12.2026 (user: the advice is too high): the hold bar's mark took
+        every hull's plain ratio (a Panther's 0.7 in a Type-11's advice, 186
+        limpets) while LIMPET LOAD gave 175 - now both are the plan of the
+        ship flown: its hull's recent ratio and its reserve."""
+        import datetime
+
+        def at(day, s):
+            t = datetime.datetime(2026, 12, day, 8, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=s)
+            return t.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        def run(day, ship, limpets, tonnes):
+            out = [{"timestamp": at(day, 0), "event": "Loadout", "Ship": ship, "CargoCapacity": 322, "Modules": []}]
+            out += [{"timestamp": at(day, 10 + 5 * i), "event": "LaunchDrone", "Type": "Collection"}
+                    for i in range(limpets)]
+            out += [{"timestamp": at(day, 10 + 5 * i), "event": "MiningRefined", "Type": "$tritium_name;"}
+                    for i in range(tonnes)]
+            return sorted(out, key=lambda e: e["timestamp"])
+        evs = run(1, "PantherMkII", 30, 30) + run(2, "LakonMiner", 40, 100)
+
+        class A:
+            def refresh(self, force=False):
+                pass
+
+            def events(self):
+                return evs
+        out = mining.build_live(A(), {"loadout": None}, None, parse_ts(at(2, 3600)))
+        self.assertEqual(out["ratio"], 0.4, "the Type-11's own sessions, not the Panther's")
+        self.assertEqual(out["advice"]["limpets"], 142)            # 0.4 x 322 + 10 %; every hull: 191
+        self.assertEqual(out["limpets_for_t"], 0)
+
     def test_live_line(self):
         class A:
             def refresh(self, force=False):
