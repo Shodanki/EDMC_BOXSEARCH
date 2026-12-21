@@ -632,7 +632,8 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
         tpc = (basis["tonnes"] / basis["collectors"]) if basis and basis.get("collectors") else T_PER_COLLECTOR
         pending = pending_ore(run, now, tpc, (life or {}).get("median_s") or COLLECTOR_WORK_S)
         out["pending_t"] = round(pending, 1)
-        out["balance"] = limpet_balance(limpets, out["free"], ratio, pending, cap)
+        # only while mining: docked, loading more limpets takes room too - LIMPET LOAD says how many
+        out["balance"] = limpet_balance(limpets, out["free"], ratio, pending, cap) if run else None
 
 
 # 21.12.2026 (user): the goal is a hold that ends full of ore, no limpet left

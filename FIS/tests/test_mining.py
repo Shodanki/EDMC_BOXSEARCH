@@ -313,8 +313,10 @@ class CollectorLife(unittest.TestCase):
         self.assertEqual(out["ratio"], 0.4, "the Type-11's own sessions, not the Panther's")
         self.assertEqual(out["advice"]["limpets"], 136)            # 0.4 x 322 + 5 %; every hull: 183
         self.assertEqual(out["limpets_for_t"], 0)
-        self.assertEqual(out["balance"]["state"], "short")         # an empty hold: 215 short of full
+        self.assertIsNone(out["balance"], "no session running: LIMPET LOAD says what to load")
         self.assertEqual((out["pending_t"], out["junk"]), (0, []))
+        out = mining.build_live(A(), {"loadout": None}, None, parse_ts(at(2, 1000)))
+        self.assertEqual(out["balance"]["state"], "short")         # mining with an empty hold: short of full
 
     def test_live_line(self):
         class A:
