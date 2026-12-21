@@ -300,8 +300,14 @@ _GRADE = {"1": "E", "2": "D", "3": "C", "4": "B", "5": "A"}
 # 21.12.2026 (user: "the advice is too high"; a full Type-11 hold took 149
 # limpets, LIMPET LOAD said 175): on the last eight full-hold sessions a 10 %
 # reserve left 15 limpets over on average, 5 % left 8 and three times fell
-# short by at most 12 - the user chose 5 %. The learnt reserve now lies
-# between RESERVE_MIN and this.
+# short by at most 12 - the user chose 5 %.
+# 21.12.2026 evening (user: "run 155 through"): a session with twice as rich
+# rocks took 0.35 limpets per tonne after 0.57 and 0.52 - 92 limpets aboard
+# when the hold was full. No load fits every time; the user's carrier is in
+# the same system, so the balance now says how many to leave there or take
+# from it (no dumping, user). A learnt hull loads the MEDIAN of its last
+# SPREAD_WINDOW sessions, no reserve (0.49 x 322 = 157, the user's 155);
+# until then the recent mean plus LIMPET_RESERVE.
 LIMPET_RESERVE = 0.05
 MIN_TONNES = 20              # sessions shorter than this tell nothing
 # MO2 (5.1.0, user 24.11.: "still too many"): on the developer's journals
@@ -309,11 +315,10 @@ MIN_TONNES = 20              # sessions shorter than this tell nothing
 # 0.375) the plain mean 0.42 plus 10 % left ~40 limpets in a full hold. The
 # advice now weights recent sessions more (half-life RECENT_HALF sessions,
 # your technique improves), and once LEARN_SESSIONS sessions of the hull
-# are in, the reserve is their spread (relative SD) between RESERVE_MIN and
-# LIMPET_RESERVE instead of a flat 10 %.
+# are in, the reserve was their spread (relative SD) - since 21.12.2026 a
+# learnt hull takes the median and no reserve (above).
 LEARN_SESSIONS = 5
 RECENT_HALF = 3.0
-RESERVE_MIN = 0.03
 # MO2b (5.1.0, user's test 24.11.: "spread ±59 %" on 38 Type-11 sessions):
 # the plain SD took the whole EDD history and one 23 t / 55 limpet session
 # (r 2.4). The spread is now the median deviation (x 1.4826, an SD for normal
@@ -446,10 +451,9 @@ def _ratio_learning(lst: List[Dict[str, Any]]) -> Dict[str, Any]:
         med = _median(rs)
         spread = round(1.4826 * _median([abs(x - med) for x in rs]) / med, 3) if med else None
     learnt = n >= LEARN_SESSIONS
-    reserve = (min(LIMPET_RESERVE, max(RESERVE_MIN, spread)) if learnt and spread is not None
-               else LIMPET_RESERVE)
     return {"recent": round(lim / ton, 3) if ton else None, "spread": spread, "spread_of": len(rs),
-            "reserve": round(reserve, 3), "learnt": learnt, "need": max(0, LEARN_SESSIONS - n)}
+            "median": round(_median(rs), 3) if rs else None,
+            "reserve": 0.0 if learnt else LIMPET_RESERVE, "learnt": learnt, "need": max(0, LEARN_SESSIONS - n)}
 
 
 def _median(xs: List[float]) -> float:
@@ -514,7 +518,7 @@ def _target_material(live: Dict[str, Any]) -> Optional[str]:
 # F9 (5.4): what /api/mining/live learns from your earlier sessions - None,
 # with {"archive": "loading"}, until the journal archive is loaded
 LIVE_ARCHIVE_PARTS = ("ratio", "advice", "room_t", "limpets_for_t", "full_in_min", "collectors", "odds",
-                      "balance", "pending_t", "junk")
+                      "balance", "pending_t", "junk", "session_ratio")
 
 
 def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
@@ -624,16 +628,24 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
     out["ratio"] = ratio
     if cap:
         out["advice"] = limpet_load(cap, ratio, reserve)
+    # 21.12.2026 evening: rich or poor rocks change the rate - once BALANCE_ROCKS rocks are done,
+    # this session's own (drawn to the plan), as the overlay
+    live_r, rocks = session_ratio(run, ratio)
+    out["session_ratio"] = round(live_r, 3) if rocks >= BALANCE_ROCKS else None
+    use_r = live_r if rocks >= BALANCE_ROCKS else ratio
     if out.get("free") is not None:
-        out["limpets_for_t"] = int(limpets / ratio) if ratio else None
-        out["room_t"] = room_for(out["free"], ratio)
+        out["limpets_for_t"] = int(limpets / use_r) if use_r else None
+        out["room_t"] = room_for(out["free"], use_r)
         if out.get("rate_h"):
             out["full_in_min"] = round(min(out["room_t"], out["limpets_for_t"] or out["room_t"]) / out["rate_h"] * 60)
         tpc = (basis["tonnes"] / basis["collectors"]) if basis and basis.get("collectors") else T_PER_COLLECTOR
         pending = pending_ore(run, now, tpc, (life or {}).get("median_s") or COLLECTOR_WORK_S)
         out["pending_t"] = round(pending, 1)
         # only while mining: docked, loading more limpets takes room too - LIMPET LOAD says how many
-        out["balance"] = limpet_balance(limpets, out["free"], ratio, pending, cap) if run else None
+        out["balance"] = None
+        if run:
+            out["balance"] = (limpet_balance(limpets, out["free"], live_r, pending, cap) if rocks >= BALANCE_ROCKS
+                              else {"state": "learning", "rocks": rocks, "need": BALANCE_ROCKS})
 
 
 # 21.12.2026 (user): the goal is a hold that ends full of ore, no limpet left
@@ -651,6 +663,35 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
 COLLECTOR_WORK_S = 108.0
 T_PER_COLLECTOR = 3.0
 RATIO_CAP = 0.95                 # above this a limpet hardly frees room - no endless x
+# 21.12.2026 evening: the balance takes this session's limpets per kept tonne over its finished
+# rocks (up to the last prospector), drawn to the plan as if PRIOR_T tonnes had gone at it, and
+# shows only from BALANCE_ROCKS finished rocks (the first rock alone read "139 short" for a
+# session that ended 92 over). Leaving or taking y limpets at the carrier changes the free room
+# too: L - y - (F + y) r / (1 - r) = 0 gives y = n (1 - r).
+PRIOR_T = 40
+BALANCE_ROCKS = 3
+
+
+def session_ratio(run: List[Dict[str, Any]], prior: float) -> Tuple[float, int]:
+    """This run's limpets per kept tonne over its finished rocks (each
+    prospector closes the rock before), drawn to `prior`, and how many rocks
+    are finished."""
+    used = kept = 0
+    done = (0, 0)
+    pros = 0
+    for e in run:
+        ev = e["event"]
+        if ev == "LaunchDrone" and (e.get("Type") or "").lower() in ("prospector", "collection"):
+            if (e.get("Type") or "").lower() == "prospector":
+                done = (used, kept)
+                pros += 1
+            used += 1
+        elif ev == "MiningRefined":
+            kept += 1
+        elif ev == "EjectCargo" and type_key(e.get("Type")) != "drones":
+            kept -= int(e.get("Count") or 0)
+    u, t = done
+    return (u + prior * PRIOR_T) / (max(0, t) + PRIOR_T), max(0, pros - 1)
 
 
 def pending_ore(run: List[Dict[str, Any]], now: float, t_per_collector: float, work_s: float) -> float:
@@ -669,8 +710,8 @@ def limpet_balance(limpets: int, free: Optional[int], ratio: float, pending_t: f
                    capacity: int = 0) -> Optional[Dict[str, Any]]:
     """The limpets over (n > 0) or short (n < 0) of a hold that ends full with
     none left, and what to do: 'full' (no room, limpets aboard - launch them,
-    the refinery fills the room), 'ok' (within tol), 'over' (more collectors
-    per rock), 'short' (good rocks only, fewer collectors)."""
+    the refinery fills the room), 'ok' (within tol), 'over' (leave `carrier`
+    limpets on the carrier), 'short' (take `carrier` more from it)."""
     if free is None or not ratio:
         return None
     r = min(ratio, RATIO_CAP)
@@ -683,7 +724,7 @@ def limpet_balance(limpets: int, free: Optional[int], ratio: float, pending_t: f
         state = "ok"
     else:
         state = "over" if n > 0 else "short"
-    return {"n": n, "state": state, "tol": tol}
+    return {"n": n, "state": state, "tol": tol, "carrier": int(math.ceil(abs(n) * (1.0 - r)))}
 
 
 def _junk(hist: List[Dict[str, Any]], s: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -843,8 +884,9 @@ def build_mining(archive: Any, db: Any, live: Dict[str, Any], journal_dir: Optio
     # ---------------------------------------------------------- limpet load per mining ship
     rat = limpet_ratio(hist)
     out["limpet_plan"] = {"ratio": rat, "default": DEFAULT_RATIO, "reserve": LIMPET_RESERVE,
-                          "reserve_min": RESERVE_MIN, "learn_sessions": LEARN_SESSIONS,
-                          "ships": _limpet_plans(rat, out["ships"], out["limpets"]),
+                          "learn_sessions": LEARN_SESSIONS, "window": SPREAD_WINDOW,
+                          "ships": _limpet_plans(rat, out["ships"], out["limpets"],
+                                                 max(0, out["cargo_used"] - out["limpets"])),
                           "collector_life": list(collector_life(evs).values())}
     return out
 
@@ -977,17 +1019,23 @@ def _mining_ships(archive: Any) -> List[Dict[str, Any]]:
 
 
 def _plan_basis(rat: Dict[str, Any], typ: str) -> Tuple[float, float, bool, Optional[Dict[str, Any]]]:
-    """The limpets per tonne and the reserve for a hull: its own sessions'
-    recent ratio and learnt reserve, else every hull's ratio with the flat
-    reserve, else DEFAULT_RATIO. Returns (ratio, reserve, own, basis)."""
+    """The limpets per tonne and the reserve for a hull: a learnt hull's median
+    of its last sessions and no reserve, a hull still learning its recent
+    ratio and the flat reserve, else every hull's ratio with the flat reserve,
+    else DEFAULT_RATIO. Returns (ratio, reserve, own, basis)."""
     basis = rat["by_type"].get(typ) or rat["all"]
-    r = (basis.get("recent") or basis["ratio"]) if basis and basis["ratio"] else DEFAULT_RATIO
     own = bool(rat["by_type"].get(typ))
+    if own and basis.get("learnt") and basis.get("median"):
+        return basis["median"], 0.0, own, basis
+    r = (basis.get("recent") or basis["ratio"]) if basis and basis["ratio"] else DEFAULT_RATIO
     return r, (basis["reserve"] if basis and own else LIMPET_RESERVE), own, basis
 
 
-def _limpet_plans(rat: Dict[str, Any], ships: List[Dict[str, Any]], limpets: int) -> List[Dict[str, Any]]:
-    """Limpets to take per mining ship, from your own ratio for that ship type."""
+def _limpet_plans(rat: Dict[str, Any], ships: List[Dict[str, Any]], limpets: int,
+                  ore: int = 0) -> List[Dict[str, Any]]:
+    """Limpets to take per mining ship, from your own ratio for that ship type.
+    The ship you are in: 21.12.2026 - with ore still aboard (a stop at the
+    carrier between rocks) "take N more" counts the room that is left."""
     plans = []
     for s in ships:
         r, reserve, own, basis = _plan_basis(rat, (s.get("type_key") or "").lower())
@@ -998,6 +1046,8 @@ def _limpet_plans(rat: Dict[str, Any], ships: List[Dict[str, Any]], limpets: int
                  spread_of=basis.get("spread_of") if own else None)
         if s["current"]:
             p["on_board"] = limpets
-            p["diff"] = p["limpets"] - limpets
+            p["ore_aboard"] = ore
+            room = limpet_load(max(0, int(s["cargo"] or 0) - ore), r, reserve) if ore else p
+            p["diff"] = room["limpets"] - limpets
         plans.append(p)
     return plans

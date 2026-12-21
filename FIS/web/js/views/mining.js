@@ -106,13 +106,14 @@ function counter(n) {
 const BALANCE = {
   full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
   ok: [N_("limpets on target: hold full with none left"), "c-green"],
-  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber"],
-  short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber"],
+  over: [N_("+{n} limpets over full - leave {c} on the carrier"), "c-amber"],
+  short: [N_("{n} limpets short of full - take {c} more at the carrier"), "c-amber"],
+  learning: [N_("limpet balance from {need} finished rocks ({d} so far)"), "c-dim"],
 };
 function balanceLine(B, pending) {
   const b = B && BALANCE[B.state];
   if (!b) return null;
-  return el("div", { class: "small " + b[1], text: t(b[0], { n: Math.abs(B.n) }),
+  return el("div", { class: "small " + b[1], text: t(b[0], { n: Math.abs(B.n || 0), c: B.carrier, need: B.need, d: B.rocks }),
     title: pending ? t("counts {p} t the collectors out now still bring", { p: fmt(pending, 0) }) : "" });
 }
 
@@ -255,21 +256,21 @@ function limpets() {
     el("table", { class: "mine-table" },
       el("tr", {}, ...[t("Ship"), t("Cargo"), t("Limpets"), t("Ore"), t("per t")].map(h => el("th", { text: h }))), ...rows),
     cur ? el("div", { class: "small " + (Math.abs(cur.diff) <= 2 ? "c-green" : "c-amber"),
-      text: t("On board {h}", { h: cur.on_board }) + " · " + (Math.abs(cur.diff) <= 2 ? t("about right")
+      text: t("On board {h}", { h: cur.on_board }) + (cur.ore_aboard ? " · " + t("{t} t ore aboard", { t: cur.ore_aboard }) : "") + " · " + (Math.abs(cur.diff) <= 2 ? t("about right")
         : cur.diff > 0 ? t("take {n} more", { n: cur.diff }) : t("{n} too many - room for ore", { n: -cur.diff })) }) : null,
     el("div", { class: "c-dim small", text: basis }),
     ...learning(P),
     ...collectorLife(P),
-    helpText(t("Limpets = r × cargo + reserve ({lo}-{hi} %, the spread of your sessions): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. r counts recent sessions most. * no session with this hull - your average.",
-      { lo: Math.round((P.reserve_min || P.reserve) * 100), hi: Math.round(P.reserve * 100) })),
+    helpText(t("Limpets = r × cargo, r the median of the last {w} sessions with this hull (until {m} sessions: recent sessions + {p} %): every limpet launched frees its tonne, so the hold can end full of ore. Ore = what the hold holds at the end. Rich or poor rocks change r - while you mine, the balance says how many to leave on the carrier or take from it. * no session with this hull - your average.",
+      { w: P.window || 10, m: P.learn_sessions || 5, p: Math.round(P.reserve * 100) })),
   ], { appear: false });
 }
 
 // MO2 (5.1.0): from when the limpet count is learnt, per hull with own sessions
 function learning(P) {
   return P.ships.filter(s => s.own && s.sessions).map(s => s.learnt
-    ? el("div", { class: "small c-green", text: s.name + ": " + t("limpet count learnt from {n} sessions, spread of the last {w} ±{s} % - reserve {p} %",
-        { n: s.sessions, w: s.spread_of || s.sessions, s: Math.round((s.spread || 0) * 100), p: Math.round(s.reserve * 100) }) })
+    ? el("div", { class: "small c-green", text: s.name + ": " + t("limpet count learnt from {n} sessions - median of the last {w}, spread ±{s} %",
+        { n: s.sessions, w: s.spread_of || s.sessions, s: Math.round((s.spread || 0) * 100) }) })
     : el("div", { class: "small c-amber", text: s.name + ": " + t("limpet count still learning - {n} of {m} sessions, until then {p} % reserve",
         { n: s.sessions, m: P.learn_sessions || 5, p: Math.round(s.reserve * 100) }) }));
 }

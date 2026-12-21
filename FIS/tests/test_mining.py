@@ -115,8 +115,9 @@ class MiningTest(unittest.TestCase):
         self.assertEqual(r["all"]["per_rock_prospector"], 1.1)
 
     def test_limpet_learning(self):
-        """MO2 (5.1.0): recent sessions weigh more, the reserve follows the
-        spread once five sessions of the hull are in; before that the flat
+        """MO2 (5.1.0): recent sessions weigh more; once five sessions of the
+        hull are in, the plan is their median and no reserve (21.12.2026
+        evening, user: "run 155 through"); before that the flat
         LIMPET_RESERVE (5 % since 21.12.2026)."""
         def run(i, lim, t):
             return {"start": 1000.0 * i, "total": t, "kind": "space", "asteroids": 30, "ship_type": "lakonminer",
@@ -129,22 +130,20 @@ class MiningTest(unittest.TestCase):
         self.assertLess(r["recent"], r["ratio"], "the better recent sessions count more")
         self.assertTrue(r["learnt"])
         self.assertEqual(r["need"], 0)
-        self.assertTrue(mining.RESERVE_MIN <= r["reserve"] <= mining.LIMPET_RESERVE)
-        self.assertAlmostEqual(r["reserve"], min(mining.LIMPET_RESERVE, max(mining.RESERVE_MIN, r["spread"])), places=3)
+        self.assertEqual((r["median"], r["reserve"]), (0.43, 0.0))
         self.assertEqual(r["spread_of"], 7)
         three = mining.limpet_ratio(seven[:3])["by_type"]["lakonminer"]
         self.assertFalse(three["learnt"])
         self.assertEqual((three["need"], three["reserve"]), (2, mining.LIMPET_RESERVE))
         steady = [run(i, 100, 250) for i in range(6)]
-        self.assertEqual(mining.limpet_ratio(steady)["all"]["reserve"], mining.RESERVE_MIN,
-                         "no spread: the minimum reserve, never none")
+        self.assertEqual(mining.limpet_ratio(steady)["all"]["median"], 0.4)
         rat = mining.limpet_ratio(seven)
         plans = mining._limpet_plans(rat, [{"name": "MINER", "type": "Type-11", "type_key": "lakonminer",
                                             "cargo": 322, "current": False},
                                            {"name": "OTHER", "type": "Type-9", "type_key": "type9",
                                             "cargo": 256, "current": False}], 0)
         self.assertTrue(plans[0]["learnt"] and plans[0]["own"] and plans[0]["sessions"] == 7)
-        self.assertEqual(plans[0]["limpets"], 140)          # 143 with the plain mean and 5 %
+        self.assertEqual(plans[0]["limpets"], 139)          # median 0.43 x 322; 143 with the plain mean and 5 %
         self.assertFalse(plans[1]["learnt"] or plans[1]["own"])
         self.assertEqual(plans[1]["reserve"], mining.LIMPET_RESERVE)
 
@@ -167,6 +166,48 @@ class MiningTest(unittest.TestCase):
                                      [{"name": "MINER", "type": "Type-11", "type_key": "lakonminer",
                                        "cargo": 322, "current": False}], 0)
         self.assertEqual(plans[0]["spread_of"], mining.SPREAD_WINDOW)
+
+    def test_session_ratio(self):
+        """21.12.2026 evening: rocks twice as rich took 0.35 limpets per tonne
+        where the plan said 0.49 - the balance takes this session's own rate
+        over its finished rocks, drawn to the plan by PRIOR_T tonnes."""
+        def rock(n_col, tonnes, t0):
+            out = [{"timestamp": _sec(t0), "event": "LaunchDrone", "Type": "Prospector"}]
+            out += [{"timestamp": _sec(t0 + 1 + i), "event": "LaunchDrone", "Type": "Collection"} for i in range(n_col)]
+            out += [{"timestamp": _sec(t0 + 20 + i), "event": "MiningRefined", "Type": "$tritium_name;"}
+                    for i in range(tonnes)]
+            return out
+        run = rock(3, 12, 0) + rock(3, 12, 100) + rock(3, 12, 200) + rock(3, 0, 300)
+        r, rocks = mining.session_ratio(run, 0.49)
+        self.assertEqual(rocks, 3, "the rock under the last prospector is not finished")
+        self.assertAlmostEqual(r, (12 + 0.49 * mining.PRIOR_T) / (36 + mining.PRIOR_T), places=6)
+        self.assertLess(r, 0.49)
+        r, rocks = mining.session_ratio([], 0.49)
+        self.assertEqual((round(r, 6), rocks), (0.49, 0))
+
+    def test_balance_carrier(self):
+        """No dumping (user): over or short is fixed at the carrier - leaving
+        or taking y limpets changes the room too, y = n (1 - r)."""
+        b = mining.limpet_balance(140, 85, 0.35, 0, 322)
+        self.assertEqual((b["state"], b["n"]), ("over", 94))
+        self.assertEqual(b["carrier"], 62)
+        left = mining.limpet_balance(140 - 62, 85 + 62, 0.35, 0, 322)
+        self.assertEqual(left["state"], "ok", "after leaving them, the hold ends full with none left")
+        b = mining.limpet_balance(20, 100, 0.5, 0, 322)
+        self.assertEqual((b["state"], b["n"], b["carrier"]), ("short", -80, 40))
+        self.assertEqual(mining.limpet_balance(20 + 40, 100 - 40, 0.5, 0, 322)["state"], "ok")
+
+    def test_plan_counts_ore_aboard(self):
+        """Docked at the carrier with ore still aboard: "take N more" counts the
+        room left, not the empty hold."""
+        def run(i, lim, t):
+            return {"start": 1000.0 * i, "total": t, "kind": "space", "asteroids": 30, "ship_type": "lakonminer",
+                    "drones": {"prospector": lim // 3, "collection": lim - lim // 3}}
+        rat = mining.limpet_ratio([run(i, 100, 250) for i in range(6)])
+        ship = [{"name": "MINER", "type": "Type-11", "type_key": "lakonminer", "cargo": 322, "current": True}]
+        self.assertEqual(mining._limpet_plans(rat, ship, 60, 0)[0]["diff"], 129 - 60)
+        p = mining._limpet_plans(rat, ship, 60, 200)[0]
+        self.assertEqual((p["ore_aboard"], p["diff"]), (200, 49 - 60))
 
     def test_kept_tonnes_and_ejects(self):
         """21.12.2026 (user: full hold, no limpet left, nothing dumped): a
@@ -316,7 +357,8 @@ class CollectorLife(unittest.TestCase):
         self.assertIsNone(out["balance"], "no session running: LIMPET LOAD says what to load")
         self.assertEqual((out["pending_t"], out["junk"]), (0, []))
         out = mining.build_live(A(), {"loadout": None}, None, parse_ts(at(2, 1000)))
-        self.assertEqual(out["balance"]["state"], "short")         # mining with an empty hold: short of full
+        self.assertEqual(out["balance"], {"state": "learning", "rocks": 0, "need": mining.BALANCE_ROCKS},
+                         "no rock finished yet: no balance (one rock read 139 short for a session 92 over)")
 
     def test_live_line(self):
         class A:
