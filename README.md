@@ -275,7 +275,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4142 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
-| `sysroute.py` | 1463 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
+| `sysroute.py` | 1486 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1278 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
@@ -1222,8 +1222,9 @@ can never be.
 
 The estimate is now two separate things, because they behave differently:
 
-* **Travel** — `entry + k * sqrt(distance)`, since supercruise is dominated by
-  acceleration rather than cruise speed.
+* **Travel** — an entry time plus `k * distance^0.4`, since supercruise is
+  dominated by acceleration rather than cruise speed. Until 20 of your own legs
+  are measured it is a generic `40 s + 11 * sqrt(distance)`.
 * **On station** — what you do once you arrive. A detailed surface scan and a
   biological sample take very different times, and both are measured.
 

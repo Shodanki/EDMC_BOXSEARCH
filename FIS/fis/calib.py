@@ -176,10 +176,12 @@ def fit(sysroute: Any, m: Measurements) -> Any:
 
 
 def fit_like_plugin(sysroute: Any, m: Measurements) -> Any:
-    """What the plugin has right after start-up: default travel model, work
-    part from the journals. Used for the ORDER of the stops (2-opt weighs
-    legs with the model), so the FIS keeps the plugin's order."""
-    return sysroute.calibrate_work_from_journal(m.dss, m.bio, [], sysroute.DEFAULT_MODEL)
+    """What the plugin has right after start-up (survey._bootstrap_work_model):
+    the work part, then the travel part, both from the journals. Used for the
+    ORDER of the stops (2-opt weighs legs with the model), so the FIS keeps
+    the plugin's order."""
+    return sysroute.calibrate_from_journal(
+        m.sc, sysroute.calibrate_work_from_journal(m.dss, m.bio, [], sysroute.DEFAULT_MODEL))
 
 
 def _from(events: Iterable[Dict[str, Any]], since: Optional[float]) -> Iterable[Dict[str, Any]]:

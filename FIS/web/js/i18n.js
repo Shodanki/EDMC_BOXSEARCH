@@ -687,7 +687,7 @@ const DE = /*DE*/{
   "reset": "zurücksetzen",
   "Forget what this model learnt": "Das Gelernte dieses Modells vergessen",
   "Supercruise per leg": "Supercruise je Strecke",
-  "~{e} s + {k} × √LS · learned from {n} legs": "~{e} s + {k} × √LS · gelernt aus {n} Strecken",
+  "~{e} s + {k} × LS^{p} · learned from {n} legs": "~{e} s + {k} × LS^{p} · gelernt aus {n} Strecken",
   "default · {n} legs measured": "Standard · {n} Strecken gemessen",
   "approach learning": "Anflug-Lernen",
   "Approach · glide end": "Anflug · Gleitflug-Ende",

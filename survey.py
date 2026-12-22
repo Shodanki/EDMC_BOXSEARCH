@@ -139,12 +139,12 @@ def _bootstrap_work_model() -> None:
         if ST.cost_model is before:
             logger.info("supercruise model unchanged: %d body-to-body legs "
                         "measured, not enough clean ones to fit yet "
-                        "(%.0f s + %.1f * sqrt(LS) kept)", len(segs),
-                        before.entry, before.k)
+                        "(%.0f s + %.1f * LS^%.1f kept)", len(segs),
+                        before.entry, before.k, before.power)
         else:
             logger.info("supercruise model from %d body-to-body legs: "
-                        "%.0f s + %.1f * sqrt(LS) (%d used)", len(segs),
-                        ST.cost_model.entry, ST.cost_model.k,
+                        "%.0f s + %.1f * LS^%.1f (%d used)", len(segs),
+                        ST.cost_model.entry, ST.cost_model.k, ST.cost_model.power,
                         ST.cost_model.samples)
     if before == ST.cost_model.as_dict():
         logger.info("work model unchanged - too few measurements yet")

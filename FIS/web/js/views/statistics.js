@@ -444,7 +444,7 @@ function modelRows(M, line, head) {
     el("button", { class: "small", text: t("reset"), title: t("Forget what this model learnt"), onclick: () => resetModel(part) }));
   const r = M.route;
   rows.push(line(t("Supercruise per leg"), r.calibrated
-    ? t("~{e} s + {k} × √LS · learned from {n} legs", { e: fmt(r.entry_s, 0), k: fmt(r.k, 1), n: r.n })
+    ? t("~{e} s + {k} × LS^{p} · learned from {n} legs", { e: fmt(r.entry_s, 0), k: fmt(r.k, 1), p: fmt(r.power ?? 0.5, 1), n: r.n })
     : t("default · {n} legs measured", { n: r.measured }), !r.calibrated), reset("route", r.since));
   const w = M.work;
   rows.push(line(t("Surface scan / bio sample"), t("~{d} s · ~{b} s · learned from {n} and {m}",

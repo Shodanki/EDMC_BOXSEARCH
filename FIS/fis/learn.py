@@ -365,7 +365,7 @@ def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: A
     the fuel forecast rest on, each with what it learnt from and since when
     (a reset leaves older journals out; None = never reset):
 
-      route  supercruise seconds per leg: entry + k * sqrt(LS), n legs
+      route  supercruise seconds per leg: entry + k * LS^power, n legs
       work   a surface scan and a bio sample, n measurements each
       fuel   fuel per jump of the current ship (deepspace.FuelState.learned)
     """
@@ -375,7 +375,7 @@ def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: A
     cm = cost_model.as_dict() if cost_model is not None else {}
     out: Dict[str, Any] = {
         "route": {"n": int(cm.get("travel_samples") or 0), "measured": meas.get("sc", 0),
-                  "entry_s": cm.get("entry"), "k": cm.get("k"),
+                  "entry_s": cm.get("entry"), "k": cm.get("k"), "power": cm.get("power"),
                   "calibrated": bool(cm.get("travel_samples")), "since": since.get("route")},
         "work": {"dss_n": meas.get("dss", 0), "bio_n": meas.get("bio", 0),
                  "dss_s": cm.get("dss"), "bio_s": cm.get("bio"), "since": since.get("work")},
