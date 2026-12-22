@@ -45,7 +45,7 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           "FSDJump", "Location", "ShipTargeted", "Commander", "LoadGame",
           "SAAScanComplete", "SellOrganicData",
           # unsold data at risk (M4)
-          "ScanOrganic", "FSSDiscoveryScan", "MultiSellExplorationData", "SellExplorationData",
+          "ScanOrganic", "FSSDiscoveryScan", "FSSAllBodiesFound", "MultiSellExplorationData", "SellExplorationData",
           "Resurrect",
           "ProspectedAsteroid", "MiningRefined", "LaunchDrone", "AsteroidCracked",
           # surface vehicles: ground mining with the Rhino (M2)

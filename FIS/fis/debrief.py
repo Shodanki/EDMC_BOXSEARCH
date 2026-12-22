@@ -180,6 +180,12 @@ class Replay:
         if self.cur is not None:
             self.cur.fss_done = True
 
+    def _honk(self, e: Dict[str, Any], t: Optional[float]) -> None:
+        """A honk that answers with progress 1: every body was found on an
+        earlier visit - the game writes no FSSAllBodiesFound again."""
+        if self.cur is not None and float(e.get("Progress") or 0) >= 1.0:
+            self.cur.fss_done = True
+
     def _organic(self, e: Dict[str, Any], t: Optional[float]) -> None:
         if self.cur is None or e.get("ScanType") != "Analyse":
             return
@@ -191,7 +197,8 @@ class Replay:
 
 _HANDLERS = {"FSDJump": Replay._arrive, "CarrierJump": Replay._arrive, "StartJump": Replay._leave,
              "Scan": Replay._scan, "FSSBodySignals": Replay._signals, "SAASignalsFound": Replay._signals,
-             "SAAScanComplete": Replay._map, "FSSAllBodiesFound": Replay._fss_done, "ScanOrganic": Replay._organic}
+             "SAAScanComplete": Replay._map, "FSSAllBodiesFound": Replay._fss_done, "FSSDiscoveryScan": Replay._honk,
+             "ScanOrganic": Replay._organic}
 
 
 def _counted(s: _Sys, st: Any, prof: Dict[str, Any]) -> List[Any]:

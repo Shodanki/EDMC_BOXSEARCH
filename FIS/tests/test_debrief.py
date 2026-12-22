@@ -71,6 +71,18 @@ class TestDebrief(unittest.TestCase):
         self.assertEqual(plain["first"], 2, "an untagged system keeps its first discoveries")
         self.assertGreater(plain["value"], muang["value"], "the first discovery bonus only where it is paid")
 
+    def test_the_archive_keeps_what_the_debrief_reads(self):
+        """22.12.2026: FSSAllBodiesFound was not kept - every system read "FSS –" on real journals."""
+        from fis import fleet
+        self.assertEqual(set(debrief._HANDLERS) - set(fleet.EVENTS), set())
+
+    def test_fss_done_on_an_earlier_visit(self):
+        evs = [{"event": "LoadGame", "timestamp": ts(0)}] + system(0, "Again", 9, [], fss=False)
+        self.assertFalse(self.build(evs)["systems"][0]["fss"])
+        honk = {"event": "FSSDiscoveryScan", "timestamp": ts(1), "SystemAddress": 9, "Progress": 0.4}
+        self.assertFalse(self.build(evs[:3] + [honk] + evs[3:])["systems"][0]["fss"], "a honk alone is no FSS")
+        self.assertTrue(self.build(evs[:3] + [dict(honk, Progress=1.0)] + evs[3:])["systems"][0]["fss"])
+
     def test_system_line(self):
         evs = [{"event": "LoadGame", "timestamp": ts(0)}]
         evs += system(0, "Alpha", 1, [(1, "Water world", True), (2, "Icy body", False), (3, "Metal rich body", False)],
