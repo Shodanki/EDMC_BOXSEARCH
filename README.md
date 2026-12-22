@@ -281,7 +281,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 248 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 780 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
-| `deepspace.py` | 1042 | Fuel model, tritium rings, carrier staging | — |
+| `deepspace.py` | 1050 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 268 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
 | `fuelsafe.py` | 344 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
 | `fuelguard.py` | 365 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |

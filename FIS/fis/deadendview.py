@@ -58,11 +58,11 @@ def build(db: Any, live: Dict[str, Any], evs: List[Dict[str, Any]]) -> Optional[
     """{target, star_class, boosted, one_way, level, dist, range, need, ok,
     missing, carrier_ly} for the selected jump target, or None."""
     from .materials import stock
-    from .model import current_target, plugin
+    from .model import current_target, plugin, reach_now
     dm = getattr(plugin(), "deadend", None)
     tgt = current_target(live or {})
     cur = ((live or {}).get("system") or {}).get("pos")
-    rng = float(((live or {}).get("ship") or {}).get("max_jump") or 0.0)
+    rng = reach_now(live)
     if dm is None or not tgt or not cur or rng <= 0 or db is None or not db.exists:
         return None
     if (tgt.get("remaining_jumps") or 1) > 1:

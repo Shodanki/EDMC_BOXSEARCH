@@ -40,7 +40,7 @@ def verdict(row: Any, star_class: Optional[str]) -> Optional[Dict[str, Any]]:
     if REMAINING is not None and REMAINING > 1:
         return None                     # a plotted route: the game's own plot within range
     pos = (row["x"], row["y"], row["z"])
-    rng = float(ST.fuel.max_jump or 0.0)
+    rng = ST.fuel.reach                 # laden: shorter than MaxJumpRange
     dist = math.dist(ST.cur_pos, pos)
     if not rng or dist <= rng + 0.05:
         return deadend.assess(dist, rng, star_class, None, None, RAW.stock(), None)

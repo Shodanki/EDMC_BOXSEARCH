@@ -54,6 +54,25 @@ class NextHopTest(unittest.TestCase):
         self.assertEqual([r["name"] for r in nexthop.build_nexthop(self.db, _live(jump=6.0))["rows"]],
                          ["Testia AB-C d1-6"])
 
+    def test_a_laden_ship_reaches_less(self):
+        """22.12.2026: 321 t aboard, 18 ly of range - and hops "within 28.7 ly"."""
+        live = _live(jump=44.103)
+        live["ship"].update(unladen=1756.7, cargo_t=1105.0, fuel_capacity=128.0)
+        live["fuel"] = {"main": 120.8}
+        live["loadout"] = {
+            "event": "Loadout", "Ship": "panthermkii", "UnladenMass": 1756.699951, "MaxJumpRange": 44.103043,
+            "FuelCapacity": {"Main": 128.0, "Reserve": 1.11}, "Modules": [
+                {"Slot": "FrameShiftDrive", "Item": "int_hyperdrive_overcharge_size7_class5",
+                 "Engineering": {"Modifiers": [{"Label": "FSDOptimalMass", "Value": 4650.0},
+                                               {"Label": "MaxFuelPerJump", "Value": 14.410001}]}},
+                {"Slot": "Slot06_Size5", "Item": "int_guardianfsdbooster_size5"}]}
+        rng = nexthop.build_nexthop(self.db, live)["range_ly"]
+        self.assertTrue(29.5 < rng < 32.0, rng)                  # as flown, not the empty ship's 44
+
+    def test_scoop_stars_first_only_with_a_scoop(self):
+        self.assertEqual(nexthop._scoop_level({"level": "critical", "scoop": True}), "critical")
+        self.assertIsNone(nexthop._scoop_level({"level": "critical", "scoop": False}))
+
     def test_wayfinder_region_only_the_nav_panel_range(self):
         # WAYFINDER (5.2.0): where only the NAV panel selects (picks without a route),
         # NEXT HOP offers nothing beyond its 20 ly

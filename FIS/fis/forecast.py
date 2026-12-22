@@ -98,7 +98,8 @@ def jumps(fs: Any) -> Optional[Dict[str, Any]]:
     """Jumps until the tank is empty at the distance flown lately (SK2): the
     model's scatter widens the cost both ways. None without data."""
     try:
-        dist = float(fs.typical_jump or 0.0)
+        # laden, no jump is longer than full_jump (22.12.2026: "~1 jump at 28.7 ly" with a full tank)
+        dist = min(float(fs.typical_jump or 0.0), float(getattr(fs, "full_jump", None) or 1e9))
         level = float(fs.level or 0.0)
         cost = fs.cost_of(dist) if dist > 0.5 else None
         learned = fs.learned()

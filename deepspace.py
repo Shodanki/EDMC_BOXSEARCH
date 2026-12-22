@@ -685,6 +685,14 @@ class FuelState:
         return lo
 
     @property
+    def reach(self) -> float:
+        """The range to tell what one jump reaches now: full_jump with the 2 %
+        the curve may miss, never more than MaxJumpRange. (22.12.2026: NEXT
+        HOP named 40 of 54 hops beyond a laden ship's 18 ly, "within 28.7".)"""
+        top = float(self.max_jump or 0.0)
+        return min(top, self.full_jump * 1.02) if top else 0.0
+
+    @property
     def jumps_left(self) -> Optional[int]:
         """Worst case: jumping at the longest range the ship has now."""
         c = self.full_jump_cost

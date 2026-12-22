@@ -58,6 +58,9 @@ class ForecastTest(unittest.TestCase):
         self.assertEqual((j["mid"], j["lo"], j["hi"], j["n"], j["thin"]), (10, 9, 10, 40, False))
         self.assertTrue(forecast.jumps(FuelStub(20.0, 2.0, None, 2, "prior"))["thin"])
         self.assertIsNone(forecast.jumps(FuelStub(0.0, 2.0, 5.0, 40)))
+        laden = FuelStub(20.0, 2.0, 5.0, 40)
+        laden.full_jump = 18.1                      # 22.12.2026: no jump is longer than the laden range
+        self.assertEqual(forecast.jumps(laden)["ly"], 18.1)
 
     def test_bio_chance(self):
         rates = {"planets": 200, "with_bio": 20,

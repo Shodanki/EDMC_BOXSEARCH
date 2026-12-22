@@ -50,10 +50,8 @@ _SQL = ("SELECT name, id64, x, y, z, quality, sources, star_class, visited FROM 
 
 
 def _range(live: Dict[str, Any]) -> float:
-    try:
-        return max(0.0, float((live.get("ship") or {}).get("max_jump") or 0))
-    except (TypeError, ValueError):
-        return 0.0
+    from .model import reach_now
+    return reach_now(live)
 
 
 def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
@@ -126,11 +124,16 @@ def _value(db: Any, rows: List[Dict[str, Any]], pos: List[float], rng: float, wi
         return hopvalue.rank(rows, pg=getattr(p, "procgen", None), model=model,
                              region_of=rm.find_region if rm else None, here=pos, rng=rng,
                              panel=hopvalue.panel_range(model, wayfind.PANEL_LY), wide=wide, done=done,
-                             sw=hopvalue.sweeps(db), fuel_level=(out.get("fuel") or {}).get("level"),
+                             sw=hopvalue.sweeps(db), fuel_level=_scoop_level(out.get("fuel") or {}),
                              scoopable=getattr(ds, "is_scoopable", None), cur_name=str(cur.get("name") or ""),
                              marked=marked)
     except Exception:                    # never lose the list over the values
         return None
+
+
+def _scoop_level(fuel: Dict[str, Any]) -> Optional[str]:
+    """The fuel level that puts scoop stars first - none for a ship without a fuel scoop."""
+    return None if fuel.get("scoop") is False else fuel.get("level")
 
 
 _BEST: Dict[str, Any] = {"key": None, "t": 0.0, "out": None}

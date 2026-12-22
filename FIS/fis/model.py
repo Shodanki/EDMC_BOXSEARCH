@@ -2079,6 +2079,16 @@ def _surface_focus(out: Dict[str, Any], track: Any, marks: Any, xy: Any, is_here
 # BRIEFING
 # ---------------------------------------------------------------------------
 
+def reach_now(live: Dict[str, Any]) -> float:
+    """What one jump reaches now, laden as the ship is (FuelState.reach); the
+    Loadout's MaxJumpRange with an older plugin, 0 when unknown."""
+    try:
+        fs = _fuel_state(live or {})
+        return max(0.0, float(getattr(fs, "reach", None) or fs.max_jump or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def _fuel_state(live: Dict[str, Any]):
     ds = plugin().deepspace
     ship = live.get("ship") or {}
@@ -2453,8 +2463,8 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
     fs = _fuel_state(live)
     f = {"level": _r(fs.level, 1), "capacity": _r(fs.capacity, 0),
          "jumps_left": fs.jumps_left, "warning": fs.warning()}
-    reach = getattr(fs, "full_jump", None) or fs.max_jump    # laden: shorter (06.12.2026)
-    if dist and reach and dist > reach * 1.02:
+    reach = getattr(fs, "reach", None) or fs.max_jump    # laden: shorter (06.12.2026)
+    if dist and reach and dist > reach + 0.05:
         # beyond one jump: the game will route it, a per-jump forecast lies
         f["beyond_range"] = True
     elif dist:
