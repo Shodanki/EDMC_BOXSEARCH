@@ -273,7 +273,8 @@ never tick anything by hand. It is **off until you switch it on**:
 Each step shows what it is worth (`~1.4 Mcr`). A step that pays below your
 threshold (50 kCr) is shown dim as "hardly pays" - never hidden, never
 skipped. Above the list, **SPHERE 7/215 · ~271h26** shows systems visited of
-all known and the time left, learnt from your own minutes per system.
+all known and the time left, learnt from your own minutes per system - without
+docked time and mining.
 
 **When something goes wrong**, an emergency list stands in front of the task
 list: fuel low, heat, hull, FSD damaged, ship lost. It names what helps (the
@@ -289,8 +290,8 @@ cause is over.
 In some regions the galaxy map shows systems as permit-locked and plots no
 route, though they are not locked. Then:
 
-- **NEXT HOP** (FIS › GALAXY) lists the unvisited systems within one jump,
-  the best chance of a find first, plus the boxel prefixes to search there.
+- **NEXT HOP** (FIS › GALAXY) lists the unvisited systems within one jump
+  of the ship as it is loaded now, the best chance of a find first, plus the boxel prefixes to search there.
   ⧉ copies a name. It is worked out again after every jump.
 - **WAYFINDER (experimental, off by default)** guides you through the
   cockpit's NAV panel (about 20 ly per pick). Switch it on in FIS › GALAXY

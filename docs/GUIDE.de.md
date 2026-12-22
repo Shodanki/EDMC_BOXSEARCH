@@ -291,7 +291,7 @@ Jeder Schritt zeigt, was er wert ist (`~1.4 Mcr`). Ein Schritt unter deiner
 Schwelle (50 kCr) wird blass als "lohnt kaum" gezeigt - nie versteckt, nie
 übersprungen. Über der Liste zeigt **SPHERE 7/215 · ~271h26** die besuchten von
 allen bekannten Systemen und die Restzeit, gelernt aus deinen eigenen Minuten
-pro System.
+pro System - ohne Andock- und Miningzeit.
 
 **Wenn etwas schiefgeht**, steht eine Notfall-Liste vor der Task-Liste:
 Treibstoff knapp, Hitze, Hülle, FSD beschädigt, Schiff verloren. Sie nennt,
@@ -307,9 +307,10 @@ schließt sich von selbst, wenn die Ursache vorbei ist.
 In manchen Regionen zeigt die Galaxiekarte Systeme als gesperrt (Permit) und
 plottet keine Route, obwohl sie gar nicht gesperrt sind. Dann:
 
-- **NEXT HOP** (FIS › GALAXY) listet die unbesuchten Systeme in einem Sprung,
-  die beste Fundchance zuerst, und die Boxel-Anfänge, die du dort suchen
-  kannst. ⧉ kopiert einen Namen. Es wird nach jedem Sprung neu berechnet.
+- **NEXT HOP** (FIS › GALAXY) listet die unbesuchten Systeme in einem Sprung
+  mit deiner jetzigen Beladung, die beste Fundchance zuerst, und die
+  Boxel-Anfänge, die du dort suchen kannst. ⧉ kopiert einen Namen. Es wird
+  nach jedem Sprung neu berechnet.
 - **WAYFINDER (experimentell, standardmäßig aus)** führt dich über das
   NAV-Panel im Cockpit (etwa 20 ly pro Auswahl). Einschalten in FIS › GALAXY
   mit einem Ziel (ein System, dein Carrier oder "raus aus der Region"). Am Ziel
