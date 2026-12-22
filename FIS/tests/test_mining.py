@@ -82,6 +82,36 @@ class MiningTest(unittest.TestCase):
         r = mining.limpet_ratio([space, ground])["all"]
         self.assertEqual((r["sessions"], r["ratio"]), (1, 0.4))
 
+    def test_the_refinerys_last_tonnes(self):
+        """22.12.2026: 6 t came out 22 s after docking - they belong to the run
+        just flown, no new session of 6 t."""
+        evs = [{"timestamp": _sec(0), "event": "ProspectedAsteroid", "Materials": []},
+               {"timestamp": _sec(10), "event": "MiningRefined", "Type": "$tritium_name;"},
+               {"timestamp": _sec(20), "event": "Docked"},
+               {"timestamp": _sec(42), "event": "MiningRefined", "Type": "$tritium_name;"},
+               {"timestamp": _sec(43), "event": "MiningRefined", "Type": "$tritium_name;"}]
+        now = parse_ts(_sec(60))
+        ss = mining.sessions(evs, now)
+        self.assertEqual([(s["total"], s["active"]) for s in ss], [(3, False)])
+        evs += [{"timestamp": _sec(50), "event": "Undocked"},
+                {"timestamp": _sec(55), "event": "MiningRefined", "Type": "$tritium_name;"}]
+        self.assertEqual([s["total"] for s in mining.sessions(evs, now)], [3, 1], "undocked: a new one")
+
+    def test_the_whole_window_of_the_rate(self):
+        """22.12.2026: the last 40 tonnes capped the rate at 240 t/h."""
+        evs = [{"timestamp": _sec(0), "event": "ProspectedAsteroid", "Materials": []}]
+        evs += [{"timestamp": _sec(1 + 3 * i), "event": "MiningRefined", "Type": "$tritium_name;"} for i in range(150)]
+        self.assertEqual(len(mining.session(evs, parse_ts(_sec(460)))["ticks"]), 150)
+
+    def test_ship_hold_out_in_the_srv(self):
+        evs = [{"event": "Cargo", "Vessel": "Ship", "Count": 3, "Inventory": [{"Name": "drones", "Count": 2}]},
+               {"event": "Cargo", "Vessel": "Ship", "Count": 9}]
+        self.assertEqual(mining.ship_hold({"Vessel": "SRV", "Inventory": [{"Name": "gold", "Count": 1}]}, evs),
+                         ([{"Name": "drones", "Count": 2}], 9))
+        self.assertEqual(mining.ship_hold({"Vessel": "Ship", "Inventory": [{"Name": "gold", "Count": 1}]}, evs),
+                         ([{"Name": "gold", "Count": 1}], None))
+        self.assertEqual(mining.ship_hold({}, []), ([], None))
+
     def test_ended_and_none(self):
         s = mining.session(EVENTS, parse_ts("2026-05-30T12:00:00Z"))
         self.assertFalse(s["active"])

@@ -14,7 +14,22 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
-from SHBOXSEARCH.miningstat import (PRIOR_T, BALANCE_ROCKS, MiningTracker, RockYield, _ts)  # noqa: E402
+from SHBOXSEARCH.miningstat import (PRIOR_T, BALANCE_ROCKS, MiningTracker, RockYield, _ts, rock_verdict, until)  # noqa: E402
+
+
+def _prospected_ahead() -> tuple:
+    """22.12.2026: rocks are prospected ahead while the one before still gives -
+    a tonne counts for the rock the collectors went to, not the last one seen."""
+    late = RockYield()
+
+    def rock(share):
+        return {"event": "ProspectedAsteroid", "Materials": [{"Name": "Tritium", "Proportion": share}]}
+    ore = {"event": "MiningRefined", "Type": "$tritium_name;"}
+    for _ in range(5):
+        for e in [rock(22.0), {"event": "LaunchDrone", "Type": "Collection"}] + [ore] * 9 + [rock(3.0)] + [ore] * 9:
+            late.feed(e)
+    late.feed({"event": "Docked"})
+    return late.expect(22.0), late.expect(3.0)
 
 
 def _selftest() -> int:
@@ -120,7 +135,8 @@ def _selftest() -> int:
     y.feed({"event": "MiningRefined", "Type": "$tritium_name;"})     # in the Rhino: not the ship's rock
     y.feed({"event": "DockSRV"})
     y.feed({"event": "Docked"})
-    exp20, exp30 = y.expect(18.0), y.expect(30.0)
+    exp20, exp30 = y.expect(22.0), y.expect(30.0)
+    exp_late, exp_left = _prospected_ahead()
     yt = MiningTracker()
     yt.yields = y
     yt.feed({"timestamp": t0 % 0, "event": "Loadout", "CargoCapacity": 320,
@@ -163,13 +179,23 @@ def _selftest() -> int:
         (fl_flying and fl_flying[0][0] == "HOLD  40 limpets | 100 t ore | 180 t free",
          "MO1: flying a mining ship - the free room: %r" % (fl_flying,)),
         (ex.flight_lines() == [], "MO1: not in a mining ship - nothing"),
-        (exp20 == {"t": 11, "lo": 10, "hi": 12, "n": 5}, "rocks of 10-25 %%: median 11 t (10-12), n 5: %r" % (exp20,)),
+        (exp20 == {"t": 11, "lo": 10, "hi": 12, "n": 5}, "rocks of 20-25 %%: median 11 t (10-12), n 5: %r" % (exp20,)),
+        (exp_late == {"t": 18, "lo": 18, "hi": 18, "n": 5} and exp_left is None,
+         "the tonnes go to the rock the collectors went to: %r / %r" % (exp_late, exp_left)),
+        (rock_verdict(10.6, 10.6, 0) is None, "the first rock is not its own measure"),
+        (rock_verdict(10.6, 10.6, 0, 26.0) == "fair" and rock_verdict(8.0, 8.0, 0, 26.0) == "poor",
+         "the first rock against what you usually get"),
+        (rock_verdict(24.0, 24.0, 1, 26.0) == "good", "near your usual: good"),
+        (rock_verdict(12.0, 14.0, 5, 26.0) == "good", "after three rocks the session's best"),
+        (until(100.0, 29.0, 240) == ("limpets", 7), "limpets for 29 of 100 t: they run out first"),
+        (until(100.0, 99.0, 240) == ("full", 25), "enough limpets: full"),
+        (until(None, 5.0, 240) == (None, None) and until(9.0, 9.0, 0) == (None, None), "nothing to say"),
         (exp30 is None, "no rock of 25 % and more mined in the ship: no expectation"),
         ("| ~11 t (10-12)" in y_line, "ROCK line with the expectation: " + y_line),
         (len(lines) == 5, "five lines"),
-        (lines[0][0].startswith("ROCK  Tritium 31.5 %") and "GOOD" in lines[0][0], "rock line"),
+        (lines[0][0].startswith("ROCK  Tritium 31.5 %") and "GOOD" not in lines[0][0], "rock line, nothing to compare with"),
         ("HOLD  120 limpets | 10 t ore | 192 t free" == lines[1][0], "hold line: " + lines[1][0]),
-        (lines[2][0] == "RATE  60 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
+        (lines[2][0] == "RATE  300 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
         (lines[3][0].startswith("SESSION  10 t Tritium") and "| full ~" in lines[3][0], "session line: " + lines[3][0]),
         (gate_line == "LIMPETS  balance from 3 rocks (0 done) | last ~150 t", "balance gate: " + gate_line),
         (over_line == "LIMPETS  +45 spare at full - more collectors per rock", "limpets over: " + over_line),

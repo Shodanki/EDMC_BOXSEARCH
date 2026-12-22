@@ -171,8 +171,9 @@ def build_trade(archive: Any, live: Optional[Dict[str, Any]], journal_dir: Optio
     sold = _sales(evs)
     mined = {key_of(e.get("Type")): e.get("Type_Localised") for e in evs if e.get("event") == "MiningRefined"}
     cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) if journal_dir else {}
+    from .mining import ship_hold
     hold = {key_of(c.get("Name")): (int(c.get("Count") or 0), c.get("Name_Localised"))
-            for c in (cargo.get("Inventory") or []) if cargo.get("Vessel", "Ship") == "Ship"}
+            for c in ship_hold(cargo, evs)[0]}
     hold.pop("drones", None)
     market = _read_json(os.path.join(journal_dir, "Market.json")) if journal_dir else {}
     here = _docked_here(archive, live, market)

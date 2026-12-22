@@ -101,28 +101,33 @@ def type_key(s: Optional[str]) -> str:
 
 
 # MP1 (5.0): tonnes a mined rock gave, by the share of its main material.
-# Measured on the developer's journals, 17.11.2026 (246 mined rocks of 309
-# prospected): under 10 % median 4 t (2-6, n 116), 10-25 % 10 t (7-13,
-# n 99), 25 % and more 14 t (11-18, n 31); the content level hardly
-# matters next to the share.
-YIELD_BINS = (10.0, 25.0)
+# Measured on the developer's journals, 22.12.2026 (141 tritium rocks a
+# Type-11 sent collectors to): 5-10 % median 5 t, 10-15 % 11 t, 15-20 % 15 t,
+# 20-25 % 17 t, 25 % and more 21 t; the content level hardly matters next to
+# the share.
+YIELD_BINS = (10.0, 15.0, 20.0, 25.0)
 YIELD_MIN_N = 5
 YIELD_END = ("Docked", "FSDJump", "SupercruiseEntry", "LoadGame", "Died", "Shutdown")
 
 
 class RockYield:
     """
-    MP1: what a prospected rock gave - the tonnes refined until the next
-    prospector report or the end of the session, of the rock's main
-    refined material, against that material's share. Rocks left without a
-    tonne do not count; tonnes refined in a surface vehicle neither.
-    expect(share) gives median and middle half of the rocks like it.
+    MP1: what a prospected rock gave - the tonnes refined until collectors
+    go to another rock or the session ends, of the rock's main refined
+    material, against that material's share. 22.12.2026: a prospector alone
+    does not end a rock - the next ones are looked at while the tonnes of
+    this one still come in, and the ROCK line said about half of what a rock
+    gives. Rocks left without a tonne do not count; tonnes refined in a
+    surface vehicle neither. expect(share) gives median and middle half of
+    the rocks like it.
     """
 
     def __init__(self) -> None:
         self.bins: Dict[int, List[int]] = {}
         self._rock: Optional[Dict[str, float]] = None
         self._got: Dict[str, int] = {}
+        self._cols = False                      # collectors went to _rock
+        self._next: Optional[Dict[str, float]] = None      # prospected after it, no collectors yet
         self._vehicle = False
 
     @staticmethod
@@ -135,7 +140,7 @@ class RockYield:
             self.bins.setdefault(self._bin(self._rock.get(main, 0.0)), []).append(self._got[main])
             for v in self.bins.values():
                 del v[:-400]
-        self._rock, self._got = None, {}
+        self._rock, self._got, self._cols = None, {}, False
 
     def feed(self, e: Dict[str, Any]) -> None:
         """One journal event."""
@@ -145,13 +150,24 @@ class RockYield:
         elif ev in ("DockSRV", "DockVessel", "SRVDestroyed"):
             self._vehicle = False
         elif ev == "ProspectedAsteroid":
-            self._close()
-            self._rock = {type_key(m.get("Name")): float(m.get("Proportion") or 0) for m in e.get("Materials") or []}
+            rock = {type_key(m.get("Name")): float(m.get("Proportion") or 0) for m in e.get("Materials") or []}
+            if self._cols:
+                self._next = rock
+            else:
+                self._close()
+                self._rock = rock
+        elif ev == "LaunchDrone":
+            if (e.get("Type") or "").lower() == "collection" and (self._rock is not None or self._next is not None):
+                if self._next is not None:
+                    self._close()
+                    self._rock, self._next = self._next, None
+                self._cols = True
         elif ev == "MiningRefined" and self._rock is not None and not self._vehicle:
             k = type_key(e.get("Type"))
             self._got[k] = self._got.get(k, 0) + 1
         elif ev in YIELD_END:
             self._close()
+            self._next = None
 
     def expect(self, share: float) -> Optional[Dict[str, int]]:
         """{"t": median, "lo", "hi" (middle half), "n"} for rocks of this
@@ -162,6 +178,36 @@ class RockYield:
             return None
         med = xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) / 2.0
         return {"t": int(round(med)), "lo": xs[n // 4], "hi": xs[(3 * n) // 4], "n": n}
+
+
+VERDICT_ROCKS = 3                   # rocks before the session's own best is a measure
+
+
+def rock_verdict(share: float, best: float, before: int, usual: Optional[float] = None) -> Optional[str]:
+    """"good" (75 % of the measure and more), "fair", "poor" (under 40 %): the
+    measure is the session's best rock, during the first VERDICT_ROCKS also
+    what you usually get (usual, minecal.usual_share) - the first rock was
+    always its own best and "good", at 10 % tritium too (22.12.2026). None
+    for a first rock with nothing learnt."""
+    ref = max(best, share)
+    if before < VERDICT_ROCKS:
+        if not before and not usual:
+            return None
+        ref = max(ref, usual or 0.0)
+    if ref <= 0:
+        return None
+    return "good" if share >= 0.75 * ref else "poor" if share < 0.4 * ref else "fair"
+
+
+def until(room: Optional[float], reach: Optional[float], rate: float) -> Tuple[Optional[str], Optional[int]]:
+    """What comes first at this rate and in how many minutes: "full" (the
+    hold) or "limpets" (they run out before it, 22.12.2026: "full in 7 min"
+    with limpets for 29 of 100 t)."""
+    if not rate or room is None:
+        return None, None
+    if reach is not None and reach < 0.95 * room:
+        return "limpets", int(round(reach / rate * 60))
+    return "full", int(round(room / rate * 60))
 
 
 def _fewer(pred: Optional[Dict[str, Any]], per_rock: Optional[Tuple[float, float]], limpets: int,
@@ -216,7 +262,8 @@ class MiningTracker:
         # limpets, tonnes kept, collectors, rocks mined, prospectors - over the finished rocks
         self.done: Tuple[int, int, int, int, int] = (0, 0, 0, 0, 0)
         self.rock: Optional[Dict[str, Any]] = None
-        self.best = 0.0
+        self.tops: Dict[str, float] = {}        # the best share of each material this session
+        self.seen = 0                           # rocks prospected this session
         self.ended = False
         self.evs: List[Dict[str, Any]] = []        # the session's mining events, for the calibration
         self._pred: Tuple[Any, Any] = (None, None)
@@ -303,10 +350,9 @@ class MiningTracker:
             self.rock = {"t": t, "mats": mats, "remaining": e.get("Remaining"),
                          "content": "high" if "high" in content else "medium" if "medium" in content else "low",
                          "motherlode": e.get("MotherlodeMaterial_Localised") or e.get("MotherlodeMaterial")}
-            share = self._share(self.rock)
-            self.rock["share"] = share
-            self.rock["best_before"] = self.best
-            self.best = max(self.best, share)
+            self.seen += 1
+            for k, _n, p in mats:
+                self.tops[k] = max(self.tops.get(k, 0.0), p)
 
     def _launched(self, e: Dict[str, Any]) -> None:
         """A mining limpet out; a prospector means a new rock - the ones before are done (ratio)."""
@@ -362,15 +408,27 @@ class MiningTracker:
         return bool(self.last) and now - self.last <= ACTIVE_S
 
     def rate_h(self, now: Optional[float] = None) -> int:
-        """Refined tonnes per hour over the last RATE_S seconds."""
+        """Refined tonnes per hour over the last RATE_S seconds, or since the
+        session began (22.12.2026: the first ten minutes read far too low)."""
         now = time.time() if now is None else now
         n = sum(1 for t in self.ticks if now - t <= RATE_S)
-        return round(n * 3600.0 / RATE_S)
+        return round(n * 3600.0 / (min(RATE_S, max(120.0, now - self.start)) if self.start else RATE_S))
 
     def calibrate(self, model: Any, rocks: List[Dict[str, Any]]) -> None:
         """5.6.0: the mining calibration (minecal) and the rocks of all
         journals, from the start-up pass - one assignment (worker thread)."""
         self.cal = (model, rocks, {})
+
+    def _learnt(self) -> Tuple[Any, Optional[Dict[str, Any]]]:
+        """The calibration model and what it learnt for this ship, tool and material."""
+        cal, key = self.cal, self.key()
+        if not cal or not key or not self.lo:
+            return None, None
+        model, rocks, by_mat = cal
+        setup = model.setup_of(self.lo)
+        if setup and key not in by_mat:
+            by_mat[key] = model.learn(rocks, key)
+        return model, by_mat[key].get(setup) if setup else None
 
     def predicted(self) -> Optional[Dict[str, Any]]:
         """This session's limpets per tonne as the prospectors' shares
@@ -419,11 +477,9 @@ class MiningTracker:
         h = self.hold(now)
         out.append(self._hold_line(h, c))
         rate = self.rate_h(now)
-        full = None
+        full = until(h["room"], h["reach"], rate)
         if rate:
             out.append(("RATE  %d t/h | %.2f limpets/t" % (rate, h["ratio"]), c["data"]))
-            if h["room"] is not None:
-                full = round(min(h["room"], h["reach"]) / rate * 60)
         else:
             out.append(("RATE  nothing refined in 10 min", c["dim"]))
         out.append(self._session_line(now, full, c))
@@ -434,21 +490,17 @@ class MiningTracker:
         """ROCK: the last prospected asteroid against the best of the session."""
         k, r = self.key(), self.rock or {}
         name = next((n for mk, n, _p in r["mats"] if mk == k), (self.names.get(k) or (k or "?").capitalize()))
-        best = max(self.best, r["share"])
-        verdict, colour = "", c["dim"]
-        if best:
-            if r["share"] >= 0.75 * best:
-                verdict, colour = "GOOD", c["data"]
-            elif r["share"] < 0.4 * best:
-                verdict, colour = "MOVE ON", c["warn"]
-            else:
-                verdict = "FAIR"
-        txt = "ROCK  %s %.1f %% | %s" % (name, r["share"], r["content"])
+        share = self._share(r)
+        model, cal = self._learnt()
+        usual = model.usual_share(cal, self.ring) if cal else None
+        verdict, colour = {"good": ("GOOD", c["data"]), "poor": ("MOVE ON", c["warn"]), "fair": ("FAIR", c["dim"])}.get(
+            rock_verdict(share, self.tops.get(k or "", 0.0), self.seen - 1, usual) or "", ("", c["dim"]))
+        txt = "ROCK  %s %.1f %% | %s" % (name, share, r["content"])
         if verdict:
             txt += " | " + verdict
         if r.get("remaining") is not None and r["remaining"] < 100:
             txt += " | %d %% left" % round(r["remaining"])
-        exp = self.yields.expect(r["share"])
+        exp = self.yields.expect(share)
         if exp:
             txt += " | ~%d t (%d-%d)" % (exp["t"], exp["lo"], exp["hi"])
         if r.get("motherlode"):
@@ -509,11 +561,11 @@ class MiningTracker:
             return None
         return max(0.0, c * (limpets / (free + limpets) - p) / (r - p)), c
 
-    def _session_line(self, now: float, full: Optional[int], c: Dict[str, str]) -> Line:
-        """SESSION or, in a ring, HOTSPOT: tonnes, minutes, full in."""
+    def _session_line(self, now: float, full: Tuple[Optional[str], Optional[int]], c: Dict[str, str]) -> Line:
+        """SESSION or, in a ring, HOTSPOT: tonnes, minutes, full in (or the limpets out first, until())."""
         total = sum(self.refined.values())
         mins = max(1, round((now - self.start) / 60)) if self.start else 0
-        tail = " | full ~%d min" % full if full is not None else ""
+        tail = " | %s ~%d min" % ("limpets out" if full[0] == "limpets" else "full", full[1]) if full[0] else ""
         if self.ring and self.target:
             return ("HOTSPOT  %s targeted | %d t in %d min%s"
                     % (self.target_name or self.target, total, mins, tail), c["head"])

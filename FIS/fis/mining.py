@@ -129,6 +129,17 @@ def _ground(evs: Optional[List[Dict[str, Any]]], srv_used: int) -> Any:
     return gm
 
 
+def ship_hold(cargo: Dict[str, Any], evs: List[Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], Optional[int]]:
+    """The ship's hold from Cargo.json: (inventory, count) - out in the SRV
+    (the file is the SRV's then) from the journal; count None when the
+    inventory says it all."""
+    vessel = (cargo or {}).get("Vessel", "Ship")
+    if vessel == "SRV":
+        si = _ship_inventory(evs)
+        return (si[1], si[0]) if si is not None else ([], None)
+    return (cargo or {}).get("Inventory") or [] if vessel == "Ship" else [], None
+
+
 def _ship_inventory(evs: List[Dict[str, Any]]) -> Optional[Tuple[int, List[Dict[str, Any]]]]:
     """In the SRV Cargo.json is the SRV's: the ship's load from the journal -
     (count, inventory of the last ship Cargo event that listed one)."""
@@ -199,12 +210,21 @@ def _cut_runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
     that refined or prospected something (repair, fuel or research limpets
     are no mining). Refining while out in a surface vehicle (the Rhino's
     mining tool) is ground mining (M2): such events carry `_vehicle`, and a
-    change between ship and vehicle starts a new run."""
+    change between ship and vehicle starts a new run. The refinery gives its
+    last tonnes after docking (21.12.2026: 6 t, 22 s later): they belong to
+    the run just flown, not to a new one."""
     runs: List[List[Dict[str, Any]]] = []
     cur: List[Dict[str, Any]] = []
     vehicle: Optional[str] = None
+    late = False                               # docked after a run: the refinery still gives its last tonnes
     for e in events:
         ev = e["event"]
+        if late and ev == "MiningRefined" and not cur and not vehicle:
+            runs[-1][-1] = {k: v for k, v in runs[-1][-1].items() if k != "_docked"}
+            runs[-1].append(dict(e, _docked=True))
+            continue
+        if ev in ("Undocked", "LaunchDrone", "ProspectedAsteroid", "FSDJump", "LoadGame"):
+            late = False
         if ev in VEHICLE_OUT:
             vehicle = _vehicle_name(e)
             continue
@@ -220,7 +240,7 @@ def _cut_runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
             if cur:
                 cur[-1] = dict(cur[-1], _docked=True)
                 runs.append(cur)
-                cur = []
+                cur, late = [], not cur[-1].get("_vehicle")
             continue
         if vehicle and ev == "MiningRefined":
             e = dict(e, _vehicle=vehicle)
@@ -286,6 +306,10 @@ def _sum_up(run: List[Dict[str, Any]], now: float, active: bool) -> Dict[str, An
     for r in out_ref:
         r["per_hour"] = round(r["count"] / hours, 1)
     main = out_ref[0]["key"] if out_ref else None
+    tops: Dict[str, float] = {}               # the best share of each material
+    for a in asteroids:
+        for m in a["materials"]:
+            tops[m["key"]] = max(tops.get(m["key"], 0.0), m["pct"])
     best = None
     if main and asteroids:
         def share(a):
@@ -304,7 +328,9 @@ def _sum_up(run: List[Dict[str, Any]], now: float, active: bool) -> Dict[str, An
         "last": asteroids[-1] if asteroids else None, "best": best,
         "tritium": refined.get("tritium", {}).get("count", 0),
         "main_name": out_ref[0]["name"] if out_ref else None,
-        "rocks": asteroids[-8:], "ticks": ticks[-40:],
+        "rocks": asteroids[-8:], "tops": tops,
+        # 22.12.2026: every tonne of the rate's window - the last 40 capped the rate at 240 t/h
+        "ticks": [t for t in ticks if now - t <= RATE_WINDOW_S][-400:] if active else ticks[-40:],
         # 21.12.2026 (user: full hold, no limpet left, nothing dumped): what stayed in the hold
         "kept": max(0, total - sum(n for k, n in thrown.items() if k != "drones")),
         "ejected": {k: n for k, n in thrown.items() if k != "drones"},
@@ -572,12 +598,7 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
     if journal_dir:
         from .shipview import _read_json
         cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) or {}
-    inv = cargo.get("Inventory") or [] if cargo.get("Vessel", "Ship") == "Ship" else []
-    ship_count = None
-    if cargo.get("Vessel") == "SRV":            # 4.12: out in the SRV - the ship's from the journal
-        si = _ship_inventory(evs)
-        if si is not None:
-            ship_count, inv = si
+    inv, ship_count = ship_hold(cargo, evs)     # 4.12: out in the SRV - the ship's from the journal
     limpets = sum(c.get("Count") or 0 for c in inv if (c.get("Name") or "").lower() == "drones")
     goods = sorted(({"key": type_key(c.get("Name")),
                      "name": c.get("Name_Localised") or (c.get("Name") or "").capitalize(),
@@ -602,15 +623,16 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
         recent = [t for t in s["ticks"] if now - t <= RATE_WINDOW_S]
         out["active"] = s["active"]
         out["ticks"] = [round(now - t) for t in recent]          # seconds ago
-        out["rate_h"] = round(len(recent) * 3600.0 / RATE_WINDOW_S) if recent else 0
+        # as the overlay's (miningstat.rate_h): early in a session its own minutes, not the full ten
+        out["rate_h"] = round(len(recent) * 3600.0 / min(RATE_WINDOW_S, max(120.0, now - s["start"]))) if recent else 0
         key = _followed(live, s)
-        best = max((_share(r, key) for r in s["rocks"]), default=0.0)
+        best = s["tops"].get(key or "", 0.0)
+        judge = _overlay("rock_verdict")
+        usual = None if loading else _usual(evs, lo, key)
         rocks = []
-        for r in reversed(s["rocks"][-6:]):
+        for i, r in enumerate(reversed(s["rocks"][-6:])):
             sh = _share(r, key)
-            verdict = None
-            if key and best:
-                verdict = "good" if sh >= 0.75 * best else "poor" if sh < 0.4 * best else "fair"
+            verdict = judge(sh, best, s["asteroids"] - 1 - i, usual) if judge and key else None
             rocks.append(dict(r, share=sh, verdict=verdict, ago=round(now - (r["t"] or now))))
         out["rocks"] = rocks
         out["key"] = key
@@ -673,9 +695,11 @@ def _limpet_reach(out: Dict[str, Any], evs: List[Dict[str, Any]], lo: Dict[str, 
     use_r = live_r if ready else ratio
     if out.get("free") is not None:
         out["limpets_for_t"] = int(limpets / use_r) if use_r else None
-        out["room_t"] = room_for(out["free"], use_r)
-        if out.get("rate_h"):
-            out["full_in_min"] = round(min(out["room_t"], out["limpets_for_t"] or out["room_t"]) / out["rate_h"] * 60)
+        out["room_t"] = min(room_for(out["free"], use_r), out["free"] + limpets)      # every limpet out: no more room
+        until = _overlay("until")
+        what, mins = until(out["room_t"], out["limpets_for_t"], out.get("rate_h") or 0) if until else (None, None)
+        if what:
+            out["full_in_min" if what == "full" else "limpets_out_min"] = mins
         tpc = (basis["tonnes"] / basis["collectors"]) if basis and basis.get("collectors") else T_PER_COLLECTOR
         pending = pending_ore(run, now, tpc, (life or {}).get("median_s") or COLLECTOR_WORK_S)
         out["pending_t"] = round(pending, 1)
@@ -765,6 +789,20 @@ def _predicted(evs: List[Dict[str, Any]], lo: Dict[str, Any], run: List[Dict[str
     ring = _ring_at(evs)
     pred = mc.session(cal, [dict(r, ring=ring) for r in mc.rocks(run)], mat) if run else None
     return (pred if pred and pred.get("ratio") else None), cal
+
+
+def _overlay(name: str) -> Any:
+    """A rule the overlay's mining block uses too (miningstat), so that both say the same; None without it."""
+    return getattr(_optional("miningstat"), name, None)
+
+
+def _usual(evs: List[Dict[str, Any]], lo: Dict[str, Any], mat: Optional[str]) -> Optional[float]:
+    """A good rock's share as you know it with this ship and tool (minecal.usual_share)."""
+    mc = _optional("minecal")
+    setup = mc.setup_of(lo) if mc else None
+    if not setup or not mat:
+        return None
+    return mc.usual_share(_calibration(evs, mat).get(setup), _ring_at(evs))
 
 
 def _calib_line(cal: Optional[Dict[str, Any]], pred: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -1003,7 +1041,7 @@ def build_mining(archive: Any, db: Any, live: Dict[str, Any], journal_dir: Optio
     if journal_dir:
         from .shipview import _read_json
         cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) or {}
-    inv = cargo.get("Inventory") or [] if cargo.get("Vessel", "Ship") == "Ship" else []
+    inv, _count = ship_hold(cargo, evs)
     trit["ship"] = sum(c.get("Count") or 0 for c in inv if (c.get("Name") or "").lower() == "tritium")
     out["limpets"] = sum(c.get("Count") or 0 for c in inv if (c.get("Name") or "").lower() == "drones")
     out["cargo_used"] = sum(c.get("Count") or 0 for c in inv)

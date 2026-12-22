@@ -305,6 +305,15 @@ def ratio_for(cal: Optional[Row], shares: List[float], col: Optional[float] = No
     return (p + c) / t if t > 0 else None
 
 
+def usual_share(cal: Optional[Row], ring: Optional[str] = None) -> Optional[float]:
+    """A good rock as you know it: the upper quarter of the shares you mined
+    with this setup, in this field once FIELD_MIN rocks were mined there."""
+    fields = (cal or {}).get("fields") or {}
+    here = fields.get(ring or "") or []
+    xs = here if len(here) >= FIELD_MIN else [s for v in fields.values() for s in v]
+    return _quantile(xs, 0.75) if len(xs) >= FIELD_MIN else None
+
+
 def field_here(cal: Optional[Row], system: Optional[str], prefer: Optional[str] = None) -> Optional[str]:
     """The field to plan for in this system: `prefer` (the hotspot ring you
     target) when this setup mined there, else the ring of the system it

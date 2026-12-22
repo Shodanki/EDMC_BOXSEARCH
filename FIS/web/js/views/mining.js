@@ -141,6 +141,7 @@ function reach(L) {
   if (archiveLoading(L)) return journalsLine();
   const est = [];
   if (L.full_in_min !== undefined) est.push(t("full in ~{m} min at this rate", { m: fmt(L.full_in_min, 0) }));
+  if (L.limpets_out_min !== undefined) est.push(t("limpets out in ~{m} min at this rate", { m: fmt(L.limpets_out_min, 0) }));
   const short = L.limpets_for_t !== null && L.limpets_for_t !== undefined && L.room_t !== undefined && L.limpets_for_t < L.room_t;
   if (L.room_t !== undefined)
     est.push(short ? t("limpets last for ~{t} t - room for {f} t", { t: fmt(L.limpets_for_t, 0), f: fmt(L.room_t, 0) })

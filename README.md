@@ -295,8 +295,8 @@ on first run and is **your data** - never overwrite it on an update.
 | `biopredict.py` | 212 | Genus prediction learned from your own samples | — |
 | `surfacenav.py` | 456 | Surface compass: parked SRV, open samples, known points, the ship flown off | — |
 | `approach.py` | 927 | Descent profile to the targeted settlement, coarse then fine: one 30-degree path through the glide (to the local horizon, the body's size taken in), where the glide ends at this sink rate (the glide end learnt), 15 to 55 degrees direct after it, the course locked as a localizer, next gate and dive, sink rate; after the glide the speed that fits (the sink rate learnt per ship type and gravity band); when it shows, the docking call, the pad block, pads learnt from own dockings (overlay and FIS) | `surfacenav` |
-| `miningstat.py` | 547 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
-| `minecal.py` | 357 | Mining calibration from your own journals, per ship and mining tool: tonnes per rock by the prospector's share, prospectors and collectors per rock, the load for a field (FIS and overlay) | — |
+| `miningstat.py` | 599 | Mining block for the overlay: last rock, hold, rate, session, limpets | — |
+| `minecal.py` | 366 | Mining calibration from your own journals, per ship and mining tool: tonnes per rock by the prospector's share, prospectors and collectors per rock, the load for a field (FIS and overlay) | — |
 | `groundmine.py` | 172 | Ground mining in the Rhino: the rig being collected, the Rhino's and the ship's hold, what still fits (overlay and FIS) | — |
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |

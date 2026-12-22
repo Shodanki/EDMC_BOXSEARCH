@@ -1414,6 +1414,7 @@ const DE = /*DE*/{
   "full in ~{m} min at this rate": "voll in ~{m} min bei diesem Tempo",
   "Prospector": "Prospektor",
   "{s} s ago": "vor {s} s",
+  "limpets out in ~{m} min at this rate": "Limpets leer in ~{m} min bei diesem Tempo",
   "motherlode": "Kernvorkommen",
   "best {b} %": "bester {b} %",
   "Frontier: core {c} + services {s}": "Frontier: Grundkosten {c} + Dienste {s}",

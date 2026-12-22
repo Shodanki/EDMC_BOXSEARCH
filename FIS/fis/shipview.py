@@ -172,7 +172,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     here = (live.get("system") or {}).get("pos")
     out["jumponium"] = None if loading else materials.build_jumponium(archive, db, here)
     out["hazards"] = None if loading else hazards.build_hazards(archive, now=now, encounters=_encounters(live, now))
-    out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir)
+    out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir, archive.events())
     out["target"] = build_target(live, db)
     out["unsold"] = None if loading else _unsold(archive, unsold_limits, value_since, sold_marks)
     if out["unsold"] is not None and db is not None and hasattr(db, "lost_summary"):
@@ -466,15 +466,17 @@ def _ship_panel(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: in
 
 
 def _ship_logistics(live: Dict[str, Any], st: Dict[str, Any], lo: Dict[str, Any], ship: Dict[str, Any],
-                    journal_dir: str) -> Dict[str, Any]:
+                    journal_dir: str, evs: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Cargo, limpets, fuel, the ship locker, the balance."""
+    from .mining import ship_hold
     cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) or {}
+    held, count = ship_hold(cargo, evs)                 # 22.12.2026: out in the SRV the hold read empty
     inv = [{"name": c.get("Name_Localised") or (c.get("Name") or "").capitalize(),
             "key": c.get("Name"), "count": c.get("Count") or 0, "stolen": bool(c.get("Stolen")),
             "mission": bool(c.get("MissionID"))}
-           for c in cargo.get("Inventory") or [] if cargo.get("Vessel", "Ship") == "Ship"]
+           for c in held]
     inv.sort(key=lambda c: -c["count"])
-    used = sum(c["count"] for c in inv)
+    used = max(count or 0, sum(c["count"] for c in inv))
     limpets = sum(c["count"] for c in inv if (c["key"] or "").lower() == "drones")
     locker = _read_json(os.path.join(journal_dir, "ShipLocker.json")) or {}
     fuel = live.get("fuel") or {}

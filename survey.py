@@ -296,7 +296,7 @@ def _bootstrap_rock_yield() -> None:
     if not files:
         return
     y = miningstat.RockYield()
-    names = ("ProspectedAsteroid", "MiningRefined", "LaunchSRV", "LaunchVessel", "DockSRV", "DockVessel",
+    names = ("ProspectedAsteroid", "MiningRefined", "LaunchDrone", "LaunchSRV", "LaunchVessel", "DockSRV", "DockVessel",
              "SRVDestroyed") + miningstat.YIELD_END
     for e in _archive_lines(names, files, "tonnes per rock"):
         y.feed(e)
