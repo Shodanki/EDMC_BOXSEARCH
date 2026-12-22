@@ -7,6 +7,7 @@
 
 import os
 import unittest
+from unittest import mock
 
 from fis import fleet as fl, mining
 from fis.live import parse_ts
@@ -321,6 +322,71 @@ def _sec(t):
 
 
 MULTI = "int_multidronecontrol_miningv2_size5_class5"
+
+
+class OncePerJournalState(unittest.TestCase):
+    """22.12.2026: archive.events() hands out a new list each time - the memo
+    keyed on the list's address never held from one answer to the next, so
+    every /api/mining/live cut and summed up all sessions again (0.2 s)."""
+
+    NOW = parse_ts("2026-05-30T07:20:00Z")
+
+    def setUp(self):
+        mining._MEMO.clear()
+        mining._RUN_MEMO.clear()
+
+    def test_a_copy_of_the_same_events_is_no_new_state(self):
+        with mock.patch.object(mining, "_cut_runs", wraps=mining._cut_runs) as cut:
+            first = mining.sessions(list(EVENTS), self.NOW)
+            self.assertEqual(mining.sessions(list(EVENTS), self.NOW), first)
+            self.assertEqual(cut.call_count, 1)
+            more = list(EVENTS) + [ev("07:31", "MiningRefined", Type="$tritium_name;")]
+            self.assertEqual(mining.sessions(more, self.NOW)[-1]["tritium"], 4)
+            self.assertEqual(cut.call_count, 2)
+
+    def test_same_length_and_ends_but_another_middle(self):
+        """What the old key (length, first and last time) could not tell apart."""
+        evs = list(EVENTS)
+        mining.sessions(evs, self.NOW)
+        evs[7] = ev("07:05", "MiningRefined", Type="$water_name;", Type_Localised="Water")
+        self.assertEqual(mining.sessions(evs, self.NOW)[-1]["tritium"], 2)
+
+    def test_only_the_running_session_is_summed_up_again(self):
+        mining.sessions(list(EVENTS), self.NOW)
+        more = list(EVENTS) + [ev("07:31", "MiningRefined", Type="$tritium_name;")]
+        with mock.patch.object(mining, "_asteroid", wraps=mining._asteroid) as rock, \
+                mock.patch.object(mining, "_sum_up", wraps=mining._sum_up) as summed:
+            out = mining.sessions(more, self.NOW)
+        self.assertEqual((len(out), summed.call_count, rock.call_count), (2, 1, 2))
+
+    def test_mining_rates_the_fields_once(self):
+        from fis import fieldrating
+
+        class Journal:
+            def events(self, fid=None):
+                return list(EVENTS)
+
+            def carrier(self):
+                return None
+
+            def fleet(self):
+                return {"ships": []}
+
+        with mock.patch.object(fieldrating, "rate_fields", wraps=fieldrating.rate_fields) as rate, \
+                mock.patch.object(mining, "_field_odds", return_value={}):       # rates fields of its own
+            a = mining.build_mining(Journal(), None, {}, None, self.NOW)
+            b = mining.build_mining(Journal(), None, {}, None, self.NOW)
+        self.assertEqual(rate.call_count, 1)
+        self.assertEqual(a["fields"], b["fields"])
+
+    def test_callers_cannot_change_the_kept_session(self):
+        late = self.NOW + 86400
+        s = mining.sessions(list(EVENTS), late)[0]
+        s["ship_name"] = "X"
+        s["refined"][0]["count"] = 99
+        again = mining.sessions(list(EVENTS), late)[0]
+        self.assertNotIn("ship_name", again)
+        self.assertEqual(again["refined"][0]["count"], 1)
 
 
 class CollectorLife(unittest.TestCase):

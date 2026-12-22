@@ -21,6 +21,7 @@ Reads the journal, Cargo.json and the plugin database - nothing else.
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 import threading
@@ -146,24 +147,45 @@ def _vehicle_name(e: Dict[str, Any]) -> str:
 
 
 _MEMO: Dict[str, Tuple[Any, Any]] = {}
+_RUN_MEMO: Dict[Tuple[str, Any], Tuple[Any, Any]] = {}     # (what, the run's first time) -> (run, value)
+_RUN_MEMO_MAX = 4000
 _MEMO_LOCK = threading.Lock()
 
 
 def _memo(name: str, events: List[Dict[str, Any]], build: Any) -> Any:
     """OP1 (5.1.0): one pass over the journal per name and journal state -
     MINING cut the sessions three times per answer, MINING LIVE (asked every
-    few seconds) twice, each 0.05-0.1 s with the EDDiscovery archive on. The
-    state is the very list (one answer passes the same list everywhere), its
-    length and its first and last event; callers only read what comes back."""
-    sig = (id(events), len(events), events[0].get("timestamp") if events else None,
-           events[-1].get("timestamp") if events else None)
+    few seconds) twice, each 0.05-0.1 s with the EDDiscovery archive on.
+    Callers only read what comes back.
+    22.12.2026: the state is the events themselves. archive.events() hands
+    out a new list each time, so the list's address (the key until then)
+    never held from one answer to the next. The events in it are the same
+    objects, so comparing 109 000 of them takes under a millisecond."""
     with _MEMO_LOCK:
         hit = _MEMO.get(name)
-        if hit is not None and hit[0] == sig:
-            return hit[1]
-    val = build(events)
+    if hit is not None and hit[0] == events:
+        return hit[1]
+    kept = list(events)
+    val = build(kept)
     with _MEMO_LOCK:
-        _MEMO[name] = (sig, val)
+        _MEMO[name] = (kept, val)
+    return val
+
+
+def _per_run(name: str, run: List[Dict[str, Any]], build: Any) -> Any:
+    """22.12.2026: ``build(run)`` once per mining run - a new event changes
+    only the running session, the flown ones keep their value. Callers only
+    read what comes back."""
+    key = (name, run[0].get("timestamp"))
+    with _MEMO_LOCK:
+        hit = _RUN_MEMO.get(key)
+    if hit is not None and hit[0] == run:
+        return hit[1]
+    val = build(run)
+    with _MEMO_LOCK:
+        if len(_RUN_MEMO) >= _RUN_MEMO_MAX:
+            _RUN_MEMO.clear()
+        _RUN_MEMO[key] = (run, val)
     return val
 
 
@@ -224,9 +246,17 @@ def sessions(events: List[Dict[str, Any]], now: Optional[float] = None) -> List[
 
 
 def _summary(run: List[Dict[str, Any]], now: Optional[float] = None) -> Dict[str, Any]:
+    """One mining run as MINING shows it; a flown one is summed up once
+    (nothing in it moves with the clock), the caller gets its own copy."""
     now = time.time() if now is None else now
+    end = parse_ts(run[-1]["timestamp"])
+    if now - end <= GAP_S and not run[-1].get("_docked"):
+        return _sum_up(run, now, True)
+    return copy.deepcopy(_per_run("summary", run, lambda r: _sum_up(r, now, False)))
+
+
+def _sum_up(run: List[Dict[str, Any]], now: float, active: bool) -> Dict[str, Any]:
     start, end = parse_ts(run[0]["timestamp"]), parse_ts(run[-1]["timestamp"])
-    active = now - end <= GAP_S and not run[-1].get("_docked")
     refined: Dict[str, Dict[str, Any]] = {}
     ticks: List[float] = []
     drones = {"prospector": 0, "collection": 0}
@@ -417,7 +447,7 @@ def _collector_waves(events: List[Dict[str, Any]]) -> Dict[str, List[float]]:
         t0 = parse_ts(run[0].get("timestamp")) or 0.0
         c = next((c for t, c in reversed(marks) if t <= t0), None)
         if c:
-            by.setdefault(c, []).extend(_waves(run)[0])
+            by.setdefault(c, []).extend(_per_run("waves", run, _waves)[0])
     return by
 
 
@@ -964,7 +994,7 @@ def build_mining(archive: Any, db: Any, live: Dict[str, Any], journal_dir: Optio
     out["goods"] = sorted(goods.values(), key=lambda g: (-g["refined"]))
     out["methods"] = miningmethods.compare(hist, out["goods"])        # MP2: laser - core - ground
     from . import fieldrating
-    out["fields"] = fieldrating.rate_fields(evs)                         # MP3: purity, prospectors, by-catch
+    out["fields"] = _memo("fields", evs, fieldrating.rate_fields)         # MP3: purity, prospectors, by-catch
     rev30 = sum(g["revenue_30d"] for g in goods.values())
     from . import capi
     fup = (capi.load(capi_path, now) or {}).get("upkeep") or {}
