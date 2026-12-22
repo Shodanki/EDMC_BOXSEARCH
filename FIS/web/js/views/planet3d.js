@@ -22,7 +22,7 @@ import { C, alpha, fmt } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { LAYERS, markName, missionText } from "./globemode.js";
 import { ICON, TONE } from "../surfacedraw.js";
-import { COLOURS } from "./scene.js";
+import { COLOURS, RING_COLOURS, ringClass } from "./scene.js";
 
 const D2R = Math.PI / 180;
 // P1 (5.6.0): ring labels - the game's ring class names
@@ -80,6 +80,38 @@ export function veilColour(atmo) {
 export function heat(tempK, key) {
   if (!Number.isFinite(tempK) || String(key || "").startsWith("gas") || key === "watergiant") return 0;
   return Math.max(0, Math.min(0.45, (tempK - 600) / 2400));
+}
+
+// ---- 5.6: the surface from what the scan says - no terrain, no invented places ----
+const NOISE = `
+float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p) { return 0.5 * vnoise(p) + 0.25 * vnoise(p * 2.03) + 0.125 * vnoise(p * 4.1) + 0.0625 * vnoise(p * 8.3); }`;
+const MATERIAL = { Ice: "#DDF0F8", Rock: "#8C7460", Metal: "#6F6A66" };
+
+/** What the surface is drawn from: gas giants in bands, solid bodies mottled in the shares of their make-up. */
+export function surfaceKind(look) {
+  const key = String((look && look.key) || "");
+  if (key.startsWith("gas") || key === "watergiant") return "bands";
+  const c = (look && look.comp) || {};
+  return (c.Ice || 0) + (c.Rock || 0) + (c.Metal || 0) > 0 ? "mottled" : "plain";
+}
+
+/** The air's rim from the surface pressure (Pa): height over the ground (radii) and strength 0..1. */
+export function airOf(pressurePa) {
+  if (!Number.isFinite(pressurePa) || pressurePa <= 0) return { h: 0.05, k: 0.7 };
+  const x = Math.max(0, Math.min(1, (Math.log10(pressurePa) - 1.5) / 6));     // 30 Pa .. 30 MPa
+  return { h: 0.025 + 0.075 * x, k: 0.45 + 0.55 * x };
+}
+
+/** A ring's colour from its class, its density (0.12..0.6) from mass over area. */
+export function ringLook(r) {
+  const area = Math.PI * (r.outer_m * r.outer_m - r.inner_m * r.inner_m) / 1e6;       // km2
+  const d = r.mass_mt > 0 && area > 0 ? r.mass_mt / area : null;                       // Mt per km2
+  const x = d === null ? 0.4 : Math.max(0, Math.min(1, (Math.log10(d) + 1.5) / 3));
+  return { colour: RING_COLOURS[ringClass(r.cls)] || RING_COLOURS.other, density: 0.14 + 0.46 * x };
 }
 
 const LAYER_OF = { settlement: "places", pad: "places", touchdown: "landings", liftoff: "landings",
@@ -182,40 +214,100 @@ export function createGlobe(box, opts = {}) {
     return p;
   }
 
-  /** A glowing rim: bright at the edge, clear over the face (the view from space onto a thin air). */
-  function rimMaterial(hex) {
+  function segments(flat, colour, opacity) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(flat, 3));
+    return new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity }));
+  }
+
+  /** The air seen from space: brightest at the body's edge, fading out to its own top and thin over the face. */
+  function rimMaterial(hex, air) {
     return new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-      uniforms: { c: { value: new THREE.Color(hex) } },
-      vertexShader: "varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0);"
-        + " vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
-      fragmentShader: "uniform vec3 c; varying vec3 vN; varying vec3 vV; void main() {"
-        + " float f = pow(1.0 - max(dot(vN, vV), 0.0), 2.2); gl_FragColor = vec4(c * f * 1.1, f); }",
+      uniforms: { c: { value: new THREE.Color(hex) }, top: { value: 1 + air.h }, k: { value: air.k } },
+      vertexShader: "varying vec3 vP; void main() { vP = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform vec3 c; uniform float top; uniform float k; varying vec3 vP;
+        void main() {
+          vec3 d = normalize(vP - cameraPosition);
+          float t = -dot(cameraPosition, d);
+          float b = length(cameraPosition + d * t);              // how close the ray passes the centre
+          float a = b < 1.0 ? 0.55 * pow(b, 9.0) + 0.05 : pow(max(0.0, (top - b) / (top - 1.0)), 1.6);
+          gl_FragColor = vec4(c * a * k, a * k);
+          #include <colorspace_fragment>
+        }`,
     });
+  }
+
+  /** The body itself, evenly lit from the viewer's side (no sun: the rotation phase is not in the data). */
+  function surfaceMaterial(look, col, hot, seedM) {
+    const kind = surfaceKind(look), c = look.comp || {}, sum = (c.Ice || 0) + (c.Rock || 0) + (c.Metal || 0) || 1;
+    const mc = (k) => new THREE.Color(MATERIAL[k]).lerp(col, 0.7);
+    return new THREE.ShaderMaterial({
+      uniforms: { col: { value: col }, glow: { value: new THREE.Color(HOT).multiplyScalar(hot * 0.6) },
+        kind: { value: kind === "bands" ? 2 : kind === "mottled" ? 1 : 0 },
+        ice: { value: mc("Ice") }, rock: { value: mc("Rock") }, metal: { value: mc("Metal") },
+        share: { value: new THREE.Vector2((c.Ice || 0) / sum, ((c.Ice || 0) + (c.Rock || 0)) / sum) },
+        seed: { value: ((seedM || 1) % 9973) / 97 } },
+      vertexShader: "varying vec3 vO; varying vec3 vN; void main() { vO = position; vN = normalize(normalMatrix * normal);"
+        + " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform vec3 col, glow, ice, rock, metal; uniform vec2 share; uniform int kind; uniform float seed;
+        varying vec3 vO; varying vec3 vN; ${NOISE}
+        void main() {
+          vec3 p = normalize(vO), s = vec3(seed, seed * 1.7, seed * 0.6), base = col;
+          if (kind == 2) {
+            float y = p.y + 0.035 * (fbm(p * vec3(3.0, 9.0, 3.0) + s) - 0.47);
+            float b = fbm(vec3(y * 11.0, 0.0, 0.0) + s), f = vnoise(vec3(y * 46.0, 3.0, 1.0) + s);
+            base = mix(col * 0.55, min(col * 1.28, vec3(1.0)), smoothstep(0.25, 0.68, b)) * (0.93 + 0.14 * f);
+          } else if (kind == 1) {
+            // the scan's make-up as one even mix, a fine soft grain on it: nothing that reads as a coast or a crater
+            vec3 mixed = ice * share.x + rock * (share.y - share.x) + metal * (1.0 - share.y);
+            float g1 = fbm(p * 9.0 + s) - 0.47, g2 = fbm(p * 38.0 + s) - 0.47;
+            base = mixed * (1.0 + 0.34 * g1 + 0.30 * g2);
+          }
+          vec3 n3 = normalize(vN);
+          float l = 0.20 + 0.72 * max(0.0, dot(n3, normalize(vec3(0.4, 0.6, 1.0))));
+          gl_FragColor = vec4(base * l + glow, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+  }
+
+  /** One ring in its class's colour, denser the more mass it holds on its area; fine lanes, crisp edges. */
+  function ringMesh(r, radiusM) {
+    const a = r.inner_m / radiusM, b = r.outer_m / radiusM, lk = ringLook(r);
+    const m = new THREE.Mesh(new THREE.RingGeometry(a, b, 192, 1), new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      uniforms: { c: { value: new THREE.Color(lk.colour) }, d: { value: lk.density }, a: { value: a }, b: { value: b } },
+      vertexShader: "varying vec2 vO; void main() { vO = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform vec3 c; uniform float d, a, b; varying vec2 vO; ${NOISE}
+        void main() {
+          float r = length(vO), k = (r - a) / (b - a), w = fwidth(k) * 1.5;
+          float lane = 0.55 + 0.9 * (fbm(vec3(k * 34.0, a * 7.0, 0.5)) - 0.2);
+          float edge = 1.0 - smoothstep(0.0, w, min(k, 1.0 - k));
+          gl_FragColor = vec4(c, clamp(d * lane + edge * 0.35, 0.0, 0.9));
+          #include <colorspace_fragment>
+        }` }));
+    m.rotation.x = -Math.PI / 2;            // in the equator's plane (~: the game names no ring tilt)
+    return m;
   }
 
   function buildBody(gl) {
     disposeAll(world);
     const hot = heat(gl.look.temp_k, gl.look.key);
     const col = new THREE.Color(bodyColour(gl.look.cls, gl.look.main, gl.look.key)).lerp(new THREE.Color(HOT), hot);
-    world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 96, 64),
-      new THREE.MeshLambertMaterial({ color: col, emissive: new THREE.Color(HOT).multiplyScalar(hot * 0.6) })));
+    world.add(new THREE.Mesh(new THREE.SphereGeometry(1, 192, 128), surfaceMaterial(gl.look, col, hot, gl.radius_m)));
     const grid = new THREE.Color(C.cyan);
-    for (let lat = -75; lat <= 75; lat += 15) {
-      world.add(line(circle(k => unit(lat, k * 360).map(v => v * 1.0008), 120), grid, lat === 0 ? 0.55 : 0.16));
-    }
-    for (let lon = 0; lon < 360; lon += 15) {
-      world.add(line(circle(k => unit(-90 + k * 180, lon).map(v => v * 1.0008), 90), grid, lon === 0 ? 0.55 : 0.16));
-    }
+    const faint = [], strong = [];
+    const add = (pts, to) => { for (let i = 1; i < pts.length; i++) to.push(...pts[i - 1], ...pts[i]); };
+    for (let lat = -75; lat <= 75; lat += 15) add(circle(k => unit(lat, k * 360).map(v => v * 1.0008), 120), lat === 0 ? strong : faint);
+    for (let lon = 0; lon < 360; lon += 15) add(circle(k => unit(-90 + k * 180, lon).map(v => v * 1.0008), 90), lon === 0 ? strong : faint);
+    world.add(segments(faint, grid, 0.16), segments(strong, grid, 0.6));
     const veil = veilColour(gl.look.atmo);
-    if (veil) world.add(new THREE.Mesh(new THREE.SphereGeometry(1.08, 64, 40), rimMaterial(veil)));
-    for (const r of gl.rings || []) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(r.inner_m / gl.radius_m, r.outer_m / gl.radius_m, 128, 1),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(C.dim), transparent: true, opacity: 0.22,
-          side: THREE.DoubleSide, depthWrite: false }));
-      ring.rotation.x = -Math.PI / 2;            // in the equator's plane (~: the game names no ring tilt)
-      world.add(ring);
+    if (veil) {
+      const air = airOf(gl.look.pressure_pa);
+      world.add(new THREE.Mesh(new THREE.SphereGeometry(1 + air.h, 96, 64), rimMaterial(veil, air)));
     }
+    for (const r of gl.rings || []) world.add(ringMesh(r, gl.radius_m));
   }
 
   // you: a stalk from the ground to your altitude, and during an approach a line to the target

@@ -151,8 +151,8 @@ def rings(brow: Any, db: Any = None, id64: Optional[int] = None) -> List[Dict[st
         if isinstance(r, dict) and r.get("inner") and r.get("outer"):
             full = str(r.get("name") or "")
             short = full[len(body):].strip() if body and full.startswith(body) else full
-            out.append({"name": short, "cls": r.get("cls"), "inner_m": float(r["inner"]),
-                        "outer_m": float(r["outer"]), "hotspots": spots.get(full.casefold(), [])})
+            out.append({"name": short, "cls": r.get("cls"), "inner_m": float(r["inner"]), "outer_m": float(r["outer"]),
+                        "mass_mt": r.get("mass"), "hotspots": spots.get(full.casefold(), [])})
     return out
 
 
@@ -207,7 +207,9 @@ def look(brow: Any) -> Dict[str, Any]:
     """The colour hints of the surface: class, the main part of its make-up
     (Ice, Rock, Metal), the atmosphere's type (None for none) and whether it
     is tidally locked; `key` is the colour class SYSTEM uses too (model.colour_key),
-    `temp_k` the surface temperature for the glow of a hot body (19.12.2026)."""
+    `temp_k` the surface temperature for the glow of a hot body (19.12.2026),
+    `comp` the shares of the make-up and `pressure_pa` the air's pressure for
+    the drawing (22.12.2026)."""
     from .model import colour_key
     comp: Dict[str, Any] = {}
     try:
@@ -221,7 +223,10 @@ def look(brow: Any) -> Dict[str, Any]:
             "locked": bool(_col(brow, "tidal_lock")),
             "key": colour_key({"kind": _col(brow, "kind"), "planet_class": _col(brow, "planet_class"),
                                "star_type": _col(brow, "star_type")}) if brow is not None else None,
-            "temp_k": _col(brow, "temp_k")}
+            "temp_k": _col(brow, "temp_k"),
+            "comp": {k: round(float(v), 4) for k, v in comp.items() if isinstance(v, (int, float))}
+            if isinstance(comp, dict) else {},
+            "pressure_pa": _col(brow, "pressure")}
 
 
 def missions_at(db: Any, labels: List[str], system: Optional[str] = None, fid: Optional[str] = None,

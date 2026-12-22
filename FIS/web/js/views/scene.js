@@ -27,6 +27,8 @@ export const COLOURS = {
 };
 // the interface colours come from the theme tokens (ui.js C); the table above is physics
 export const UI = C;
+export const RING_COLOURS = { icy: "#CFE6F2", rocky: "#B79C80", metallic: "#B9B4AC", metalrich: "#D8B98A", other: "#DCC8AA" };
+export const ringClass = (c) => String(c || "").replace("eRingClass_", "").replace(/[$; -]/g, "").toLowerCase().replace("metalic", "metallic");
 // SB2: how strongly a star glows (1 = full); brown dwarfs barely shine
 const GLOW = { "star-l": 0.35, "star-t": 0.18, "star-y": 0.1 };
 
@@ -211,7 +213,7 @@ export function buildScene(sys, mode = "log") {
       // HZ2: a star with jet cones (neutron star, white dwarf) - no direction
       jet: b.jet === "neutron" || b.jet === "white_dwarf" ? b.jet : null,
       rings: ring.map((r) => ({ inner: size * ringRatio(r.inner_km / b.radius_km),
-                                outer: size * ringRatio(r.outer_km / b.radius_km) })),
+                                outer: size * ringRatio(r.outer_km / b.radius_km), colour: RING_COLOURS[ringClass(r.cls)] || RING_COLOURS.other })),
       flags: b.flags || {},
     });
   }

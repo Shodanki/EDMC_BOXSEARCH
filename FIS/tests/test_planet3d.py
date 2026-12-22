@@ -125,10 +125,12 @@ class Planet3DTest(unittest.TestCase):
     def test_look_and_rings(self):
         moon = planet3d.look(self._row("Sys 1 a"))
         self.assertEqual(moon, {"cls": "Rocky body", "main": "Rock", "atmo": None, "locked": True,
-                                "key": "rocky", "temp_k": None})
+                                "key": "rocky", "temp_k": None, "pressure_pa": None,
+                                "comp": {"Ice": 0.1, "Rock": 0.7, "Metal": 0.2}})
         self.assertEqual(planet3d.look(self._row("Sys 1"))["atmo"], "Nitrogen")
         self.assertEqual(planet3d.rings(self._row("Sys 1")),
-                         [{"name": "A Ring", "cls": "Icy", "inner_m": 9000000.0, "outer_m": 12000000.0, "hotspots": []}])
+                         [{"name": "A Ring", "cls": "Icy", "inner_m": 9000000.0, "outer_m": 12000000.0, "mass_mt": None,
+                           "hotspots": []}])
 
         class Hot:                                   # P1: the ring's hotspots from the hotspots table
             @staticmethod
@@ -400,7 +402,7 @@ class Obj {
   remove(o) { this.children = this.children.filter((c) => c !== o); }
   traverse(f) { f(this); }
 }
-class Res { dispose() {} setFromPoints() { return this; } }
+class Res { dispose() {} setAttribute() {} setFromPoints() { return this; } }
 const ctx = new Proxy({}, { get(o, k) { if (k === "measureText") return () => ({ width: 10 }); return k in o ? o[k] : () => {}; },
   set(o, k, v) { o[k] = v; return true; } });
 function elem() {
@@ -416,7 +418,7 @@ function fresh() {
     fire(n) { for (const f of this.ls[n] || []) f(); }
     update() { return false; }
   }
-  const THREE = { Vector3: V, Scene: Obj, Group: Obj, Mesh: Obj, Line: Obj, AmbientLight: Obj, DirectionalLight: Obj,
+  const THREE = { Vector2: V, Vector3: V, LineSegments: Obj, Float32BufferAttribute: Res, Scene: Obj, Group: Obj, Mesh: Obj, Line: Obj, AmbientLight: Obj, DirectionalLight: Obj,
     PerspectiveCamera: class extends Obj { updateProjectionMatrix() {} },
     WebGLRenderer: class { constructor() { this.domElement = elem(); w.canvas = this.domElement; } setPixelRatio() {} setSize() {}
       render() { w.renders += 1; } dispose() {} forceContextLoss() {} },
@@ -425,6 +427,7 @@ function fresh() {
     Color: class { lerp() { return this; } multiplyScalar() { return this; } }, BackSide: 1, DoubleSide: 2 };
   const env = { THREE, OrbitControls, C: {}, alpha: () => "", fmt: (v, d) => Number(v).toFixed(d), t: (s) => s, N_: (s) => s,
     LAYERS: [["places", "P"], ["vehicles", "V"]], markName: () => null, missionText: () => "", ICON: {}, TONE: {}, COLOURS: {},
+    RING_COLOURS: {}, ringClass: () => "",
     document: { hidden: false, createElement: elem, addEventListener() {}, removeEventListener() {} },
     window: { devicePixelRatio: 1 }, matchMedia: () => ({ matches: false }), performance: { now: () => w.clock },
     requestAnimationFrame: (f) => { w.queue.push(f); return w.queue.length; }, cancelAnimationFrame: () => {},

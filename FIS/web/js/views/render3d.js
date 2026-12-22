@@ -47,7 +47,7 @@ export function create3D(container, opts = { controls: true }) {
   const root = new THREE.Group();
   scene3.add(root);
   const glow = glowTexture();
-  const sphere = new THREE.SphereGeometry(1, 28, 18);
+  const sphere = new THREE.SphereGeometry(1, 48, 32);
   const api = { kind: "3d", onFrame: null };
   let W = 1, H = 1, scene = null, tween = null, dirty = true;
 
@@ -79,6 +79,27 @@ export function create3D(container, opts = { controls: true }) {
     else obj.rotation.x = -Math.PI / 2 + 0.35;
   }
 
+  // the day side: the direction to the nearest star, from the positions shown (real, unlike the
+  // globe of PLANET, which has no sun because the game never says how the body is turned)
+  function sunDir(b) {
+    let best = null, bd = Infinity;
+    for (const s of scene.bodies) {
+      if (s.kind !== "Star") continue;
+      const d = Math.hypot(s.p[0] - b.p[0], s.p[1] - b.p[1], s.p[2] - b.p[2]);
+      if (d > 0 && d < bd) { bd = d; best = s; }
+    }
+    return best ? new THREE.Vector3(best.p[0] - b.p[0], best.p[1] - b.p[1], best.p[2] - b.p[2]).normalize() : new THREE.Vector3(0, 1, 0);
+  }
+  function litMaterial(colour, dir) {
+    return new THREE.ShaderMaterial({ uniforms: { c: { value: colour }, d: { value: dir } },
+      vertexShader: "varying vec3 vN; void main() { vN = normalize(mat3(modelMatrix) * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: `uniform vec3 c, d; varying vec3 vN; void main() {
+        float l = smoothstep(-0.12, 0.55, dot(normalize(vN), d));
+        gl_FragColor = vec4(c * (0.22 + 0.78 * l), 1.0);
+        #include <colorspace_fragment>
+      }` });
+  }
+
   function build() {
     clear();
     if (!scene) return;
@@ -107,7 +128,7 @@ export function create3D(container, opts = { controls: true }) {
       const colour = new THREE.Color(b.colour);
       const mat = b.kind === "Star"
         ? new THREE.MeshBasicMaterial({ color: colour })
-        : new THREE.MeshBasicMaterial({ color: colour.clone().multiplyScalar(0.8) });
+        : litMaterial(colour, sunDir(b));
       const m = new THREE.Mesh(sphere, mat);
       m.position.set(b.p[0], b.p[1], b.p[2]);
       m.scale.setScalar(b.size);
@@ -125,7 +146,7 @@ export function create3D(container, opts = { controls: true }) {
       }
       for (const ring of b.rings) {
         const rg = new THREE.RingGeometry(ring.inner, ring.outer, 64);
-        const rm = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: 0xDCC8AA, side: THREE.DoubleSide, transparent: true, opacity: 0.14, depthWrite: false }));
+        const rm = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: ring.colour, side: THREE.DoubleSide, transparent: true, opacity: 0.22, depthWrite: false }));
         rm.position.copy(m.position);
         turnRing(rm, b.pole);
         root.add(rm);
@@ -133,7 +154,7 @@ export function create3D(container, opts = { controls: true }) {
         for (const rad of [ring.inner, ring.outer]) {
           const pts = [];
           for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2; pts.push([Math.cos(a) * rad, Math.sin(a) * rad, 0]); }
-          const edge = line(pts, 0xDCC8AA, 0.55);
+          const edge = line(pts, ring.colour, 0.6);
           edge.position.copy(m.position);
           turnRing(edge, b.pole);
           root.add(edge);
