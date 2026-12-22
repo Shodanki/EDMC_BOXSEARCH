@@ -90,7 +90,7 @@ def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[st
 def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
     """FUEL & SAFETY: the tank, full-range jumps left, the plugin's fuel warning."""
     f = (ship or {}).get("fuel") or {}
-    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning", "scoop")
+    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "jump_t", "warning", "scoop")
     out = {k: f.get(k) for k in keep}
     out["state"] = fuel_state(out.get("jumps_left"), bool(f.get("topped")))
     out["calm"] = bool(f.get("calm")) and out["state"] == "low"      # KOMFORT: dim, a scoop star lies ahead

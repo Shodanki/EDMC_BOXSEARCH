@@ -44,6 +44,7 @@ import { padRows, padWhere } from "./padmap.js";
 import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHASE, speedWords } from "./approachmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
+import { ring as ringGauge, tank, jumpMarks, leg } from "./displaygauge.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", fetchedAt = 0;
 // the view state of the ticks, as situation.js newView() makes it (a literal: the node tests load this file alone)
@@ -459,9 +460,7 @@ function showOverview(id, pages) {
 }
 
 function legend(id, chips) {
-  const dots = osbPages(ring());
   return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
-    dots.length ? el("span", { class: "disp-dots", text: dots.map((x) => (x === id ? "●" : "○")).join(" ") }) : null,
     el("span", { class: "disp-sys c-dim", text: data.system || "" }),
     chips.length ? el("span", { class: "disp-edges" }, chips.map((c) => el("button", {
       class: "disp-edge disp-edge-" + (c.level >= 3 ? "danger" : "warn"), text: "▲ " + t(CAUSE[c.key] || PAGE_TITLE[c.page] || c.key),
@@ -623,7 +622,7 @@ function miningPage(m) {
   const note = last ? [last.content ? t(CONTENT[last.content] || last.content) : "",
     last.remaining !== null && last.remaining !== undefined && last.remaining < 100 ? t("{r} % left", { r: fmt(last.remaining, 0) }) : "",
     last.motherlode ? "◆ " + t("motherlode") + ": " + last.motherlode : ""].filter(Boolean).join(" · ") : "";
-  return el("div", { class: "disp-mining" },
+  return el("div", { class: "disp-mining m-cols m-even" }, el("div", { class: "m-main" },
     el("div", { class: "disp-hold" },
       el("div", { class: "disp-hold-bar" }, wd ? [["limpets", wd.limpets], ["ore", wd.ore], ["free", wd.free]].map(([k, w]) =>
         el("i", { class: "disp-hold-" + k, style: { width: w.toFixed(1) + "%" } })) : null),
@@ -632,8 +631,8 @@ function miningPage(m) {
         el("span", { class: "disp-hold-o", text: m.ore === null || m.ore === undefined ? dash : t("{n} t ore", { n: n(m.ore) }) }),
         el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) })),
       limpetBalance(m.balance)),
-    refinedBar(m, n),
-    el("div", { class: "disp-rock" },
+    refinedBar(m, n)),
+    el("div", { class: "disp-rock m-side" },
       el("div", { class: "disp-tgt-k", text: t("Last rock") }),
       last ? [el("div", { class: "disp-rock-name", text: (last.name || dash) + (last.pct === null || last.pct === undefined ? "" : " " + fmt(last.pct, 1) + " %") }),
         rockMats(last),
@@ -694,12 +693,12 @@ function planHead(p) {
 function planPage(p) {
   if (!p) return el("div", { class: "disp-empty c-dim", text: t("No active sphere.") });
   return el("div", { class: "disp-flight" },
-    el("div", { class: "disp-big", text: p.done + " / " + p.total }),
-    el("div", { class: "c-dim", text: t("systems of the sphere visited") }),
-    el("div", { class: "bar disp-bar" }, el("i", { style: { width: Math.min(100, p.pct || 0).toFixed(1) + "%" } })),
-    el("div", { class: "disp-kv" },
-      el("span", { class: "disp-big", text: eta(p.hours) }),
-      el("span", { class: "c-dim", text: p.hours === null || p.hours === undefined
+    ringGauge(p.pct, fmt(p.pct || 0, 0) + " %"),
+    el("div", { class: "m-read" },
+      el("div", { class: "m-num" }, el("b", { text: fmt(p.done, 0) }), el("span", { text: "/ " + fmt(p.total, 0) })),
+      el("div", { class: "c-dim", text: t("systems of the sphere visited") }),
+      el("div", { class: "m-num" }, el("b", { text: eta(p.hours) })),
+      el("div", { class: "c-dim", text: p.hours === null || p.hours === undefined
         ? t("time left once {k} systems are learnt (now {n})", { k: 5, n: p.n || 0 })
         : t("time left · {n} open × {m} min · learnt from {k}", { n: p.open, m: fmt(p.min_per_system, 1), k: p.n }) })));
 }
@@ -712,24 +711,26 @@ function tasksPage(r) {
     el("span", { class: "disp-cnt", text: s.count && s.state !== "done" ? s.count[0] + "/" + s.count[1] : "" }),
     el("span", { class: "disp-val", text: crText(s.value) }),
     el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
-    s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
+    s.state === "active" && s.detail && !(r.next && tm(r.next.text) === tm(s.detail)) ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
     s.key === "jump" ? checkList(s.checks) : null));
-  const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
+  const next = r.next && r.next.text ? el("div", { class: "disp-next m-now" }, el("span", { class: "m-now-k", text: t("NOW") }), el("span", { text: tm(r.next.text) })) : null;
   const nn = r.nn || [];
   const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip disp-chip-" + c.key + (c.warn ? " disp-chip-warn" : ""), text: tm(c.text) }));
   return el("div", { class: "disp-tasks" + (nn.length ? " disp-folded" : "") },
-    nn.map(nnBlock), planHead(r.plan),
-    el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
-    rows.length ? el("div", { class: "disp-list" }, rows) : null,
-    chips.length ? el("div", { class: "disp-chips" }, chips) : null, nn.length ? null : next);
+    nn.map(nnBlock), nn.length ? null : next,
+    el("div", { class: "m-cols" }, el("div", { class: "m-main" }, rows.length ? el("div", { class: "disp-list" }, rows) : null),
+      el("div", { class: "m-side" }, r.plan ? [ringGauge(r.plan.pct, r.plan.done + "/" + r.plan.total, t("sphere")),
+        el("div", { class: "m-side-k", text: eta(r.plan.hours) })] : null,
+      el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
+      chips.length ? el("div", { class: "disp-chips" }, chips) : null)));
 }
 
 function jumpPage(j) {
   if (!j.name) return el("div", { class: "disp-empty c-dim", text: t("No target selected and no route plotted.") });
   return el("div", { class: "disp-jump" },
-    el("div", { class: "disp-big", text: j.name }),
+    el("div", { class: "disp-big m-name", text: j.name }),
+    leg(j.star_class, j.ly !== null && j.ly !== undefined ? fmt(j.ly, 1) + " ly" : "– ly"),
     el("div", { class: "disp-kv" },
-      el("span", { text: j.ly !== null && j.ly !== undefined ? fmt(j.ly, 1) + " ly" : "– ly" }),
       el("span", { text: j.star_class ? t("star {c}", { c: j.star_class }) : t("star unknown") }),
       el("span", { class: j.scoop ? "c-green" : "c-amber", text: j.star_class ? (j.scoop ? t("scoopable") : t("not scoopable")) : "" }),
       el("span", { class: "c-dim", text: SOURCE[j.source] ? t(SOURCE[j.source]) : "" }),
@@ -742,12 +743,13 @@ function fuelPage(f) {
   const calm = f.calm && f.state === "low";      // KOMFORT: a scoop star lies ahead - dim, no alarm
   const cls = f.state === "critical" ? "alert" : calm ? "" : f.state === "low" ? "warn" : "";
   return el("div", { class: "disp-fuel" },
-    el("div", { class: "bar disp-bar " + cls }, el("i", { style: { width: pct !== null ? Math.min(100, pct).toFixed(1) + "%" : "0" } })),
+    el("div", { class: "m-num m-hero " + cls }, el("b", { text: f.jumps_left === null || f.jumps_left === undefined ? "–" : String(f.jumps_left) }),
+      el("span", { text: f.jumps_left === 1 ? t("full jump") : t("full jumps") }),
+      el("span", { class: "m-num-r c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
+    tank(pct, jumpMarks(f.capacity, f.jump_t), cls),
     el("div", { class: "disp-kv" },
       el("span", { class: "disp-big", text: f.main !== null && f.main !== undefined ? fmt(f.main, 1) + " t" : "– t" }),
-      el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" }),
-      el("span", { text: f.jumps_left === null || f.jumps_left === undefined ? "" : f.jumps_left === 1 ? t("1 full jump") : t("{n} full jumps", { n: f.jumps_left }) }),
-      el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
+      el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" })),
     f.state ? el("div", { class: f.state === "critical" ? "c-red" : calm ? "c-dim" : "c-amber",
       text: calm ? t("Fuel low - a scoop star lies ahead") : f.scoop === false      // NS1: no fuel scoop fitted
         ? (f.state === "critical" ? t("FUEL CRITICAL - no fuel scoop: dock now") : t("Fuel low - no fuel scoop: refuel at a station or carrier"))
@@ -755,15 +757,6 @@ function fuelPage(f) {
 }
 
 // E6: each system folded into one log line, newest first; the session above
-export function sysLine(r) {
-  const parts = [r.fss ? "FSS ✓" : "FSS –"];
-  if (r.dss && r.dss[1]) parts.push("DSS " + r.dss[0] + "/" + r.dss[1] + (r.skipped ? " " + t("({n} skipped)", { n: r.skipped }) : ""));
-  if (r.bio) parts.push(t("Bio {n}", { n: r.bio }));
-  if (r.minutes !== null && r.minutes !== undefined) parts.push(t("{m} min", { m: fmt(r.minutes, 0) }));
-  if (r.first) parts.push(t("{n} first", { n: r.first }));
-  if (r.value) parts.push(crText(r.value));
-  return parts.join(" · ");
-}
 
 function sessionLine(s) {
   const parts = [s.systems === 1 ? t("1 system") : t("{n} systems", { n: s.systems }), fmt(s.ly || 0, 1) + " ly"];
@@ -792,16 +785,25 @@ async function hintOff(cls) {
 // F9 (5.4): a page part from the journals while they are still read
 function journalsEmpty() { return el("div", { class: "disp-empty c-dim", text: t("Reading your journals …") }); }
 
+// a system's line as columns: what was scanned, mapped, sampled, the time, the firsts, the worth
+function debCells(r) {
+  const c = (text, cls, title) => el("span", { class: "m-c" + (cls ? " " + cls : text ? "" : " c-dim"), text: text || "–", title: title || "" });
+  return [c(r.fss ? "✓" : "", r.fss ? "c-green" : ""), 
+    c(r.dss && r.dss[1] ? r.dss[0] + "/" + r.dss[1] : "", "", r.skipped ? t("({n} skipped)", { n: r.skipped }) : ""), c(r.bio ? String(r.bio) : ""),
+    c(r.minutes !== null && r.minutes !== undefined ? fmt(r.minutes, 0) : ""), c(r.first ? String(r.first) : ""), c(crText(r.value || null), r.value ? "m-cr" : "")];
+}
+
 function debriefPage(d) {
   const s = d.session;
   const rows = (d.systems || []).map((r) => el("div", { class: "disp-deb" + (r.open ? " st-active" : "") },
     el("span", { class: "disp-deb-name", text: (r.open ? "▸ " : "") + (r.name || "?") }),
-    el("span", { class: "disp-deb-line c-dim", text: sysLine(r) })));
+    ...debCells(r)));
   if (!s && !rows.length) return el("div", { class: "disp-empty c-dim", text: t("No jumps in the journals yet.") });
   return el("div", { class: "disp-debrief" },
     s ? el("div", { class: "disp-deb-sess" }, el("span", { class: "disp-plan-k", text: s.closed ? t("LAST SESSION") : t("THIS SESSION") }),
       el("span", { text: sessionLine(s) })) : null,
-    el("div", { class: "disp-list" }, rows),
+    el("div", { class: "disp-list" }, rows.length ? el("div", { class: "disp-deb m-deb-h" }, el("span", { text: t("System") }),
+      ["FSS", "DSS", "Bio", "min", t("firsts"), "Cr"].map((x) => el("span", { class: "m-c", text: x }))) : null, rows),
     hintBox((d.hints || [])[0], hintOff));
 }
 

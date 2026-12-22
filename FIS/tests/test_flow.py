@@ -2875,13 +2875,12 @@ class TestSystemPage(unittest.TestCase):
         self.assertIn("WEBGL_lose_context", self._read("js", "views", "displaysystem.js"))
 
     def test_ring_buttons_without_system(self):
-        """a ring with SYSTEM shows no SYSTEM button (nor dot, key, tile) where SYSTEM cannot show."""
+        """a ring with SYSTEM shows no SYSTEM button (nor key, tile) where SYSTEM cannot show."""
         js = self._read("js", "views", "display.js")
         ring = js[js.index("function ring()"):]
         self.assertIn("devicePages(prof.pages, sysOk)", ring[:ring.index("\n}\n")])
-        for fn in ("function osb(id)", "function legend(id, chips)"):
-            body = js[js.index(fn):]
-            self.assertIn("osbPages(ring())", body[:body.index("\n}\n")], fn)
+        body = js[js.index("function osb(id)"):]
+        self.assertIn("osbPages(ring())", body[:body.index("\n}\n")])
         for fn in ("function step(dir)", "function overviewBody(pages)", "function onKey(e)"):
             body = js[js.index(fn):]
             body = body[:body.index("\n}\n")]

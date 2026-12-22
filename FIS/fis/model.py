@@ -2624,7 +2624,7 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
         fs = _fuel_state(live)
         ahead = _scoop_ahead(live, db, fs)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
-                           range_ly=_r(fs.range_left, 0), topped=fs.topped,
+                           range_ly=_r(fs.range_left, 0), topped=fs.topped, jump_t=_r(fs.full_jump_cost, 2),
                            warning=fs.warning(ahead) if ahead is not None else fs.warning(),
                            calm=_fuel_calm(fs, ahead),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
