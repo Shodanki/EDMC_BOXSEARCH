@@ -41,7 +41,7 @@ export function lampWord(p) {
 const DANGER_WHY = { life_support: N_("probably life support off"), overheat: N_("overheating"),
   interdicted: N_("interdiction") };
 const LEVEL = { warning: N_("WARNING"), caution: N_("CAUTION"), advisory: N_("ADVISORY") };
-const GROUP = { hardpoints: N_("HARDPOINTS"), utility: N_("UTILITY"), core: N_("CORE"), optional: N_("OPTIONAL") };
+const GROUP = { hardpoints: N_("HARDPOINT MOUNTS"), utility: N_("UTILITY"), core: N_("CORE"), optional: N_("OPTIONAL") };
 const MAT = { carbon: N_("Carbon"), vanadium: N_("Vanadium"), germanium: N_("Germanium"), arsenic: N_("Arsenic"),
   cadmium: N_("Cadmium"), niobium: N_("Niobium"), yttrium: N_("Yttrium"), polonium: N_("Polonium") };
 const GRADE = { basic: N_("Basic"), standard: N_("Standard"), premium: N_("Premium") };

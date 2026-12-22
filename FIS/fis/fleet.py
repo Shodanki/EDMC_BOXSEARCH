@@ -354,7 +354,7 @@ def slot_size(slot: str) -> Optional[int]:
     if m:
         return int(m.group(1))
     for k, v in (("Tiny", 0), ("Small", 1), ("Medium", 2), ("Large", 3), ("Huge", 4)):
-        if (slot or "").startswith(k + "Hardpoint"):
+        if re.match(k + r"(?:Mining)?Hardpoint", slot or ""):      # the Type-11 has "MediumMiningHardpoint1"
             return v
     return None
 
