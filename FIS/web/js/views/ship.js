@@ -17,6 +17,8 @@ import { archiveLoading, archiveRetry, blinkFor, el, frame, fmt, journalsLine, j
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
 import { padRows } from "./padmap.js";
+import { TASK, drawHull, halfHull, sizeLadder, taskOf, whyText } from "./hulls.js";
+import { RULE_TEXT } from "./rolecheck.js";
 
 export const LAMP = {
   hull_crit: N_("HULL CRITICAL"), life_support: N_("LIFE SUPPORT"), overheat: N_("OVERHEAT"), fuel_crit: N_("FUEL CRITICAL"),
@@ -228,7 +230,7 @@ function render() {
   // left, user 18.11.); right: the landing pad, the target and the hold (5.5: both filled)
   root.append(el("div", { class: "sh-grid" },
     el("div", { class: "sh-col sh-left" }, cutaway(), controlsFrame()),
-    el("div", { class: "sh-col sh-right" }, padFrame(), target(), logistics())));
+    el("div", { class: "sh-col sh-right" }, padFrame(), taskFrame(), target(), logistics())));
 }
 
 /** 5.5: a sub-tab that needs a look gets a coloured edge and a dot ("amber" / "red" / ""). */
@@ -713,7 +715,7 @@ function annunciator() {
       t("min {v} %", { v: pct(integ.min) ?? "–" }) + (s.modules_old ? " ?" : ""),
       hcls(integ.min) === "ok" ? "" : "warn") : null);
   return withPopout(frame(t("STATUS"), "", el("div", { class: "ann" + (annAll ? "" : " ann-line") }, master,
-    bands, el("div", { class: "ann-side" }, id, readings)), { src: "ship.status", cls: "sh-ann", appear: false }), "ship");
+    ...(annAll ? [bands, el("div", { class: "ann-side" }, id, readings)] : [el("div", { class: "ann-mid" }, bands, readings), id])), { src: "ship.status", cls: "sh-ann", appear: false }), "ship");
 }
 
 // 19.12.2026: "live" said nothing about how fresh Status.json is (it stayed after the game closed) -
@@ -740,39 +742,14 @@ function hullAge(s) {
 }
 
 // ------------------------------------------------------------ cutaway
-// 5.5: one hull form per size class, drawn as an old-style vector wireframe -
-// our own drawing (no game model): outline, panel lines across, edges from the
-// nose, the spine, a canopy, engine glow at the stern. The module boxes sit on top, as before.
-// Points are the right half [dx, y]; the left half is the mirror.
-const HULLS = {
-  S: [[0, 26], [30, 70], [90, 130], [132, 210], [204, 372], [200, 404], [150, 408], [122, 446], [44, 440]],   // delta with wings
-  M: [[0, 18], [52, 64], [122, 108], [152, 232], [166, 300], [206, 394], [200, 428], [148, 426], [120, 452], [52, 452]],
-  L: [[0, 12], [40, 40], [78, 62], [150, 98], [168, 186], [168, 248], [198, 268], [202, 424], [170, 444], [150, 462], [64, 466]],
-};
-
-function hullWire(add, cx, size) {
-  const half = HULLS[size] || HULLS.M;
-  const R = half.map(([dx, y]) => [cx + dx, y]), Lf = half.map(([dx, y]) => [cx - dx, y]);
-  const pts = [...R, ...Lf.slice().reverse()].filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
-  const line = (a, b, cls) => add("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: cls });
-  for (let i = 1; i < half.length - 1; i++) {
-    line(R[i], Lf[i], "hull-facet");                       // panel line across the hull
-    line(R[0], R[i], "hull-facet");                        // edge from the nose
-    line(Lf[0], Lf[i], "hull-facet");
-  }
-  const stern = half[half.length - 1][1], top = half[0][1], sw = { S: 22, M: 30, L: 40 }[size] || 30;
-  for (const sd of [-1, 1]) add("polyline", { points: `${cx} ${top + 30} ${cx + sd * sw} ${top + 90} ${cx + sd * sw} ${stern - 10}`, class: "hull-spine" });
-  add("polygon", { points: pts.map(p => p.join(",")).join(" "), class: "hull-line" });
-  add("polygon", { points: `${cx},${top + 22} ${cx + 14},${top + 48} ${cx + 10},${top + 64} ${cx - 10},${top + 64} ${cx - 14},${top + 48}`, class: "hull-canopy" });
-  const ew = { S: 26, M: 34, L: 40 }[size] || 34;
-  for (const dx of size === "L" ? [-2 * ew, -ew / 2, ew] : [-ew - 6, 6]) add("rect", { x: cx + dx, y: stern - 6, width: ew, height: 7, rx: 2, class: "hull-engine" });
-}
-
 // Schematic top view: nose up. Hardpoints along the nose by size, utility on
 // the spine, core modules on the centre line front to back, optional
 // internals on both flanks by size. Colour = integrity, dashed = switched off.
 function cutaway() {
-  const W = 420, H = 470, cx = W / 2;
+  // 5.6: our own hull per pad size and task (hulls.js), drawn on its landing pad; a small
+  // ship leaves room on the sheet, a large one fills it. The names stand beside it.
+  const W = 420, H = 470, cx = W / 2, size = data.ship.size || "M", task = taskOf(data.ship.task);
+  const len = { S: 372, M: 410, L: 430 }[size], top = (452 - len) / 2 + 6;
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
@@ -783,8 +760,13 @@ function cutaway() {
     if (text !== undefined) n.textContent = text;
     svg.append(n); return n;
   };
-  hullWire(add, cx, data.ship.size);
-  add("path", { d: `M${cx} 40 L${cx} 440`, class: "hull-axis" });
+  const pw = { S: 158, M: 182, L: 206 }[size];
+  add("rect", { x: cx - pw, y: top - 14, width: 2 * pw, height: len + 24, rx: 10, class: "cut-pad" });
+  add("text", { x: cx - pw + 10, y: top + 10, class: "cut-pad-t" }, size);
+  const wide = Math.min(1.1, (pw - 8) / Math.max(...halfHull(size, task, len).map((p) => p[1])));   // the wings stay on the pad
+  drawHull(svg, cx, top, len, size, task, { detail: 1, wide, cls: "cut" });
+  const flank = halfHull(size, task, len, wide).find((p) => p[1] >= 104);      // where the hull is wide enough for the flank modules
+  add("path", { d: `M${cx} ${top + 20} L${cx} ${top + len - 20}`, class: "hull-axis" });
   const box = (x, y, w, h, m, label) => {
     const g = document.createElementNS(NS, "g");
     g.setAttribute("class", "mod " + hcls(m.health) + (m.on === false ? " off" : ""));
@@ -810,23 +792,23 @@ function cutaway() {
     const tot = hpRow.reduce((s, x) => s + 20 + 6 * (x.size || 1) + gap, -gap);
     let x0 = cx - tot / 2; for (let j = 0; j < i; j++) x0 += 20 + 6 * (hpRow[j].size || 1) + gap;
     const dy = Math.abs(i - (n - 1) / 2) * 9;
-    box(x0, 96 + dy, w, 16, m, ["", "S", "M", "L", "H"][m.size || 0] || "");
+    box(x0, 116 + dy, w, 16, m, ["", "S", "M", "L", "H"][m.size || 0] || "");
   });
   // utility on the spine
-  M.utility.forEach((m, i) => box(cx - 13 - (i % 2 ? -26 : 0) - 13, 140 + Math.floor(i / 2) * 15, 24, 11, m, ""));
+  M.utility.forEach((m, i) => box(cx - 13 - (i % 2 ? -26 : 0) - 13, 162 + Math.floor(i / 2) * 15, 24, 11, m, ""));
   // core along the centre line
   const order = ["Radar", "LifeSupport", "PowerDistributor", "PowerPlant", "FrameShiftDrive", "FuelTank", "MainEngines"];
   const short = { Radar: "SEN", LifeSupport: "LS", PowerDistributor: "PD", PowerPlant: "PP", FrameShiftDrive: "FSD", FuelTank: "FUEL", MainEngines: "THR" };
-  let y = 140 + Math.ceil(M.utility.length / 2) * 15 + 8;
+  let y = 162 + Math.ceil(M.utility.length / 2) * 15 + 8;
   for (const slot of order) {
     const m = M.core.find(x => x.slot === slot); if (!m) continue;
     box(cx - 30, y, 60, 24, m, short[slot]); y += 30;
   }
   const armour = M.core.find(x => x.slot === "Armour");
-  if (armour) add("text", { x: cx, y: 465, "text-anchor": "middle", class: "cut-note" }, armour.name);
+  if (armour) add("text", { x: cx, y: 468, "text-anchor": "middle", class: "cut-note" }, armour.name);
   // optional internals on both flanks, biggest first
   const opt = [...M.optional].sort((a, b) => (b.size || 0) - (a.size || 0));
-  const sideY = [170, 170];
+  const side0 = Math.max(196, Math.min(256, top + (flank ? flank[0] : 0) + 6)), sideY = [side0, side0];
   opt.forEach((m, i) => {
     const side = i % 2, w = 22 + 7 * (m.size || 1), h = 12 + 2 * (m.size || 1);
     const x = side ? cx + 44 + (8 - (m.size || 1)) * 3 : cx - 44 - w - (8 - (m.size || 1)) * 3;
@@ -837,7 +819,49 @@ function cutaway() {
     el("span", { class: "lg ok", text: "■ " + t("intact") }), el("span", { class: "lg warn", text: "■ < 80 %" }),
     el("span", { class: "lg bad", text: "■ < 50 %" }), el("span", { class: "lg off", text: "▭ " + t("off") }),
     el("span", { class: "c-dim", text: t("schematic – the game names slots, not positions") }));
-  return frame(t("CUTAWAY"), stamp(data.ship.loadout_ts), [svg, legend], { src: "ship.cutaway", cls: "sh-cutf", appear: false });
+  const sheet = el("div", { class: "cut-sheet" }, el("div", { class: "cut-side" }, fitList("hardpoints"), fitList("utility")), svg,
+    el("div", { class: "cut-side" }, fitList("optional")));
+  return frame(t("CUTAWAY"), stamp(data.ship.loadout_ts), [sheet, legend], { src: "ship.cutaway", cls: "sh-cutf", appear: false });
+}
+
+/** The names of a module group beside the drawing, equal modules in one line: "2× Abrasion Blaster". */
+function fitList(group) {
+  const rows = new Map();
+  for (const m of [...data.modules[group]].sort((a, b) => (b.size || 0) - (a.size || 0))) {
+    const k = m.name + "|" + (m.ammo_pct ?? "") + "|" + hcls(m.health) + "|" + (m.on === false), r = rows.get(k);
+    if (r) r.n += 1; else rows.set(k, { m, n: 1 });
+  }
+  const badge = (m) => (group === "hardpoints" ? ["", "S", "M", "L", "H"][m.size || 0] : group === "utility" ? "" : String(m.size || ""));
+  return el("div", { class: "fit" }, el("div", { class: "fit-h", text: t(GROUP[group]) }),
+    ...(rows.size ? [...rows.values()].map(({ m, n }) => el("div", { class: "fit-r " + hcls(m.health) + (m.on === false ? " off" : "") },
+      el("span", { class: "fit-b", text: badge(m) }), el("span", { class: "fit-n", text: (n > 1 ? n + "× " : "") + (group === "hardpoints" ? m.name.replace(/ [SMLH]$/, "") : m.name) }),
+      m.ammo_pct !== null && m.ammo_pct !== undefined ? el("span", { class: "fit-a" + (m.ammo_pct < 25 ? " c-amber" : ""), text: m.ammo_pct + " %" + oldMark() }) : null))
+      : [el("div", { class: "c-dim small", text: t("empty") })]));
+}
+
+// ------------------------------------------------------------ task (5.6)
+// What the ship is made for: the pad size to scale, the ratings of the fitting as in
+// CARRIER > AIR WING, what the role check misses for it, and a better ship aboard.
+function taskFrame() {
+  const r = data.ship.task;
+  if (!r) return null;
+  const main = taskOf(r), size = data.ship.size || "M";
+  const order = Object.keys(TASK).sort((a, b) => r.roles[b] - r.roles[a]);
+  const bars = order.map((k) => el("div", { class: "task-r" + (k === main ? " main" : "") + (r.roles[k] ? "" : " none") },
+    el("span", { class: "task-n", text: t(TASK[k]) }),
+    el("span", { class: "task-b" }, ...[1, 2, 3, 4, 5].map((i) => el("i", { class: i <= r.roles[k] ? "on" : "" }))),
+    el("span", { class: "task-w c-dim", text: whyText(r.why[k]), title: whyText(r.why[k]) })));
+  const miss = (r.missing || []).filter((m) => m.level !== "useful"), nice = (r.missing || []).filter((m) => m.level === "useful");
+  const names = (l) => l.map((m) => t(RULE_TEXT[m.id] || m.id)).join(", ");
+  return frame(t("SHIP TASK"), "", [el("div", { class: "task" },
+    el("div", { class: "task-pic" }, sizeLadder(size, main),
+      el("div", { class: "c-dim small", text: t("landing pad size {s}", { s: { S: t("small"), M: t("medium"), L: t("large") }[size] }) })),
+    el("div", { class: "task-main" },
+      el("div", { class: "task-h", text: main ? t(TASK[main]) : t("no clear task") }), ...bars)),
+    el("div", { class: "task-gap" }, !main ? el("span", { class: "c-dim", text: t("no task stands out (3 dots or more)") }) : miss.length ? el("span", { class: "c-amber", text: t("missing for it: {l}", { l: names(miss) }) })
+      : el("span", { class: "c-green", text: t("nothing needed is missing for it") }),
+    main && nice.length ? el("span", { class: "c-dim", text: " · " + t("would help: {l}", { l: names(nice) }) }) : null)],
+  { src: "ship.cutaway", cls: "sh-task", appear: false });
 }
 
 // ------------------------------------------------------------ engineer
@@ -939,12 +963,17 @@ function hazards() {
 }
 
 // ------------------------------------------------------------ logistics
+/** The hold as one bar, a piece per good in the order of the list under it. */
+function holdBar(L) {
+  return el("span", { class: "lbar meter hold" }, ...L.cargo.map((c, i) => el("i", { class: "h" + Math.min(i, 5), title: c.name + " " + fmt(c.count, 0) + " t",
+    style: "width:" + (100 * c.count / Math.max(1, L.capacity || 1)).toFixed(2) + "%" })));
+}
 function logistics() {
   const L = data.logistics;
   const bar = (v, max, cls) => meter(v || 0, max, cls);       // TH3: the share for the themes too
   const f = L.fuel;
   const rows = [
-    el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Cargo") }), bar(L.used, L.capacity),
+    el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Cargo") }), holdBar(L),
       el("span", { text: fmt(L.used, 0) + " / " + fmt(L.capacity, 0) + " t" })),
     el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Fuel") }), bar(f.main, f.capacity, (f.main / (f.capacity || 1)) < 0.25 ? "warn" : ""),
       el("span", { text: fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t" })),
@@ -953,10 +982,9 @@ function logistics() {
       el("span", { class: f.jumps.thin ? "c-amber" : "", text: "~" + f.jumps.mid + " (" + f.jumps.lo + "–" + f.jumps.hi + ")" })) : null,
     el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Reservoir") }), bar(f.reservoir, f.reserve_cap),
       el("span", { text: fmt(f.reservoir, 2) + " / " + fmt(f.reserve_cap, 2) + " t" })),
-    el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Limpets") }), el("span"), el("span", { text: fmt(L.limpets, 0) })),
   ];
-  const inv = L.cargo.length ? el("div", { class: "cargo scroll" }, ...L.cargo.map(c => el("div", { class: "cg" + (c.stolen ? " hot" : "") },
-    el("span", { text: c.name + (c.stolen ? " ⚠" : "") + (c.mission ? " ◆" : "") }), el("span", { class: "num", text: fmt(c.count, 0) + " t" }))))
+  const inv = L.cargo.length ? el("div", { class: "cargo scroll" }, ...L.cargo.map((c, i) => el("div", { class: "cg" + (c.stolen ? " hot" : "") },
+    el("i", { class: "hold-k h" + Math.min(i, 5) }), el("span", { class: "cg-n", text: c.name + (c.stolen ? " ⚠" : "") + (c.mission ? " ◆" : "") }), el("span", { class: "num", text: fmt(c.count, 0) + " t" }))))
     : el("div", { class: "c-dim", text: t("Hold empty.") });
   const lk = L.locker;
   const locker = el("div", { class: "c-dim small", text: t("Ship locker: {i} items · {c} components · {u} consumables · {d} data",

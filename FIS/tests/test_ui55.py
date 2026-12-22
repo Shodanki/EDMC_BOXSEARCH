@@ -143,7 +143,7 @@ class ShipLineTest(unittest.TestCase):
     """5.5 SHIP: annunciator as one line, hull/fuel/cargo as bars with numbers, a wireframe hull per size."""
 
     def test_size_class(self):
-        from fis.shipview import ship_size
+        from fis.fleet import ship_size
         self.assertEqual([ship_size(k) for k in ("Sidewinder", "krait_mkii", "Anaconda", "explorer_nx", None, "new_ship")],
                          ["S", "M", "L", "L", "M", "M"])
 
@@ -154,9 +154,7 @@ class ShipLineTest(unittest.TestCase):
         self.assertIn('el("div", { class: "ann-lit" }', js)
         self.assertIn('reading(t("Hull"), pct(s.hull) ?? 0, 100', js)
         self.assertIn('fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t"', js)
-        self.assertIn("hullWire(add, cx, data.ship.size);", js)
-        for size in ("S:", "M:", "L:"):
-            self.assertIn("  " + size + " [[0, ", js)
+        self.assertIn('drawHull(svg, cx, top, len, size, task, { detail: 1, wide, cls: "cut" });', js)   # 5.6: hulls.js
 
 
 class HelpFoldTest(unittest.TestCase):
@@ -274,7 +272,7 @@ class ShipTasksTest(unittest.TestCase):
         self.assertIn('let tab = store("fis.ship.tab") === "lost" ? "risk"', js)
         self.assertIn('el("div", { class: "sh-col sh-left" }, report()),\n      el("div", { class: "sh-col sh-right" }, engineer())', js)
         self.assertIn("many ? lostData() : hazards()", js)
-        self.assertIn('el("div", { class: "sh-col sh-right" }, padFrame(), target(), logistics())', js)
+        self.assertIn('el("div", { class: "sh-col sh-right" }, padFrame(), taskFrame(), target(), logistics())', js)   # 5.6: + SHIP TASK
         self.assertEqual(js.count('el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS")'), 2)
         self.assertNotIn('tb("lost"', js)
         with open(os.path.join(WEB, "js", "i18n.js"), encoding="utf-8") as f:

@@ -66,20 +66,6 @@ PANEL = [
 ]
 
 
-# 5.5: landing pad size per Loadout ship key - only the look of the SHIP cutaway
-# (one hull form per size class); an unknown or new ship is drawn medium
-_SMALL = {"sidewinder", "eagle", "hauler", "adder", "viper", "viper_mkiv", "cobramkiii", "cobramkiv", "cobramkv",
-          "dolphin", "empire_courier", "empire_eagle", "diamondback", "diamondbackxl", "vulture", "smallcombat01_nx"}
-_LARGE = {"type7", "type9", "type9_military", "orca", "belugaliner", "anaconda", "cutter", "federation_corvette",
-          "empire_trader", "explorer_nx", "panthermkii"}
-
-
-def ship_size(key: Any) -> str:
-    """S, M or L for a Loadout ship key; M when the key is unknown."""
-    k = str(key or "").lower()
-    return "S" if k in _SMALL else "L" if k in _LARGE else "M"
-
-
 def _bit(v: int, n: int) -> bool:
     return bool((v or 0) >> n & 1)
 
@@ -106,6 +92,18 @@ def _ammo_full(archive: fl.Archive) -> Dict[tuple, int]:
     return full
 
 
+def ship_task(archive: Optional[fl.Archive], lo: Dict[str, Any]) -> Dict[str, Any]:
+    """5.6: what the ship is made for - the ratings of its fitting as in AIR
+    WING, and what the role check misses for the task it is best at. No
+    archive (F9: the journals are still read) = without the vehicles launched."""
+    from . import rolecheck
+    ships = archive.fleet()["ships"] if archive is not None else []
+    me = next((s for s in ships if s.get("id") == lo.get("ShipID")), {})
+    rating = fl.rate_loadout(lo, me.get("vehicles"))
+    res = rolecheck.check_ship(lo, None)["roles"].get(rating["primary"] or "", [])
+    return dict(rating, missing=[{"id": c["id"], "level": c["level"]} for c in res if c["status"] == "missing"])
+
+
 def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str, db: Any = None,
                      now: Optional[float] = None, lost_hidden: Any = None,
                      unsold_limits: Optional[Dict[str, int]] = None,
@@ -130,12 +128,13 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     hull = _hull(ship, lo)
     out["ship"] = {"type": names.get((lo.get("Ship") or "").lower(),
                                      (lo.get("Ship") or "").replace("_", " ").title()),
-                   "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"), "size": ship_size(lo.get("Ship")),
+                   "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"), "size": fl.ship_size(lo.get("Ship")),
                    "hull": hull, "rebuy": lo.get("Rebuy"),
                    "value": (lo.get("HullValue") or 0) + (lo.get("ModulesValue") or 0),
                    "max_jump": lo.get("MaxJumpRange"), "mass": lo.get("UnladenMass"),
                    "cargo_cap": lo.get("CargoCapacity"), "loadout_ts": parse_ts(lo.get("timestamp"))}
     out["ship"].update(hull_state(ship, lo, out["ship"]["loadout_ts"]))
+    out["ship"]["task"] = ship_task(None if loading else archive, lo)
     out["ship"]["modules_old"] = modules_old(ship, out["ship"]["loadout_ts"])
 
     # ---------------------------------------------------------- modules

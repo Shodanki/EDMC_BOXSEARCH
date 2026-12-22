@@ -17,7 +17,7 @@ import { t, N_ } from "../i18n.js";
 const LEVEL = { required: N_("required"), recommended: N_("recommended"), useful: N_("useful") };
 const ROLE = { combat: N_("Combat"), mining: N_("Mining"), transport: N_("Transport"),
   exploration: N_("Exploration"), passengers: N_("Passengers"), sar: N_("SAR") };
-const RULE_TEXT = {
+export const RULE_TEXT = {
   "exploration.scoop": N_("fuel scoop"), "exploration.dss": N_("detailed surface scanner"),
   "exploration.fsd_a": N_("frame shift drive class A"), "exploration.fsd_eng": N_("frame shift drive engineered"),
   "exploration.afmu": N_("auto field maintenance unit"), "exploration.heatsink": N_("heat sink launcher"),

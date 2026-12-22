@@ -359,6 +359,20 @@ def slot_size(slot: str) -> Optional[int]:
     return None
 
 
+# 5.5: landing pad size per Loadout ship key - only the look of the SHIP cutaway
+# (one hull form per size class); an unknown or new ship is drawn medium
+_SMALL = {"sidewinder", "eagle", "hauler", "adder", "viper", "viper_mkiv", "cobramkiii", "cobramkiv", "cobramkv",
+          "dolphin", "empire_courier", "empire_eagle", "diamondback", "diamondbackxl", "vulture", "smallcombat01_nx"}
+_LARGE = {"type7", "type9", "type9_military", "orca", "belugaliner", "anaconda", "cutter", "federation_corvette",
+          "empire_trader", "explorer_nx", "panthermkii"}
+
+
+def ship_size(key: Any) -> str:
+    """S, M or L for a Loadout ship key; M when the key is unknown."""
+    k = str(key or "").lower()
+    return "S" if k in _SMALL else "L" if k in _LARGE else "M"
+
+
 # --------------------------------------------------------------- roles
 
 _MINING = ("hpt_mininglaser", "hpt_mining_abrblstr", "hpt_mining_seismchrgwarhd",
@@ -1580,6 +1594,7 @@ class Archive:
         if current is not None and current in ships:
             ships[current]["current"] = True
         for it in ships.values():
+            it["size"] = ship_size(it.get("type"))
             it["type_name"] = names.get(it.get("type") or "", (it.get("type") or "?").replace("_", " ").title())
         stored_info = ({"station": stored.get("StationName"), "system": stored.get("StarSystem"),
                         "market_id": stored.get("MarketID"), "ts": stored.get("timestamp")}
