@@ -76,7 +76,7 @@ export function segmentBars(rows) {
   const W = 560, rowH = 22, H = rows.length * rowH + 8, lab = 150;
   const max = Math.max(1, ...rows.map(r => Math.abs(r.net)));
   const neg = rows.some(r => r.net < 0), zero = neg ? lab + (W - lab) / 2 : lab;
-  const span = neg ? (W - lab) / 2 - 70 : W - lab - 80;
+  const span = neg ? (W - lab) / 2 - 104 : W - lab - 104;        // room for "~ − 12,98 Mrd. Cr"
   const g = rows.map((r, i) => {
     const w = Math.max(1, Math.abs(r.net) / max * span), yy = 4 + i * rowH;
     const x = r.net >= 0 ? zero : zero - w;
@@ -104,7 +104,8 @@ export function wealthCourse(course) {
   return el("div", {}, svg("svg", { viewBox: "0 0 " + W + " " + H, class: "gv-chart", role: "img", "aria-label": t("Course of wealth") },
     svg("line", { x1: L, x2: W, y1: y(0), y2: y(0), class: "gv-axis" }), ...paths,
     svg("text", { x: L, y: H - 8, class: "gv-lbl" }, d(t0)), svg("text", { x: W - 8, y: H - 8, class: "gv-lbl", "text-anchor": "end" }, d(t1)),
-    svg("text", { x: W - 8, y: T + 8, class: "gv-val", "text-anchor": "end" }, crBook(v1))),
+    svg("line", { x1: L, x2: W - 8, y1: T, y2: T, class: "gv-axis", "stroke-dasharray": "2 5" }),
+    svg("text", { x: L, y: T + 14, class: "gv-val" }, crBook(v1))),        // the scale's top, left: the course ends on the right
   el("div", { class: "gv-legend small" }, ...lines.map(([, p, cls, label]) => el("span", { class: cls + "-key" },
     "■ " + t(label) + " · " + crBook(p[p.length - 1][1])))));
 }

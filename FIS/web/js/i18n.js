@@ -3421,5 +3421,6 @@ const DE = /*DE*/{
   "{n} t fuel": "{n} t Treibstoff",
   "Drawings: the ships whose best task it is (3 dots or more), large to small to one scale - amber the one you fly, dark the ones elsewhere. Own schematic forms by landing pad size and task.": "Zeichnungen: die Schiffe, deren beste Aufgabe es ist (ab 3 Punkten), groß nach klein im selben Maßstab – gelb das geflogene, dunkel die anderswo. Eigene schematische Formen nach Landeplatz-Größe und Aufgabe.",
   "no task stands out (3 dots or more)": "keine Aufgabe sticht heraus (ab 3 Punkten)",
-  "hull reinforcements: {n}": "Rumpfverstärkungen: {n}"
+  "hull reinforcements: {n}": "Rumpfverstärkungen: {n}",
+  "Belt cluster": "Asteroidengürtel"
 }/*END*/;

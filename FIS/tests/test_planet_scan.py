@@ -31,7 +31,7 @@ class PlanetScanTest(unittest.TestCase):
 
     def test_planets_get_the_scan_stars_the_datasheet(self):
         js = _read("planet.js")
-        self.assertIn('const scan = b.kind !== "Star";', js)
+        self.assertIn('const scan = b.kind !== "Star" && !noGround(b);', js)            # 5.6: a ring has no globe
         self.assertIn('frame(scan ? t("SITUATION SCAN") : t("DATASHEET")', js)
         self.assertIn("scan ? [head, scanFrame(ctx, b, [...tiles.children], extra, seen)] : [head, tiles, ...extra, ...seen]", js)
         self.assertIn("if (scan) { root.append(sec.datasheet); delete sec.datasheet; }", js)

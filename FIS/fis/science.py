@@ -131,7 +131,7 @@ def _body_surface(b: Dict[str, Any], t: Any, bio: Dict[str, Any]) -> List[Dict[s
     if b.get("atmosphere") or (b.get("atmo_type") and b.get("atmo_type") != "None"):
         out.append(_f("atmosphere", "atmosphere", a=b.get("atmosphere") or b.get("atmo_type"),
                       p=b.get("pressure_atm")))
-    else:
+    elif b.get("kind") == "Planet":              # a ring or a belt cluster has no air to speak of
         out.append(_f("atmosphere", "no_atmosphere"))
     if t is not None:
         out.append(_f("atmosphere", "temperature", k=t, c=round(t - 273.15)))

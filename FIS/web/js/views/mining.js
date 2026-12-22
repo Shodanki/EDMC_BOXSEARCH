@@ -197,7 +197,7 @@ function liveStatus() {
   const rocks = L.rocks || [];
   if (rocks.length) {
     const r = rocks[0], key = L.key;
-    rows.push(el("div", { class: "sr-h", text: t("Prospector") + " · " + (r.ago < 90 ? t("{s} s ago", { s: r.ago }) : t("{n} min ago", { n: Math.round(r.ago / 60) })) }));
+    rows.push(el("div", { class: "sr-h", text: t("Prospector") + " · " + (r.ago < 90 ? t("{s} s ago", { s: r.ago }) : age(r.ago)) }));
     rows.push(el("div", { class: "pr-rock" }, ...r.materials.map(m => el("div", { class: "pr-mat" + (m.key === key ? " key" : "") },
       el("span", { text: m.name }), el("span", { class: "lbar" }, el("i", { style: { width: Math.min(100, m.pct * 2) + "%" } })),
       el("span", { class: "num", text: fmt(m.pct, 1) + " %" })))));
@@ -206,7 +206,7 @@ function liveStatus() {
         r.remaining < 100 ? t("{r} % left", { r: fmt(r.remaining, 0) }) : "",
         r.verdict ? t(VERDICT[r.verdict]) + (L.best_share ? " (" + t("best {b} %", { b: fmt(L.best_share, 1) }) + ")" : "") : ""].filter(Boolean).join(" · ") }));
     if (rocks.length > 1) rows.push(el("div", { class: "pr-list small c-dim" }, ...rocks.slice(1).map(x =>
-      el("div", { class: x.verdict === "good" ? "c-green" : "", text: fmt(Math.round(x.ago / 60), 0) + " min · " + (key ? fmt(x.share, 1) + " % " : "")
+      el("div", { class: x.verdict === "good" ? "c-green" : "", text: age(x.ago) + " · " + (key ? fmt(x.share, 1) + " % " : "")
         + (x.content ? t(CONTENT[x.content]) : "") + (x.motherlode ? " · ◆ " + x.motherlode : "") }))));
   }
   return frame(t("MINING STATUS"), L.active ? t("live") + " · " + (L.ship || "") : (L.ship || ""), rows, { cls: "mine-live", appear: false });

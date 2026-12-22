@@ -182,7 +182,7 @@ function render() {
     [t("BIO SCANS"), v.samples ? fmt(v.samples, 0) : null],
     [t("LANDINGS"), v.nomad && v.landings ? fmt(v.landings, 0) : null],
   ]);
-  root.append(el("div", { class: "vh-grid" },
+  const cards = [
     withPopout(frame(t("VEHICLE"), live ? t("out now") : t("last trip"), head, { src: "vehicle.vehicle", appear: false }), "vehicle"),
     v.fuel !== null && v.fuel !== undefined || base
       ? frame(t("TANK"), t("the vehicle's own"), tank, { src: "vehicle.tank", appear: false, kind: base && v.fuel / base < 0.25 ? "warn" : "" }) : null,
@@ -192,6 +192,7 @@ function render() {
     switches.length || (live && v.on_foot) ? frame(t("SWITCHES"), "Status.json", switches.length
       ? el("div", { class: "vh-switches" }, ...switches) : el("div", { class: "c-dim", text: t("on foot") }), { src: "vehicle.switches", appear: false }) : null,
     frame(t("ACTIVITY"), "", [work, el("div", { class: "c-dim small vh-note",
-      text: t("Hull, ammunition and modules of a vehicle are in no game file - the edition is the pack it was bought in.") })], { src: "vehicle.activity", appear: false }),
-    synthesis()));
+      text: t("Hull, ammunition and modules of a vehicle are in no game file - the edition is the pack it was bought in.") })], { src: "vehicle.activity", appear: false })].filter(Boolean);
+  // 5.6: the cards share the width; SYNTHESIS runs across below them
+  root.append(el("div", { class: "vh-grid", style: "--n: " + Math.min(4, cards.length) }, ...cards, synthesis()));
 }

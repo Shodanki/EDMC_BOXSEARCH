@@ -940,6 +940,8 @@ body.solo:has(.solo-detail) #solo-ctl { opacity: 1; }
 .qrh-view { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 10px; align-items: start; }
 .qrh-view > .small { grid-column: 1 / -1; }
 .qrh-idle { opacity: .6; }
+/* 5.6: the title has the first line to itself, source and state stand under it */
+.qrh-list .frame-title { flex-wrap: wrap; } .qrh-list .frame-title h2 { flex: 1 0 100%; }
 .qrh-active { box-shadow: 0 0 0 1px rgba(var(--red-rgb), .5) inset; }
 .qrh-step { display: grid; grid-template-columns: 1.2em auto 1fr auto; gap: 6px; align-items: start; padding: 3px 0; border-bottom: 1px dashed rgba(var(--cyan-rgb), .12); }
 .qrh-step.done .qrh-text { color: var(--dim); text-decoration: line-through; }
@@ -1004,6 +1006,12 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
    stack their frames - no frame stretches to a taller neighbour any more */
 .stat-main { display: flex; flex-direction: column; gap: 10px; height: 100%; min-height: 0; min-width: 0; }
 .st-headrow { flex-wrap: wrap; }
+/* 5.6: GAIN / LOSS on its sub-tabs is one line - title and "?" */
+.lg-bar > .frame-in { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; }
+.lg-bar .frame-title { flex: 1 1 auto; border-bottom: 0; margin: 0; padding: 0; }
+.lg-bar .help-d { margin: 0; } .lg-bar .help-d[open] { flex: 1 1 100%; }
+.st-regions.lbar { display: block; height: 8px; margin: 2px 0 6px; border: 1px solid var(--faint); }
+.st-stars .hbar { grid-template-columns: 15ch 1fr minmax(13ch, max-content); }
 /* 5.5 STATISTICS A: the head is one line - title, sub-tabs, growth, "?" */
 .st-head .frame-title { flex-wrap: wrap; row-gap: 6px; justify-content: flex-start; align-items: center; }
 .st-head .frame-title .st-headrow { margin: 0 0 0 auto; flex-wrap: nowrap; white-space: nowrap; }
@@ -1076,6 +1084,7 @@ button.kc-link:hover, :root[data-theme] button.kc-link:hover { background: none;
 .st-blank summary { cursor: pointer; }
 /* 5.0 GV1: the books of GAIN / LOSS - statement tables and charts drawn with the theme's colours, nothing moves */
 .gv-tab td, .gv-tab th { padding: 1px 6px; }
+.gv-tab td.num { white-space: nowrap; }
 .gv-tab .gv-line td { color: var(--text); padding-top: 5px; }
 .gv-tab .gv-sub td:first-child { padding-left: 18px; color: var(--dim); }
 .gv-tab .gv-sum td { border-top: 1px solid var(--line); font-weight: 600; padding-top: 4px; }
@@ -1196,7 +1205,7 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 .leg.lost .lg-name::after { content: " ✖"; color: var(--red); }
 
 /* V1: VEHICLE - tokens only */
-.vh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; align-content: start;
+.vh-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(max(320px, calc((100% - 30px) / var(--n, 1))), 1fr)); gap: 10px; align-content: start;
   height: 100%; overflow: auto; }
 .vh-name { font: 600 17px var(--font-display); letter-spacing: .06em; margin-bottom: 6px; }
 .vh-fuel { width: 100%; margin: 6px 0 2px; }
@@ -1970,7 +1979,7 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 .st-heat { display: grid; grid-template-columns: 2.6em repeat(24, minmax(0, 1fr)); gap: 2px; align-items: center; margin: 4px 0 8px; font-size: 10px; }
 .st-heat i { display: block; height: 11px; background: var(--cyan); border-radius: 1px; }
 .st-heat b { font-weight: normal; color: var(--dim, #8FA3A6); font-size: 9px; }
-.st-mats { grid-template-columns: minmax(0, 1fr) 44px 44px 76px; }
+.st-mats { grid-template-columns: minmax(0, 1fr) 68px 72px 76px; }
 .st-sub { margin: -2px 0 4px 10px; }
 
 /* -- ST14 (5.1.0): the trip report, and printing it alone -- */

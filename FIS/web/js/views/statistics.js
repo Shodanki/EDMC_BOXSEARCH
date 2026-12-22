@@ -579,7 +579,7 @@ function starsWorlds() {
       ...S.worlds.map(w => el("tr", {}, el("td", { text: t(WORLD[w.kind] || w.kind) }), el("td", { class: "num", text: fmt(w.found, 0) }),
         el("td", { class: "num" + (w.first ? " c-green" : " c-dim"), text: fmt(w.first, 0) })))),
     el("div", { class: "c-dim small", text: t("Arrival stars by class (the star you arrive at); first discovered = nobody had scanned it before you.") }),
-  ], { cls: "st-card", appear: false });
+  ], { cls: "st-card st-stars", appear: false });
 }
 
 function journey() {

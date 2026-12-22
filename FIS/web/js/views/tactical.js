@@ -447,9 +447,9 @@ function renderSide() {
         el("span", { class: "lg-min", text: "~" + fmt(Math.max(1, l.leg_min), 0) + "′" }),
         el("div", { class: "lg-work", text: l.work || "" })));
     }
-    const tag = (r.full_tour ? t("all done · full tour") + " · " : "") + fmt(r.total_ls, 0) + " LS · ~" + fmt(r.total_min, 0) + " min"
-      + " · " + (r.calibrated ? t("times: journal") : t("times: default"));
-    const plan = [];
+    const tag = "~" + fmt(r.total_min, 0) + " min";      // the head is narrow: the rest is the first line
+    const plan = [el("div", { class: "c-dim small", text: (r.full_tour ? t("all done · full tour") + " · " : "")
+      + fmt(r.total_ls, 0) + " LS · " + (r.calibrated ? t("times: journal") : t("times: default")) })];
     if (r.start) plan.push(el("div", { class: "c-cyan small", text: "◇ " + t("starts at your carrier ({b}) – you arrived on board", { b: r.start.short || r.start.name || "?" }) }));
     plan.push(el("div", { class: "scroll legs-box" }, list));
     side.append(frame(t("FLIGHT PLAN"), tag, plan, { src: "system.map", appear: false }));
