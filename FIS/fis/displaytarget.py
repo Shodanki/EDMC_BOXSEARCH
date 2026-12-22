@@ -29,7 +29,7 @@ import time
 from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 from . import combat, linemsg, missions as mi, targetmods, targetnames
-from .fleet import LOADING, loading
+from .fleet import LOADING, calm_rev, loading
 from .live import parse_ts
 
 # the services a station offers, in plain words (StationServices, lower case);
@@ -482,16 +482,16 @@ def jump_block(jump: Optional[Dict[str, Any]], live: Dict[str, Any], db: Any = N
 
 # ------------------------------------------------------------ the page
 def _history(app: Any, evs: List[Dict[str, Any]], fid: Any) -> Dict[str, Any]:
-    """station_index, rebuilt only when the archive moved (its revision) or
-    the commander changed."""
-    sig = (getattr(app.archive, "rev", None), fid)
+    """station_index, rebuilt only when the archive moved (its calm
+    revision: no mining line names a station) or the commander changed."""
+    sig = (calm_rev(app.archive), fid)
     return app.cached("display_stations", sig, lambda: station_index(evs))
 
 
 def _missions(app: Any, evs: List[Dict[str, Any]], fid: Any, now: float) -> List[Dict[str, Any]]:
     """The open conflict missions: the pass over the archive once per revision and commander, the
     expiry checked each time (audit 20.12.2026, P-4: a Status.json burst walked every event each time)."""
-    sig = (getattr(app.archive, "rev", None), fid)
+    sig = (calm_rev(app.archive), fid)
     every = app.cached("display_missions", sig, lambda: mi.conflict_missions(evs, float("-inf")))
     return [m for m in every if (parse_ts(m.get("expiry")) or float("inf")) > now]
 

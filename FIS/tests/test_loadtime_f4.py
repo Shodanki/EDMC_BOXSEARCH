@@ -249,7 +249,7 @@ class F4Test(unittest.TestCase):
 
     def bump(self):
         with self.app.archive._lock:
-            self.app.archive.rev += 1
+            self.app.archive._bump()
 
     def call(self, path, **qs):
         h = _Stub(self.app)

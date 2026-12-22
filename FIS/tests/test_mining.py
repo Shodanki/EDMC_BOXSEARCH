@@ -5,6 +5,7 @@
 # Copyright (c) 2025-2026 Shodanki
 """MINING: sessions from the journal; tritium in carrier jumps."""
 
+import copy
 import os
 import unittest
 from unittest import mock
@@ -364,15 +365,35 @@ class OncePerJournalState(unittest.TestCase):
     def setUp(self):
         mining._MEMO.clear()
         mining._RUN_MEMO.clear()
+        mining._CUT.update(seen=[], cutter=None, runs=[])
 
     def test_a_copy_of_the_same_events_is_no_new_state(self):
-        with mock.patch.object(mining, "_cut_runs", wraps=mining._cut_runs) as cut:
+        with mock.patch.object(mining._Cutter, "feed", autospec=True, side_effect=mining._Cutter.feed) as cut:
             first = mining.sessions(list(EVENTS), self.NOW)
             self.assertEqual(mining.sessions(list(EVENTS), self.NOW), first)
-            self.assertEqual(cut.call_count, 1)
+            self.assertEqual(cut.call_count, len(EVENTS))
             more = list(EVENTS) + [ev("07:31", "MiningRefined", Type="$tritium_name;")]
             self.assertEqual(mining.sessions(more, self.NOW)[-1]["tritium"], 4)
-            self.assertEqual(cut.call_count, 2)
+            self.assertEqual(cut.call_count, len(EVENTS) + 1)     # 5.6: the new line alone
+
+    def test_cut_line_by_line_as_cut_at_once(self):
+        """Docking, the refinery's last tonnes after it, a pause and the vehicle - at every step the
+        same runs as from the start, and none handed out before changes afterwards."""
+        evs = list(EVENTS) + [
+            ev("07:31", "MiningRefined", Type="$tritium_name;"), ev("07:40", "Docked"),
+            ev("07:41", "MiningRefined", Type="$tritium_name;"), ev("07:41", "MiningRefined", Type="$water_name;"),
+            ev("07:50", "Undocked"), ev("07:55", "LaunchDrone", Type="Prospector"),
+            ev("07:56", "ProspectedAsteroid", Materials=[]), ev("07:57", "LaunchSRV", SRVType="testbuggy"),
+            ev("07:58", "MiningRefined", Type="$gold_name;"), ev("07:59", "DockSRV"),
+            ev("09:58", "MiningRefined", Type="$tritium_name;")]
+        kept = []
+        for n in range(len(evs) + 1):
+            got = mining._runs(evs[:n])
+            self.assertEqual(got, mining._cut_runs(evs[:n]), n)
+            kept.append((got, copy.deepcopy(got)))
+        self.assertGreaterEqual(len(got), 4)
+        for got, then in kept:
+            self.assertEqual(got, then)
 
     def test_same_length_and_ends_but_another_middle(self):
         """What the old key (length, first and last time) could not tell apart."""

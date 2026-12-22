@@ -183,6 +183,21 @@ def _memo(name: str, events: List[Dict[str, Any]], build: Any) -> Any:
     return val
 
 
+def _settled(name: str, events: List[Dict[str, Any]], build: Any) -> Any:
+    """5.6: as _memo, but the lines of the session that runs (fleet.DRIP) are
+    no new state - for what is learnt from whole sessions."""
+    from . import fieldodds
+    sig = fieldodds.settled_sig(events)
+    with _MEMO_LOCK:
+        hit = _MEMO.get(name)
+    if hit is not None and hit[0] == sig:
+        return hit[1]
+    val = build(events)
+    with _MEMO_LOCK:
+        _MEMO[name] = (sig, val)
+    return val
+
+
 def _per_run(name: str, run: List[Dict[str, Any]], build: Any) -> Any:
     """22.12.2026: ``build(run)`` once per mining run - a new event changes
     only the running session, the flown ones keep their value. Callers only
@@ -200,9 +215,65 @@ def _per_run(name: str, run: List[Dict[str, Any]], build: Any) -> Any:
     return val
 
 
-def _runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
-    """Mining runs (cached per journal state, see _cut_runs)."""
-    return _memo("runs", events, _cut_runs)
+class _Cutter:
+    """The cut into mining runs, carried on from one journal state to the
+    next (5.6: while you mine every line cut all sessions again, 0.2 s apiece
+    beside the game). ``feed`` takes the new events; ``runs`` hands out lists
+    that never change afterwards."""
+
+    def __init__(self) -> None:
+        self.done: List[List[Dict[str, Any]]] = []
+        self.cur: List[Dict[str, Any]] = []
+        self.vehicle: Optional[str] = None
+        self.late = False                      # docked after a run: the refinery still gives its last tonnes
+
+    def _close(self) -> None:
+        self.done.append(self.cur)
+        self.cur = []
+
+    def _docked(self) -> None:
+        """Docking at a station or carrier ends a session."""
+        self.vehicle = None
+        if self.cur:
+            self.cur[-1] = dict(self.cur[-1], _docked=True)
+            self.late = not self.cur[-1].get("_vehicle")
+            self._close()
+
+    def _last_tonne(self, e: Dict[str, Any]) -> None:
+        run = self.done[-1]                    # a new list: the old one was handed out
+        self.done[-1] = run[:-1] + [{k: v for k, v in run[-1].items() if k != "_docked"}, dict(e, _docked=True)]
+
+    def feed(self, e: Dict[str, Any]) -> None:
+        """One event."""
+        ev = e["event"]
+        if self.late and ev == "MiningRefined" and not self.cur and not self.vehicle:
+            self._last_tonne(e)
+            return
+        if ev in ("Undocked", "LaunchDrone", "ProspectedAsteroid", "FSDJump", "LoadGame"):
+            self.late = False
+        if ev in VEHICLE_OUT:
+            self.vehicle = _vehicle_name(e)
+        elif ev in VEHICLE_IN:
+            self.vehicle = None
+        elif (ev in EVENTS or ev in ("Docked", "EjectCargo")) and parse_ts(e.get("timestamp")):
+            if ev == "Docked":
+                self._docked()
+            elif ev != "LaunchDrone" or (e.get("Type") or "").lower() in ("prospector", "collection"):
+                self._mined(e)
+
+    def _mined(self, e: Dict[str, Any]) -> None:
+        if self.vehicle and e["event"] == "MiningRefined":
+            e = dict(e, _vehicle=self.vehicle)
+        last = self.cur[-1] if self.cur else None
+        if last and (parse_ts(e["timestamp"]) - parse_ts(last["timestamp"]) > GAP_S
+                     or bool(e.get("_vehicle")) != bool(last.get("_vehicle"))):
+            self._close()
+        self.cur.append(e)
+
+    def runs(self) -> List[List[Dict[str, Any]]]:
+        """The runs so far that refined or prospected something."""
+        return [r for r in self.done + ([list(self.cur)] if self.cur else [])
+                if any(e["event"] in ("MiningRefined", "ProspectedAsteroid") for e in r)]
 
 
 def _cut_runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
@@ -213,45 +284,32 @@ def _cut_runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
     change between ship and vehicle starts a new run. The refinery gives its
     last tonnes after docking (21.12.2026: 6 t, 22 s later): they belong to
     the run just flown, not to a new one."""
-    runs: List[List[Dict[str, Any]]] = []
-    cur: List[Dict[str, Any]] = []
-    vehicle: Optional[str] = None
-    late = False                               # docked after a run: the refinery still gives its last tonnes
+    c = _Cutter()
     for e in events:
-        ev = e["event"]
-        if late and ev == "MiningRefined" and not cur and not vehicle:
-            runs[-1][-1] = {k: v for k, v in runs[-1][-1].items() if k != "_docked"}
-            runs[-1].append(dict(e, _docked=True))
-            continue
-        if ev in ("Undocked", "LaunchDrone", "ProspectedAsteroid", "FSDJump", "LoadGame"):
-            late = False
-        if ev in VEHICLE_OUT:
-            vehicle = _vehicle_name(e)
-            continue
-        if ev in VEHICLE_IN:
-            vehicle = None
-            continue
-        if not ((ev in EVENTS or ev in ("Docked", "EjectCargo")) and parse_ts(e.get("timestamp"))):
-            continue
-        if ev == "LaunchDrone" and (e.get("Type") or "").lower() not in ("prospector", "collection"):
-            continue
-        if ev == "Docked":                     # docking at a station or carrier ends a session
-            vehicle = None
-            if cur:
-                cur[-1] = dict(cur[-1], _docked=True)
-                runs.append(cur)
-                cur, late = [], not cur[-1].get("_vehicle")
-            continue
-        if vehicle and ev == "MiningRefined":
-            e = dict(e, _vehicle=vehicle)
-        if cur and (parse_ts(e["timestamp"]) - parse_ts(cur[-1]["timestamp"]) > GAP_S
-                    or bool(e.get("_vehicle")) != bool(cur[-1].get("_vehicle"))):
-            runs.append(cur)
-            cur = []
-        cur.append(e)
-    if cur:
-        runs.append(cur)
-    return [r for r in runs if any(e["event"] in ("MiningRefined", "ProspectedAsteroid") for e in r)]
+        c.feed(e)
+    return c.runs()
+
+
+_CUT: Dict[str, Any] = {"seen": [], "cutter": None, "runs": []}
+_CUT_LOCK = threading.Lock()
+
+
+def _runs(events: List[Dict[str, Any]]) -> List[List[Dict[str, Any]]]:
+    """Mining runs of the commander's events: of a journal that only grew
+    only the new events are cut, any other list from its start."""
+    with _CUT_LOCK:
+        seen = _CUT["seen"]
+        n = len(seen)
+        grew = _CUT["cutter"] is not None and len(events) >= n and events[:n] == seen
+        if grew and len(events) == n:
+            return _CUT["runs"]
+        c = _CUT["cutter"] if grew else _Cutter()
+        kept = list(events)
+        _CUT["cutter"] = None                  # a broken event leaves nothing half cut
+        for e in kept[n if grew else 0:]:
+            c.feed(e)
+        _CUT.update(seen=kept, cutter=c, runs=c.runs())
+        return _CUT["runs"]
 
 
 def session(events: List[Dict[str, Any]], now: Optional[float] = None) -> Optional[Dict[str, Any]]:
@@ -457,17 +515,28 @@ def collector_waves(events: List[Dict[str, Any]]) -> Dict[str, List[float]]:
     return _memo("waves", events, _collector_waves)
 
 
+_MARKS: Dict[int, Tuple[Dict[str, Any], Optional[str]]] = {}      # id(Loadout) -> (it, its limpet controller)
+
+
+def _controller_marks(events: List[Dict[str, Any]]) -> List[Tuple[float, Optional[str]]]:
+    """(time, limpet controller) of every Loadout; each one is read once."""
+    out: List[Tuple[float, Optional[str]]] = []
+    for e in [x for x in events if x.get("event") == "Loadout"]:
+        hit = _MARKS.get(id(e))
+        if hit is None or hit[0] is not e:
+            if len(_MARKS) >= _RUN_MEMO_MAX:
+                _MARKS.clear()
+            hit = _MARKS[id(e)] = (e, controller_of(e))
+        t = parse_ts(e.get("timestamp"))
+        if t is not None:
+            out.append((t, hit[1]))
+    return out
+
+
 def _collector_waves(events: List[Dict[str, Any]]) -> Dict[str, List[float]]:
     """ML1: the seconds each collector wave was seen working, per limpet
     controller, in the order they flew (also for the reality check)."""
-    ctrl: Optional[str] = None
-    marks: List[Tuple[float, Optional[str]]] = []
-    for e in events:
-        if e.get("event") == "Loadout":
-            ctrl = controller_of(e)
-            t = parse_ts(e.get("timestamp"))
-            if t is not None:
-                marks.append((t, ctrl))
+    marks = _controller_marks(events)
     by: Dict[str, List[float]] = {}
     for run in _runs(events):
         t0 = parse_ts(run[0].get("timestamp")) or 0.0
@@ -1053,7 +1122,7 @@ def build_mining(archive: Any, db: Any, live: Dict[str, Any], journal_dir: Optio
     out["goods"] = sorted(goods.values(), key=lambda g: (-g["refined"]))
     out["methods"] = miningmethods.compare(hist, out["goods"])        # MP2: laser - core - ground
     from . import fieldrating
-    out["fields"] = _memo("fields", evs, fieldrating.rate_fields)         # MP3: purity, prospectors, by-catch
+    out["fields"] = _settled("fields", evs, fieldrating.rate_fields)      # MP3: purity, prospectors, by-catch
     rev30 = sum(g["revenue_30d"] for g in goods.values())
     from . import capi
     fup = (capi.load(capi_path, now) or {}).get("upkeep") or {}

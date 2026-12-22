@@ -446,9 +446,9 @@ class App:
         its cards from them (statistics_play) instead of building both
         again. Only the row lists depend on ``keep``; the counts and medians
         are over every row either way."""
-        evs = self.archive.events()
         since = self._learn_marks().get("route")
-        sig = (len(evs), evs[-1].get("timestamp") if evs else None, self.db.mtime(), since)
+        sig = self._calm_minute() + (self.db.mtime(), since)
+        evs = self.archive.events()
 
         def build() -> Dict[str, Any]:
             from . import stats, systime
@@ -736,7 +736,7 @@ class App:
         from . import fleet, orbitnow
         if self.archive_loading():
             return {"pending": True}
-        seen = self.cached("orbit_seen", (self.archive.rev, (self.archive.edd_state or {}).get("state")),
+        seen = self.cached("orbit_seen", (fleet.calm_rev(self.archive), (self.archive.edd_state or {}).get("state")),
                            lambda: orbitnow.sightings(self.archive.events(fleet.ALL_COMMANDERS)))
         sig = sum(len(v) for v in seen.values()) // 25
         with self._cache_lock:
@@ -945,6 +945,7 @@ class App:
         change. pos (Z3a): "scan" or "now" as chosen in the browser; without
         a choice "now" only once the orbit check holds (orbitnow.mode)."""
         from . import orbitnow
+        from .fleet import calm_rev
         loading = self.archive_loading()          # F9: first - without a warm-up this reads the journals
         orbit = self.orbit_check()
         mode, auto = orbitnow.mode(pos, orbit)
@@ -955,7 +956,7 @@ class App:
         sig = (self.db.mtime(), int(time.time() // 30), cur.get("id64"),
                fx.get("body_id"), fx.get("body"),
                int((fx.get("ts") or 0) // 60), id(self.calib.model),
-               tuple(self.cfg.filters), self.cfg.skip_arrival, self.archive.rev,
+               tuple(self.cfg.filters), self.cfg.skip_arrival, calm_rev(self.archive),
                self.fid(), mode)
         self.calib.maybe_refresh()
         cm, om = self.calib.model, self.calib.order_model
@@ -977,13 +978,20 @@ class App:
             pass
         return out
 
+    def _calm_minute(self) -> Tuple[Any, ...]:
+        """5.6: the key of a replay that reads the times of every event but no
+        DRIP line (fleet.DRIP): once a minute while you mine, not per line."""
+        from .fleet import calm_rev
+        self.archive.refresh()
+        return (calm_rev(self.archive), self.archive.commander()[0], (self.archive.edd_state or {}).get("state"),
+                int(time.time() // 60))
+
     def _time_here(self, id64: int) -> Optional[Dict[str, Any]]:
         """own-4: the time spent in this system so far and the route's kept
         estimate (systime)."""
         from . import systime
-        evs = self.archive.events()
-        v = self.cached("systime:visits", (len(evs), evs[-1].get("timestamp") if evs else None),
-                        lambda: systime.visits(evs))
+        sig = self._calm_minute()
+        v = self.cached("systime:visits", sig, lambda: systime.visits(self.archive.events()))
         return systime.here(v.get(id64), systime.estimates(self.db, self.fid()).get(id64))
 
     def archive_planets(self) -> List[Dict[str, Any]]:
@@ -1014,7 +1022,7 @@ class App:
         if not out.get("poi"):
             return out
         try:
-            from .carriers import docking_access, mark_docking_pois, mark_favourite_pois
+            from .carriers import access_events, docking_access, mark_docking_pois, mark_favourite_pois
             saved = self.favourites.get(self.archive.commander()[0])
         except Exception:
             return out
@@ -1022,7 +1030,7 @@ class App:
         poi = out["poi"]
         hidden = 0
         try:
-            acc = docking_access(self.archive.events(), saved.get("markets"), favs)
+            acc = docking_access(access_events(self.archive), saved.get("markets"), favs)
             poi, hidden = mark_docking_pois(poi, acc)
         except Exception:
             pass
@@ -1053,6 +1061,7 @@ class App:
         jump target's system - or, without a target, in the current one -
         from the journal and the stored Spansh lookup, no request. Cached per
         journal change, favourites file and minute."""
+        from .fleet import calm_rev
         tgt = self.model.current_target(live or {})
         cur = ({"id64": tgt.get("id64"), "name": tgt.get("name")} if tgt
                else (live or {}).get("system") or {})
@@ -1062,7 +1071,7 @@ class App:
             fmt = os.path.getmtime(self.favourites.path)
         except OSError:
             fmt = None
-        sig = (self.archive.rev, fmt, cur.get("id64"), cur.get("name"), int(time.time() // 60))
+        sig = (calm_rev(self.archive), fmt, cur.get("id64"), cur.get("name"), int(time.time() // 60))
 
         def build() -> List[Dict[str, Any]]:
             from . import carriers, galaxy

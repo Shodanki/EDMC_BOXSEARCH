@@ -118,7 +118,7 @@ class _Stub(Handler):
         pass
 
 
-def _no_memo(self, name, build, clone=None):
+def _no_memo(self, name, build, clone=None, calm=False):
     """Archive.memo switched off: every caller builds anew (the old code)."""
     return build()
 
@@ -178,7 +178,7 @@ class F8Test(unittest.TestCase):
 
     def bump(self):
         with self.app.archive._lock:
-            self.app.archive.rev += 1
+            self.app.archive._bump()
 
     # ------------------------------------------------------------ builds
     def test_one_build_per_revision(self):

@@ -331,7 +331,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
     are on, whatever that older Loadout says."""
     # by slot and module: ModulesInfo.json can still be the previous ship's after a swap
     power = {(m.get("Slot"), str(m.get("Item") or "").lower()): m for m in info.get("Modules") or []}
-    ammo_full = _ammo_full(archive)
+    ammo_full = archive.ammo_full() if hasattr(archive, "ammo_full") else _ammo_full(archive)
     groups: Dict[str, List[Dict[str, Any]]] = {"hardpoints": [], "utility": [], "core": [], "optional": []}
     capacity = None
     for m in lo.get("Modules") or []:
@@ -519,9 +519,10 @@ def _unsold(archive: Any, limits: Optional[Dict[str, int]] = None,
     the value model's reset (B6) or the sold marks (SM1) changed (the SHIP
     sheet asks about once a second)."""
     from . import unsold
+    from .fleet import calm_rev
     try:
         archive.refresh()
-        key = (id(archive), getattr(archive, "rev", None), tuple(sorted((limits or {}).items())), value_since,
+        key = (id(archive), calm_rev(archive), tuple(sorted((limits or {}).items())), value_since,
                tuple(sorted((sold_marks or {}).items())))
         if key[1] is not None and _UNSOLD_CACHE["key"] == key:
             return _UNSOLD_CACHE["val"]

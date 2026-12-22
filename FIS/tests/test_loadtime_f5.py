@@ -113,7 +113,7 @@ class CommanderMemoTest(unittest.TestCase):
         answers = {self.ar.commander() for _ in range(25)}
         self.assertEqual(answers, {("F2", "Beta")})
         self.assertEqual(count.n, 1, "25 calls at one revision: one scan")
-        self.ar.rev += 1
+        self.ar._bump()
         for _ in range(10):
             self.ar.commander()
         self.assertEqual(count.n, 2, "a new revision: one more scan, then the memo")
@@ -242,7 +242,7 @@ class HandlerScanTest(unittest.TestCase):
             with mock.patch.object(Archive, "_last_commander", scan), mock.patch.object(Archive, "commander", cmdr):
                 for path in ("/api/display", "/api/shipstatus", "/api/system/current"):
                     with ar._lock:
-                        ar.rev += 1                    # a new revision: the memo must scan once
+                        ar._bump()                    # a new revision: the memo must scan once
                     scans.clear()
                     calls.clear()
                     self.get(path)

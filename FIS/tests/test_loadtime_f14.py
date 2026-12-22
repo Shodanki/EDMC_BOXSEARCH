@@ -160,7 +160,7 @@ class F14Test(unittest.TestCase):
 
         again("first")
         with ar._lock:
-            ar.rev += 1
+            ar._bump()
         again("revision")
         with mock.patch.object(Database, "mtime", return_value=12345.0):
             again("database")

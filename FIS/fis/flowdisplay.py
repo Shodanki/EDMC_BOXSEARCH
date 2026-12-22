@@ -510,14 +510,17 @@ def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None
     if _loading(app):
         return {"id": "debrief", "level": 0, "debrief": None, "archive": LOADING}
     from . import debrief, hazards
+    from .fleet import calm_rev
     from .live import parse_ts
     p = app.model.plugin()
     st = p.systasks
     prof = st.profile_of({"profile": settings.get("custom") or settings.get("profile") or "full"})
+    # 5.6: a mining line is no new state (fleet.DRIP); its time comes with the minute
+    rev = calm_rev(app.archive)
     evs = _events(app)
     now = time.time() if now is None else now
-    sig = (len(evs), evs[-1].get("timestamp") if evs else None, prof.get("name"), tuple(prof.get("dss") or ()),
-           tuple(app.cfg.hint_off), int(now // 60))
+    state = (rev, app.archive.commander()[0]) if rev is not None else (len(evs), evs[-1].get("timestamp") if evs else 0)
+    sig = (state, prof.get("name"), tuple(prof.get("dss") or ()), tuple(app.cfg.hint_off), int(now // 60))
 
     def make() -> Dict[str, Any]:
         try:

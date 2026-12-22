@@ -53,7 +53,7 @@ def _key(name: Optional[str]) -> str:
 # ---------------------------------------------------------------- L3 rings
 def ring_runs(events: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Laser-mining runs (mining._runs) with the ring they were flown in."""
-    from .mining import _runs
+    from .mining import _cut_runs            # the tagged list is a new one: not the runs kept
     ring: Optional[str] = None
     tagged: List[Dict[str, Any]] = []
     for e in events:
@@ -66,7 +66,7 @@ def ring_runs(events: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
             e = dict(e, _ring=ring)
         tagged.append(e)
     out = []
-    for run in _runs(tagged):
+    for run in _cut_runs(tagged):
         if any(e.get("_vehicle") for e in run):
             continue                                    # ground mining: rig_rates
         count: Dict[str, int] = {}
@@ -235,11 +235,12 @@ _CACHE: Dict[str, Any] = {"key": None, "runs": None}
 
 
 def runs_of(archive: Any) -> List[Dict[str, Any]]:
-    """ring_runs over every commander's journals, once per archive change."""
+    """ring_runs over every commander's journals, once per archive change
+    (its calm revision: a session counts when it is flown)."""
     if archive is None:
         return []
-    from .fleet import ALL_COMMANDERS
-    key = (id(archive), getattr(archive, "rev", None))
+    from .fleet import ALL_COMMANDERS, calm_rev
+    key = (id(archive), calm_rev(archive))       # 5.6: not by the lines of the session that runs
     if _CACHE["key"] != key:
         _CACHE["runs"] = ring_runs(archive.events(ALL_COMMANDERS))
         _CACHE["key"] = key
