@@ -16,8 +16,8 @@ Steps, in the order of the next action (KONZEPT-FLOW §4):
 
     FSS     the honk and the full spectrum scan          auto
     DSS     the planets that count, mapped              auto
-    PANEL   the NAV panel sweep - only while WAYFINDER is on and own
-            candidates are in reach                     you (FIS > GALAXY)
+    PANEL   the NAV panel sweep - in a sphere, or while WAYFINDER
+            is on, with own candidates in reach         you (FIS > GALAXY)
     BODIES  the stops of the in-system route            auto
     JUMP    the next system, in the background         auto
 
