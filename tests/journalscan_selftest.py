@@ -16,6 +16,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
+from SHBOXSEARCH import journalscan  # noqa: E402
 from SHBOXSEARCH.deepspace import FuelState  # noqa: E402
 from SHBOXSEARCH.journalscan import (WorkMeter, approached_bodies, journal_files, last_body,  # noqa: E402
                                      newest_location, newest_place, replay_fuel, replay_work)
@@ -72,6 +73,19 @@ def _selftest() -> int:
         check(m.bio == [400.0], "sampling: Log -> Analyse 400 s")
         check(m.sc_legs == [(11, "Js A 1", "Js A 2", 1_800_000_300.0, 60.0)],
               "one body-to-body supercruise leg")
+
+        # 22.12.2026: one compiled filter per call, the same verdicts as asking every needle
+        needles = ('"event": "FSDJump"', '"ScanType": "Log"', "a.b", "Js A 3")
+        ref = [e for e in journalscan.read_events(files) if any(n in json.dumps(e) for n in needles)]
+        real, seen = journalscan.re.compile, []
+        journalscan.re.compile = lambda *a, **k: (seen.append(a[0]), real(*a, **k))[1]
+        try:
+            got = list(journalscan.read_events_matching(files, needles))
+        finally:
+            journalscan.re.compile = real
+        check(got == ref and len(got) == 3, "matching events: same verdicts as needle by needle (%d)" % len(got))
+        check(len(seen) == 1, "matching events: one compiled filter for all files (%d)" % len(seen))
+        check(list(journalscan.read_events_matching(files, ())) == [], "no needle -> no event")
 
         fu = replay_fuel(files, FuelState())
         check(fu.ship == ("Tester", 3) and fu.capacity == 32.0 and fu.max_jump == 55.0
