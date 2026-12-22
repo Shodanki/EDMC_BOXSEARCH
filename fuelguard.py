@@ -92,7 +92,7 @@ def refresh() -> None:
         mc = (int(ST.cur_id64) & 7) if ST.cur_id64 else None
         est = fuelsafe.estimate_here(_share(), mc)
         WATCH.near, WATCH.est, WATCH.pos = near, est, ST.cur_pos
-    lvl = fuelsafe.level_of(ST.fuel.jumps_left)
+    lvl = fuelsafe.level_of(ST.fuel.jumps_left, ST.fuel.topped)
     if lvl:
         logger.info("fuel | %s, %s jumps left, reach %.0f ly: %s", lvl, ST.fuel.jumps_left, reach,
                     ("%s (%s) %.1f ly" % (near["name"], near["star_class"], near["dist"])) if near
@@ -232,7 +232,7 @@ def lines(flags: Any, now: Optional[float] = None) -> List[Any]:
     """The overlay's fuel line for a Status.json entry; [] when fine."""
     if ST.fuel is None:
         return []
-    WATCH.scoop = getattr(ST.fuel, "scoop", None)
+    WATCH.scoop, WATCH.topped = getattr(ST.fuel, "scoop", None), ST.fuel.topped
     WATCH.ahead = scoop_ahead_now()
     return WATCH.lines(ST.fuel.jumps_left, flags, time.time() if now is None else now)
 

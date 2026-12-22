@@ -693,6 +693,14 @@ class FuelState:
         return int(self.level / c)
 
     @property
+    def topped(self) -> bool:
+        """The tank misses less than one full-range jump: it cannot be low,
+        there is nothing to refuel (22.12.2026: a Type-11's 32 t tank holds
+        five such jumps - 30.8 t read "fuel low" on every page)."""
+        c = self.full_jump_cost
+        return bool(c and self.capacity > 0 and self.level > self.capacity - c)
+
+    @property
     def range_left(self) -> Optional[float]:
         """Light years the tank lasts at the longest jump, or None."""
         j = self.jumps_left
@@ -761,7 +769,7 @@ class FuelState:
             if self.scoop is False:
                 return "FUEL CRITICAL - %d full-range jumps left, no fuel scoop: dock now" % j
             return "FUEL CRITICAL - %d full-range jumps left, scoop now" % j
-        if j <= 5:
+        if j <= 5 and not self.topped:
             if self.scoop is False:
                 return "fuel low - %d full-range jumps left, no fuel scoop: refuel at a station or carrier" % j
             if self.scoop is True and ahead is True and not self.unconfirmed:   # fuelsafe.calm

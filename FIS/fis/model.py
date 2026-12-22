@@ -2612,9 +2612,9 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
     out["combat"] = combat_state(live, time.time(), getattr(plugin(), "threatwarn", None))   # M8 + 5.4 threat
     if ship.get("fuel_capacity"):
         fs = _fuel_state(live)
-        ahead = _scoop_ahead(live, db, fs.jumps_left)
+        ahead = _scoop_ahead(live, db, fs)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
-                           range_ly=_r(fs.range_left, 0),
+                           range_ly=_r(fs.range_left, 0), topped=fs.topped,
                            warning=fs.warning(ahead) if ahead is not None else fs.warning(),
                            calm=_fuel_calm(fs, ahead),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
@@ -2623,14 +2623,14 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
     return out
 
 
-def _scoop_ahead(live: Dict[str, Any], db: Any, jumps_left: Optional[int]) -> Optional[bool]:
+def _scoop_ahead(live: Dict[str, Any], db: Any, fs: Any) -> Optional[bool]:
     """KOMFORT: fuelsafety.scoop_ahead; None on any error (the old warning stays)."""
     try:
         from .fuelsafety import scoop_ahead
         fsm = plugin().fuelsafe
-        if fsm is None or fsm.level_of(jumps_left) != "low":      # only a low tank can be calm: no lookup otherwise
+        if fsm is None or fsm.level_of(fs.jumps_left, fs.topped) != "low":   # only a low tank can be calm
             return None
-        return scoop_ahead(live, db, jumps_left)
+        return scoop_ahead(live, db, fs.jumps_left)
     except Exception:
         return None
 
@@ -2640,7 +2640,7 @@ def _fuel_calm(fs: Any, ahead: Optional[bool]) -> bool:
     fsm = getattr(plugin(), "fuelsafe", None)
     if fsm is None or not hasattr(fsm, "calm"):
         return False
-    return bool(fsm.calm(fsm.level_of(fs.jumps_left), getattr(fs, "scoop", None), ahead))
+    return bool(fsm.calm(fsm.level_of(fs.jumps_left, fs.topped), getattr(fs, "scoop", None), ahead))
 
 
 CALIB_NOTICE_S = 20      # CAL1: s "calibrated" stays, as the overlay's notice

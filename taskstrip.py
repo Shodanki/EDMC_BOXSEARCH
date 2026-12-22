@@ -388,7 +388,8 @@ def _jumps_left() -> Optional[int]:
 def fuel_calm() -> bool:
     """KOMFORT: the low-fuel list is quiet - fuelsafe.calm, with the answer of this moment."""
     from . import fuelguard         # late: fuelguard imports taskstrip
-    return fuelsafe.calm(fuelsafe.level_of(_jumps_left()), getattr(ST.fuel, "scoop", None),
+    level = fuelsafe.level_of(_jumps_left(), bool(getattr(ST.fuel, "topped", False)))
+    return fuelsafe.calm(level, getattr(ST.fuel, "scoop", None),
                          fuelguard.scoop_ahead_now())
 
 

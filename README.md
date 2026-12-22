@@ -263,7 +263,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `survey.py` | 882 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
-| `taskstrip.py` | 548 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `taskstrip.py` | 549 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
 | `threatwarn.py` | 970 | The threat warning, pure: signs, encounter, danger estimate, texts (5.4.0) | `refuel` |
 | `threatlive.py` | 140 | The threat warning in the plugin: feeds `threatwarn` from the journal and Status.json, shows it in the situation column and hands it to the task flow's emergency list (5.4.0) | `threatwarn`, `cockpitinfo` |
 | `spherepause.py` | 408 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |
@@ -281,9 +281,9 @@ on first run and is **your data** - never overwrite it on an update.
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 248 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |
 | `procgen.py` | 780 | Name ↔ id64 ↔ boxel maths, sector registry, computed sector names, named sectors over a boxel, self test | `edts_pgnames` |
-| `deepspace.py` | 1034 | Fuel model, tritium rings, carrier staging | — |
+| `deepspace.py` | 1042 | Fuel model, tritium rings, carrier staging | — |
 | `fsdmodel.py` | 268 | The drive's own fuel formula from the Loadout: optimal mass, max fuel per jump, guardian booster, SCO Mk II; drives without engineering calibrated on their own jumps (5.3.0) | — |
-| `fuelsafe.py` | 342 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
+| `fuelsafe.py` | 344 | Fuel safety rules: jumps left, the nearest scoop star in reach, the fuel stop at 2 jumps, the overlay's fuel line (5.2.0; the FIS uses it too) | `deepspace` |
 | `fuelguard.py` | 365 | Fuel safety, plugin side: the fuel worker thread after a jump, a game start or a new loadout, the overlay's fuel line, the flight target at 2 jumps, the panel's scoop / refuel button (5.2.0) | `fuelsafe`, `refuelguard` |
 | `refuel.py` | 677 | Fuel without a scoop: the pad each ship needs, refuel points from `Docked` and the favourites, the nearest usable one, the Spansh request and its cell cache, the plotted route: enough fuel, a refuel stop or one-way (5.4.0) | `fuelsafe` |
 | `refuelguard.py` | 421 | Fuel without a scoop, plugin side: the own refuel points first - stations and carriers docked at, the own carrier, the favourites' known carriers - then one Spansh lookup (`spansh_fuel`); the plan of the plotted route; in the fuel worker thread (5.4.0) | `refuel`, `fuelsafe` |

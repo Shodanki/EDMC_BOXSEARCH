@@ -92,7 +92,7 @@ def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
     f = (ship or {}).get("fuel") or {}
     keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning", "scoop")
     out = {k: f.get(k) for k in keep}
-    out["state"] = fuel_state(out.get("jumps_left"))
+    out["state"] = fuel_state(out.get("jumps_left"), bool(f.get("topped")))
     out["calm"] = bool(f.get("calm")) and out["state"] == "low"      # KOMFORT: dim, a scoop star lies ahead
     return {"id": "fuel", "level": 0, "fuel": out}
 
@@ -233,14 +233,15 @@ def fuel_low(page: Dict[str, Any]) -> bool:
     return bool(f.get("state")) and not f.get("calm")
 
 
-def fuel_state(jumps_left: Any) -> Optional[str]:
+def fuel_state(jumps_left: Any, topped: bool = False) -> Optional[str]:
     """'critical' (2 full-range jumps or fewer), 'low' (5 or fewer) - the
-    plugin's own thresholds (deepspace.FuelState.warning) - or None."""
+    plugin's own thresholds (deepspace.FuelState.warning) - or None; a
+    topped tank (it misses less than one such jump) is never low."""
     try:
         j = int(jumps_left)
     except (TypeError, ValueError):
         return None
-    return "critical" if j <= 2 else "low" if j <= 5 else None
+    return "critical" if j <= 2 else "low" if j <= 5 and not topped else None
 
 
 def _pos_reader(db: Any) -> Any:

@@ -67,13 +67,14 @@ _SQL_STAR = ("SELECT s.name, s.id64, s.x, s.y, s.z, b.star_type star_class FROM 
              "AND s.z BETWEEN ? AND ?")
 
 
-def level_of(jumps_left: Optional[int]) -> Optional[str]:
-    """None, "low" (<= WARN_JUMPS) or "critical" (<= STOP_JUMPS)."""
+def level_of(jumps_left: Optional[int], topped: bool = False) -> Optional[str]:
+    """None, "low" (<= WARN_JUMPS) or "critical" (<= STOP_JUMPS). `topped`
+    (FuelState.topped): a tank that misses less than one jump is never low."""
     if jumps_left is None:
         return None
     if jumps_left <= STOP_JUMPS:
         return "critical"
-    if jumps_left <= WARN_JUMPS:
+    if jumps_left <= WARN_JUMPS and not topped:
         return "low"
     return None
 
@@ -303,11 +304,12 @@ class FuelWatch:
         self.scoop: Optional[bool] = None       # NS1: fuel scoop fitted (FuelState.scoop)
         self.refuel: Optional[Dict[str, Any]] = None    # NS3: nearest refuel point (refuelguard)
         self.ahead: Optional[bool] = None       # KOMFORT: a scoop star within the next jumps (scoop_ahead)
+        self.topped = False                     # the tank misses less than one jump (FuelState.topped)
         self._calm = False                      # the last line was a calm one
 
     def update(self, jumps_left: Optional[int], now: float) -> bool:
         """Note the level; True when it just got worse (the onset)."""
-        lvl = level_of(jumps_left)
+        lvl = level_of(jumps_left, self.topped)
         rank = {None: 0, "low": 1, "critical": 2}
         worse = rank[lvl] > rank[self.level]
         if worse:

@@ -46,6 +46,14 @@ def levels():
     assert _fuel(32.0).jumps_left == 6
     assert _fuel(22.0).jumps_left == 4 and fsm.level_of(_fuel(22.0).jumps_left) == "low"
     assert _fuel(9.0).jumps_left == 1
+    # 22.12.2026: a full tank is never low - a Type-11's 32 t hold five full jumps, 30.8 t read "fuel low"
+    big = ds.FuelState(capacity=32.0, level=30.8, max_jump=50.0, jumps=[(50.0, 6.0)] * 5)
+    assert big.jumps_left == 5 and big.topped and big.warning() is None
+    assert fsm.level_of(big.jumps_left, big.topped) is None and fsm.level_of(5, False) == "low"
+    big.level = 25.9                            # one full jump is missing: low, as before
+    assert not big.topped and "fuel low" in big.warning() and fsm.level_of(big.jumps_left, big.topped) == "low"
+    tiny = ds.FuelState(capacity=8.0, level=8.0, max_jump=50.0, jumps=[(50.0, 5.0)] * 5)
+    assert tiny.topped and fsm.level_of(tiny.jumps_left, tiny.topped) == "critical", "critical stays critical"
     assert fsm.safe_range(_fuel(22.0)) == 200.0
     r = fsm.one_jump_reach(_fuel(3.0))          # less than one full jump: 50 * 0.6 ** (1/2.75)
     assert abs(r - 50.0 * 0.6 ** (1 / 2.75)) < 0.05, r
