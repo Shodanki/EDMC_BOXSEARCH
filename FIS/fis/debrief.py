@@ -40,6 +40,7 @@ class _Sys:
     def __init__(self, name: Any, id64: Any, t: Optional[float], ly: float) -> None:
         self.name, self.id64, self.t_in, self.t_out, self.ly = name, id64, t, None, ly
         self.planets: Dict[Any, Dict[str, Any]] = {}
+        self.signals: Dict[Any, int] = {}      # bio signals by BodyID - the FSS names them before the Scan
         self.mapped: set = set()
         self.fss_done = False
         self.bio = 0
@@ -140,7 +141,8 @@ class Replay:
         if self.bv is not None and r["kind"] in ("Star", "Planet"):
             c.value += self.bv.scan_value(r)
         if r["kind"] == "Planet":
-            c.planets[e.get("BodyID")] = {"cls": r["planet_class"], "terraform": r["terraform"], "bio": 0,
+            c.planets[e.get("BodyID")] = {"cls": r["planet_class"], "terraform": r["terraform"],
+                                          "bio": c.signals.get(e.get("BodyID"), 0),
                                           "valuable": r["planet_class"] in self.valuable,
                                           "first": not r["was_discovered"]}
 
@@ -160,10 +162,12 @@ class Replay:
             p["first"] = False
 
     def _signals(self, e: Dict[str, Any], t: Optional[float]) -> None:
-        c = self.cur
-        p = c.planets.get(e.get("BodyID")) if c is not None else None
-        if p is not None:
-            p["bio"] = max(p["bio"], _bio_count(e))
+        c, bid = self.cur, e.get("BodyID")
+        if c is None or e.get("SystemAddress") not in (None, c.id64):
+            return
+        c.signals[bid] = max(c.signals.get(bid, 0), _bio_count(e))
+        if bid in c.planets:
+            c.planets[bid]["bio"] = c.signals[bid]
 
     def _map(self, e: Dict[str, Any], t: Optional[float]) -> None:
         c = self.cur

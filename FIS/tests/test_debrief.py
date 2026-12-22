@@ -57,6 +57,16 @@ class TestDebrief(unittest.TestCase):
                              p.sysroute.VALUABLE, prices or {}, {"HullDamage": "danger", "HeatWarning": "warn"},
                              off, now)
 
+    def test_signals_before_the_scan(self):
+        """22.12.2026: the FSS names the bio signals before the body's Scan - they were lost (246 planets)."""
+        evs = [{"event": "LoadGame", "timestamp": ts(0)}] + system(0, "Bio", 7, [(1, "Icy body", True)])
+        evs.insert(2, {"event": "FSSBodySignals", "timestamp": ts(0), "SystemAddress": 7, "BodyID": 1,
+                       "Signals": [{"Type": "$SAA_SignalType_Biological;", "Count": 2}]})
+        s = self.build(evs)["systems"][0]
+        self.assertEqual((s["dss"], s["skipped"]), ([0, 1], 1), "a bio planet left unmapped")
+        evs[2]["SystemAddress"] = 8
+        self.assertEqual(self.build(evs)["systems"][0]["dss"], [0, 0], "signals of another system")
+
     def test_known_system_no_first(self):
         """19.12.2026 (Muang): a body others mapped but nobody "discovered" says the game knew the
         system before the discovery tags - no first discovery there, also not on the star scanned before."""
