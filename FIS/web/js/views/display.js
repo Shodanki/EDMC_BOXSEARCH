@@ -90,6 +90,13 @@ export const TEMPLATES = [
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
   debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE"),
   mining: N_("MINING"), system: N_("SYSTEM"), pad: N_("LANDING PAD"), approach: N_("APPROACH") };
+// the keys at the edge, short as on a cockpit's MFD: with many pages the full titles were cut off
+const PAGE_CODE = { tasks: N_("TASK"), jump: N_("JUMP"), fuel: N_("FUEL"), flightplan: N_("PLAN"), debrief: N_("LOG"),
+  nn: N_("EMER"), lamps: N_("LAMP"), target: N_("TGT"), surface: N_("SURF"), mining: N_("MINE"), system: N_("SYS"),
+  pad: N_("PAD"), approach: N_("APPR") };
+const LONG_KEYS = 6;                                   // up to so many keys carry the full title
+/** The label of a page's key in a ring of `n` pages. */
+export function keyLabel(p, n) { return (n > LONG_KEYS ? PAGE_CODE : PAGE_TITLE)[p]; }
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -467,7 +474,9 @@ let fsKey = null;
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
   const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];
-  keys.push(...osbPages(ring()).map((p) => el("button", { class: "disp-osb" + (p === id && !view.overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
+  const pages = osbPages(ring());
+  keys.push(...pages.map((p) => el("button", { class: "disp-osb" + (p === id && !view.overview ? " on" : ""), title: t(PAGE_TITLE[p]),
+    text: t(keyLabel(p, pages.length)), onclick: () => goto(p) })));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
   keys.push(fsKey);

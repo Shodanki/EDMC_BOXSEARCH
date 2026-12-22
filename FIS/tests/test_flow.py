@@ -2298,7 +2298,7 @@ class TestDisplayFullscreen(unittest.TestCase):
         body = js[js.index("function osb(id)"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];", body)
-        self.assertLess(body.index("overviewKey()"), body.index("osbPages(ring()).map"))
+        self.assertLess(body.index("overviewKey()"), body.index("pages.map"))
         key = js[js.index("function overviewKey()"):]
         self.assertIn('t("◂ OVERVIEW")', key[:key.index("\n}\n")])
         self.assertIn("const view = { overview: false,", js)
@@ -2362,6 +2362,23 @@ class TestDisplayFullscreen(unittest.TestCase):
     def test_keys_within_visible_height(self):
         # FS2 (user 12.12., 10" Android tablet, Chrome): 100vh is the height without
         # the address bar, the body does not scroll - the bottom key row (gear, full
+    def test_keys_never_cut_nor_pushed_out(self):
+        """22.12.2026: with 14 pages the keys read "AUFGA", "NAECHS SPRUN"; a long DEBRIEF pushed
+        the whole key row under the screen edge."""
+        css = self._read("css", "fis.css")
+        self.assertRegex(re.search(r"^\.disp-osb\s*\{([^}]*)\}", css, re.M).group(1), r"min-width: min-content;")
+        self.assertRegex(re.search(r"^\.disp-page\s*\{([^}]*)\}", css, re.M).group(1), r"min-height: 0;")
+        self.assertRegex(re.search(r"^\.disp-body\s*\{([^}]*)\}", css, re.M).group(1), r"overflow: auto;")
+        js, de = self._read("js", "views", "display.js"), self._read("js", "i18n.js")
+        code = js[js.index("const PAGE_CODE = {"):]
+        code = dict(re.findall(r'(\w+): N_\("([^"]+)"\)', code[:code.index("};")]))
+        title = js[js.index("const PAGE_TITLE = {"):]
+        self.assertEqual(set(code), set(re.findall(r'(\w+): N_\(', title[:title.index("};")])), "every page has a code")
+        for c in code.values():
+            german = re.search(r'^  "%s": "([^"]+)"' % c, de, re.M).group(1)
+            self.assertLessEqual(max(len(c), len(german)), 6, (c, german))
+        self.assertEqual(len(set(code.values())), len(code))
+
         # screen) lay under the screen edge, in landscape the whole row. 5.4 pins the
         # display to the visible edges (position: fixed) and lets it scroll instead.
         css = self._read("css", "fis.css")
