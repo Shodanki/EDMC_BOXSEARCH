@@ -485,18 +485,16 @@ def risk(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 # E3: the flight plan of the sphere (FMS page PROGRESS)
 # ---------------------------------------------------------------------------
 
-def _median(xs: List[float]) -> Optional[float]:
-    v = sorted(x for x in xs if x == x and x != float("inf"))
-    if not v:
-        return None
-    m = len(v) // 2
-    return v[m] if len(v) % 2 else (v[m - 1] + v[m]) / 2.0
+def _mean(xs: List[float]) -> Optional[float]:
+    v = [x for x in xs if x == x and x != float("inf")]
+    return sum(v) / len(v) if v else None
 
 
 def flightplan(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The whole sphere above the system's list: systems done of all known
     (done = visited, the survey's own count), the time left as open systems x
-    the median minutes per worked system - None below PLAN_MIN_N learnt."""
+    the mean minutes per surveyed system (a sum over many systems follows the
+    mean, as in STATISTICS) - None below PLAN_MIN_N learnt."""
     sp = _d(facts, "sphere")
     total, done = _n(sp.get("total")), _n(sp.get("done"))
     if not sp.get("active") or not total or total <= 0 or done is None:
@@ -505,11 +503,11 @@ def flightplan(facts: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     raw_ = sp.get("minutes")
     mins = [_f(m) for m in (raw_ if isinstance(raw_, (list, tuple)) else [])
             if isinstance(m, (int, float)) and not isinstance(m, bool) and m > 0]
-    med = _median(mins)
-    hours = (total - done) * med / 60.0 if med is not None and len(mins) >= PLAN_MIN_N else None
+    per = _mean(mins)
+    hours = (total - done) * per / 60.0 if per is not None and len(mins) >= PLAN_MIN_N else None
     return {"done": done, "total": total, "open": total - done, "pct": round(100.0 * done / total, 1),
             "hours": round(hours, 2) if hours is not None else None, "n": len(mins),
-            "min_per_system": round(med, 1) if med is not None else None}
+            "min_per_system": round(per, 1) if per is not None else None}
 
 
 def eta_text(hours: Any) -> str:

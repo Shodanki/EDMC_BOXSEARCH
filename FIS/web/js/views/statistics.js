@@ -963,11 +963,11 @@ function timePerSystem() {
       s.landings ? t("{n} landings", { n: s.landings }) : ""].filter(Boolean).join(" · ") || t("scans only");
     rows.push(el("div", { class: "st-row st-systime", title: t("{v} visits · {b} bodies scanned · FSS {h}×", { v: s.visits, b: s.scans, h: s.honk }) },
       el("span", {}, el("div", { text: new Date(s.first * 1000).toLocaleDateString() + " · " + s.name }), el("div", { class: "c-dim small", text: work })),
-      el("span", { class: "num", text: hm(s.minutes) }),
+      el("span", { class: "num", text: hm(s.survey_min ?? s.minutes) }),
       el("span", { class: "num c-dim", text: s.estimate === null ? "–" : "~" + hm(s.estimate) }),
       el("span", { class: "num " + (s.ratio === null ? "c-dim" : s.ratio > 1.5 ? "c-amber" : "c-green"), text: s.ratio === null ? "" : fmt(s.ratio, 1) })));
   }
-  rows.push(el("div", { class: "c-dim small", text: t("Time in a system from the arrival to the next jump; a pause of 30 min does not count. Systems you only passed through are left out. Active commander.") }));
+  rows.push(el("div", { class: "c-dim small", text: t("Time in a system from the arrival to the next jump; a pause of 30 min, docked and mining time do not count. Systems you only passed through are left out. Active commander.") }));
   return frame(t("TIME PER SYSTEM"), t("{n} systems · {h} h", { n: T.n, h: fmt(T.hours, 0) }), rows, { cls: "st-card", appear: false });
 }
 

@@ -71,6 +71,18 @@ class SysTimeTest(unittest.TestCase):
             self.assertEqual(systime.build(EVS, db, "F1", since=1700000000.0)["ratio"], 1.76)
             self.assertNotIn("est_at", late["systems"][0])
 
+    def test_mining_and_docked_time_is_no_survey(self):
+        evs = [_e(0, "FSDJump", SystemAddress=7, StarSystem="Ring"), _e(1, "FSSDiscoveryScan"),
+               _e(10, "SAAScanComplete", BodyID=1),                         # 10 min survey
+               _e(15, "ProspectedAsteroid"), _e(30, "MiningRefined"), _e(40, "LaunchDrone"),   # 30 min mining
+               _e(45, "Docked"), _e(60, "Music"), _e(70, "Undocked"),       # 5 min flight, 25 min docked
+               _e(80, "SAAScanComplete", BodyID=2),                         # 10 min survey
+               _e(81, "Location", SystemAddress=7, StarSystem="Ring", Docked=True), _e(91, "Undocked")]
+        s = systime.visits(evs)[7]
+        self.assertEqual((s["seconds"], s["other"]), (91 * 60, (30 + 25 + 10) * 60))
+        row = systime.build(evs)["systems"][0]
+        self.assertEqual((row["minutes"], row["survey_min"]), (91.0, 26.0))
+
     def test_long_supercruise_is_no_pause(self):
         evs = [_e(0, "FSDJump", SystemAddress=9, StarSystem="Far"), _e(1, "SupercruiseEntry"),
                _e(46, "SupercruiseExit"), _e(50, "SAAScanComplete"), _e(51, "LoadGame"), _e(80, "Music")]

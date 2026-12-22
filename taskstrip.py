@@ -84,6 +84,7 @@ class Notes:
             self.honked.add(e["SystemAddress"])
         elif ev in ("Docked", "Undocked"):
             self.docked = ev == "Docked"
+            self.arrived_t = None                # docked time is no survey time: no sample for this system
         elif ev in ("FSDJump", "Location", "CarrierJump"):
             self._arrival(ev, e)
             self.arrived_t = now if ev == "FSDJump" else None
@@ -97,6 +98,7 @@ class Notes:
                            "star_class": e.get("StarClass"), "remaining": e.get("RemainingJumpsInRoute")}
         elif ev == "ProspectedAsteroid":
             self.prospect_t = now
+            self.arrived_t = None                # nor is mining
             self.prospected += 1
             mats = [m for m in e.get("Materials") or [] if isinstance(m, dict)]
             if mats:

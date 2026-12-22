@@ -330,21 +330,14 @@ def _values(app: Any, id64: Any) -> Dict[Any, Any]:
 
 
 def _minutes(app: Any, survey: Any) -> List[float]:
-    """E3: minutes per worked system (systime, the same as STATISTICS uses) -
-    the sphere's own once PLAN_MIN_N are learnt there, else all of yours."""
+    """E3: minutes per surveyed system - the very list STATISTICS uses."""
     sv = survey or {}
     if not sv.get("active") or not sv.get("center") or _loading(app):    # F9: learnt from the archive
         return []
     try:
-        mins = app.forecast_inputs()["minutes"]
-        c = sv["center"]
-        ids = {int(r["id64"]) for r in app.db.systems_in_sphere(c[0], c[1], c[2], sv.get("radius") or 0.0)
-               if r["visited"] and r["id64"] is not None}
+        return app.survey_minutes(sv)[0]
     except Exception:
         return []
-    own = [v for k, v in mins.items() if k in ids]
-    n = getattr(app.model.plugin().systasks, "PLAN_MIN_N", 5)
-    return own if len(own) >= n else list(mins.values())
 
 
 def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str, Any]) -> Dict[str, Any]:

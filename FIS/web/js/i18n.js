@@ -1040,7 +1040,7 @@ const DE = /*DE*/{
   "{n} landings": "{n} Landungen",
   "scans only": "nur Scans",
   "{v} visits · {b} bodies scanned · FSS {h}×": "{v} Besuche · {b} Körper gescannt · FSS {h}×",
-  "Time in a system from the arrival to the next jump; a pause of 30 min does not count. Systems you only passed through are left out. Active commander.": "Zeit im System von der Ankunft bis zum nächsten Sprung; eine Pause ab 30 min zählt nicht. Nur durchflogene Systeme fehlen. Aktiver Commander.",
+  "Time in a system from the arrival to the next jump; a pause of 30 min, docked and mining time do not count. Systems you only passed through are left out. Active commander.": "Zeit im System von der Ankunft bis zum nächsten Sprung; eine Pause ab 30 min, Dock- und Mining-Zeit zählen nicht. Nur durchflogene Systeme fehlen. Aktiver Commander.",
   "{n} systems · {h} h": "{n} Systeme · {h} h",
   "your price": "dein Preis",
   "range": "Spanne",

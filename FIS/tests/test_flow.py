@@ -208,7 +208,7 @@ class TestPlan(unittest.TestCase):
         f = flowfacts.build_facts({"name": "X"}, {}, survey=sv, minutes=[6, 8, 7, 9, 8])
         self.assertEqual(f["sphere"], {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 8]})
         p = plugin().systasks.build(f)["plan"]
-        self.assertEqual((p["open"], p["hours"]), (14, 1.87))
+        self.assertEqual((p["open"], p["hours"]), (14, 1.77))
         self.assertEqual(flowfacts.sphere({"active": False, "systems": {"known": 3}}), {"active": False})
         self.assertEqual(flowfacts.sphere(None), {"active": False})
 

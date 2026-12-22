@@ -437,8 +437,8 @@ class App:
             return {"active": False, "goal": None, "ts": 0.0, "note": None, "blocked": wayfindmode.blocked(live)}
 
     def forecast_inputs(self) -> Dict[str, Any]:
-        """B-24: your minutes per worked system (own-4) and value per hour of
-        your sessions of at least 30 min (RT1/FX0), cached while the
+        """B-24: your survey minutes per surveyed system (own-4; without docked and
+        mining time, 5.6) and value per hour of your sessions of at least 30 min (RT1/FX0), cached while the
         journals and the database stand still.
 
         F6b (5.4): with the whole systime card and the whole session list
@@ -456,7 +456,8 @@ class App:
             st = systime.build(evs, self.db, self.archive.commander()[0], keep=1 << 30, since=since)
             ses = stats.play_sessions(evs, _bodyvalue(), self.archive.organic_values(), keep=1 << 30)
             long_ = [r for r in ses["sessions"] if r["minutes"] * 60 >= stats.SESSION_MIN_S]
-            return {"minutes": {r["id64"]: r["minutes"] for r in st["systems"]},
+            return {"minutes": {r["id64"]: r["survey_min"] for r in st["systems"]
+                                if r["survey_min"] > 0 and (r["honk"] or r["maps"] or r["bio"])},
                     "value_h": [r["value_h"] for r in long_ if r["value_h"] is not None],
                     "systime": st, "sessions": ses}
         return self.cached("forecast_inputs", sig, build)
@@ -472,22 +473,30 @@ class App:
                 dict(st, systems=st["systems"][:systime.KEEP]))
 
     def sphere_forecast(self, survey: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """B-24: hours, value and finds still ahead in the active sphere -
-        minutes from the sphere's own worked systems once there are three,
-        else from all of yours."""
+        """B-24: hours, value and finds still ahead in the active sphere."""
         if not survey or not survey.get("center") or not survey.get("systems"):
             return None
         from . import forecast, learn
         inp = self.forecast_inputs()
+        mins, own = self.survey_minutes(survey)
+        out = forecast.sphere(survey["systems"], mins, inp["value_h"], learn.find_odds(self.db))
+        if out:
+            out["minutes_from"] = "sphere" if own else "all"
+        return out
+
+    def survey_minutes(self, survey: Dict[str, Any]) -> Tuple[List[float], bool]:
+        """Your minutes per surveyed system and whether they are the sphere's
+        own (from PLAN_MIN_N on; before that all of yours) - one list for
+        STATISTICS and the cockpit display's FLIGHT PLAN (5.6: they named
+        two different times for the same sphere)."""
+        mins = self.forecast_inputs()["minutes"]
         c = survey["center"]
         ids = {int(r["id64"]) for r in self.db.systems_in_sphere(c[0], c[1], c[2], survey.get("radius") or 0.0)
                if r["visited"] and r["id64"] is not None}
-        own = [v for k, v in inp["minutes"].items() if k in ids]
-        mins = own if len(own) >= forecast.MIN_N else list(inp["minutes"].values())
-        out = forecast.sphere(survey["systems"], mins, inp["value_h"], learn.find_odds(self.db))
-        if out:
-            out["minutes_from"] = "sphere" if mins is own else "all"
-        return out
+        own = [v for k, v in mins.items() if k in ids]
+        if len(own) >= getattr(self.model.plugin().systasks, "PLAN_MIN_N", 5):
+            return own, True
+        return list(mins.values()), False
 
     def forecasts(self) -> Dict[str, Any]:
         """B-24 for STATISTICS > LEARNING STATUS: the sphere's rest and the

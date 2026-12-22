@@ -205,6 +205,11 @@ n.feed("StartJump", {"JumpType": "Hyperspace"}, now=1600.0)
 n.feed("FSDJump", {"StarSystem": "B", "SystemAddress": 2}, now=1650.0)
 n.feed("StartJump", {"JumpType": "Hyperspace"}, now=1650.0 + 60 * 300)
 check(n.minutes == [10.0], "arrival to the next hyperspace start: 10 min; a 5 h stay is no measure (%s)" % n.minutes)
+for _ev in ("ProspectedAsteroid", "Docked"):
+    n.feed("FSDJump", {"StarSystem": "C", "SystemAddress": 3}, now=30000.0)
+    n.feed(_ev, {}, now=30100.0)
+    n.feed("StartJump", {"JumpType": "Hyperspace"}, now=33000.0)
+check(n.minutes == [10.0], "a system with mining or a landing on a pad is no measure of the survey (%s)" % n.minutes)
 _sphere, _active, _center = ST.db.sphere, ST.active, ST.center
 ST.db.sphere = lambda c, r: [{"visited": 1}, {"visited": 1}, {"visited": 0}]
 ST.active, ST.center = True, (0.0, 0.0, 0.0)

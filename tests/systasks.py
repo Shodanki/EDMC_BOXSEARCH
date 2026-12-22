@@ -288,10 +288,10 @@ r = systasks.build(sphere(prejump=dict(pj, fuel={"jumps_left": 0, "need": 1}),
 check(r["next"]["key"] == "fss" and "note" not in r["next"], "jump not the next action: no note in Next")
 
 print("E3: the flight plan of the sphere")
-sp = {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 8]}
+sp = {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 10]}
 p = systasks.flightplan({"sphere": sp})
 check(p == {"done": 23, "total": 37, "open": 14, "pct": 62.2, "hours": 1.87, "n": 5, "min_per_system": 8},
-      "14 open x median 8 min (%s)" % p)
+      "14 open x mean 8 min (%s)" % p)
 check(systasks.eta_text(p["hours"]) == "~1h52" and systasks.eta_text(0.5) == "~30 min"
       and systasks.eta_text(None) == "–", "time left as ~1h52 / ~30 min / –")
 check(systasks.flightplan({"sphere": dict(sp, minutes=[6, 8, 7, 9])})["hours"] is None,
