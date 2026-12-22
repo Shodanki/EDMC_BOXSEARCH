@@ -634,9 +634,9 @@ def _system_route(sr: Any, db: Database, bodies: Any, name: Optional[str], filte
     if not route.stops and "all" not in flist:
         route = sr.plan_route(name or "", bodies, model=om, filters=["all"],
                               skip_arrival=skip_arrival, start=start)
+        full = bool(route.stops)            # nothing left to do: the whole system, "all done"
     if om is not cm:
         _recost(route, cm)
-        full = True
     return {"route": route, "cm": cm, "full": full, "start": start, "route_from": route_from,
             "flist": flist}
 

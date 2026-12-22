@@ -404,6 +404,19 @@ class TestRealData(unittest.TestCase):
         self.assertTrue(s["route"]["calibrated"])
         self.assertFalse(base["route"]["calibrated"])
 
+    def test_full_tour_only_when_nothing_is_open(self):
+        """22.12.2026: with a measured time model every route read "all done · full tour"."""
+        sr = self.model.plugin().sysroute
+        row = self.db.system_by_name("HIP 31189")
+        cm = sr.CostModel(entry=80.0, k=4.0)
+
+        def tour(filters, **kw):
+            return self.model.build_system(self.db, row["id64"], None, filters, now=1.8e9, **kw)["route"]["full_tour"]
+        self.assertFalse(tour(["all"], cost_model=cm, order_model=sr.DEFAULT_MODEL))
+        for kw in ({}, {"cost_model": cm, "order_model": sr.DEFAULT_MODEL}):
+            self.assertEqual(tour(["todo"], **kw), tour(["todo"]))
+        self.assertTrue(tour(["elw"], cost_model=cm, order_model=sr.DEFAULT_MODEL), "no such body: the whole system")
+
     def test_synuefe_body_sheets(self):
         row = self.db.system_by_name("Synuefe MQ-M b40-0")
         s = self.model.build_system(self.db, row["id64"], None)
