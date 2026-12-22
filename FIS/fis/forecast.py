@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence
 __all__ = ["quartiles", "mean_ci", "sphere", "jumps", "bio_chance"]
 
 MIN_N = 3            # fewer than this and a forecast says "thin"
+AREA_MIN_N = 10      # settled visits in the sphere from which its own share of finds counts
 
 
 def quartiles(xs: Sequence[float]) -> Optional[Dict[str, float]]:
@@ -58,11 +59,15 @@ def mean_ci(xs: Sequence[float]) -> Optional[Dict[str, float]]:
 
 
 def sphere(systems: Optional[Dict[str, Any]], minutes: Sequence[float], value_h: Sequence[float],
-           finds: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+           finds: Optional[Dict[str, Any]] = None,
+           area: Optional[Dict[str, int]] = None) -> Optional[Dict[str, Any]]:
     """The rest of the active sphere: hours, value and finds still ahead.
     `systems`: build_survey's counts (known, visited); `minutes`: your
     minutes per system (systime rows); `value_h`: Cr per hour of your
-    sessions; `finds`: FX3's base rates ({"pg": {"hits", "n"}})."""
+    sessions; `finds`: FX3's base rates ({"pg": {"hits", "n"}}); `area`: the
+    same count inside this sphere ({"hits", "n"}) - it decides from AREA_MIN_N
+    visits on: finds stand together (5.6: 14 % over all visits, 42 % in the
+    sphere)."""
     if not systems or not systems.get("known"):
         return None
     left = max(0, int(systems["known"]) - int(systems.get("visited") or 0))
@@ -78,7 +83,7 @@ def sphere(systems: Optional[Dict[str, Any]], minutes: Sequence[float], value_h:
         out["value"]["n"] = v["n"]
         out["value_h"] = round(v["mid"])
     base = (finds or {}).get("base") or {}
-    pg = base.get("pg") or {}
+    pg = area if area and area["n"] >= AREA_MIN_N else base.get("pg") or {}
     if pg.get("n"):
         rate = float(pg.get("hits") or 0) / float(pg["n"])
         from .learn import wilson

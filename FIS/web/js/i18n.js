@@ -2085,6 +2085,7 @@ const DE = /*DE*/{
   "{s} star": "{s}-Stern",
   "off-plane": "abseits der Ebene",
   "near plane": "nahe der Ebene",
+  "{h} of {n} visits nearby paid": "{h} von {n} Besuchen in der Nähe lohnten sich",
   "named system": "benanntes System",
   "other star": "anderer Stern",
   "in a database": "in einer Datenbank",

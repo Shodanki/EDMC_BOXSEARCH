@@ -427,12 +427,26 @@ def find_odds(db: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def area_finds(db: Any, center: Any, radius: float) -> Optional[Dict[str, int]]:
+    """5.6: the settled visits inside a sphere and how many of them found an
+    undiscovered body - {"hits", "n"}; None when nothing can be counted."""
+    try:
+        from .model import plugin
+        import math
+        rows = [v for v in plugin().findodds.visits(lambda q, a: db.query(q, tuple(a)))
+                if v["pos"] is not None and math.dist(v["pos"], center) <= radius]
+    except Exception:
+        return None
+    return {"hits": sum(1 for v in rows if v["hit"]), "n": len(rows)}
+
+
 ODDS_TTL_S = 60.0        # the counted model is reused this long (BRIEFING polls)
 _odds_cache: Dict[str, Any] = {"t": 0.0, "db": None, "m": None}
 
 
 def target_odds(db: Any, name: Optional[str], star: Optional[str], level: Optional[str],
-                y: Optional[float], now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+                y: Optional[float], now: Optional[float] = None,
+                pos: Optional[Any] = None) -> Optional[Dict[str, Any]]:
     """
     FX5 for BRIEFING and GALAXY: the chance that a first visit to this
     system finds an undiscovered body, from the commander's own settled
@@ -450,11 +464,11 @@ def target_odds(db: Any, name: Optional[str], star: Optional[str], level: Option
         c = _odds_cache
         if c["m"] is None or c["db"] is not db or now - c["t"] > ODDS_TTL_S:
             c["m"], c["db"], c["t"] = fo.model(lambda q, a: db.query(q, tuple(a))), db, now
-        pr = c["m"].predict(name, star, level or "", y)
+        pr = c["m"].predict(name, star, level or "", y, pos)
     except Exception:
         return None
     return {"p": round(100 * pr["p"], 1), "low": round(100 * pr["low"], 1), "high": round(100 * pr["high"], 1),
-            "n": pr["n"], "learnt": pr["learnt"], "why": pr["why"]}
+            "n": pr["n"], "learnt": pr["learnt"], "why": pr["why"], "near": pr.get("near")}
 
 
 EXIST_TTL_S = 60.0       # LN1: the counted existence model is reused this long

@@ -185,6 +185,21 @@ findodds.model = lambda q, skip=None: even
 check(findlog.height_hint(-40.0) is None, "off-plane only a little better (10 vs 8 %): no hint")
 findodds.model = real_model
 
+print("5.6: finds stand together - the visits nearby")
+nm = findodds.FindOdds()
+for i in range(30):
+    nm.add("b", "M", "known", i % 2 == 0, "low", (1500.0 + i, -50.0, -1100.0))       # the sphere: one in two
+    nm.add("b", "M", "known", False, "low", (100.0 + i, -50.0, 0.0))                  # the bubble: none
+near_, far_, no_ = (nm.predict("Synuefe WD-G b44-0", "M", "known", -50.0, q)
+                    for q in ((1510.0, -40.0, -1110.0), (90.0, -40.0, 5.0), None))
+check(near_["near"] == [15, 30] and 0.4 < near_["p"] < 0.55, "in the sphere: its own share decides (%.2f)" % near_["p"])
+check(far_["near"] == [0, 30] and far_["p"] < 0.08, "where nothing was ever found: low (%.2f)" % far_["p"])
+check(no_["near"] == [0, 0] and far_["p"] < no_["p"] < near_["p"], "no position: as before (%.2f)" % no_["p"])
+check(near_["low"] <= near_["p"] <= near_["high"], "the range holds the chance")
+check(findodds.reason(near_).startswith("15 of 30 visits nearby paid, near plane"), findodds.reason(near_))
+check(findodds.reason({"why": "pg/low/b/M x level 2.10"}) == "near plane, mc b, M star",
+      "the level factor stays out of the words (was 'M x level 2.10 star')")
+
 print("FX5: the briefing's odds and their reason")
 check(findodds.reason({"why": "prior"}) == "no own data yet", "prior: no own data yet")
 check(findodds.reason({"why": "pg/high/b/M/checked"}) == "off-plane, mc b, M star, in no DB",

@@ -134,7 +134,7 @@ def _briefing_info(kind: str, name: Optional[str], id64: Optional[int],
     info["level"], info["checked_by"] = shells.info_level(srcs, pos, regions)
     # FX5: the chance of a find there, from the own settled visits
     info["odds"] = findlog.odds_for(name, star_class or (row["star_class"] if row is not None else None),
-                                    info["level"], row["y"] if row is not None else None)
+                                    info["level"], row["y"] if row is not None else None, pos)
     _briefing_region(info, row, id64)
     if row is not None and kind == "target":
         _briefing_visits(info, row)

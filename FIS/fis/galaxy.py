@@ -237,7 +237,8 @@ def corridor(db: Database, now: float) -> Optional[Dict[str, Any]]:
             "targets": [{"name": t.get("name"), "x": _r(t.get("x")), "y": _r(t.get("y")),
                          "z": _r(t.get("z")), "ly": t.get("ly"), "jumps": t.get("jumps"),
                          "boxels": t.get("boxels"),
-                         "odds": target_odds(db, t.get("name"), None, None, t.get("y"), now)}
+                         "odds": target_odds(db, t.get("name"), None, None, t.get("y"), now,
+                                             None if None in (t.get("y"), t.get("z")) else (t["x"], t["y"], t["z"]))}
                         for t in doc["targets"][:3] if t.get("x") is not None]}
 
 

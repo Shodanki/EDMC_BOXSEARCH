@@ -96,7 +96,8 @@ def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, An
         level = info_level(r, regions)[0]
         rows.append({"name": r["name"], "ly": round(ly, 2), "level": level,
                      "approx": (r.get("quality") or 0) <= Q_ESTIMATE, "star_class": r.get("star_class") or None,
-                     "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"]),
+                     "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"],
+                                         pos=(r["x"], r["y"], r["z"])),
                      "_pos": (r["x"], r["y"], r["z"]), "_rank": LEVEL_RANK.get(level, 9)})
     rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), h["_rank"], h["ly"]))
     _fuel_stop(db, live or {}, out, evs, fav)

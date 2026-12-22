@@ -58,14 +58,14 @@ def warm() -> None:
 
 
 def odds_for(name: Optional[str], star_class: Optional[str], level: str,
-             y: Optional[float]) -> Optional[Dict[str, Any]]:
+             y: Optional[float], pos: Optional[Any] = None) -> Optional[Dict[str, Any]]:
     """FX5: the briefing's chance of a find from the counted model, with
     its reason; None before the model was counted (main thread: lookups
     only)."""
     m = getattr(ST, "find_model", None)
     if m is None or not name:
         return None
-    pred = m.predict(name, star_class, level, y)
+    pred = m.predict(name, star_class, level, y, pos)
     pred["reason"] = findodds.reason(pred)
     return pred
 
@@ -93,7 +93,7 @@ def flight_odds(targets: List[Any]) -> int:
         srcs = set((row["sources"] or "").split(",")) if row is not None else set()
         pos = (t.x, t.y, t.z) if t.x is not None else None
         level = shells.info_level(srcs, pos, regions)[0]
-        t.p = m.predict(t.name, row["star_class"] if row is not None else None, level, t.y)["p"]
+        t.p = m.predict(t.name, row["star_class"] if row is not None else None, level, t.y, pos)["p"]
         n += 1
     return n
 
@@ -134,7 +134,7 @@ def keep_prediction(entry: Dict[str, Any]) -> Optional[Dict[str, Any]]:
             level = level_before(name, pos)
             m = findodds.model(lambda q, a: ST.db.cx.execute(q, a).fetchall(), skip=(fid, sid))
             ST.find_model = m             # FX5: the briefing's odds (a first visit is not settled yet)
-            pred = m.predict(name, star_class_before(entry), level, pos[1] if pos else None)
+            pred = m.predict(name, star_class_before(entry), level, pos[1] if pos else None, pos)
             kept = ST.db.keep_find_prediction(fid, sid, entry.get("timestamp") or "", name, pred)
         if kept:
             logger.info("find odds | %s: %.0f %% (%.0f-%.0f %%, %s, from %d visits)", name, 100 * pred["p"],

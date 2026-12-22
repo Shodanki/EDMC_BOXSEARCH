@@ -92,9 +92,9 @@ function factionRow(F) {
 }
 
 export function oddsReason(o) {
-  const w = String(o.why || "prior").split("/");
-  if (w[0] === "prior") return t("no own data yet");
-  const parts = [];
+  const w = String(o.why || "prior").split(" x ")[0].split("/");      // " x level 2.10" is a factor, no words
+  const parts = o.near && o.near[1] ? [t("{h} of {n} visits nearby paid", { h: o.near[0], n: o.near[1] })] : [];
+  if (w[0] === "prior") return parts[0] || t("no own data yet");
   w.slice(1).forEach((s, i) => {
     if (s === "?") return;
     if (i === 1 && s !== "named") parts.push(t("mass code {m}", { m: s }));

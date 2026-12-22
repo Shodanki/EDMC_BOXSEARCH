@@ -479,7 +479,8 @@ class App:
         from . import forecast, learn
         inp = self.forecast_inputs()
         mins, own = self.survey_minutes(survey)
-        out = forecast.sphere(survey["systems"], mins, inp["value_h"], learn.find_odds(self.db))
+        out = forecast.sphere(survey["systems"], mins, inp["value_h"], learn.find_odds(self.db),
+                              learn.area_finds(self.db, survey["center"], survey.get("radius") or 0.0))
         if out:
             out["minutes_from"] = "sphere" if own else "all"
         return out
