@@ -85,6 +85,7 @@ LS_PER_METRE = 1.0 / 299792458.0
 # 5 % of that distance, the model has failed for the body and the game's
 # figure wins.
 CHECK_BAR = 0.01
+ARRIVAL_STEPS = 4           # DistanceFromArrivalLS is a 32-bit number: so many of its steps are no error
 TRUST_BAR = 0.05
 
 # Bodies worth a detailed surface scan
@@ -640,6 +641,15 @@ def _chain_ids(bodies: Dict[int, Body], bid: Optional[int]) -> List[int]:
 
 def kepler_check(rows: Iterable) -> Dict[int, Tuple[float, float]]:
     """
+def _off_by(p: Sequence[float], arrival: float) -> float:
+    """How far (LS) a place lies from the game's distance to the arrival star,
+    less what the journal's 32-bit number cannot tell: at 72 000 LS one step
+    is 0.008 LS, as much as the whole orbit of a pair of moons."""
+    step = 2.0 ** (math.frexp(arrival)[1] - 24)
+    err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - arrival)
+    return max(0.0, err - ARRIVAL_STEPS * step)
+
+
     SK1 (5.0), the Kepler watch: how far the model places each scanned body
     from the game's DistanceFromArrivalLS, at the time of its own scan.
 
@@ -682,7 +692,7 @@ def _kepler_check(rows: List[Dict]) -> Dict[int, Tuple[float, float]]:
         _resolve_orbits(sub, turns)
         _shift_to_arrival(sub)
         p = sub[r["body_id"]].pos or (0.0, 0.0, 0.0)
-        err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - arrival)
+        err = _off_by(p, float(arrival))
         out[r["body_id"]] = (err / (float(sma) * LS_PER_METRE), err / arrival)
     return out
 
@@ -715,7 +725,7 @@ def orbit_recheck(rows: Iterable, seen: Iterable[Tuple[int, float, float]],
     out: List[Tuple[int, float, float]] = []
     for bid, ts, arrival in seen:
         r = by_id.get(bid)
-        if r is None or not r.get("sma") or not r.get("period") or not r.get("scan_ts"):
+        if r is None or r.get("kind") == "Ring" or not r.get("sma") or not r.get("period") or not r.get("scan_ts"):
             continue
         if not arrival or arrival <= 1.0 or abs(float(ts) - float(r["scan_ts"])) < min_gap:
             continue
@@ -724,7 +734,7 @@ def orbit_recheck(rows: Iterable, seen: Iterable[Tuple[int, float, float]],
         _resolve_orbits(sub, turns)
         _shift_to_arrival(sub)
         p = sub[bid].pos or (0.0, 0.0, 0.0)
-        err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - float(arrival))
+        err = _off_by(p, float(arrival))
         out.append((bid, abs(float(ts) - float(r["scan_ts"])), err / (float(r["sma"]) * LS_PER_METRE)))
     return out
 
@@ -735,7 +745,8 @@ def check_summary(bodies: Dict[int, Body]) -> Dict[str, int]:
     within CHECK_BAR of their own orbit at their scan, `trusted` were moved
     onto the game's distance (model off by more than TRUST_BAR).
     """
-    checked = [b for b in bodies.values() if b.check is not None]
+    # a ring's scan carries placeholder elements (all angles 0): it says nothing about the model
+    checked = [b for b in bodies.values() if b.check is not None and b.kind != "Ring"]
     return {"checked": len(checked),
             "ok": sum(1 for b in checked if b.check[0] <= CHECK_BAR),
             "trusted": sum(1 for b in bodies.values() if b.trusted)}

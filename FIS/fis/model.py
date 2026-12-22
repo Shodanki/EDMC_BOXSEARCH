@@ -266,7 +266,7 @@ def _kepler(b: Any) -> Optional[Dict[str, Any]]:
     the scan in % of its own orbit and of the arrival distance, and whether
     the game's distance placed it. None when the body could not be checked."""
     c = getattr(b, "check", None)
-    if not c:
+    if not c or getattr(b, "kind", None) == "Ring":     # a ring's scan carries no orbit of its own
         return None
     return {"orbit_pct": round(c[0] * 100.0, 2), "arrival_pct": round(c[1] * 100.0, 2),
             "trusted": bool(getattr(b, "trusted", False))}
@@ -655,9 +655,9 @@ def _body_entry(sr: Any, bid: int, b: Any, r: Any, bodies: Any,
         "body_id": bid, "name": b.name, "short": b.short,
         "kind": r["kind"], "cls": body_class(r), "colour": colour_key(r),
         "parent_id": b.parent_id,
-        "pos": [round(v, 3) for v in pos],
+        "pos": [round(v, 6) for v in pos],              # 1e-6 LS: a moon pair turns within 0.005 LS
         # where the orbit is centred (parent body or unscanned barycentre)
-        "ppos": [round(v, 3) for v in ppos],
+        "ppos": [round(v, 6) for v in ppos],
         "orbit": _orbit_points(sr, b, ppos) if r["kind"] != "Ring" else None,
         # the equator: rings and moons lie in it (K2), None when unknown
         "pole": _pole(sr, b),

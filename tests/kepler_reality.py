@@ -195,7 +195,25 @@ class KeplerReality(unittest.TestCase):
             row = next(r for r in self.rows[sa] if r["name"] == name)
             got = sr.kepler_check(self.rows[sa])[row["body_id"]][0]
             with self.subTest(body=name):
-                self.assertAlmostEqual(got, self.error(sa, name), places=9)
+                steps = sr.ARRIVAL_STEPS * 2.0 ** (math.frexp(row["arrival_ls"])[1] - 24)     # the journal's own
+                self.assertAlmostEqual(got, max(0.0, self.error(sa, name) - steps / (row["sma"] * sr.LS_PER_METRE)),
+                                       places=9)
+
+    def test_rings_say_nothing_about_the_model(self):
+        """22.12.2026: a ring's scan has all angles 0 - SYSTEM read "checked 18/22" where all 18 bodies were right."""
+        rows = [dict(r) for r in self.rows[LHS_129]]
+        planet = next(r for r in rows if r["name"] == "LHS 129 6")
+        before = sr.check_summary(sr.bodies_from_rows(rows, now=None))
+        ring = dict(planet, body_id=990, parent_id=planet["body_id"], name="LHS 129 6 A Ring", kind="Ring",
+                    sma=planet["sma"] / 1000.0, ecc=0.0, inc=0.0, peri=0.0, node=0.0, mean_anom=0.0)
+        self.assertEqual(sr.check_summary(sr.bodies_from_rows(rows + [ring], now=None)), before)
+        self.assertEqual(sr.orbit_recheck(rows + [ring], [(990, ring["scan_ts"] + 9e5, ring["arrival_ls"])]), [])
+
+    def test_the_journals_own_steps_are_no_error(self):
+        """DistanceFromArrivalLS is a 32-bit number: at 72 000 LS one step is 0.0078 LS, as much as a moon pair's orbit."""
+        self.assertEqual(sr._off_by((72000.03, 0.0, 0.0), 72000.0), 0.0)
+        self.assertAlmostEqual(sr._off_by((72001.0, 0.0, 0.0), 72000.0), 1.0 - 4 * 0.0078125, places=6)
+        self.assertAlmostEqual(sr._off_by((501.0, 0.0, 0.0), 500.0), 1.0, delta=0.0002)
 
     def test_watch_moves_a_failed_body_with_its_moons(self):
         """A planet the model misses by more than 5 % of its arrival distance
