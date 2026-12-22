@@ -19,6 +19,7 @@ import { failText, getJSON, postJSON } from "../api.js";
 import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts, sweepNextLine } from "./briefing.js";
+import { HOP_LEVEL } from "./nexttiles.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
@@ -704,7 +705,6 @@ function wayFrame() {
 // shown as permit-locked) - the systems within one jump, best chance of a
 // find first; the name copied for the map's search (nothing goes to the game)
 let hop = null;
-const HOP_LEVEL = { unchecked: N_("not checked"), checked: N_("in no database"), stub: N_("name only"), known: N_("in a database"), inhabited: N_("inhabited") };
 
 // 20.12.2026: NEXT HOP shows the best five hops and three boxels; "all" opens the rest
 const HOP_TOP = 5, BOX_TOP = 3;

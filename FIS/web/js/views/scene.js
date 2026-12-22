@@ -238,9 +238,13 @@ export function buildScene(sys, mode = "log") {
     rings.push({ ls: r, radius: mode === "lin" ? r * LIN : F0(r) });
   }
   const extent = Math.max(10, ...bodies.map((b) => len(b.p)));
+  // 5.6: what the overview looks at - the middle of all bodies and how far they reach from
+  // it. A system that lies on one side of its star filled only that corner of the map.
+  const mid = [0, 1, 2].map((k) => { const v = bodies.map((b) => b.p[k]); return v.length ? (Math.min(...v) + Math.max(...v)) / 2 : 0; });
+  const whole = { c: mid, r: Math.max(6, ...bodies.map((b) => len([0, 1, 2].map((k) => b.p[k] - mid[k])) + (b.kind === "Star" ? 2 : 0) * b.size)) };
   let fix = null;
   if (sys.fix && sById.get(sys.fix.body_id)) fix = { ...sys.fix, p: sById.get(sys.fix.body_id).p };
-  return { bodies, byId: sById, route, rings, extent, fix, mode };
+  return { bodies, byId: sById, route, rings, extent, whole, fix, mode };
 }
 
 /** Centre and radius of a planetary group (planet + moons) in scene units. */
@@ -387,7 +391,7 @@ export function drawOverlay(ctx2d, w, h, scene, project, state) {
     const a = project(l.a), c = project(l.b);
     if (!a.ok || !c.ok) continue;
     const m = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, ok: true };
-    if (Math.hypot(a.x - c.x, a.y - c.y) < 60 && !l.isNext) continue;   // too short to label
+    if (Math.hypot(a.x - c.x, a.y - c.y) < 12 + 7.3 * (l.label || "").length && !l.isNext) continue;   // 5.6: shorter than its own label
     items.push({ s: m, text: l.label, tags: [], pri: l.isNext ? 85 : (l.done ? 15 : 30), leg: true,
                  colour: l.isNext ? UI.amber : (l.done ? UI.dim : "#8FCFC8") });
   }

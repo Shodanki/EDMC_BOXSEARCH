@@ -8,6 +8,7 @@
 import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { postJSON, failText } from "../api.js";
+import { hopKey, hopTiles, loadHops } from "./nexttiles.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
 
 let root = null;
@@ -121,6 +122,8 @@ export function update(ctx, reason) {
   const b = ctx.store.briefing;
   const ship = ctx.store.ship || {};
   const tg = b && b.target;
+  // 5.6: no target - the best next hops instead of an empty page; asked only while the page is open
+  if (!tg && !root.hidden) loadHops(hopKey(ctx.store.live, ctx.store.survey, archiveLoading(b)), () => { lastSig = null; if (!root.hidden) update(ctx, "hops"); });
   // re-render only when something visible changed; animate only a new target
   const sig = JSON.stringify([b && { ...b, generated: 0 }, ship.jumping, ctx.store.survey]);
   if (sig === lastSig && reason !== "show") return;
@@ -141,7 +144,7 @@ export function update(ctx, reason) {
         el("span", { class: "c-dim", text: t("Pick a target in the galaxy map – the briefing appears by itself.") })),
       ...(nav.length ? [el("div", { class: "br-rows" }, ...nav)] : [])],
       { cls: "br-main", appear }),
-    [ret ? frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }) : null],
+    [hopTiles(here && here.name, hopReason, appear), ret ? frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }) : null],
     [ap, carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b)),
       b && b.navroute && b.navroute.length ? navList(b.navroute, null, appear, b.fuel_route) : null,
       surveyTile(ctx.store.survey, appear)]);

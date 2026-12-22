@@ -191,13 +191,13 @@ export function create3D(container, opts = { controls: true }) {
   api.focus = (c, r) => goTo(c, Math.max(1.2, r * 3.2));
   api.overview = (instant) => {
     if (!scene) return;
-    const d = scene.extent * 2.2;
+    const w = scene.whole || { c: [0, 0, 0], r: scene.extent }, d = w.r * (camera.aspect > 1.2 ? 1.6 : 2.2), c = w.c;   // a wide map has room at the sides
     if (instant) {
       tween = null;
-      target.set(0, 0, 0);
-      camera.position.set(0, d * 0.55, d * 0.85);
+      target.set(c[0], c[1], c[2]);
+      camera.position.set(c[0], c[1] + d * 0.55, c[2] + d * 0.85);
       aim(); dirty = true;
-    } else goTo([0, 0, 0], d);
+    } else goTo(c, d);
   };
   api.setScene = (s, keepView) => {
     const first = !scene;
