@@ -365,7 +365,8 @@ def _tritium(app: Any) -> Optional[Dict[str, Any]]:
         if not plan or not plan.get("hops"):
             return None
         car = app.carrier_now()
-        hold = int((shipview.hold_tritium(capi.path_for(app.cfg.plugin_dir), time.time()) or {}).get("t") or 0)
+        info = shipview.hold_tritium(capi.path_for(app.cfg.plugin_dir), time.time())
+        hold = int((info or {}).get("t") or 0)
         out = jumpplan.build(plan, car, app.archive.own_carrier_events(), hold, time.time())
     except Exception:
         return None
@@ -396,6 +397,8 @@ def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> 
     if "hull" in out:
         out["hull"].update(_hull_help(app, live))
     tw = getattr(app.model.plugin(), "threatwarn", None)
+    if info is None and have < int(out["need"]):
+        return None                       # the hold is not known: no "short" to claim
     if tw is not None:                     # 5.4: the threat warning (the live tracker's Watch)
         t = tw.nn_facts(tw.view(live.get("threat"), now))
         if t:

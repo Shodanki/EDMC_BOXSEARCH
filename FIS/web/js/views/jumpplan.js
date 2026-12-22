@@ -118,7 +118,8 @@ function head() {
 function summary() {
   const p = data.plan, tot = data.total;
   const tank = data.carrier ? data.carrier.fuel || 0 : 0;
-  const enough = data.need <= tank + (data.hold || 0);
+  // no answer from Frontier yet: the hold is not known - not "0 t", and no red
+  const known = !!data.hold_info, enough = data.need <= tank + (data.hold || 0);
   const line = (k, ...v) => el("div", { class: "ns-row" }, el("div", { class: "ns-k", text: k }), el("div", { class: "ns-v" }, ...v));
   const rows = [
     line(t("Target"), el("span", { class: "c-cyan", text: p.target.name }),
@@ -129,8 +130,9 @@ function summary() {
     line(t("Planned with"), el("span", { text: t(SOURCE[p.source] || p.source || "?") }),
       el("span", { class: "c-dim", text: (p.checked_edd && p.source === "own" ? "  · " + t("checked against EDDiscovery: no shorter route") : "")
         + "  · " + new Date(p.created * 1000).toLocaleString() })),
-    !data.arrived ? line(t("Tritium"), el("span", { class: enough ? "c-green" : "c-red", text: "~" + fmt(data.need, 0) + " t" }),
-      el("span", { class: "c-dim", text: "  · " + t("tank {a} t + hold {b} t", { a: fmt(tank, 0), b: fmt(data.hold || 0, 0) }) })) : null,
+    !data.arrived ? line(t("Tritium"), el("span", { class: enough ? "c-green" : known ? "c-red" : "c-amber", text: "~" + fmt(data.need, 0) + " t" }),
+      el("span", { class: "c-dim", text: "  · " + (known ? t("tank {a} t + hold {b} t", { a: fmt(tank, 0), b: fmt(data.hold || 0, 0) })
+        : t("tank {a} t, hold not known (needs EDMC's fleet carrier data)", { a: fmt(tank, 0) })) })) : null,
     tot ? line(t("Time"), el("span", { text: hm(tot) }),
       el("span", { class: "c-dim", text: "  · " + t("there about {c}", { c: clock(tot.mid) }) })) : null,
     timingNote(data.timing),
@@ -146,8 +148,8 @@ function note(r) {
   if (r.done) return el("span", { class: "c-green", text: "✓ " + t("arrived {c}", { c: new Date(r.done).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }) });
   const out = [];
   if (r.next) out.push(el("span", { class: "chip mapped", text: t("NEXT") }));
-  if (r.refuel) out.push(el("span", { class: r.refuel.short ? "c-red" : "c-amber",
-    text: " ⚠ " + (r.refuel.short ? t("{s} t short - not enough tritium", { s: fmt(r.refuel.short, 0) })
+  if (r.refuel) out.push(el("span", { class: r.refuel.short && data.hold_info ? "c-red" : "c-amber",
+    text: " ⚠ " + (r.refuel.short && !data.hold_info ? t("{s} t more than the tank holds then", { s: fmt(r.refuel.short, 0) }) : r.refuel.short ? t("{s} t short - not enough tritium", { s: fmt(r.refuel.short, 0) })
       : t("before: at least {m} t into the tank (fill up: {f} t from the hold)", { m: fmt(r.refuel.min, 0), f: fmt(r.refuel.fill, 0) })) }));
   return el("span", {}, ...out);
 }

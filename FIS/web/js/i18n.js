@@ -2128,6 +2128,8 @@ const DE = /*DE*/{
   "checked against EDDiscovery: no shorter route": "mit EDDiscovery gegengeprüft: keine kürzere Route",
   "tank {a} t + hold {b} t": "Tank {a} t + Laderaum {b} t",
   "Time": "Zeit",
+  "tank {a} t, hold not known (needs EDMC's fleet carrier data)": "Tank {a} t, Laderaum nicht bekannt (braucht EDMCs Trägerdaten)",
+  "{s} t more than the tank holds then": "{s} t mehr, als dann im Tank sind",
   "there about {c}": "dort etwa {c}",
   "ROUTE": "ROUTE",
   "arrived {c}": "angekommen {c}",
