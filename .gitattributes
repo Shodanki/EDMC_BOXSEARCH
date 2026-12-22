@@ -12,6 +12,9 @@
 *.md text eol=lf
 # third-party licence text, kept byte for byte (landingpad/SOURCE.md names its hash)
 landingpad/LICENSE -text
+regionmap/LICENSE -text
+edts_pgnames/LICENSE.txt -text
+FIS/web/vendor/three/LICENSE -text
 
 # not part of the download (GitHub "Download ZIP" / release archives)
 FIS/tests export-ignore
