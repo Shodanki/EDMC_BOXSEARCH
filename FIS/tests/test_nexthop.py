@@ -46,6 +46,8 @@ class NextHopTest(unittest.TestCase):
         self.assertEqual(sorted(names), ["Testia AB-C d1-6", "Testia AB-C d1-9"])
         r9 = next(r for r in out["rows"] if r["name"] == "Testia AB-C d1-9")
         self.assertEqual((r9["ly"], r9["approx"]), (10.0, False))          # a measured position
+        self.assertTrue(all(isinstance(r9[k], float) for k in "xyz"), "drawn on the GALAXY map (22.12.2026)")
+        self.assertFalse([k for r in out["rows"] for k in r if k.startswith("_")])
         self.assertEqual(out["range_ly"], 30.0)
         self.assertEqual(out["total"], 2)
         for r in out["rows"]:

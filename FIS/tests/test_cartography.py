@@ -55,7 +55,7 @@ class CartographyTest(unittest.TestCase):
         self.cx.execute("INSERT INTO systems VALUES (?,?,?,?,?,?,?,?)",
                         (name, id64, pos[0], pos[1], pos[2], visited, sources, star))
 
-    def test_levels_gaps_unchecked_and_suggestion(self):
+    def test_levels_gaps_and_unchecked(self):
         p = (YOU[0] + 3, YOU[1], YOU[2] + 4)                 # 5 ly away, mass code b
         a0, a2 = self.name_at(p, 1, 0), self.name_at(p, 1, 2)
         self.add(a0, p, 11, visited=1)
@@ -76,8 +76,7 @@ class CartographyTest(unittest.TestCase):
                              for u in out["unchecked"]))                 # the known boxel is not "never checked"
         self.assertTrue(out["unchecked"])
         self.assertTrue(all(u["ly"] <= out["radius"] for u in out["unchecked"]))
-        self.assertEqual(out["order"]["source"], "nearest")             # no flight list from the plugin
-        self.assertTrue(out["order"]["points"])
+        self.assertIsNone(out["order"], "no flight list from the plugin: NEXT HOP names the targets")
         self.assertEqual(out["counts"]["visited"], 1)
         self.assertEqual(out["counts"]["stub"], 1)
 

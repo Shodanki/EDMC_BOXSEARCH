@@ -14,6 +14,7 @@
 // CDN is not reachable the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
+import { labels, hopMark } from "./mapkit.js";
 import { failText, getJSON, postJSON } from "../api.js";
 import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
@@ -37,6 +38,18 @@ function corridorText(tg) {
   // FX5: the chance of a find at its end, learnt from n own visits
   return tg.odds ? s + " · " + t("find ~{p} % ({n})", { p: Math.round(tg.odds.p), n: tg.odds.n }) : s;
 }
+
+// on the map itself only what tells the targets apart; the whole sentence stands in the tooltip
+function corridorShort(tg, i) {
+  return i ? t("corridor {i}", { i: i + 1 }) + (tg.odds ? " · ~" + Math.round(tg.odds.p) + " %" : "")
+    : tg.name + " · " + t("{b} boxels", { b: tg.boxels }) + (tg.odds ? " · ~" + Math.round(tg.odds.p) + " %" : "");
+}
+// NEXT HOP on the maps: the panel's best hops, i = their number there
+function hopRows() { return (hop && hop.rows || []).slice(0, HOP_TOP).map((h, i) => Object.assign({ i }, h)).filter((h) => h.x !== undefined); }
+// the first hop carries its name already: the focus on it writes no second one
+function marked(name) { const h = on.nexthop !== false && hopRows()[0]; return !!h && h.i === 0 && h.name === name; }
+function track(lab, pts) { for (let i = 1; i < pts.length; i++) lab.line(...toScreen(pts[i - 1].x, pts[i - 1].z), ...toScreen(pts[i].x, pts[i].z)); }
+function hopText(h) { return h.name + " · " + (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly" + (h.odds ? " · ~" + Math.round(h.odds.p) + " %" : ""); }
 
 let root = null, cv = null, g = null, side = null, data = null, hover = null;
 let view = { scale: null, cx: 0, cz: 0 };
@@ -123,32 +136,11 @@ function fromPick(p) {
   if (p.kind === "carrier") return { kind: "stop", name: p.c.name, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z, t: p.c.t };
   if (p.kind === "carriernow") return carrierFocus();
   if (p.kind === "favcarrier") return { kind: "system", name: p.c.system, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z };
+  if (p.kind === "hop") return { kind: "system", name: p.h.name, id: null, x: p.h.x, y: p.h.y, z: p.h.z };
+  if (p.kind === "corridor") return { kind: "system", name: p.tg.name, id: null, x: p.tg.x, y: p.tg.y, z: p.tg.z };
   if (p.kind === "chart") return { kind: "system", name: p.s.n, id: p.s.id, x: p.s.x, y: p.s.y, z: p.s.z };
   if (p.kind === "chartgap") return { kind: "system", name: p.q.n, id: null, x: p.q.x, y: p.q.y, z: p.q.z };
   return null;
-}
-// 5.1.0: a label beside a point on the side (right, left, above, below) that
-// keeps the most angle to the lines leaving it, amber with a dark rim
-const SIDES = [[0, "start", 1, 4], [Math.PI, "end", -1, 4], [-Math.PI / 2, "center", 0, -12], [Math.PI / 2, "center", 0, 18]];
-function labelAway(g, text, x, y, lines, gap) {
-  const angs = lines.map(([dx, dy]) => Math.atan2(dy, dx));
-  const room = (a) => angs.length ? Math.min(...angs.map(b => { const d = Math.abs(a - b) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); })) : Math.PI;
-  const [, align, sx, dy] = SIDES.reduce((best, s) => room(s[0]) > room(best[0]) + 0.01 ? s : best, SIDES[0]);
-  g.font = "11px monospace"; g.textAlign = align;
-  g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = alpha("panel", .85); g.strokeText(text, x + sx * gap, y + dy);
-  g.fillStyle = C.amber; g.fillText(text, x + sx * gap, y + dy);
-  g.textAlign = "start";
-}
-// where the dashed carrier path leaves the point: to the stops before and
-// after each stop at that spot (screen points, as vectors from it)
-function pathNeighbours(pts, x, y) {
-  const out = [];
-  const at = (p) => Math.hypot(p[0] - x, p[1] - y) <= 2;
-  pts.forEach((p, i) => {
-    if (!at(p)) return;
-    for (const q of [pts[i - 1], pts[i + 1]]) if (q && !at(q)) out.push([q[0] - x, q[1] - y]);
-  });
-  return out;
 }
 function carrierFocus() {
   const c = data && data.carrier_now;
@@ -184,13 +176,25 @@ function tools() {
   ui.cams = el("span", { class: "gal-cams" },
     el("button", { text: t("above"), title: t("look down on the galactic plane"), onclick: () => g3 && g3.view("top") }),
     el("button", { text: t("side"), title: t("look along the galactic plane"), onclick: () => g3 && g3.view("side") }));
+  ui.room = el("button", { text: "◉ " + t("room"), title: t("camera in your ship - drag to look around"), "aria-pressed": "false", onclick: goRoom });
   ui.play = el("button", { text: "▶", title: t("replay the flight path"), onclick: togglePlay });
   ui.slider = el("input", { type: "range", min: "0", max: "1000", value: "1000", class: "gal-replay",
     title: t("replay the flight path"), oninput: (e) => { stopPlay(); setReplay(Number(e.target.value) / 1000); } });
   ui.head = el("span", { class: "gal-head small c-dim" });
   ui.eng = el("span", { class: "gal-eng small c-dim" });
-  const bar = el("div", { class: "gal-tools" }, el("span", { class: "gal-seg" }, ui.b2, ui.b3), ui.cams, ui.play, ui.slider, ui.head, ui.eng);
+  const bar = el("div", { class: "gal-tools" }, el("span", { class: "gal-seg" }, ui.b2, ui.b3, ui.room), ui.cams, ui.play, ui.slider, ui.head, ui.eng);
   return bar;
+}
+
+// one click into the ship: 3D and the star chart come along when they are not on yet
+async function goRoom() {
+  if (g3 && g3.inRoom()) { g3.room(false); return; }
+  if (!on.cartography) { on.cartography = true; localStorage.setItem("fis.gal.layers", JSON.stringify(on)); if (g3) g3.setLayers(on); }
+  if (!view3d()) { localStorage.setItem("fis.gal.mode", "3d"); await setMode("3d"); }
+  if (!g3) return;
+  if (!chartData) await loadChart();
+  if (!g3.room(true)) ui.head.textContent = t("no position yet");      // no star chart, no ship to sit in
+  renderSide();
 }
 
 async function setMode(m) {
@@ -202,8 +206,8 @@ async function setMode(m) {
         new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 30000))]);   // a tablet on Wi-Fi
       const mod = await g3load;
       if (!g3) {
-        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id),
-          chart: () => chartData, roomChanged: (r) => { chartRoom = r; renderSide(); } });
+        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText: corridorShort, hops: hopRows, hopText, range: () => hop && hop.range_ly, pick: pickFocus, open: (p) => openDetail(p.id),
+          chart: () => chartData, roomChanged: (r) => { chartRoom = r; ui.room.setAttribute("aria-pressed", r ? "true" : "false"); renderSide(); } });
         chartText = null;                                     // a new map holds no chart yet
         if (on.cartography) loadChart().then(renderSide);      // fresh: in 2D it was not asked
         if (regionSegs) g3.setRegions(regionSegs, regions.labels, regions.names);
@@ -339,6 +343,7 @@ function draw() {
   if (!data || W < 40 || H < 40 || view3d()) return;
   if (view.scale === null) fit();
   const vis = (x, z, m = 20) => { const [sx, sy] = toScreen(x, z); return sx > -m && sx < W + m && sy > -m && sy < H + m; };
+  const lab = labels(g, W, H);                       // all names of the frame, placed without lying on each other
   // grid
   const step = niceStep(90 / view.scale);
   const [x0, z1] = toWorld(0, 0), [x1, z0] = toWorld(W, H);
@@ -366,10 +371,10 @@ function draw() {
       const gF = c.closed / n, aF = c.open / n;
       // TH8 (5.1.0): the theme's green and amber, not standard's fixed values
       if (gF) { g.fillStyle = alpha("green", (.08 + .32 * gF).toFixed(3)); g.fillRect(sx - s / 2, sy - s / 2, s, s); }
-      if (aF) { g.fillStyle = alpha("amber", (.06 + .22 * aF).toFixed(3)); g.fillRect(sx - s / 2, sy - s / 2, s, s); }
-      g.strokeStyle = c.open ? alpha("amber", .45) : c.closed === n ? alpha("green", .5) : alpha("dim", .22);
+      if (aF) { g.fillStyle = alpha("amber", (.03 + .11 * aF).toFixed(3)); g.fillRect(sx - s / 2, sy - s / 2, s, s); }
+      g.strokeStyle = c.open ? alpha("amber", .22) : c.closed === n ? alpha("green", .5) : alpha("dim", .22);
       g.lineWidth = 1; g.strokeRect(sx - s / 2 + .5, sy - s / 2 + .5, s - 1, s - 1);
-      if (s > 34) { g.fillStyle = c.closed === n ? C.green : c.open ? C.amber : C.dim; g.font = "10px monospace"; g.fillText(c.closed + "/" + n, sx - s / 2 + 4, sy + s / 2 - 4); }
+      if (s > 34 && c.closed) { g.fillStyle = c.closed === n ? C.green : c.open ? C.amber : C.dim; g.font = "10px monospace"; g.fillText(c.closed + "/" + n, sx - s / 2 + 4, sy + s / 2 - 4); }
       if (s > 10) picks.push({ sx, sy, kind: "boxel", c });
     }
   }
@@ -380,8 +385,7 @@ function draw() {
       const [sx, sy] = toScreen(sp.x, sp.z);
       g.setLineDash(act ? [] : [5, 5]); g.strokeStyle = act ? C.cyan : alpha("cyan", .4); g.lineWidth = act ? 1.6 : 1;
       g.beginPath(); g.arc(sx, sy, sp.r * view.scale, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-      g.fillStyle = act ? C.cyan : C.dim; g.font = "11px monospace";
-      g.fillText(sp.label, sx + sp.r * view.scale * .72 + 4, sy - sp.r * view.scale * .72);
+      lab.add(sx + sp.r * view.scale * .71, sy - sp.r * view.scale * .71, sp.label, { colour: act ? C.cyan : C.dim, rank: act ? 4 : 0, gap: 6 });
     }
   }
   // systems
@@ -393,7 +397,7 @@ function draw() {
       const [sx, sy] = toScreen(s.x, s.z);
       g.fillStyle = s.u ? C.violet : s.v ? (s.f ? C.green : alpha("green", .6)) : alpha("dim", .45);
       const r = s.v ? 2.2 : 1.3;
-      g.fillRect(sx - r, sy - r, r * 2, r * 2);
+      g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
       if (permitMark(s.n, s.id)) {                // WF4: own permit mark - an amber box with a slash
         const q = r + 3;
         g.strokeStyle = alpha("amber", .85); g.lineWidth = 1;
@@ -408,7 +412,7 @@ function draw() {
     if (data.carrier.length > 1) {
       g.strokeStyle = alpha("amber", .75); g.lineWidth = 1.2; g.setLineDash([2, 4]); g.beginPath();
       data.carrier.forEach((c, i) => { const [sx, sy] = toScreen(c.x, c.z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
-      g.stroke(); g.setLineDash([]);
+      g.stroke(); g.setLineDash([]); track(lab, data.carrier);
     }
     for (const c of data.carrier) { const [sx, sy] = toScreen(c.x, c.z); g.fillStyle = C.amber; g.fillRect(sx - 2.5, sy - 2.5, 5, 5); picks.push({ sx, sy, kind: "carrier", c, id: c.id }); }
   }
@@ -423,7 +427,7 @@ function draw() {
       const k = ((b.t || t0) - t0) / span;
       g.strokeStyle = mixRGBA("violet", "cyan", k, .35 + .6 * k);   // old flights violet, new ones the accent
       const [ax, ay] = toScreen(a.x, a.z), [bx, by] = toScreen(b.x, b.z);
-      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); lab.line(ax, ay, bx, by);
     }
     data.path.forEach((p, i) => { if (i > last) return; const [sx, sy] = toScreen(p.x, p.z); picks.push({ sx, sy, kind: "jump", p, id: p.id64 }); });
     if (replay < 1) {                       // replay head
@@ -449,22 +453,30 @@ function draw() {
       g.strokeStyle = alpha("violet", i ? .07 : .14); g.lineWidth = w; g.lineCap = "round";
       g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); g.lineCap = "butt";
       g.strokeStyle = alpha("violet", i ? .45 : .9); g.lineWidth = 1.2; g.setLineDash([3, 5]);
-      g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
-      g.fillStyle = alpha("violet", i ? .6 : 1); g.font = "11px monospace";
-      g.fillText(corridorText(tg), tx + 8, ty + 4);
+      g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]); lab.line(fx, fy, tx, ty);
+      lab.add(tx, ty, corridorShort(tg, i), { colour: i ? alpha("violet", .75) : C.violet, rank: i ? 1 : 5 });
       picks.push({ sx: tx, sy: ty, kind: "corridor", tg });
     });
+  }
+  // NEXT HOP on the map: the panel's best hops with the same numbers
+  if (on.nexthop !== false && view.scale > 1.2) for (const h of hopRows().reverse()) {
+    const [hx, hy] = toScreen(h.x, h.z);
+    if (!h.i && data.you) { const [ax, ay] = toScreen(data.you.x, data.you.z); g.strokeStyle = alpha("green", .7); g.lineWidth = 1.5; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(hx, hy); g.stroke(); g.setLineDash([]); lab.line(ax, ay, hx, hy); }
+    hopMark(g, hx, hy, h.i, 9);
+    lab.block(hx - 10, hy - 18, hx + 22, hy + 10);
+    if (!h.i) lab.add(hx, hy, hopText(h), { colour: C.green, rank: 9, gap: 15, size: 13, bold: true, must: true });
+    picks.push({ sx: hx, sy: hy, kind: "hop", h, id: null });
   }
   // plotted route
   if (on.navroute && data.navroute.length > 1) {
     g.strokeStyle = C.amber; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath();
     data.navroute.forEach((h, i) => { const [sx, sy] = toScreen(h.x, h.z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
-    g.stroke(); g.setLineDash([]);
+    g.stroke(); g.setLineDash([]); track(lab, data.navroute);
   }
   // Sol: in view a point, otherwise an arrow at the edge
   const [solx, soly] = toScreen(0, 0);
   g.font = "11px monospace";
-  if (solx > 0 && solx < W && soly > 0 && soly < H) { g.fillStyle = "#FFF4E8"; g.beginPath(); g.arc(solx, soly, 3, 0, Math.PI * 2); g.fill(); g.fillText("Sol", solx + 6, soly - 4); }
+  if (solx > 0 && solx < W && soly > 0 && soly < H) { g.fillStyle = "#FFF4E8"; g.beginPath(); g.arc(solx, soly, 3, 0, Math.PI * 2); g.fill(); lab.add(solx, soly, "Sol", { colour: "#FFF4E8", rank: 2, gap: 6 }); }
   else {
     const ang = Math.atan2(soly - H / 2, solx - W / 2), ex = W / 2 + Math.cos(ang) * (W / 2 - 24), ey = H / 2 + Math.sin(ang) * (H / 2 - 24);
     g.fillStyle = C.dim; g.save(); g.translate(ex, ey); g.rotate(ang); g.beginPath(); g.moveTo(8, 0); g.lineTo(-6, -5); g.lineTo(-6, 5); g.closePath(); g.fill(); g.restore();
@@ -475,22 +487,17 @@ function draw() {
   if (on.carrier && data.carrier_now) {
     const cn = data.carrier_now, [main, jump] = carrierTexts(cn);
     const [sx, sy] = toScreen(cn.x, cn.z);
-    // 5.1.0: the labels go where no dashed line leaves the point (they lay on
-    // the carrier path or the jump line), with a dark rim
-    const away = pathNeighbours(data.carrier.map(c => toScreen(c.x, c.z)), sx, sy);
-    let jumpV = null;
     if (jump && cn.jump.x !== undefined) {
       const [jx, jy] = toScreen(cn.jump.x, cn.jump.z);
       g.strokeStyle = C.amber; g.lineWidth = 1.5; g.setLineDash([6, 4]);
-      g.beginPath(); g.moveTo(sx, sy); g.lineTo(jx, jy); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(sx, sy); g.lineTo(jx, jy); g.stroke(); g.setLineDash([]); lab.line(sx, sy, jx, jy);
       g.beginPath(); g.arc(jx, jy, 6, 0, Math.PI * 2); g.stroke();
-      jumpV = [jx - sx, jy - sy];
-      labelAway(g, jump, jx, jy, [[sx - jx, sy - jy]], 10);
+      lab.add(jx, jy, jump, { colour: C.amber, rank: 6 });
     }
     g.fillStyle = alpha("panel", .9); g.strokeStyle = C.amber; g.lineWidth = 1.5;
     g.fillRect(sx - 9, sy - 3, 18, 7); g.strokeRect(sx - 9, sy - 3, 18, 7);
     g.fillStyle = C.amber; g.fillRect(sx + 2, sy - 8, 4, 5);
-    labelAway(g, main, sx, sy, away.concat(jumpV ? [jumpV] : []), 13);
+    lab.add(sx, sy, main, { colour: C.amber, rank: 6, gap: 13 });
     picks.push({ sx, sy, kind: "carriernow", c: cn, id: cn.id });
   }
   // K4: favourite carriers at their last known position - a star
@@ -507,13 +514,15 @@ function draw() {
     const [sx, sy] = toScreen(data.you.x, data.you.z);
     g.strokeStyle = C.white; g.lineWidth = 1.5;
     g.beginPath(); g.arc(sx, sy, 7, 0, Math.PI * 2); g.moveTo(sx - 11, sy); g.lineTo(sx + 11, sy); g.moveTo(sx, sy - 11); g.lineTo(sx, sy + 11); g.stroke();
+    lab.block(sx - 9, sy - 9, sx + 9, sy + 9);
   }
   // the focus, when it is not you: amber ring and name
   if (focus && !focusMe) {
     const [sx, sy] = toScreen(focus.x, focus.z);
     g.strokeStyle = C.amber; g.lineWidth = 1.5; g.beginPath(); g.arc(sx, sy, 9, 0, Math.PI * 2); g.stroke();
-    if (focus.kind !== "carrier") { g.fillStyle = C.amber; g.font = "11px monospace"; g.fillText(focus.name || "", sx + 12, sy + 4); }
+    if (focus.kind !== "carrier" && !marked(focus.name)) lab.add(sx, sy, focus.name, { colour: C.amber, rank: 7, gap: 13 });
   }
+  lab.draw();
   // hover label
   if (hover) {
     const txt = label(hover);
@@ -539,6 +548,8 @@ function label(p) {
   if (p.kind === "favcarrier") return "★ " + [p.c.name, p.c.callsign].filter(Boolean).join(" ") + " · " + (p.c.system || "?")
     + (p.c.ts ? " · " + t("last seen {d}", { d: String(p.c.ts).slice(0, 10) }) : "");
   if (p.kind === "find") return p.f.name + " · " + p.f.kinds.map(k => t(FIND_NAME[k] || k)).join(", ");
+  if (p.kind === "hop") return (p.h.i + 1) + " · " + hopText(p.h) + (p.h.star_class ? " · " + p.h.star_class : "") + (hopReason(p.h) ? " · " + hopReason(p.h) : "");
+  if (p.kind === "corridor") return corridorText(p.tg);
   if (p.kind === "chart") return p.s.n + (p.s.star ? " · " + p.s.star : "") + " · " + t(CHART_LEVEL[p.s.level]) + " · " + fmt(p.s.ly, 1) + " ly";
   if (p.kind === "chartgap") return p.q.n + " · " + (p.q.kind === "gap" ? t("number missing in a known boxel") : t("next number after the highest"))
     + " · " + fmt(p.q.ly, 1) + " ly";
@@ -700,12 +711,12 @@ const HOP_TOP = 5, BOX_TOP = 3;
 let hopAll = false;
 function hopFrame() {
   const allRows = hop.rows || [], allBox = hop.boxels || [];
-  const rows = (hopAll ? allRows : allRows.slice(0, HOP_TOP)).map((h) => {
+  const rows = (hopAll ? allRows : allRows.slice(0, HOP_TOP)).map((h, i) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(h.name, btn) });
     const why = hopReason(h);                               // LN3 (5.2.0): the value and its reason
     return el("div", { class: "hop-card" + (h.dead_end ? " c-dim" : "") }, btn,
-      el("span", { class: "hop-name " + (h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green"), text: h.name }),
+      el("span", { class: "hop-name " + (h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green") }, i < HOP_TOP ? el("b", { class: "hop-no", text: String(i + 1) }) : null, h.name),
       el("span", { class: "hop-ly num", text: (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly" }),
       el("div", { class: "hop-meta c-dim small", text: t(HOP_LEVEL[h.level] || h.level)
         + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "")
@@ -985,7 +996,7 @@ const CHART_LEVEL = { visited: N_("visited"), known: N_("known"), stub: N_("name
 let chartText = null;
 async function loadChart() {
   try { chartData = await getJSON("/api/cartography"); } catch (e) { chartData = null; }
-  const text = JSON.stringify(chartData);
+  const text = JSON.stringify([chartData, hop && hop.range_ly]);         // the range too: it dims what a jump cannot reach
   if (g3 && text !== chartText) { chartText = text; g3.setChart(chartData); }
 }
 function chartFrame() {
@@ -997,10 +1008,9 @@ function chartFrame() {
   const c = chartData;
   if (!c || !c.you) return frame(t("STAR CHART"), "", el("div", { class: "empty", text: t("no position yet") }), { appear: false });
   const n = c.counts, cell = (v, l, cls) => el("div", { class: "chart-n" }, el("b", { class: cls, text: String(v) }), el("span", { class: "c-dim", text: t(l) }));
-  const order = c.order && c.order.points.length
-    ? (c.order.source === "plugin" ? t("dashed line: your flight list, {n} targets", { n: c.order.points.length })
-      : t("dashed line: nearest first, a suggestion ({n})", { n: c.order.points.length }))
-    : t("no flight order");
+  // only a list you made is drawn as a line; without one the numbered hops say where to go
+  const order = c.order && c.order.source === "plugin" && c.order.points.length
+    ? t("dashed line: your flight list, {n} targets", { n: c.order.points.length }) : t("no flight order");
   return frame(t("STAR CHART"), t("radius {r} ly", { r: fmt(c.radius, 0) }), [
     el("div", { class: "chart-grid" }, cell(n.known + n.visited + n.stub, "known", "c-cyan"), cell(n.visited, "visited", "c-green"),
       cell(n.stub, "name only", "c-dim"), cell(n.gaps, N_("gaps"), "c-amber"), cell(n.unchecked, "never checked", "c-violet")),

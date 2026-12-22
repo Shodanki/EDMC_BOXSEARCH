@@ -2417,6 +2417,8 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .hop-card:last-of-type { border-bottom: 0; }
 .hop-card .hop-copy { grid-row: span 2; align-self: start; }
 .hop-name { overflow-wrap: anywhere; font-weight: 600; }
+.hop-card { position: relative; }
+.hop-no { position: absolute; left: 4px; top: 2.5em; min-width: 1.5em; text-align: center; font-size: .85em; border: 1px solid var(--green); color: var(--green); }
 .hop-ly { white-space: nowrap; color: var(--cyan); }
 .hop-meta, .hop-card .hop-why { grid-column: 2 / -1; }
 .hop-card .hop-why { padding-left: 0; }

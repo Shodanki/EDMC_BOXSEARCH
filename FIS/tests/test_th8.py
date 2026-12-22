@@ -145,14 +145,15 @@ class TH8Test(unittest.TestCase):
         self.assertIn('for (const [k] of LAYERS) if (on[k] === undefined) on[k] = k !== "cartography";', js)
 
     def test_galaxy_carrier_label_off_the_dashed_line(self):
-        """5.1.0: the carrier's label lay on its dashed path / jump line - it
-        now takes the side no line leaves on, with a dark rim."""
+        """5.1.0: the carrier's label lay on its dashed path / jump line. Since
+        22.12.2026 every name goes through mapkit.labels, which knows the drawn
+        lines (placement itself: test_mapkit.py)."""
         js = _read("js", "views", "galaxy.js")
-        self.assertIn("function labelAway(g, text, x, y, lines, gap)", js)
-        self.assertIn("function pathNeighbours(pts, x, y)", js)
-        self.assertIn("labelAway(g, main, sx, sy, away.concat(jumpV ? [jumpV] : []), 13);", js)
-        self.assertIn("labelAway(g, jump, jx, jy, [[sx - jx, sy - jy]], 10);", js)
-        self.assertNotIn("g.fillText(main, sx + 13, sy + 4)", js)
+        self.assertIn("lab.add(sx, sy, main,", js)
+        self.assertIn("lab.add(jx, jy, jump,", js)
+        self.assertIn("track(lab, data.carrier);", js)
+        self.assertIn("track(lab, data.navroute);", js)
+        self.assertNotIn("g.fillText(main", js)
 
 
 if __name__ == "__main__":

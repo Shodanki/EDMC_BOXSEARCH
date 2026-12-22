@@ -16,8 +16,8 @@ The near range at a glance, for the 3D map's layer and its "room" view:
   unchecked  boxels of mass code a and b in the radius with no system known
              and not in the plugin's survey (table boxels)
   order      the plugin's flight list (meta flight_order, written by the
-             plugin's flightshare.py) - or, without it, nearest first over
-             the gaps and unvisited systems, marked as a suggestion
+             plugin's flightshare.py); None without one - then the numbered
+             hops of NEXT HOP say where to go
   counts     the numbers for the side frame
 
 The radius follows the density: about DENSE known systems, at least the
@@ -193,17 +193,6 @@ def plugin_order(meta: Dict[str, str]) -> Optional[List[Dict[str, Any]]]:
     return out or None
 
 
-def nearest_order(you: Sequence[float], todo: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    """Nearest first from you over the points given, at most ORDER_N."""
-    left, here, out = list(todo), tuple(you), []
-    while left and len(out) < ORDER_N:
-        k = min(range(len(left)), key=lambda j: math.dist((left[j]["x"], left[j]["y"], left[j]["z"]), here))
-        p = left.pop(k)
-        out.append({"n": p["n"], "kind": p.get("kind") or "system", "x": p["x"], "y": p["y"], "z": p["z"]})
-        here = (p["x"], p["y"], p["z"])
-    return out
-
-
 def build(db: Database, you: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The star chart around `you` ({name, x, y, z}); empty without a position."""
     if not you or you.get("x") is None or not db.has_table("systems"):
@@ -216,9 +205,7 @@ def build(db: Database, you: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     gaps = _gaps(db, pg, box, names, _absent(db), at, radius)
     unchecked = _unchecked(pg, box, at, radius, _surveyed(db))
     pts = plugin_order(db.meta())
-    order = {"source": "plugin", "points": pts} if pts else {
-        "source": "nearest",
-        "points": nearest_order(at, gaps + [dict(s, kind="system") for s in systems if s["level"] != "visited"])}
+    order = {"source": "plugin", "points": pts} if pts else None
     counts = {"known": sum(1 for s in systems if s["level"] == "known"),
               "visited": sum(1 for s in systems if s["level"] == "visited"),
               "stub": sum(1 for s in systems if s["level"] == "stub"),

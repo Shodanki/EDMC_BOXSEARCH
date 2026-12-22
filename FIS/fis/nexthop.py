@@ -102,7 +102,8 @@ def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, An
     done = _done(db)
     out["value"] = _value(db, rows, pos, rng, wide, done, out, cur, since, marked)
     for h in rows:
-        h.pop("_pos", None)
+        x, y, z = h.pop("_pos")                # where the maps draw it (GALAXY, 22.12.2026)
+        h.update(x=x, y=y, z=z)
         h.pop("_rank", None)
     out.update(rows=rows[:limit], total=len(rows), boxels=_boxels(db, pos, rng, near, done))
     out["best"] = _best(rows)

@@ -44,7 +44,7 @@ class RoomFollowsTheJump(unittest.TestCase):
         js = src("js/views/galaxy3d.js")
         body = js[js.index("    setChart(c) {"):js.index("    room(enter) {")]
         self.assertIn("const was = chart ? chart.you.clone() : null;", body)
-        self.assertIn("else if (room && (!was || was.distanceToSquared(chart.you) > 1e-6)) roomLook(chart.centroid);",
+        self.assertIn("else if (room && (!was || was.distanceToSquared(chart.you) > 1e-6)) roomLook(firstLook());",
                       body)
 
 
