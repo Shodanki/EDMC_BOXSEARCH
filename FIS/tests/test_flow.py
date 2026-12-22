@@ -57,6 +57,8 @@ class TestFacts(unittest.TestCase):
         self.assertEqual(p[1]["terraform"], "Terraformable")
         self.assertEqual(flowfacts.stops(rec), [{"short": "1", "ls": 500, "work": "DSS, bio x2", "done": False}],
                          "the arrival star the route starts at is a waypoint, not a task")
+        rec["route"]["full_tour"] = True
+        self.assertTrue(flowfacts.stops(rec)[0]["done"], "22.12.2026: the tour of a finished system is no task")
         self.assertEqual(flowfacts.fss(rec), {"honk": True, "body_count": 3, "scanned": 3, "complete": False})
 
     def test_jump_target_first_then_route(self):
@@ -66,6 +68,25 @@ class TestFacts(unittest.TestCase):
         j = flowfacts.jump({"navroute": live["navroute"]}, [0, 0, 0])
         self.assertEqual((j["name"], j["ly"], j["source"]), ("C", 5.0, "route"))
         self.assertEqual(flowfacts.jump({}, None), {})
+
+    def test_the_spheres_next_target_before_the_route(self):
+        """22.12.2026: as in the plugin - the head of the flight list once nothing is selected."""
+        live = {"navroute": [{"name": "A"}, {"name": "C", "pos": [3, 4, 0]}]}
+        j = flowfacts.jump(live, [0, 0, 0], None, None, {"name": "S", "pos": [0, 0, 9], "star_class": "K"})
+        self.assertEqual((j["name"], j["ly"], j["source"]), ("S", 9.0, "sphere"))
+        j = flowfacts.jump(dict(live, target={"name": "B"}), [0, 0, 0], None, None, {"name": "S"})
+        self.assertEqual(j["name"], "B", "your own selection first")
+
+    def test_the_route_from_where_you_are(self):
+        """22.12.2026: the route keeps its start - in D the next stop is E, not B."""
+        from fis.model import plugin
+        st = plugin().systasks
+        live = {"system": {"name": "D"}, "navroute": [{"name": n, "pos": [i, 0, 0]} for i, n in enumerate("ABCDE")]}
+        j = flowfacts.jump(live, [3, 0, 0], None, st)
+        self.assertEqual((j["name"], j["remaining"]), ("E", 1))
+        self.assertEqual(flowfacts.ahead(dict(live, system={"name": "E"}), st), [], "arrived: nothing ahead")
+        self.assertEqual([h["name"] for h in flowfacts.ahead(
+            dict(live, system={"name": "Off"}, target={"remaining_jumps": 2}), st)], ["D", "E"])
 
     def test_settings_default_off(self):
         s = flowfacts.plugin_settings(None)
@@ -143,6 +164,9 @@ class TestAlerts(unittest.TestCase):
                          "danger first, then by time (the flag is read now, after the heat)")
         al = flowfacts.alerts_from(st, evs, 0, now + 60, parse_ts).facts(4)
         self.assertEqual(sorted(al), ["fsd"], "flag gone, heat 60 s old: only the FSD stays")
+        evs.append({"event": "Loadout", "HullHealth": 0.32, "timestamp": "2027-01-15T08:02:10Z"})
+        al = flowfacts.alerts_from(st, evs, 0, now, parse_ts).facts(4)
+        self.assertEqual(al["hull"]["health"], 0.32, "22.12.2026: a login with a damaged hull")
 
 
 class TestPrejump(unittest.TestCase):
@@ -153,7 +177,7 @@ class TestPrejump(unittest.TestCase):
         scoop = plugin().deepspace.is_scoopable
         jmp = {"name": "Next", "ly": 30.0, "star_class": "L", "pos": [30.0, 0, 0], "remaining": 3}
         fuel = {"jumps_left": 2, "capacity": 32, "pct": 60.0, "range_ly": 120.0}
-        hops = [{"star_class": "K"}, {"star_class": "L"}, {"star_class": "T"}, {"star_class": "G"}]
+        hops = [{"star_class": "L"}, {"star_class": "T"}, {"star_class": "G"}]
         pj = flowfacts.prejump(jmp, fuel, hops, (90.0, 0, 0), scoop,
                                tritium={"need": 900, "have": 400, "short": True})
         self.assertEqual(pj["fuel"], {"jumps_left": 2, "need": 3})
@@ -164,9 +188,6 @@ class TestPrejump(unittest.TestCase):
         self.assertEqual(flowfacts.prejump({}, fuel, hops, None, scoop), {}, "no next system: no checks")
 
 
-        evs.append({"event": "Loadout", "HullHealth": 0.32, "timestamp": "2027-01-15T08:02:10Z"})
-        al = flowfacts.alerts_from(st, evs, 0, now, parse_ts).facts(4)
-        self.assertEqual(al["hull"]["health"], 0.32, "22.12.2026: a login with a damaged hull")
 class TestValues(unittest.TestCase):
     """E4 in the FIS: the plugin's bodyvalue per body."""
 

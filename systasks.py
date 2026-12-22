@@ -104,6 +104,7 @@ MSG = {
     "do_hotspot_none": "Pick a ring hotspot",
     "do_prospect": "Prospect the rocks",
     "do_cargo": "Fill the hold: {n} t free",
+    "do_cargo_limpets": "No room left: launch the {n} limpets as collectors, the ore takes their place",
     "do_carrier": "Bring the tritium to the carrier",
     "do_mining_done": "Hold full – back to the carrier or a market",
     "bubble": "Free flight – no task here",
@@ -311,15 +312,33 @@ def _why(p: Dict[str, Any], why: str) -> Dict[str, Any]:
     return msg(why, n=_n(p.get("bio")) or 0) if why == "why_bio" else msg(why)
 
 
+def route_ahead(names: List[Any], here: Any = None, left: Any = None) -> int:
+    """The index of the next stop on a plotted route. The game writes the
+    route once and keeps its start, so the stops flown stay in the list: next
+    is the one after the current system, off the route the last `left` (the
+    game's own count of the jumps remaining), else the second (22.12.2026)."""
+    low = [str(n or "").lower() for n in names]
+    h = str(here or "").lower()
+    if h and h in low:
+        return len(low) - low[::-1].index(h)
+    n = _n(left)
+    return max(0, len(low) - n) if n else 1
+
+
 def step_dss(facts: Dict[str, Any], prof: Dict[str, Any]) -> Dict[str, Any]:
-    """DSS: the planets the profile counts, mapped; the nearest open one next."""
+    """DSS: the planets the profile counts, mapped; next the open one the
+    in-system route flies to first (22.12.2026: the nearest to the arrival
+    star, against the route in 21 of 86 systems), then by distance."""
     want = tuple(prof.get("dss") or ())
     planets = [p for p in (_d(facts, "dss").get("planets") or []) if isinstance(p, dict)]
     counted = [(p, w) for p in planets for w in [counts_for_dss(p, want)] if w]
     if not counted:
         return _step("dss", "na")
+    stops = [s.get("short") for s in _d(facts, "bodies").get("stops") or []
+             if isinstance(s, dict) and not s.get("done")]
     left = sorted((pw for pw in counted if not pw[0].get("mapped")),
-                  key=lambda pw: _f(pw[0].get("ls")))
+                  key=lambda pw: (stops.index(pw[0].get("short")) if pw[0].get("short") in stops else len(stops),
+                                  _f(pw[0].get("ls"))))
     count = (len(counted) - len(left), len(counted))
     # E4: what mapping adds (mapped value - scan value) - still ahead, or earned once done
     gain = _sum_cr([_f(p.get("map_cr")) - _f(p.get("scan_cr")) for p, _w in (left or counted)
@@ -445,17 +464,22 @@ def detect_mode(facts: Dict[str, Any]) -> str:
 
 
 def mining_steps(facts: Dict[str, Any]) -> List[Dict[str, Any]]:
-    """HOTSPOT · PROSPECTOR · CARGO · CARRIER (the last only when a jump plan needs tritium)."""
+    """HOTSPOT · PROSPECTOR · CARGO · CARRIER (the last only when a jump plan
+    needs tritium). CARGO counts the ore: limpets fill the hold too, but the
+    goal is a hold full of ore with none left (22.12.2026: 322/322 with 58
+    limpets aboard sent you home)."""
     m = _d(facts, "mining")
     cap, used = _n(m.get("capacity")), _n(m.get("cargo")) or 0
+    limpets = min(used, _n(m.get("limpets")) or 0)
     hs = m.get("hotspot")
     out = [_step("hotspot", "done" if m.get("at_ring") else "open",
                  act=msg("do_hotspot", name=hs) if hs else msg("do_hotspot_none")),
            _step("prospector", "done" if (_n(m.get("prospected")) or 0) > 0 else "open",
                  detail=raw(m.get("best")) if m.get("best") else None, act=msg("do_prospect"))]
     full = bool(cap) and used >= cap
-    out.append(_step("cargo", "done" if full else "open", count=(min(used, cap), cap) if cap else None,
-                     act=msg("do_cargo", n=max(0, cap - used)) if cap else None))
+    act = msg("do_cargo_limpets", n=limpets) if full and limpets else msg("do_cargo", n=max(0, (cap or 0) - used))
+    out.append(_step("cargo", "done" if full and not limpets else "open",
+                     count=(min(used - limpets, cap), cap) if cap else None, act=act if cap else None))
     if m.get("tritium"):
         out.append(_step("carrier", "open", act=msg("do_carrier")))
     return out
@@ -558,6 +582,8 @@ class Alerts:
             self.heat_damage = self.heat_damage or ev == "HeatDamage"
         elif ev == "HullDamage":
             self._hull(e, t)
+        elif ev == "Loadout":
+            self._loadout(e, t)
         elif ev in ("Repair", "RepairAll"):
             items = [str(i).lower() for i in (e.get("Items") or [e.get("Item")])]
             if ev == "RepairAll" or "hull" in items or "all" in items:
@@ -574,6 +600,21 @@ class Alerts:
             self.loss_t = None                      # E6 keeps it in the debrief
         return self._sig() != before
 
+    def _loadout(self, e: Dict[str, Any], t: float) -> None:
+        """The Loadout knows the hull of the ship you sit in now - after a
+        login (HullDamage was a session ago) or a change of ship (22.12.2026:
+        the old ship's 32 % stayed)."""
+        try:
+            h = float(e.get("HullHealth"))
+        except (TypeError, ValueError):
+            return
+        if h >= HULL_LOW:
+            self.hull, self.hull_jumped = None, False
+        elif self.hull is None:
+            self.hull, self.hull_t = h, t
+        else:
+            self.hull = h
+
     def _hull(self, e: Dict[str, Any], t: float) -> None:
         if not e.get("PlayerPilot", True) or e.get("Fighter"):
             return                                  # cockpitinfo: the own ship only
@@ -582,8 +623,6 @@ class Alerts:
         except (TypeError, ValueError):
             return
         if h < HULL_LOW:
-        elif ev == "Loadout":
-            self._loadout(e, t)
             if self.hull is None:
                 self.hull_t = t
             self.hull, self.hull_jumped = h, False
@@ -600,21 +639,6 @@ class Alerts:
             self.fuel_t = t
         self.low_fuel, self.scooping = low, bool(f & FLAG_SCOOPING)
         if f & FLAG_OVERHEATING:
-    def _loadout(self, e: Dict[str, Any], t: float) -> None:
-        """The Loadout knows the hull of the ship you sit in now - after a
-        login (HullDamage was a session ago) or a change of ship (22.12.2026:
-        the old ship's 32 % stayed)."""
-        try:
-            h = float(e.get("HullHealth"))
-        except (TypeError, ValueError):
-            return
-        if h >= HULL_LOW:
-            self.hull, self.hull_jumped = None, False
-        elif self.hull is None:
-            self.hull, self.hull_t = h, t
-        else:
-            self.hull = h
-
             self.heat_t = t
         return self._sig() != before
 

@@ -300,7 +300,30 @@ def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = 
                                  alerts=_alerts(app, live, evs, ship or {}),
                                  pre=lambda jmp: _prejump(app, jmp, live, ship or {}),
                                  minutes=_minutes(app, survey), values=_values(app, id64),
-                                 risk_=_risk(app, live, settings))
+                                 risk_=_risk(app, live, settings), st=app.model.plugin().systasks,
+                                 order=_sphere_next(app, live, survey))
+
+
+def _sphere_next(app: Any, live: Dict[str, Any], survey: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The first target of the plugin's flight list (meta flight_order) that is
+    not here and not flown yet, while the sphere is active: {name, pos,
+    star_class}; None without one."""
+    if not (survey or {}).get("active"):
+        return None
+    try:
+        from .cartography import plugin_order
+        here = str(((live or {}).get("system") or {}).get("name") or "").lower()
+        for t in plugin_order(app.db.meta()) or []:
+            if not t["n"] or t["n"].lower() == here:
+                continue
+            row = app.db.system_by_name(t["n"])
+            if t["kind"] == "new" and row is not None and app.db.with_visits([dict(row)])[0].get("visited"):
+                continue
+            return {"name": t["n"], "pos": [t["x"], t["y"], t["z"]],
+                    "star_class": row["star_class"] if row is not None else None}
+    except Exception:
+        return None
+    return None
 
 
 def _risk(app: Any, live: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -350,7 +373,8 @@ def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str
     except Exception:
         cpos = None
     scoop = app.model.plugin().deepspace.is_scoopable
-    return flowfacts.prejump(jmp, ship.get("fuel") or {}, live.get("navroute") or [], cpos, scoop, _tritium(app))
+    return flowfacts.prejump(jmp, ship.get("fuel") or {}, flowfacts.ahead(live, app.model.plugin().systasks), cpos,
+                             scoop, _tritium(app))
 
 
 def _tritium(app: Any) -> Optional[Dict[str, Any]]:
@@ -373,6 +397,8 @@ def _tritium(app: Any) -> Optional[Dict[str, Any]]:
     if out.get("arrived") or not out.get("need"):
         return None
     have = int((car or {}).get("fuel") or 0) + hold
+    if info is None and have < int(out["need"]):
+        return None                       # the hold is not known: no "short" to claim
     return {"need": int(out["need"]), "have": have,
             "short": any(r.get("short") for r in out.get("rows") or [] if not r.get("done"))}
 
@@ -397,8 +423,6 @@ def _alerts(app: Any, live: Dict[str, Any], evs: list, ship: Dict[str, Any]) -> 
     if "hull" in out:
         out["hull"].update(_hull_help(app, live))
     tw = getattr(app.model.plugin(), "threatwarn", None)
-    if info is None and have < int(out["need"]):
-        return None                       # the hold is not known: no "short" to claim
     if tw is not None:                     # 5.4: the threat warning (the live tracker's Watch)
         t = tw.nn_facts(tw.view(live.get("threat"), now))
         if t:

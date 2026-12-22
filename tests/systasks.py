@@ -64,11 +64,13 @@ r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 7}))
 check(systasks.next_text(r) == "Finish the FSS: 5 bodies open", systasks.next_text(r))
 check(r["steps"][0]["count"] == [7, 12], "count 7/12")
 
-print("scenario 2: FSS done - the nearest counting planet to map")
+print("scenario 2: FSS done - map the planet the route flies to first")
 r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}))
 check(states(r)["fss"] == "done", "all bodies scanned: FSS done")
 check(states(r)["dss"] == "active", "DSS next")
-check(systasks.next_text(r) == "DSS: map A 3 · terraformable · 1,240 LS", systasks.next_text(r))
+check(systasks.next_text(r) == "DSS: map A 4 · bio 2 · 1,250 LS", systasks.next_text(r))
+check(systasks.next_text(systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}, bodies={})))
+      == "DSS: map A 3 · terraformable · 1,240 LS", "without a route the nearest one")
 check(r["steps"][1]["count"] == [0, 3], "3 planets count under 'full' (the icy one not)")
 
 print("scenario 3: WAYFINDER on, candidates in reach")
@@ -153,6 +155,23 @@ r = systasks.build({"mining_recent": True, "mining": {"cargo": 64, "capacity": 6
                                                       "prospected": 1, "tritium": True}})
 check(systasks.next_text(r) == "Bring the tritium to the carrier", systasks.next_text(r))
 
+print("22.12.2026: a hold full of ore, not of limpets")
+r = systasks.build({"mining_recent": True, "mining": {"cargo": 322, "limpets": 58, "capacity": 322, "at_ring": True,
+                                                      "prospected": 9}})
+check(systasks.next_text(r) == "No room left: launch the 58 limpets as collectors, the ore takes their place",
+      "322/322 with 58 limpets is not done (%s)" % systasks.next_text(r))
+check(r["steps"][-1]["count"] == [264, 322], "the count is the ore (%s)" % r["steps"][-1]["count"])
+r = systasks.build({"mining_recent": True, "mining": {"cargo": 322, "limpets": 0, "capacity": 322, "at_ring": True,
+                                                      "prospected": 9}})
+check(systasks.next_text(r) == "Hold full – back to the carrier or a market", "full with none left: home")
+
+print("22.12.2026: where you are on the plotted route")
+hops = ["G", "K", "F", "L", "T", "Y", "T2"]
+check(systasks.route_ahead(hops, "L", 3) == 4, "after the current system")
+check(systasks.route_ahead(hops, "Elsewhere", 3) == 4, "off the route: the game's own count of jumps left")
+check(systasks.route_ahead(hops, None) == 1, "nothing known: the second")
+check(systasks.route_ahead(hops, "T2") == 7, "at the end: nothing ahead")
+
 print("short forms")
 r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}))
 lines = systasks.overlay_lines(r)
@@ -223,6 +242,11 @@ check(nn_of(a)["chips"] == [], "Repair of the hull: gone")
 a.feed("HullDamage", {"Health": 0.3}, T0 + 100)
 a.feed("RepairAll", {}, T0 + 110)
 check(a.facts() == {}, "RepairAll: gone")
+# 22.12.2026: the Loadout has the hull of the ship you sit in
+a.feed("Loadout", {"HullHealth": 0.32}, T0 + 120)
+check(systasks.render(nn_of(a)["nn"][0]["items"][0]) == "Hull 32 %", "after a login: the damage is still there")
+a.feed("Loadout", {"HullHealth": 1.0}, T0 + 130)
+check(a.facts() == {}, "another ship at 100 %: gone")
 # FSD: JetConeDamage (never occurred - synthetic, after Frontier's manual)
 a = A()
 a.feed("JetConeDamage", {"event": "JetConeDamage", "Module": "$int_hyperdrive_size5_class5_name;"}, T0)
@@ -242,11 +266,6 @@ a = A()
 a.feed("HeatWarning", {}, T0)
 a.feed("JetConeDamage", {}, T0 + 2)
 a.feed("HullDamage", {"Health": 0.4}, T0 + 1)
-# 22.12.2026: the Loadout has the hull of the ship you sit in
-a.feed("Loadout", {"HullHealth": 0.32}, T0 + 120)
-check(systasks.render(nn_of(a)["nn"][0]["items"][0]) == "Hull 32 %", "after a login: the damage is still there")
-a.feed("Loadout", {"HullHealth": 1.0}, T0 + 130)
-check(a.facts() == {}, "another ship at 100 %: gone")
 r = nn_of(a, now=T0 + 3)
 check([x["key"] for x in r["nn"]] == ["hull", "fsd", "heat"], "danger first, then by time (%s)"
       % [x["key"] for x in r["nn"]])

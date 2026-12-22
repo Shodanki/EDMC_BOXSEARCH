@@ -243,8 +243,10 @@ def scans_worth(rows: List[Any]) -> int:
     return sum(bodyvalue.scan_value(dict(r)) for r in rows)
 
 
-def stop_facts(route: Any, done: Any, system: Optional[str]) -> List[Dict[str, Any]]:
-    """The stops of the in-system route (sysroute.SystemRoute) - only when it is this system's."""
+def stop_facts(route: Any, done: Any, system: Optional[str], full: bool = False) -> List[Dict[str, Any]]:
+    """The stops of the in-system route (sysroute.SystemRoute) - only when it
+    is this system's; full: the complete tour of a system with nothing
+    outstanding (ST.route_full), all of it done."""
     if route is None or not getattr(route, "stops", None):
         return []
     if system and getattr(route, "system", None) and route.system != system:
@@ -253,14 +255,20 @@ def stop_facts(route: Any, done: Any, system: Optional[str]) -> List[Dict[str, A
     # a stop with nothing to do there (the arrival star the route starts at)
     # is a waypoint, not a task
     return [{"short": s.body.short or s.body.name, "ls": s.body.arrival_ls,
-             "work": s.work, "done": s.body.body_id in done}
+             "work": s.work, "done": full or s.body.body_id in done}
             for s in route.stops if getattr(s, "work", "")]
 
 
+def route_left(navroute: Any, here: Any, left: Any = None) -> List[Any]:
+    """The stops of the plotted route (ST.navroute) still ahead (systasks.route_ahead)."""
+    hops = [h for h in navroute or [] if h]
+    return hops[systasks.route_ahead([h[0] for h in hops], here, left):] if len(hops) > 1 else []
+
+
 def jump_facts(target: Optional[Dict[str, Any]], here: Any, pos_of: Any, flight: Any,
-               navroute: List[Any]) -> Dict[str, Any]:
+               ahead: List[Any]) -> Dict[str, Any]:
     """The next system - the commander's selection first, then the sphere's next
-    target, then the plotted route (KONZEPT §4 until LN3 is read here)."""
+    target, then the plotted route from where you are (route_left)."""
     def ly(p: Any) -> Optional[float]:
         try:
             return math.dist(here, p) if here and p else None
@@ -272,17 +280,17 @@ def jump_facts(target: Optional[Dict[str, Any]], here: Any, pos_of: Any, flight:
                 "source": "target", "pos": pos, "remaining": target.get("remaining")}
     if flight is not None:
         return {"name": flight.name, "ly": getattr(flight, "dist_origin", None), "source": "sphere"}
-    if navroute and len(navroute) > 1:
-        name, cls, pos = navroute[1]
+    if ahead:
+        name, cls, pos = ahead[0]
         return {"name": name, "ly": ly(pos), "star_class": cls, "source": "route", "pos": pos,
-                "remaining": len(navroute) - 1}
+                "remaining": len(ahead)}
     return {}
 
 
-def prejump_facts(jump: Dict[str, Any], fuel: Any, navroute: List[Any], carrier: Optional[Dict[str, Any]]
+def prejump_facts(jump: Dict[str, Any], fuel: Any, hops: List[Any], carrier: Optional[Dict[str, Any]]
                   ) -> Dict[str, Any]:
     """E2: what the checks before the jump read - the tank (deepspace.FuelState),
-    the next jumps of the route, the own carrier. Empty without a target."""
+    the jumps ahead on the route (route_left), the own carrier. Empty without a target."""
     from .deepspace import is_scoopable
     if not jump.get("name"):
         return {}
@@ -294,7 +302,7 @@ def prejump_facts(jump: Dict[str, Any], fuel: Any, navroute: List[Any], carrier:
     cap, level = getattr(fuel, "capacity", 0) or 0, getattr(fuel, "level", 0) or 0
     if cap > 0:
         sc = jump.get("star_class")
-        ahead = [h[1] for h in (navroute or [])[1:n + 1] if h and h[1]]
+        ahead = [h[1] for h in (hops or [])[:n] if h and h[1]]
         out["scoop"] = {"full": level >= cap * 0.99, "target": is_scoopable(sc) if sc else None,
                         "route": any(is_scoopable(c) for c in ahead), "n": n}
         if getattr(fuel, "scoop", None) is not None:
@@ -331,8 +339,9 @@ def gather() -> Dict[str, Any]:
         facts["dss"] = {"planets": planet_facts(rows, sys_name)}
     else:
         pos_of = (lambda name: None)
-    facts["bodies"] = {"stops": stop_facts(ST.route, ST.route_done, sys_name)}
-    facts["jump"] = jump_facts(NOTES.target, ST.cur_pos, pos_of, survey.current_flight(), list(ST.navroute or []))
+    facts["bodies"] = {"stops": stop_facts(ST.route, ST.route_done, sys_name, bool(ST.route_full))}
+    hops = route_left(list(ST.navroute or []), sys_name, (NOTES.target or {}).get("remaining"))
+    facts["jump"] = jump_facts(NOTES.target, ST.cur_pos, pos_of, survey.current_flight(), hops)
     with panelsweep.SWEEP.lock:
         selected = len(panelsweep.SWEEP.marked)
     facts["panel"] = {"wayfinder": wayfindermode.active(), "selected": selected,
@@ -351,7 +360,7 @@ def gather() -> Dict[str, Any]:
     facts["risk"] = risk_facts(time.time())
     facts["value_low"] = low_kcr() * 1_000
     try:
-        facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, list(ST.navroute or []), ST.carrier)
+        facts["prejump"] = prejump_facts(facts["jump"], ST.fuel, hops, ST.carrier)
         if "fuel" in facts["prejump"]:
             facts["prejump"]["fuel"]["calm"] = fuel_calm()          # KOMFORT: the same answer as the fuel list
     except Exception:
@@ -422,6 +431,7 @@ def mining_facts(mine: Any, notes: "Notes", carrier: bool) -> Dict[str, Any]:
     return {"hotspot": getattr(mine, "target_name", None), "at_ring": notes.prospected > 0,
             "prospected": notes.prospected, "best": notes.best,
             "cargo": sum(int(v or 0) for v in cargo.values()), "capacity": getattr(mine, "capacity", 0) or None,
+            "limpets": int(cargo.get("drones") or 0),
             "tritium": carrier and (key or "").lower() == "tritium"}
 
 

@@ -172,7 +172,7 @@ n.feed("ProspectedAsteroid", {"Materials": [{"Name": "Tritium", "Proportion": 31
                                             {"Name": "Bauxite", "Proportion": 9.0}]})
 m = taskstrip.mining_facts(Mine(), n, carrier=True)
 check(m == {"hotspot": "Tritium Hotspot", "at_ring": True, "prospected": 1, "best": "Tritium 31 %",
-            "cargo": 40, "capacity": 64, "tritium": True}, "hotspot, best rock, hold, tritium for the carrier (%s)" % m)
+            "cargo": 40, "limpets": 10, "capacity": 64, "tritium": True}, "hotspot, best rock, hold, tritium for the carrier (%s)" % m)
 check(not taskstrip.mining_facts(Mine(), n, carrier=False)["tritium"], "no carrier: no CARRIER step")
 r = taskstrip.systasks.build({"mining_recent": True, "mining": m})
 check(taskstrip.systasks.next_text(r) == "Fill the hold: 24 t free", taskstrip.systasks.next_text(r))
@@ -187,13 +187,32 @@ class Fuel:
 jf = taskstrip.jump_facts({"name": "Next Sys", "star_class": "L", "remaining": 3}, [0.0, 0.0, 0.0],
                           lambda name: [30.0, 0.0, 0.0], None, [])
 route = [("Here", "K", None), ("Next Sys", "L", None), ("Two", "T", None), ("Three", "G", None)]
-pj = taskstrip.prejump_facts(jf, Fuel(), route, {"coords": (90.0, 0.0, 0.0)})
+pj = taskstrip.prejump_facts(jf, Fuel(), taskstrip.route_left(route, "Here", 3), {"coords": (90.0, 0.0, 0.0)})
 check(pj["fuel"] == {"jumps_left": 2, "need": 3}, "fuel: 2 full jumps for the 3 of the route (%s)" % pj["fuel"])
 check(pj["scoop"] == {"full": False, "target": False, "route": True, "n": 3},
       "an L dwarf as target, a G star on the route")
 check(round(pj["carrier"]["after_ly"]) == 60 and round(pj["carrier"]["reach_ly"]) == 90,
       "the carrier 60 ly from the target, 90 ly of reach left after the jump (%s)" % pj["carrier"])
 check(taskstrip.prejump_facts({}, Fuel(), route, None) == {}, "no target: no checks")
+# 22.12.2026: in "Next Sys" two stops are left - the star passed does not count, "next" is not the one flown
+left = taskstrip.route_left(route, "Next Sys")
+check([h[0] for h in left] == ["Two", "Three"], "the stops ahead (%s)" % left)
+jr = taskstrip.jump_facts(None, [0.0, 0.0, 0.0], lambda name: None, None, left)
+check((jr["name"], jr["remaining"]) == ("Two", 2), "no target selected: the next stop of the route (%s)" % jr)
+
+
+class Stop:
+    def __init__(self, bid, work):
+        self.work, self.body = work, type("B", (), {"short": str(bid), "name": str(bid), "arrival_ls": 9.0, "body_id": bid})
+
+
+class Route:
+    system, stops = "Here", [Stop(1, "first"), Stop(2, "DSS")]
+
+
+check([s["done"] for s in taskstrip.stop_facts(Route, {2}, "Here")] == [False, True], "a stop ticked is done")
+check([s["done"] for s in taskstrip.stop_facts(Route, set(), "Here", True)] == [True, True],
+      "the full tour of a finished system: nothing to do")
 r = taskstrip.systasks.build({"jump": jf, "prejump": pj, "fss": {"complete": True}})
 check(taskstrip.systasks.strip_text(r).endswith("Jump ✓2/3"), taskstrip.systasks.strip_text(r))
 
