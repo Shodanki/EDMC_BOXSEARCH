@@ -117,6 +117,12 @@ class _Ctx:
         c = pg.boxel_center(g, mc)
         half = pg.boxel_size(mc) * math.sqrt(3) / 2
         out = None
+        # 22.12.2026: a mass-code-a boxel outside the learnt height band holds no system the client
+        # could know (S1+) - the plan leaves it out, so it is no reason to jump there either
+        bands = getattr(self.model, "a_bands", None) if mc == 0 else None
+        if bands and not pg.in_bands(c[1], bands):
+            self.cache[k] = None
+            return None
         if not _inside(c, half, self.here, self.reach) and not _swept(c, half, self.sw):
             keys = [pg.boxel_key_of(name, mc, rel) for name, rel in pg.boxel_labels(g, mc)]
             keys = [x for x in keys if x and x not in self.done]
