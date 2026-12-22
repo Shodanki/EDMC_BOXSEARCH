@@ -1532,6 +1532,8 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 :root[data-theme="bridge"] button { clip-path: none; border: 0; border-radius: 999px; padding: 4px 14px;
   background: rgba(var(--dim-rgb), .28); color: var(--text); font-family: var(--font-display); letter-spacing: .08em; }
 :root[data-theme="bridge"] button:hover { background: rgba(var(--dim-rgb), .45); }
+/* 5.6: the pill colour above hid which sub-tab and which map view is the open one */
+:root[data-theme="bridge"] :is(.kc-tabs, .gal-seg) button:is(.on, [aria-pressed="true"]) { background: var(--amber); color: var(--ink); }
 :root[data-theme="bridge"] #tabs button[aria-selected="true"] { background: var(--amber); color: var(--ink); text-shadow: none; box-shadow: none; }
 :root[data-theme="bridge"] #top { clip-path: none; background: var(--bg); border-bottom: 3px solid var(--frame-c);
   border-radius: 0 0 0 var(--sweep); border-left: 12px solid var(--frame-c); }
@@ -1576,8 +1578,8 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 :root[data-theme="bridge"] .sh-ann .sh-hull-m { display: block; width: 150px; margin: 2px 0 4px; }
 :root[data-theme="bridge"] .sh-ann .sh-hull-m.warn i { background: var(--amber); }
 :root[data-theme="bridge"] .sh-ann .sh-hull-m.bad i { background: var(--red); }
-:root[data-theme="bridge"] .sh-ann .lamp { border-radius: 999px; border: 0; background: rgba(var(--dim-rgb), .16); color: var(--dim);
-  text-align: right; padding: 4px 10px; }
+:root[data-theme="bridge"] .sh-ann .lamp { border-radius: 999px; border: 0; text-align: right; padding: 4px 10px; }
+:root[data-theme="bridge"] .sh-ann .lamp:not(.on) { background: rgba(var(--dim-rgb), .16); color: var(--dim); }   /* a lit lamp keeps its colour */
 :root[data-theme="bridge"] .sh-ann .ann-master { border-radius: 22px 6px 6px 22px; border-width: 0 0 0 10px; background: rgba(var(--white-rgb), .03); }
 :root[data-theme="bridge"] .sh-ann .ab-k { font-family: var(--font-display); letter-spacing: .12em; }
 :root[data-theme="bridge"] .sh-eng .m-h { height: 5px; border-radius: 999px; background: rgba(var(--dim-rgb), .22); }
@@ -1599,7 +1601,8 @@ body.obs.solo, body.kiosk.solo { --solo-top: var(--gap); }
 :root[data-theme="industrial"] .sh-eng .m-h i { background: repeating-linear-gradient(90deg, rgb(95, 211, 196) 0 4px, transparent 4px 6px); }
 :root[data-theme="industrial"] .sh-eng .mrow.warn .m-h i { background: repeating-linear-gradient(90deg, var(--amber) 0 4px, transparent 4px 6px); }
 :root[data-theme="industrial"] .sh-eng .mrow.bad .m-h i { background: repeating-linear-gradient(90deg, var(--red) 0 4px, transparent 4px 6px); }
-:root[data-theme="industrial"] .sh-ann .lamp { border-radius: 0; border-width: 2px; background: linear-gradient(180deg, #2f3537, #222729);
+:root[data-theme="industrial"] .sh-ann .lamp:not(.on) { background: linear-gradient(180deg, #2f3537, #222729); }
+:root[data-theme="industrial"] .sh-ann .lamp { border-radius: 0; border-width: 2px;
   font-weight: 700; letter-spacing: .1em; }
 :root[data-theme="industrial"] .sh-eng .mg-h { color: var(--amber); letter-spacing: .14em; text-transform: uppercase; }
 
