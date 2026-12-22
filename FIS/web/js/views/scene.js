@@ -114,6 +114,19 @@ function farPush(bodies, byId, topLevel) {
  * Build the scene model from /api/system/... JSON.
  * mode: "log" | "lin". Returns { bodies, byId, route, rings, extent, fix }.
  */
+/** Stars, planets and moons - what the game's own body count counts; belt clusters and rings are no bodies. */
+export const bodyCount = (bodies) => (bodies || []).filter((b) => b.kind === "Star" || b.kind === "Planet").length;
+
+/** What the SYSTEM head says about the databases: "" (known), "none" (in no database), "proven" (none had it when
+ *  it was checked, one has it now), "stub" (only its name known), "inhabited" or "unchecked". */
+export function dbNote(sys) {
+  const src = (sys.known_sources || []).length > 0, lvl = sys.info_level;
+  if (lvl === "checked") return src ? "proven" : "none";
+  if (lvl === "stub" || lvl === "unchecked") return lvl;
+  if (src) return "";
+  return lvl === "inhabited" ? "inhabited" : "none";
+}
+
 export function buildScene(sys, mode = "log") {
   const byId = new Map(sys.bodies.map((b) => [b.body_id, b]));
   const maxR = Math.max(1, ...sys.bodies.map((b) => len(b.pos)));

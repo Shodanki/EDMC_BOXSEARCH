@@ -41,7 +41,7 @@ const SYS_REPORT = {
 };
 const SYS_LEVEL = { good: "c-green", warn: "c-amber", danger: "c-red", info: "" };
 const REVISIT_DAYS = 7;      // 5.5: older own scans - a new one checks the orbit model over that time
-import { buildScene, drawOverlay, groupBounds, pick } from "./scene.js";
+import { bodyCount, buildScene, dbNote, drawOverlay, groupBounds, pick } from "./scene.js";
 import { create2D } from "./render2d.js";
 import { handOver } from "./jumpplan.js";
 import { rememberButton } from "./returnpoints.js";
@@ -358,7 +358,7 @@ function renderSide() {
   const head = [
     el("div", { class: "tac-sys" }, sys.name || "?"),
     el("div", { class: "c-dim" }, (sys.star_class ? t("Star") + " " + sys.star_class + " · " : "") +
-      t("{n} bodies", { n: sys.body_count ? sys.bodies.length + "/" + sys.body_count : sys.bodies.length }) +
+      t("{n} bodies", { n: sys.body_count ? bodyCount(sys.bodies) + "/" + sys.body_count : bodyCount(sys.bodies) }) +
       (sys.fss_complete ? " · " + t("FSS complete") : "")),
   ];
   // SK1: the Kepler watch - positions the game's own arrival distances confirm
@@ -408,23 +408,24 @@ function renderSide() {
     title: t("Scans, maps and samples are kept per commander; what was found here is shared."),
     text: t("also explored by {n}", { n: sys.also_by.join(", ") }) }));
   // I1: "in no database" only where a source was really asked
-  const lvl = sys.info_level;
-  const noDb = !sys.known_sources.length && (!lvl || lvl === "checked");
+  const note = dbNote(sys);
   // SC1 (5.1.0): each source with its age - the databases' report, your own scans
   const known = sys.known_sources.length ? t("known: {s}", { s: sys.known_sources.join(", ") })
     + (sys.known_updated ? " · " + t("updated {a}", { a: ageText(t, sys.known_updated) }) : "") : "";
   const own = sys.scanned_ts ? t("your scans: journal, {a}", { a: ageText(t, sys.scanned_ts) }) : "";
   if (known || own) head.push(el("div", { class: "c-dim small", text: [known, own].filter(Boolean).join(" · ") }));
-  if (!sys.known_sources.length && lvl === "inhabited") head.push(el("div", { class: "c-dim", text: t("inhabited – known to the databases") }));
-  else if (lvl === "unchecked") head.push(el("div", { class: "c-dim", text: t("not checked – outside our data frame") }));
-  else head.push(el("div", {}, chip(t("in no database"), "first")));
+  if (note === "inhabited") head.push(el("div", { class: "c-dim", text: t("inhabited – known to the databases") }));
+  else if (note === "unchecked") head.push(el("div", { class: "c-dim", text: t("not checked – outside our data frame") }));
+  else if (note === "stub") head.push(el("div", { class: "c-dim", text: t("name only") }));
+  else if (note === "proven") head.push(el("div", { class: "c-dim", text: t("was in no database when it was checked") }));
+  else if (note === "none") head.push(el("div", {}, chip(t("in no database"), "first")));
   // 5.3 RETURN POINTS: a system not in the plugin's database has its name only in the journal
   const live = ctxRef.store.live && ctxRef.store.live.system;
   const rpName = sys.name || (live && live.id64 && live.id64 === sys.id64 ? live.name : null);
   if (rpName) head.push(el("div", { class: "row-btns rp-add" }, rememberButton(rpName, sys.id64)));
   const back = backToCurrent();
   if (back) side.append(back);
-  side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { src: "system.map", kind: noDb ? "disc" : "", appear: false }));
+  side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { src: "system.map", kind: note === "none" ? "disc" : "", appear: false }));
 
   const report = systemReport(sys);                        // null: no report - append(null) would write "null"
   if (report) side.append(report);
