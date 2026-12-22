@@ -159,6 +159,13 @@ function tmText(s, a) {
   return s.split(" · ").map((x) => t(x, a)).join(" · ");
 }
 
+// the plugin writes credits and distances as English text ("~6.8M", "1,204"): here as the display's own numbers
+function ownNumber(s) {
+  const m = /^~(\d+(?:\.\d+)?)M$/.exec(s);
+  if (m) return t("~{v} Mcr", { v: fmt(Number(m[1]), 1) });
+  return /^\d{1,3}(,\d{3})+$/.test(s) ? fmt(Number(s.replace(/,/g, "")), 0) : t(s);
+}
+
 /** A text of the task model (or a plain line's msg) in the display language: template + arguments;
  *  a float argument with its decimals (`d`) in the display's own number format. */
 export function tm(m) {
@@ -168,7 +175,7 @@ export function tm(m) {
   if (m.raw) return m.t;
   const a = {}, d = m.d || {};
   for (const [k, v] of Object.entries(m.a || {})) {
-    a[k] = typeof v === "string" ? t(v) : typeof v === "number" && Number.isInteger(d[k]) ? fmt(v, d[k]) : v;
+    a[k] = typeof v === "string" ? ownNumber(v) : typeof v === "number" && Number.isInteger(d[k]) ? fmt(v, d[k]) : v;
   }
   return tmText(m.t, a);
 }

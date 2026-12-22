@@ -2181,13 +2181,14 @@ class TestCockpitDisplay(unittest.TestCase):
 DISPLAY_RUN = r"""
 import fs from "node:fs";
 let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
-src = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const LAMP = {}; const LEGAL_BAD = new Set();"
+src = "const el = () => null; const t = (s, a) => (a && 'x' in a ? s.replace('{x}', a.x) : s); const N_ = (s) => s; const LAMP = {}; const LEGAL_BAD = new Set();"
   + " const PAD_DEPTH = {}; const PAD_DECK = {}; const locale = () => 'en-GB'; const drawMap = () => null;"
   + " const fmt = (v, d) => Number(v).toFixed(d);" + String.fromCharCode(10) + src;
 const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 const lamps = [{ key: "overheat", level: "warning", on: true }, { key: "heat", level: "caution", on: false },
   { key: "gear", level: "advisory", on: true }, { key: "hull", level: "caution", on: false }];
 const out = {
+  money: ["~6.8M", "~650k", "1,204", "2,345,678", "M8"].map((x) => m.tm({ t: "{x}", a: { x } })),
   ids: m.PAGE_IDS, url: m.pagesFromUrl("?pages=lamps&role=fixed&size=S"), turl: m.pagesFromUrl("?pages=target"),
   torder: m.targetOrder({ order: ["ship", "station", "jump", "junk"], ship: {}, station: null, jump: {} }),
   tnone: m.targetOrder({}),
@@ -2224,6 +2225,8 @@ class TestDisplayView(unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
+        self.assertEqual(got["money"], ["~{v} Mcr", "~650k", "1204", "2345678", "M8"],
+                         "the plugin's English numbers become the display's own")
         self.assertIn("lamps", got["ids"])
         self.assertIn("target", got["ids"])
         self.assertEqual(got["turl"], ["target"])
@@ -2359,9 +2362,6 @@ class TestDisplayFullscreen(unittest.TestCase):
         fs = self._read("js", "fullscreen.js")
         self.assertIn("if (!supported()) b.hidden = true;", fs, "no key where the browser cannot (iPhone)")
 
-    def test_keys_within_visible_height(self):
-        # FS2 (user 12.12., 10" Android tablet, Chrome): 100vh is the height without
-        # the address bar, the body does not scroll - the bottom key row (gear, full
     def test_keys_never_cut_nor_pushed_out(self):
         """22.12.2026: with 14 pages the keys read "AUFGA", "NAECHS SPRUN"; a long DEBRIEF pushed
         the whole key row under the screen edge."""
@@ -2379,6 +2379,9 @@ class TestDisplayFullscreen(unittest.TestCase):
             self.assertLessEqual(max(len(c), len(german)), 6, (c, german))
         self.assertEqual(len(set(code.values())), len(code))
 
+    def test_keys_within_visible_height(self):
+        # FS2 (user 12.12., 10" Android tablet, Chrome): 100vh is the height without
+        # the address bar, the body does not scroll - the bottom key row (gear, full
         # screen) lay under the screen edge, in landscape the whole row. 5.4 pins the
         # display to the visible edges (position: fixed) and lets it scroll instead.
         css = self._read("css", "fis.css")
