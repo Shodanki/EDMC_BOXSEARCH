@@ -113,12 +113,54 @@ check(set(laser) == {"type9_military|laser"}, "the same rocks from a Type-10 wit
 print("session")
 check(minecal.session(cal, [], "tritium") is None, "no rock yet: nothing")
 s1 = minecal.session(cal, minecal.rocks([VOLLEY] + rock(25.0, 2, 0)[0]), "tritium")
-check(s1 and s1["mined"] == 0 and s1["prospected"] == 1 and s1["ratio"] == minecal.ratio_for(cal, [25.0]),
-      "the first prospector already predicts, with the habit: %r" % s1)
+habit = (cal["pros"] + cal["col"]) / cal["t_rock"]
+check(s1 and s1["mined"] == 0 and s1["prospected"] == 1 and abs(s1["ratio"] - habit) < 1e-9,
+      "the first prospector already predicts, at the learnt yield and habit: %r" % s1)
+poor = minecal.session(cal, minecal.rocks([VOLLEY] + rock(1.0, 0, 0)[0]), "tritium")
+check(abs(poor["ratio"] - habit) < 1e-9, "one poor rock left alone changes nothing (V-1: it read 3148 short)")
 run = minecal.rocks([VOLLEY] + rock(25.0, 2, 17)[0] + rock(3.0, 0, 0)[0] + rock(27.0, 2, 18)[0])
 s3 = minecal.session(cal, run, "tritium")
-check(s3["mined"] == 2 and s3["col"] == 2.0 and s3["pros"] == 1.5, "own habit from two rocks mined: %r" % s3)
-check(s3["ratio"] < minecal.ratio_for(cal, [14.0]), "rich rocks: fewer limpets per tonne than the average")
+m = minecal.SESSION_PRIOR
+check(s3["mined"] == 2 and s3["col"] == round((m * 3.0 + 4) / (m + 2), 2)
+      and s3["pros"] == round((m * 1.2 + 3) / (m + 2), 2), "the learnt habit weighs %d rocks: %r" % (m, s3))
+check(s3["ratio"] < habit, "rich rocks: fewer limpets per tonne than the average")
+rich = []
+for _ in range(60):
+    rich += rock(25.0, 2, 17)[0]
+s60 = minecal.session(cal, minecal.rocks([VOLLEY] + rich), "tritium")
+check(abs(s60["ratio"] - 3.0 / 17) < 0.09 and s60["col"] < 2.3, "a long session goes by its own rocks: %r" % s60)
+
+print("every limpet and every tonne counts (22.12.2026)")
+lost = [VOLLEY, ring]
+for _ in range(20):
+    lost += [ev("LaunchDrone", Type="Prospector")] + rock(14.0, 3, 10)[0]     # every second one reports nothing
+c2 = minecal.learn(minecal.rocks(lost + [ev("Docked")]))["lakonminer|volley"]
+check(c2["pros"] == 2.0, "prospectors that report no rock are spent too: %r" % c2["pros"])
+double = [VOLLEY, ring]
+for _ in range(25):
+    double += rock(20.0, 4, 10)[0]
+    double += [ev("MiningRefined", Type="$osmium_name;") for _ in range(10)]
+c3 = minecal.learn(minecal.rocks(double + [ev("Docked")]))["lakonminer|volley"]
+load3 = minecal.field_load(c3, ring["Body"], 400)
+check(c3["by"] == 2.0 and load3["limpets"] == 100, "two kept materials: 5 limpets for 20 t, not for 10: %r" % load3)
+few = minecal.learn(minecal.rocks([VOLLEY, ring] + rock(20.0, 12, 10)[0] + [ev("Docked")]))["lakonminer|volley"]
+check(few["col"] < 3.5 and few["col90"] is None, "one rock is no habit yet: %r" % few["col"])
+
+print("a relog in the ring")
+relog = [VOLLEY, ring] + rock(20.0, 3, 12)[0]
+relog += [ev("Location", Body=ring["Body"], BodyType="PlanetaryRing", StarSystem="Oochoxt CZ-J b56-0")]
+rr = minecal.rocks(relog + rock(22.0, 3, 13)[0])
+check([r["ring"] for r in rr] == [ring["Body"]] * 2 and rr[0]["run"] != rr[1]["run"],
+      "Location names the ring: the field goes on, as a new run")
+check(minecal.rocks([VOLLEY, ring, ev("Location", Body="X 1", BodyType="Planet")] + rock(9.0, 1, 4)[0])[0]["ring"] is None,
+      "Location elsewhere: no ring")
+
+print("extend")
+old = minecal.rocks(hist)
+new = minecal.extend(old, rich, VOLLEY, ring["Body"])
+check(len(new) == len(old) + 60 and new[-1]["ring"] == ring["Body"] and new[-1]["setup"] == "lakonminer|volley"
+      and new[-1]["run"] > old[-1]["run"], "a session just flown joins the known rocks")
+check(minecal.extend(new, rich, VOLLEY, ring["Body"]) == new, "the same session once only")
 
 print("fails = %d" % fails)
 sys.exit(1 if fails else 0)

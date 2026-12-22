@@ -103,7 +103,7 @@ def main():
     print("far too many for rocks this rich: how many fewer")
     for share, cols, t in ((26.0, 3, 18), (27.0, 3, 19), (25.0, 3, 17)):
         live.rock(share, cols, t)
-    for e in live.out[-75:]:
+    for e in live.out[len(m.evs):]:                         # the first rock is fed already
         m.feed(e)
     m.cargo = {"drones": 250, "tritium": 54}
     h = m.hold(now=live.s + 600)
@@ -121,6 +121,14 @@ def main():
     h2 = m2.hold(now=live.s)
     check(not h2["predicted"] and "balance from 3 rocks" in m2._limpet_line(h2, miningstat.COLOURS)[0],
           m2._limpet_line(h2, miningstat.COLOURS)[0])
+    print("the session just flown joins the calibration with the next one")
+    known = len(m.cal[1])
+    m.feed({"timestamp": "2026-12-21T12:00:00Z", "event": "Docked"})
+    check(len(m.cal[1]) == known, "docked: the session still stands")
+    live.s = 13 * 3600
+    m.feed({"timestamp": "2026-12-21T13:00:00Z", "event": "LaunchDrone", "Type": "Prospector"})
+    check(len(m.cal[1]) == known + 4 and m.cal[1][-1]["setup"] == "lakonminer|volley", "its 4 rocks are learnt: %d"
+          % (len(m.cal[1]) - known))
     print("minecal overlay: %s" % ("all OK" if not fails else "%d FAILED" % fails))
     sys.exit(1 if fails else 0)
 

@@ -56,10 +56,12 @@ K_DEFAULT = 0.68                 # t per % share (own 372 Type-11 tritium rocks,
 CAP_DEFAULT = 15.0               # t per rock at most until learnt (same rocks, above 25 %)
 COL_DEFAULT = 2.8                # collectors per rock mined (same rocks)
 PROS_DEFAULT = 1.1               # rocks prospected per rock mined
+T_ROCK_DEFAULT = 9.75            # t per rock mined until learnt: 0.4 limpets per tonne at this habit
+SESSION_PRIOR = 20               # rocks' weight of the learnt yield and habit against this session's own
 NEEDED = ("Loadout", "ProspectedAsteroid", "MiningRefined", "LaunchDrone", "SupercruiseExit") + BREAKS
 _NEEDED = frozenset(NEEDED)
 
-__all__ = ["rocks", "learn", "expect", "ratio_for", "field_here", "field_load", "session", "setup_of",
+__all__ = ["rocks", "extend", "learn", "expect", "ratio_for", "field_here", "field_load", "session", "setup_of",
            "tool_of", "mat_key"]
 
 
@@ -124,6 +126,7 @@ class _Reader:
         self.last = 0.0
         self.cur: Optional[Row] = None
         self.mining: Optional[Row] = None       # the last rock collectors went to
+        self.launched = 0                       # prospectors out since the last report
         self.out: List[Row] = []
 
     def feed(self, e: Row) -> None:
@@ -139,15 +142,20 @@ class _Reader:
         if ev == "Loadout":
             self.setup = setup_of(e)
             self._break()
-        elif ev == "SupercruiseExit":
+        elif ev in ("SupercruiseExit", "Location"):     # Location: a relog in the ring names it (22.12.2026)
+            if ev == "Location":
+                self._break()
             self.ring = e.get("Body") if e.get("BodyType") == "PlanetaryRing" else None
         elif ev in BREAKS:
             self._break()
             self.ring = None
         elif ev == "ProspectedAsteroid":
             self.cur = {"t": t, "setup": self.setup, "ring": self.ring, "run": self.run, "share": _shares(e),
-                        "content": _content(e), "tonnes": {}, "collectors": 0}
+                        "content": _content(e), "tonnes": {}, "collectors": 0, "pros": self.launched}
+            self.launched = 0
             self.out.append(self.cur)
+        elif ev == "LaunchDrone" and (e.get("Type") or "").lower() == "prospector":
+            self.launched += 1
         elif self.cur is not None and ev == "MiningRefined":
             rock = self.cur if self.cur["collectors"] or self.mining is None else self.mining
             k = mat_key(e.get("Type"))
@@ -159,21 +167,44 @@ class _Reader:
     def _break(self) -> None:
         if self.cur is not None:
             self.run += 1
+            self.cur["pros"] += self.launched           # out and never reported: spent all the same
+        self.launched = 0
         self.cur = self.mining = None
 
 
 def rocks(events: Iterable[Row]) -> List[Row]:
     """Every prospected rock, oldest first: when, setup, ring, run, the
     shares the prospector showed, content, tonnes refined and collectors
-    launched until the next rock."""
+    launched until the next rock, prospectors launched for it (`pros`)."""
     r = _Reader()
     for e in events:
         r.feed(e)
     return r.out
 
 
+def extend(known: List[Row], events: Iterable[Row], loadout: Optional[Row], ring: Optional[str]) -> List[Row]:
+    """The known rocks and those of a session just flown (its events without
+    the Loadout and the drop into the ring) - only rocks newer than the last
+    known one, as runs of their own; a new list."""
+    last = max((r["t"] or 0.0 for r in known), default=0.0)
+    base = max((r["run"] for r in known), default=-1) + 1
+    setup = setup_of(loadout)
+    return known + [dict(r, run=base + r["run"], setup=setup, ring=r["ring"] or ring)
+                    for r in rocks(events) if (r["t"] or 0.0) > last]
+
+
 def _mined(rock: Row, mat: str) -> bool:
     return rock["collectors"] > 0 and rock["tonnes"].get(mat, 0) > 0 and rock["share"].get(mat, 0) > 0
+
+
+def _prospectors(rs: List[Row]) -> int:
+    """The prospector limpets of these rocks: every launch - 16 % of them
+    never report a rock (578 launched, 496 reported, 22.12.2026)."""
+    return max(len(rs), sum(r.get("pros") or 0 for r in rs))
+
+
+def _all_t(rs: List[Row]) -> float:
+    return float(sum(sum(r["tonnes"].values()) for r in rs))
 
 
 def _median(xs: List[float]) -> Optional[float]:
@@ -206,11 +237,13 @@ def _calib(setup: str, mat: str, all_rocks: List[Row]) -> Optional[Row]:
     seen = [r for r in all_rocks if r["run"] in runs][-RECENT * 2:]
     mined = [r for r in seen if _mined(r, mat)][-RECENT:]
     first = mined[0]["t"] or 0.0
-    prospected = sum(1 for r in seen if (r["t"] or 0.0) >= first)
+    prospected = _prospectors([r for r in seen if (r["t"] or 0.0) >= first])
     low = [r for r in mined if r["share"][mat] < 25.0]
     low_share = sum(r["share"][mat] for r in low)
     high = [float(r["tonnes"][mat]) for r in mined if r["share"][mat] >= 25.0]
     cols = [float(r["collectors"]) for r in mined]
+    main_t = float(sum(r["tonnes"][mat] for r in mined))
+    w = min(1.0, len(mined) / float(MIN_ROCKS))         # a few rocks are no habit yet: drawn to the defaults
     fields: Dict[str, List[float]] = {}
     field_t: Dict[str, float] = {}
     for r in mined:
@@ -221,9 +254,12 @@ def _calib(setup: str, mat: str, all_rocks: List[Row]) -> Optional[Row]:
             "learnt": len(mined) >= MIN_ROCKS, "bands": _bands(mined, mat),
             "k": round(sum(r["tonnes"][mat] for r in low) / low_share, 3) if len(low) >= MIN_BAND else K_DEFAULT,
             "cap": round(_quantile(high, 0.75), 1) if len(high) >= MIN_BAND else CAP_DEFAULT,
-            "col": round(sum(cols) / len(cols), 2), "col90": _quantile(cols, 0.9),
-            "pros": round(prospected / len(mined), 2),
-            "t_per_col": round(sum(r["tonnes"][mat] for r in mined) / max(1.0, sum(cols)), 2),
+            "col": round(w * sum(cols) / len(cols) + (1 - w) * COL_DEFAULT, 2),
+            "col90": _quantile(cols, 0.9) if w >= 1 else None,
+            "pros": round(w * prospected / len(mined) + (1 - w) * PROS_DEFAULT, 2),
+            "t_per_col": round(main_t / max(1.0, sum(cols)), 2),
+            "t_rock": round(w * main_t / len(mined) + (1 - w) * T_ROCK_DEFAULT, 1),
+            "by": round(_all_t(mined) / main_t, 3),      # all tonnes kept per tonne of this material
             "fields": {k: v[-FIELD_RECENT:] for k, v in fields.items()}, "field_t": field_t,
             "last": mined[-1]["t"]}
 
@@ -258,11 +294,12 @@ def expect(cal: Optional[Row], share: float) -> float:
 
 def ratio_for(cal: Optional[Row], shares: List[float], col: Optional[float] = None,
               pros: Optional[float] = None) -> Optional[float]:
-    """Limpets per tonne for rocks of these shares: (prospected per mined +
-    collectors per mined) / mean tonnes - the habit unless col / pros given."""
+    """Limpets per tonne kept for rocks of these shares: (prospectors per
+    mined + collectors per mined) / mean tonnes, the by-catch of the same
+    rocks counted in (22.12.2026) - the habit unless col / pros given."""
     if not shares:
         return None
-    t = sum(expect(cal, s) for s in shares) / len(shares)
+    t = sum(expect(cal, s) for s in shares) / len(shares) * ((cal or {}).get("by") or 1.0)
     c = col if col is not None else (cal or {}).get("col", COL_DEFAULT)
     p = pros if pros is not None else (cal or {}).get("pros", PROS_DEFAULT)
     return (p + c) / t if t > 0 else None
@@ -296,20 +333,25 @@ def field_load(cal: Optional[Row], ring: Optional[str], capacity: int) -> Option
 
 
 def session(cal: Optional[Row], run: List[Row], mat: str) -> Optional[Row]:
-    """This session's rocks (rocks() of the running session): the ratio the
-    shares predict with this session's own habit once two rocks are mined
-    (the commander's before), the rocks prospected and mined, collectors per
-    rock mined and prospected per mined so far."""
-    with_mat = [r for r in run if r["share"].get(mat, 0) > 0]
-    mined = [r for r in run if _mined(r, mat)]
-    if not with_mat:
+    """This session's rocks (rocks() of the running session): the limpets per
+    tonne to expect of the rocks to come, prospected and mined so far, and the
+    habit and tonnes per rock behind it. 22.12.2026: the learnt yield (of the
+    field, once FIELD_MIN rocks were mined in it) and habit weigh as much as
+    SESSION_PRIOR rocks of this session - one poor rock or two early
+    collectors set them alone before, and the balance swung by thousands."""
+    if not any(r["share"].get(mat, 0) > 0 for r in run):
         return None
-    floor = min((r["share"][mat] for r in mined), default=None)
-    shares = [r["share"][mat] for r in mined] or [s for s in (r["share"][mat] for r in with_mat)
-                                                  if floor is None or s >= floor]
-    col = sum(r["collectors"] for r in mined) / len(mined) if len(mined) >= 2 else None
-    pros = len(run) / len(mined) if len(mined) >= 2 else None
-    return {"ratio": ratio_for(cal, shares, col, pros), "prospected": len(run), "mined": len(mined),
-            "col": col if col is not None else (cal or {}).get("col", COL_DEFAULT),
-            "pros": pros if pros is not None else (cal or {}).get("pros", PROS_DEFAULT),
-            "tonnes": round(sum(expect(cal, s) for s in shares) / len(shares), 1)}
+    mined = [r for r in run if _mined(r, mat)]
+    m, n = SESSION_PRIOR, len(mined)
+    field = ((cal or {}).get("fields") or {}).get(run[-1].get("ring") or "") or []
+    if len(field) >= FIELD_MIN:
+        base = sum(expect(cal, s) for s in field) / len(field)
+    else:
+        base = (cal or {}).get("t_rock") or T_ROCK_DEFAULT
+    t = (m * base + sum(expect(cal, r["share"][mat]) for r in mined)) / (m + n)
+    by_t = m * base
+    by = (by_t * ((cal or {}).get("by") or 1.0) + _all_t(mined)) / (by_t + sum(r["tonnes"][mat] for r in mined))
+    col = (m * (cal or {}).get("col", COL_DEFAULT) + sum(r["collectors"] for r in mined)) / (m + n)
+    pros = (m * (cal or {}).get("pros", PROS_DEFAULT) + (_prospectors(run) if n else 0)) / (m + n)
+    return {"ratio": (pros + col) / (t * by) if t > 0 else None, "prospected": len(run), "mined": n,
+            "col": round(col, 2), "pros": round(pros, 2), "tonnes": round(t * by, 1)}

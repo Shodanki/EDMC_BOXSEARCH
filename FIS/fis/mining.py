@@ -603,7 +603,7 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
         out["active"] = s["active"]
         out["ticks"] = [round(now - t) for t in recent]          # seconds ago
         out["rate_h"] = round(len(recent) * 3600.0 / RATE_WINDOW_S) if recent else 0
-        key = out["target"] or s["main"]
+        key = _followed(live, s)
         best = max((_share(r, key) for r in s["rocks"]), default=0.0)
         rocks = []
         for r in reversed(s["rocks"][-6:]):
@@ -625,7 +625,7 @@ def build_live(archive: Any, live: Dict[str, Any], journal_dir: Optional[str],
     _limpet_reach(out, evs, lo, cap, limpets, now, hist,
                   runs[-1] if s and s["active"] else [], (out["collectors"] or {}).get("life"))
     out["junk"] = _junk(hist[:-1] if s else hist, s)
-    fl = _field_for(evs, lo, live, cap, out.get("key") or out.get("target") or "tritium")
+    fl = _field_for(evs, lo, live, cap, out.get("key") or out.get("target") or "tritium", db)
     if fl:                                              # the bar's mark: the same plan as LIMPET LOAD
         out["advice"] = limpet_load(cap, fl["ratio"], 0.0)
     return out
@@ -710,11 +710,13 @@ RATIO_CAP = 0.95                 # above this a limpet hardly frees room - no en
 # evening) - the lever is collectors per rock: to use L limpets on the F t still free, a tonne
 # may take r* = L / (F + L). Prospectors take p per tonne (you keep prospecting as you do), the
 # collectors the rest: at c per rock you mine, the target is c* = c (r* - p) / (r - p).
-PRIOR_T = 40
+# 22.12.2026: 160 t instead of 40 (see miningstat.PRIOR_T: replayed on 44 own sessions).
+PRIOR_T = 160
 BALANCE_ROCKS = 3
 
 
 _CAL: Dict[str, Any] = {"key": None, "rocks": [], "by_mat": {}}
+_CAL_LOCK = threading.Lock()
 
 
 def _calibration(evs: List[Dict[str, Any]], mat: str) -> Dict[str, Any]:
@@ -725,11 +727,29 @@ def _calibration(evs: List[Dict[str, Any]], mat: str) -> Dict[str, Any]:
         return {}
     last = next((i for i in range(len(evs) - 1, -1, -1) if evs[i]["event"] == "Docked"), -1)
     key = (evs[0].get("timestamp") if evs else None, last)
-    if _CAL["key"] != key:
-        _CAL.update(key=key, rocks=mc.rocks(evs[:last + 1]), by_mat={})
-    if mat not in _CAL["by_mat"]:
-        _CAL["by_mat"][mat] = mc.learn(_CAL["rocks"], mat)
-    return _CAL["by_mat"][mat]
+    with _CAL_LOCK:
+        if _CAL["key"] != key:
+            _CAL.update(key=key, rocks=mc.rocks(evs[:last + 1]), by_mat={})
+        if mat not in _CAL["by_mat"]:
+            _CAL["by_mat"][mat] = mc.learn(_CAL["rocks"], mat)
+        return _CAL["by_mat"][mat]
+
+
+def _ring_at(evs: List[Dict[str, Any]]) -> Optional[str]:
+    """The ring of the last drop (or relog) in the journal, None elsewhere."""
+    e = next((x for x in reversed(evs) if x["event"] in ("SupercruiseExit", "Location", "FSDJump")), None) or {}
+    return e.get("Body") if e.get("BodyType") == "PlanetaryRing" else None
+
+
+def _followed(live: Dict[str, Any], s: Optional[Dict[str, Any]]) -> Optional[str]:
+    """The material to plan for, as in the overlay (miningstat.key): the
+    hotspot targeted, else the session's most refined, else the richest of
+    the last rock."""
+    key = _target_material(live) or (s or {}).get("main")
+    if key or not s or not s.get("rocks"):
+        return key
+    mats = s["rocks"][-1].get("materials") or []
+    return max(mats, key=lambda m: m.get("pct") or 0)["key"] if mats else None
 
 
 def _predicted(evs: List[Dict[str, Any]], lo: Dict[str, Any], run: List[Dict[str, Any]],
@@ -742,7 +762,8 @@ def _predicted(evs: List[Dict[str, Any]], lo: Dict[str, Any], run: List[Dict[str
     if not setup:
         return None, None
     cal = _calibration(evs, mat).get(setup)
-    pred = mc.session(cal, mc.rocks(run), mat) if run else None
+    ring = _ring_at(evs)
+    pred = mc.session(cal, [dict(r, ring=ring) for r in mc.rocks(run)], mat) if run else None
     return (pred if pred and pred.get("ratio") else None), cal
 
 
@@ -1024,8 +1045,8 @@ def build_mining(archive: Any, db: Any, live: Dict[str, Any], journal_dir: Optio
     cur = next((p for p in out["limpet_plan"]["ships"] if p["current"]), None)
     if cur:
         lo = next((e for e in reversed(evs) if e["event"] == "Loadout"), None) or {}
-        mat = (hist[-1].get("main") if hist else None) or "tritium"
-        _with_field(cur, _field_for(evs, lo, live, int(cur["cargo"] or 0), mat),
+        mat = _followed(live, hist[-1] if hist else None) or "tritium"      # as the hold bar's mark
+        _with_field(cur, _field_for(evs, lo, live, int(cur["cargo"] or 0), mat, db),
                     max(0, out["cargo_used"] - out["limpets"]), out["limpets"])
     return out
 
@@ -1171,9 +1192,10 @@ def _plan_basis(rat: Dict[str, Any], typ: str) -> Tuple[float, float, bool, Opti
 
 
 def _field_for(evs: List[Dict[str, Any]], lo: Dict[str, Any], live: Dict[str, Any], cap: int,
-               mat: str) -> Optional[Dict[str, Any]]:
+               mat: str, db: Any = None) -> Optional[Dict[str, Any]]:
     """5.6.0: the load for the field this ship (and tool) mined in this
-    system - the hotspot you target first: its rocks' shares through the
+    system - the ring of the hotspot you target first (_live_ring: the
+    destination only names the hotspot, not its ring), else the last one: its rocks' shares through the
     yield curve and your habit (minecal.field_load); None elsewhere or
     before FIELD_MIN rocks."""
     mc = _optional("minecal")
@@ -1181,8 +1203,7 @@ def _field_for(evs: List[Dict[str, Any]], lo: Dict[str, Any], live: Dict[str, An
     if not setup or not cap:
         return None
     cal = _calibration(evs, mat).get(setup)
-    dest = (((live or {}).get("status") or {}).get("destination") or {}).get("name")
-    ring = mc.field_here(cal, ((live or {}).get("system") or {}).get("name"), dest)
+    ring = mc.field_here(cal, ((live or {}).get("system") or {}).get("name"), _live_ring(db, live or {}))
     return mc.field_load(cal, ring, cap) if ring else None
 
 

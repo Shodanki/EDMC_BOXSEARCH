@@ -523,6 +523,8 @@ def _slim_position(e: Dict[str, Any]) -> Dict[str, Any]:
             "SystemAddress": e.get("SystemAddress"), "JumpDist": e.get("JumpDist")}
     if e.get("Docked"):
         slim.update({k: e.get(k) for k in ("Docked", "StationName", "StationType", "MarketID")})
+    if e.get("BodyType") == "PlanetaryRing":  # 22.12.2026: a relog in the ring - minecal's field goes on
+        slim.update({k: e.get(k) for k in ("Body", "BodyType")})
     sec = e.get("SystemSecurity")             # 5.4: the BRIEFING's criminal-target warning
     if isinstance(sec, str):
         slim["SystemSecurity"] = sys.intern(sec)

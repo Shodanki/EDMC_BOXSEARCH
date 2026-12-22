@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
-from SHBOXSEARCH.miningstat import (BALANCE_ROCKS, MiningTracker, RockYield, _ts)  # noqa: E402
+from SHBOXSEARCH.miningstat import (PRIOR_T, BALANCE_ROCKS, MiningTracker, RockYield, _ts)  # noqa: E402
 
 
 def _selftest() -> int:
@@ -150,14 +150,14 @@ def _selftest() -> int:
         sw.feed({"timestamp": t0 % 3, "event": "MiningRefined", "Type": "$tritium_name;"})
     sw_open = sw.ratio()                       # 21 limpets for 20 t of a rock still being mined
     sw.feed({"timestamp": t0 % 4, "event": "LaunchDrone", "Type": "Prospector"})
-    sw_done = sw.ratio()                       # (21 + 0.4 * 40) / (20 + 40)
+    sw_done = sw.ratio()                       # (21 + 0.4 * PRIOR_T) / (20 + PRIOR_T)
     sw.done = (57, 60, 0, 0, 0)                    # a ratio near 1: free / (1 - r) would be 950 t
     sw.feed({"timestamp": t0 % 5, "event": "Cargo"}, cargo={"drones": 20, "tritium": 252})
     sw_hold = sw.hold()
     fails = 0
     checks = [
         (sw_open == 0.4, "the open rock does not count: %r" % sw_open),
-        (round(sw_done, 3) == round(37 / 60, 3), "the finished rock counts, with the prior: %r" % sw_done),
+        (round(sw_done, 3) == round((21 + 0.4 * PRIOR_T) / (20 + PRIOR_T), 3), "the finished rock counts, with the prior: %r" % sw_done),
         (sw_hold["room"] == 70, "room at most free + limpets (50 + 20): %r" % sw_hold),
         (fl_docked == [], "MO1: docked - no hold line"),
         (fl_flying and fl_flying[0][0] == "HOLD  40 limpets | 100 t ore | 180 t free",
@@ -176,7 +176,7 @@ def _selftest() -> int:
         (pending_line == "LIMPETS  +56 spare at full - more collectors per rock",
          "collectors out count in: " + pending_line),
         (short_line == "LIMPETS  93 short - good rocks only, fewer collectors", "short: " + short_line),
-        (aim_line.startswith("LIMPETS  +") and aim_line.endswith(" - ~23.2 collectors/rock (now 11.0)"),
+        (aim_line.startswith("LIMPETS  +") and aim_line.endswith(" - ~25.1 collectors/rock (now 11.0)"),
          "collectors per rock to use them up: " + aim_line),
         (target_line == "LIMPETS  on target - full with none left", "on target: " + target_line),
         (full_line == "LIMPETS  hold full, 10 aboard - launch as collectors, refinery fills", "full: " + full_line),

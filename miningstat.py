@@ -52,7 +52,11 @@ DEFAULT_RATIO = 0.4        # limpets per refined tonne until the session says be
 # its tonnes come in, so a running ratio swung 0.4 -> 1.05 -> 0.65 -> 0.98 in one session and
 # "room" (free / (1 - ratio)) with it, up to 6600 t. The ratio now counts finished rocks only
 # (up to the last prospector) and starts from DEFAULT_RATIO as if PRIOR_T tonnes had been mined.
-PRIOR_T = 40
+# 22.12.2026: 160 t, not 40 (three rocks) - with 40 a poor first rock read "3148 short" on a hold
+# of 322 t. Replayed on 44 own sessions, the balance's mean error in the first three rocks fell
+# from 762 to 76 limpets, later from 217 to 39 (with minecal.SESSION_PRIOR)
+PRIOR_T = 160
+WAVE_PRIOR_T = 40          # the same for the tonnes a collector brings (pending)
 # 21.12.2026 (user): steer to a hold that ends full with no limpet left. With L limpets, F t
 # free and r limpets per kept tonne, launching x limpets frees x t and brings x/r t: full when
 # F + x = x/r, so over = L - F r / (1 - r). The collectors out now still bring ore (and the
@@ -192,7 +196,11 @@ class MiningTracker:
         self.lo: Optional[Dict[str, Any]] = None  # the last Loadout: ship and mining tool
 
     def reset(self) -> None:
-        """Start a new session (the hold and the capacity stay)."""
+        """Start a new session (the hold and the capacity stay); the calibration takes the last one in."""
+        if getattr(self, "cal", None) and self.evs:
+            model, rocks, _by = self.cal
+            self.cal = (model, model.extend(rocks, self.evs, self.lo, self.mined_ring), {})
+        self.mined_ring: Optional[str] = None   # the ring of this session
         self.start = 0.0
         self.last = 0.0
         self.refined: Dict[str, int] = {}
@@ -235,8 +243,8 @@ class MiningTracker:
             self.loadout(e)
             return False
         if ev in PLACE:
-            self.ring = (e.get("Body") if ev == "SupercruiseExit" and e.get("BodyType") == "PlanetaryRing"
-                         else None)
+            self.ring = (e.get("Body") if ev in ("SupercruiseExit", "Location")      # Location: a relog there
+                         and e.get("BodyType") == "PlanetaryRing" else None)
             if ev == "FSDJump":               # a jump: navigating now, mining is over
                 changed = bool(self.last)
                 self.last = 0.0
@@ -277,6 +285,7 @@ class MiningTracker:
         """One mining event of the running session into its counts."""
         if ev in ("ProspectedAsteroid", "MiningRefined", "LaunchDrone") and len(self.evs) < 20000:
             self.evs.append(e)
+            self.mined_ring = self.ring or self.mined_ring
         if ev == "EjectCargo":
             if type_key(e.get("Type")) != "drones":
                 self.thrown += int(e.get("Count") or 0)
@@ -378,7 +387,7 @@ class MiningTracker:
             if key not in by_mat:
                 by_mat[key] = model.learn(rocks, key)
             c = by_mat[key].get(setup)
-            p = model.session(c, model.rocks(self.evs), key)
+            p = model.session(c, [dict(r, ring=self.mined_ring) for r in model.rocks(self.evs)], key)
             self._pred = (sig, dict(p, cal=c) if p and p.get("ratio") else None)
         return self._pred[1] if setup else None
 
@@ -395,7 +404,7 @@ class MiningTracker:
         """Tonnes the collectors out now are still to bring (see T_PER_COLLECTOR)."""
         now = time.time() if now is None else now
         tonnes, cols = self.done[1:3]
-        tpc = (tonnes + PRIOR_T) / (cols + PRIOR_T / T_PER_COLLECTOR)
+        tpc = (tonnes + WAVE_PRIOR_T) / (cols + WAVE_PRIOR_T / T_PER_COLLECTOR)
         return sum(tpc * (1.0 - (now - t) / COLLECTOR_WORK_S) for t in self.out if 0 <= now - t < COLLECTOR_WORK_S)
 
     # -- the five lines ------------------------------------------------------

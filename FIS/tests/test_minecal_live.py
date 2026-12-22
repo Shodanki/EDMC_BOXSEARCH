@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 from tests import fixtures as fx
-from fis import mining
+from fis import fleet, mining
 from fis.live import parse_ts
 
 if fx.PLUGIN_DIR not in sys.path:
@@ -103,7 +103,51 @@ class LiveCalibration(unittest.TestCase):
         self.assertIsNotNone(out["session_ratio"])
         cal = out["calib"]
         self.assertEqual((cal["setup"], cal["rocks"], cal["mined"]), ("lakonminer|volley", 30, 0))
-        self.assertLess(cal["ratio"], 0.4, "a 25 % rock takes fewer limpets per tonne than the average")
+        self.assertAlmostEqual(cal["ratio"], (1.0 + 3.0) / 9.33, delta=0.01, msg="the learnt yield and habit")
+
+    def test_a_poor_first_rock_does_not_swing_the_balance(self):
+        """22.12.2026: one 1 % rock left alone read thousands of limpets short on a hold of 322 t."""
+        seen = []
+        for rocks in ([(14.0, 0, 0)], [(1.0, 0, 0)], [(1.0, 0, 0), (2.0, 1, 1), (14.0, 3, 9)]):
+            c = self._session(rocks)
+            self._cargo(150)
+            out = mining.build_live(Archive(c.out), {"loadout": None, "system": {"name": SYSTEM}}, self.tmp,
+                                    parse_ts(at(c.s + 600)))
+            seen.append(out["balance"]["n"])
+        self.assertLess(max(seen) - min(seen), 60, seen)
+
+    def test_the_hotspot_you_target_names_its_ring(self):
+        """The destination only says "Tritium Hotspot"; its body id leads to the ring."""
+        c = history()
+        c.add("Undocked")
+        c.add("SupercruiseExit", Body="Oochoxt CZ-J b56-0 2 A Ring", BodyType="PlanetaryRing", StarSystem=SYSTEM)
+        for _ in range(12):
+            c.rock(6.0, 3, 4)
+        c.add("Docked")
+
+        class Db:
+            def query(self, _sql, args=()):
+                return [{"body_name": RING}] if tuple(args) == (7, 38) else []
+
+        live = {"system": {"name": SYSTEM}, "status": {"destination": {
+            "system": 7, "body": 38, "name": "$SAA_RingHotspot:#type=$Tritium_name;:"}}}
+        fl = mining._field_for(c.out, c.out[0], live, 322, "tritium", Db())
+        self.assertEqual(fl["ring"], RING)
+        live["status"]["destination"] = {}
+        self.assertEqual(mining._field_for(c.out, c.out[0], live, 322, "tritium", Db())["ring"],
+                         "Oochoxt CZ-J b56-0 2 A Ring", "no target: the one mined last")
+
+    def test_relog_in_the_ring_keeps_the_field(self):
+        slim = fleet._slim_position({"event": "Location", "timestamp": at(5), "StarSystem": SYSTEM,
+                                     "Body": RING, "BodyType": "PlanetaryRing", "BodyID": 38})
+        self.assertEqual((slim["Body"], slim["BodyType"]), (RING, "PlanetaryRing"))
+        self.assertNotIn("Body", fleet._slim_position({"event": "Location", "Body": "X 1", "BodyType": "Planet"}))
+
+    def test_material_followed_as_in_the_overlay(self):
+        rock = {"materials": [{"key": "bromellite", "pct": 22.0}, {"key": "tritium", "pct": 14.0}]}
+        self.assertEqual(mining._followed({}, {"main": None, "rocks": [rock]}), "bromellite")
+        self.assertEqual(mining._followed({}, {"main": "tritium", "rocks": [rock]}), "tritium")
+        self.assertIsNone(mining._followed({}, None))
 
     def test_beyond_the_habit(self):
         """More collectors per rock than you ever send would be needed: say how many fewer to load."""
