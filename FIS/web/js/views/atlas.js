@@ -32,7 +32,7 @@ let root = null, ctxRef = null, list = null, info = null, cv = null, pick = null
 const RANGES = [25, 50, 100, 250, 500, 1000, 2000, 0];     // ly, 0 = everything
 let state = { view: localStorage.getItem("fis.atlas.view") || "signals", kind: "", q: "",
   max: Number(localStorage.getItem("fis.atlas.max") || "0") };
-let data = null, hover = -1, timer = null, dots = [];
+let data = null, hover = -1, timer = null, dots = [], at = null;
 
 export function mount(r, ctx) {
   root = r; ctxRef = ctx;
@@ -66,7 +66,10 @@ export function mount(r, ctx) {
 
 export function update(ctx, reason) {
   if (!root) return;
+  const here = ((ctx.store.live || {}).system || {}).id64;
   if (reason === "show") setView(state.view, true);
+  else if (here && at && here !== at) load();          // a jump: the distances and the map are from here now
+  at = here || at;
 }
 
 function saveKind() { localStorage.setItem("fis.atlas.kind." + state.view, state.kind); }
@@ -143,8 +146,9 @@ function render() {
       signals: N_("Scan bodies with the FSS / DSS – their signals land here."),
       materials: N_("Pick up materials – where you were lands here."),
       finds: N_("Land, log codex entries, sample or take a screenshot – the places land here."),
+      systems: N_("Jump, plot routes and check names – the systems land here."),
       bio: N_("Scan bodies with the FSS / DSS – bodies with biological signals land here.") }[state.view];
-    const why = state.q ? t("nothing matches “{q}”", { q: state.q })
+    const why = !data ? t("No answer from the FIS server – open the tab again.") : state.q ? t("nothing matches “{q}”", { q: state.q })
       : state.max ? t("nothing within {n} ly – pick a larger distance", { n: fmt(state.max, 0) }) : t(hint);
     list.append(el("div", { class: "empty" }, why));
     drawMap(); return;

@@ -739,6 +739,8 @@ const DE = /*DE*/{
   "AROUND YOU": "UM DICH HERUM",
   "top view · ly": "Draufsicht · ly",
   "(all)": "(alle)",
+  "Jump, plot routes and check names – the systems land here.": "Springen, Routen plotten und Namen prüfen – die Systeme landen hier.",
+  "No answer from the FIS server – open the tab again.": "Keine Antwort vom FIS-Server – den Reiter noch einmal öffnen.",
   "Map a ring with the DSS – its hotspots land here.": "Einen Ring mit der DSS kartieren – seine Hotspots landen hier.",
   "Scan bodies with the FSS / DSS – their signals land here.": "Körper mit FSS / DSS scannen – ihre Signale landen hier.",
   "Pick up materials – where you were lands here.": "Material aufnehmen – der Ort landet hier.",
