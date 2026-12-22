@@ -582,6 +582,8 @@ class Alerts:
         except (TypeError, ValueError):
             return
         if h < HULL_LOW:
+        elif ev == "Loadout":
+            self._loadout(e, t)
             if self.hull is None:
                 self.hull_t = t
             self.hull, self.hull_jumped = h, False
@@ -598,6 +600,21 @@ class Alerts:
             self.fuel_t = t
         self.low_fuel, self.scooping = low, bool(f & FLAG_SCOOPING)
         if f & FLAG_OVERHEATING:
+    def _loadout(self, e: Dict[str, Any], t: float) -> None:
+        """The Loadout knows the hull of the ship you sit in now - after a
+        login (HullDamage was a session ago) or a change of ship (22.12.2026:
+        the old ship's 32 % stayed)."""
+        try:
+            h = float(e.get("HullHealth"))
+        except (TypeError, ValueError):
+            return
+        if h >= HULL_LOW:
+            self.hull, self.hull_jumped = None, False
+        elif self.hull is None:
+            self.hull, self.hull_t = h, t
+        else:
+            self.hull = h
+
             self.heat_t = t
         return self._sig() != before
 

@@ -164,6 +164,9 @@ class TestPrejump(unittest.TestCase):
         self.assertEqual(flowfacts.prejump({}, fuel, hops, None, scoop), {}, "no next system: no checks")
 
 
+        evs.append({"event": "Loadout", "HullHealth": 0.32, "timestamp": "2027-01-15T08:02:10Z"})
+        al = flowfacts.alerts_from(st, evs, 0, now, parse_ts).facts(4)
+        self.assertEqual(al["hull"]["health"], 0.32, "22.12.2026: a login with a damaged hull")
 class TestValues(unittest.TestCase):
     """E4 in the FIS: the plugin's bodyvalue per body."""
 

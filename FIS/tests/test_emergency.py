@@ -78,6 +78,19 @@ class EmergencyTest(unittest.TestCase):
         self.assertEqual(life["life.3"]["answer"]["text"], "AFMU on, ammo 1100, health 100 %")
         self.assertIsNone(life["life.1"]["answer"])                       # a pure check, no query
 
+    def test_oxygen_help_only_here(self):
+        """22.12.2026: a carrier 480 ly away is no help within the oxygen time."""
+        def life4(helpn):
+            out = em.build(_ship(lamps=("life_support",)), LIVE, _fs(8), LO, [], {}, helpn)
+            return {s["id"]: s for s in next(x for x in out["lists"] if x["key"] == "life")["steps"]}["life.4"]["answer"]
+        self.assertEqual(life4({"state": "ok", "text": "carrier 480 ly", "carrier_ly": 480.0})["state"], "bad")
+        self.assertEqual(life4({"state": "ok", "text": "carrier 0 ly", "carrier_ly": 0.0})["state"], "ok")
+        self.assertEqual(life4({"state": "bad", "text": "?", "carrier_ly": None, "station": None})["state"], "bad")
+
+    def test_hull_limit_as_in_the_tasks(self):
+        from fis.model import plugin
+        self.assertEqual(em.HULL_LOW, plugin().systasks.HULL_LOW)
+
     def test_damage_answers(self):
         out = em.build(_ship(hull=0.3, limpets=0), LIVE, _fs(8), LO, [], {}, {"state": "ok", "text": "x"})
         self.assertIn("damage", out["active"])

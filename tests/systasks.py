@@ -242,6 +242,11 @@ a = A()
 a.feed("HeatWarning", {}, T0)
 a.feed("JetConeDamage", {}, T0 + 2)
 a.feed("HullDamage", {"Health": 0.4}, T0 + 1)
+# 22.12.2026: the Loadout has the hull of the ship you sit in
+a.feed("Loadout", {"HullHealth": 0.32}, T0 + 120)
+check(systasks.render(nn_of(a)["nn"][0]["items"][0]) == "Hull 32 %", "after a login: the damage is still there")
+a.feed("Loadout", {"HullHealth": 1.0}, T0 + 130)
+check(a.facts() == {}, "another ship at 100 %: gone")
 r = nn_of(a, now=T0 + 3)
 check([x["key"] for x in r["nn"]] == ["hull", "fsd", "heat"], "danger first, then by time (%s)"
       % [x["key"] for x in r["nn"]])

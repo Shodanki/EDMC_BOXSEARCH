@@ -227,7 +227,7 @@ def mining(prospect: Dict[str, Any], hold: Optional[Dict[str, Any]], carrier: bo
 
 
 ALERT_EVENTS = ("HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died",
-                "Resurrect", "FSDJump", "CarrierJump", "Location", "LoadGame")
+                "Resurrect", "FSDJump", "CarrierJump", "Location", "LoadGame", "Loadout")
 
 
 def alerts_from(st: Any, events: List[Dict[str, Any]], flags: Any, now: float, parse_ts: Any) -> Any:
