@@ -123,7 +123,7 @@ ba9c2e6c8f2da87ded9ad5ad0e052522fc238ba3a5a512666d6b323f21ec91d9  FIS/web/js/sur
 bd33d26b7b939c2312594b6e1657506564a8d24448e0bb33a05161dfacfa68ac  FIS/web/js/ui.js
 02f04d8ecbbb5f9215d389b19b781b25023d3c8ff45da8213bf239ac291551ed  FIS/web/js/views/approachmap.js
 bdfa6fbb6d12557e3f41b22ec4b1ec2dbe2abb640540fbde9a932a2d3537fe87  FIS/web/js/views/atlas.js
-ec4c39379725643d923d8f6059417fc480839b3ef821c4e060d2f0e5ba9e8df7  FIS/web/js/views/briefing.js
+bfd66942461070e486d6ad995e80727ced94de4dbcbfbbf1518c31148f1bd712  FIS/web/js/views/briefing.js
 91b7fed92636f240cbde7ae8d5ea5480aaad7988a2c3653b600d8350140ec37e  FIS/web/js/views/carrier.js
 4a34ab801d239808ae529369b7f98bfda12a40a7c492dd935d13e94d41306e0a  FIS/web/js/views/cg.js
 ec31e06cd33e2cd1ecf39bcb4c47d9e8b678975c37e8759d6ffbad952f86bd13  FIS/web/js/views/cgcard.js

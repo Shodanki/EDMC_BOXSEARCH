@@ -247,7 +247,7 @@ never tick anything by hand. It is **off until you switch it on**:
 | **FSS** | Honk (discovery scan), then the Full Spectrum Scanner until every body is found. | All bodies found - or, in the profile *quick*, the honk alone. |
 | **DSS** | Map the planets that count with the Detailed Surface Scanner (probes). Which ones count depends on the profile. | Every planet that counts is mapped. |
 | **Bodies** | The stops of the in-system route: bio planets to sample, planets to map. | Every stop visited. |
-| **Panel** | Look through the cockpit's NAV panel. Only while WAYFINDER is on and own candidates are in reach (section 9). | You press **Panel checked** in the FIS. |
+| **Panel** | Look through the cockpit's NAV panel. Only where it pays: in a running sphere with own candidates in the panel's range, or while WAYFINDER is on (section 9). | You press **Panel checked** in the FIS. |
 | **Jump** | The next system, with its checks: fuel, a scoop star, the carrier still in reach, tritium for a carrier jump plan. | It is a reminder; an open check never blocks the jump. Only fuel is amber. |
 
 **The marks**

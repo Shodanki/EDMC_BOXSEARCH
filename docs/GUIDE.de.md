@@ -264,7 +264,7 @@ Im deutschen FIS heißt die Seite **AUFGABEN**, und **Bodies** und **Jump** hei�
 | **FSS** | Honk (Discovery Scan), dann der Full Spectrum Scanner, bis jeder Körper gefunden ist. | Alle Körper gefunden - oder im Profil *quick* schon der Honk. |
 | **DSS** | Die Planeten, die zählen, mit dem Detailed Surface Scanner (Sonden) kartieren. Welche zählen, bestimmt das Profil. | Jeder zählende Planet ist kartiert. |
 | **Bodies** | Die Stopps der Route im System: Bio-Planeten zum Proben, Planeten zum Kartieren. | Jeder Stopp besucht. |
-| **Panel** | Das NAV-Panel im Cockpit durchsehen. Nur solange WAYFINDER an ist und eigene Kandidaten in Reichweite sind (Abschnitt 9). | Du drückst im FIS **Panel durchgesehen**. |
+| **Panel** | Das NAV-Panel im Cockpit durchsehen. Nur wo es sich lohnt: in einer laufenden Sphere mit eigenen Kandidaten in Reichweite des Panels, oder solange WAYFINDER an ist (Abschnitt 9). | Du drückst im FIS **Panel durchgesehen**. |
 | **Jump** | Das nächste System, mit seinen Prüfungen: Treibstoff, ein Stern zum Tanken, der Carrier noch in Reichweite, Tritium für einen Carrier-Sprungplan. | Es ist eine Erinnerung; eine offene Prüfung hält den Sprung nie auf. Nur Treibstoff ist gelb. |
 
 **Die Zeichen**

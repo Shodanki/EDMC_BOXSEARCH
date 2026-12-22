@@ -133,10 +133,13 @@ export function update(ctx, reason) {
   const here = ctx.store.live && ctx.store.live.system;      // 5.3 RETURN POINTS
   if (!tg) {
     const ret = returnRow(b, here, null);
+    // 22.12.2026: the sweep is due before a target is chosen - TASKS sends you here for it
+    const nav = b ? [wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx), panelSweepRow(b.panel_sweep)].filter(Boolean) : [];
     layout(frame("BRIEFING", t("no target"),
-      el("div", { class: "empty" },
+      [el("div", { class: "empty" },
         t("NO JUMP TARGET SET"), el("br"),
         el("span", { class: "c-dim", text: t("Pick a target in the galaxy map – the briefing appears by itself.") })),
+      ...(nav.length ? [el("div", { class: "br-rows" }, ...nav)] : [])],
       { cls: "br-main", appear }),
     [ret ? frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }) : null],
     [ap, carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b)),
