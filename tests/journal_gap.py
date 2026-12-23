@@ -16,6 +16,11 @@ This test pins down that
     events newer than EDMC's last one and LAG_S old, the same second's
     events told apart; a few events are no gap; stored ones are left out
     when EDMC passes them on later; a new event ends the gap;
+  * 23.12.2026: a journal written anew is told at once, by the file itself
+    (another Fileheader or a shorter file under the same name), not after two
+    minutes; EDMC's late events from before it do not end the warning. EDMC
+    only being behind (a busy PC: 191 s) is no gap: no warning, and nothing
+    is stored that EDMC would then pass on in vain;
   * sysdb: an event stored late takes its position from the stored track,
     not from where you are now; a live event keeps the live fix;
   * the whole way through the EDMC hooks: a journal written anew, Status.json
@@ -115,6 +120,45 @@ check(w.gap_since is None and w.last_ts == T0 + 160, "EDMC's last event moves on
 lines = journalgap.situation.journal_gap_lines(1234)
 check(len(lines) == 2 and all(len(t) <= 44 for t, _c in lines), "overlay lines fit 44 characters")
 
+print("Watch: the file written anew, or EDMC only behind")
+H1, H2 = (b'{ "timestamp":"%s", "event":"Fileheader" }' % iso(t).encode() for t in (T0 - 900, T0 + 40))
+w = W()
+check(w.head_due(T0) and not w.head_due(T0 + 1), "the first line is looked at, one look at a time")
+w.finish()
+check(not w.head_due(T0 + 4) and w.head_due(T0 + 6), "... every HEAD_S")
+w.finish()
+check(not w.head("j", H1, 500) and not w.head("j", H1, 900), "the file grows: nothing")
+w.delivered({"timestamp": iso(T0), "event": "Location"}, T0)
+check(not w.head("k", H2, 100) and not w.head("k", H2, 200), "a new file of its own is no rewrite")
+check(not w.head("k", None, 0) and not w.head("k", H2, 210), "a first line that can't be read says nothing")
+check(w.head("k", H1, 220), "another first line under the same name: written anew")
+w = W()
+w.delivered({"timestamp": iso(T0), "event": "Location"}, T0)
+w.head("j", H1, 900)
+check(w.head("j", H1, 300) and w.rewritten, "a shorter file under the same name: written anew")
+w = W()
+w.delivered({"timestamp": iso(T0), "event": "Location"}, T0 + 38)
+w.head("j", H1, 900)
+check(w.head("j", H2, 161) and w.gap_since == T0, "written anew: the gap begins at once")
+check(not w.head("j", H2, 400), "... and is told once")
+check(w.due(T0 + 45), "the missed events are looked for without waiting for QUIET_S")
+w.finish()
+check(w.delivered({"timestamp": iso(T0 + 20), "event": "Music"}, T0 + 46) is None and w.gap_since is not None,
+      "EDMC's late event from before the rewrite does not end the gap")
+check(w.delivered({"timestamp": iso(T0 + 90), "event": "Music"}, T0 + 90) == "back" and not w.rewritten,
+      "a new one does")
+w = W()
+w.delivered({"timestamp": iso(T0), "event": "Location"}, T0)
+check(w.hold(T0 + 191), "EDMC 191 s behind, the file not written anew: hold, no gap")
+check(w.changed(("j", 1, 1)) and w.hold(T0 + 200) and w.changed(("j", 1, 1)), "... and look again next time")
+check(not w.hold(T0 + 301), "after BEHIND_S it counts as a gap all the same")
+w.head("j", H1, 900)
+w.head("j", H2, 161)
+check(not w.hold(T0 + 60), "written anew: no holding back")
+for n in (0, 12345):
+    lines = journalgap.situation.journal_gap_lines(n, True)
+    check(len(lines) == 2 and all(len(t) <= 44 for t, _c in lines), "overlay lines of a rewrite fit too")
+
 # ---------------------------------------------------------------- 2. sysdb
 print("sysdb: positions of late events")
 d0 = tempfile.mkdtemp()
@@ -200,6 +244,15 @@ try:
         write(jf, early, "w")
         for e in early:
             je(e)                                       # EDMC passes these on ...
+        status(T0 + 5, 10.0)                            # (the plugin sees the file's first line)
+        # EDMC falls behind, the file is as it was: no warning, nothing stored
+        write(jf, [{"timestamp": iso(T0 + 6 + i), "event": "Music", "MusicTrack": "T%d" % i} for i in range(5)], "a")
+        mc = journalgap.WATCH
+        mc.last_wall -= 120
+        status(T0 + 25, 10.0)
+        check(ST.journal_gap == "" and mc.added == 0 and not cockpitinfo.BOARD.has("journal"),
+              "EDMC only behind: no warning, its events are left to it")
+        mc.last_wall += 120
         # ... then the game writes the journal anew and EDMC passes on nothing
         write(jf, [{"timestamp": iso(T0 + 10), "event": "Fileheader", "part": 1},
                    {"timestamp": iso(T0 + 30), "event": "Touchdown", "SystemAddress": A, "Body": "Gap 1",
@@ -208,14 +261,15 @@ try:
                    {"timestamp": iso(T0 + 35), "event": "Disembark", "SRV": True, "SystemAddress": A,
                     "Body": "Gap 1", "BodyID": 1, "OnPlanet": True}], "w")
         status(T0 + 32, 10.0)
-        check(ST.db.marks_of(A, "Gap 1") == [] and ST.journal_gap == "",
-              "EDMC quiet for 32 s: nothing looked at yet")
+        check(ST.db.marks_of(A, "Gap 1") == [] and ST.journal_gap.startswith("The game wrote its journal anew"),
+              "written anew: told with the next look at the file, 22 s after it")
+        check(cockpitinfo.BOARD.has("journal"), "... on the overlay too")
         status(T0 + 75, 10.01)
         kinds = {r["kind"]: r for r in ST.db.marks_of(A, "Gap 1")}
         check("touchdown" in kinds and "srv_parked" in kinds, "the missed landing and parked SRV are stored")
         check(kinds.get("srv_parked") is not None and kinds["srv_parked"]["lat"] == 10.0,
               "the parked SRV where you were then (track), not where you are now")
-        check(ST.journal_gap.startswith("EDMC gets no journal events since 17:00 UTC"),
+        check(ST.journal_gap.startswith("The game wrote its journal anew at 17:00 UTC - restart EDMC"),
               "panel line: %s" % ST.journal_gap)
         check(cockpitinfo.BOARD.has("journal"), "overlay: the warning")
         write(jf, [dict(org, timestamp=iso(T0 + 80), ScanType="Log")], "a")

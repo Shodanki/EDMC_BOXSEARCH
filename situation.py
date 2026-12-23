@@ -122,10 +122,11 @@ class Board:
 # Every line fits LINE_MAX characters, like the other overlay blocks - the
 # column stands in the right half of the 1280-wide canvas.
 
-def journal_gap_lines(added: int) -> List[Line]:
+def journal_gap_lines(added: int, rewritten: bool = False) -> List[Line]:
     """4.12.1: EDMC passes on no journal events (journalgap) - the plugin
-    stores the missed ones itself, but only a restart brings EDMC back."""
-    return [("! EDMC GETS NO JOURNAL EVENTS", COL["alert"]),
+    stores the missed ones itself, but only a restart brings EDMC back.
+    5.6: ``rewritten`` - the game wrote the file anew."""
+    return [("! GAME WROTE ITS JOURNAL ANEW" if rewritten else "! EDMC GETS NO JOURNAL EVENTS", COL["alert"]),
             (("  restart EDMC - %d missed ones stored" % added)[:LINE_MAX], COL["warn"])]
 
 

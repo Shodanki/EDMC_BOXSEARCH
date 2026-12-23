@@ -301,7 +301,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `integrity.py` | 169 | File check at every start: every file of this version there and as released (`SHBOXSEARCH.manifest`) | — |
 | `SHBOXSEARCH.manifest` | | SHA-256 of every file of the release, for the file check | — |
 | `bodyvalue.py` | 171 | What a body's exploration data is worth - an estimate from the community formula | — |
-| `situation.py` | 622 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
+| `situation.py` | 623 | The overlay's situation column: the board and its short texts (warnings, landing card, system value, ring, boxel, route fuel, carrier, session) | — |
 | `padhint.py` | 147 | **Experimental:** where the granted landing pad lies - one overlay line from DockingGranted until docked (setting *landing pad*) | `landingpad` |
 | `leavecheck.py` | 111 | Work left behind: open surface scans and bio, once when a hyperspace jump starts (setting *work left behind*) | — |
 | `habzone.py` | 112 | The habitable zones of the arrival star - where Earth-like, water and ammonia worlds and terraformables can orbit | — |
