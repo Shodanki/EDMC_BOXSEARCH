@@ -105,7 +105,7 @@ class Watch:
         self.added = 0                          # events stored by the plugin in this gap
         self.sig: Optional[Tuple[str, int, int]] = None   # the file as it was at the last look
         self.rewritten = False                  # the game wrote the file anew in this gap ...
-        self.new_ts: Optional[float] = None     # ... at this game time (its Fileheader)
+        self.new_ts: Optional[float] = None     # ... at this game time (Fileheader or the look)
         self._head: Tuple[str, bytes, int] = ("", b"", 0)     # newest file: path, first line, size
         self._head_t = 0.0
         self._sec: Optional[str] = None         # the second of EDMC's last event ...
@@ -165,6 +165,8 @@ class Watch:
                 self.new_ts = journalscan.event_time(json.loads(line))
             except ValueError:
                 self.new_ts = None
+            if line == before:                  # shorter, but the old Fileheader: its time is the session's start
+                self.new_ts = max(self.last_ts, self._head_t)
             self.rewritten = True
             if self.gap_since is None:
                 self.gap_since, self.added = self.last_ts, 0
