@@ -69,7 +69,7 @@ def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
 def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, Any]]] = None,
                   fav: Optional[Dict[str, Any]] = None, limit: int = LIMIT, since: Optional[float] = None,
                   marked: Any = None) -> Dict[str, Any]:
-    """{from, range_ly, rows: [{name, ly, level, approx, odds, star_class,
+    """{from, range_ly, rows: [{name, id, ly, level, approx, odds, star_class,
     value, gain, dead_end, scoop, permit_mark, beyond_panel}], total, value,
     best, why}. since: the "exist" reset mark of LEARNING STATUS (LN1), for
     the hop values (LN3); marked: own permit marks (WF4); evs and fav (the
@@ -92,7 +92,7 @@ def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, An
         if ly < 0.05 or ly > rng or r.get("visited") or (cur.get("name") or "").lower() == str(r["name"]).lower():
             continue
         level = info_level(r, regions)[0]
-        rows.append({"name": r["name"], "ly": round(ly, 2), "level": level,
+        rows.append({"name": r["name"], "id": r["id64"], "ly": round(ly, 2), "level": level,
                      "approx": (r.get("quality") or 0) <= Q_ESTIMATE, "star_class": r.get("star_class") or None,
                      "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"],
                                          pos=(r["x"], r["y"], r["z"])),

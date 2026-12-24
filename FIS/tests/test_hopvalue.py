@@ -199,6 +199,7 @@ class DbTest(unittest.TestCase):
         for h in out["rows"]:
             self.assertNotIn("_pos", h)
             self.assertIn("dead_end", h)
+            self.assertEqual(h["id"], self.db.system_by_name(h["name"])["id64"], "a pick on the map finds its facts by it")
             if out["value"] and out["value"]["valued"]:
                 self.assertIn("gain", h)
         if out["best"] is not None:

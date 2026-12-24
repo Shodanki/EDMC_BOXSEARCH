@@ -137,7 +137,7 @@ function fromPick(p) {
   if (p.kind === "carrier") return { kind: "stop", name: p.c.name, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z, t: p.c.t };
   if (p.kind === "carriernow") return carrierFocus();
   if (p.kind === "favcarrier") return { kind: "system", name: p.c.system, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z };
-  if (p.kind === "hop") return { kind: "system", name: p.h.name, id: null, x: p.h.x, y: p.h.y, z: p.h.z };
+  if (p.kind === "hop") return { kind: "system", name: p.h.name, id: p.h.id || null, x: p.h.x, y: p.h.y, z: p.h.z };
   if (p.kind === "corridor") return { kind: "system", name: p.tg.name, id: null, x: p.tg.x, y: p.tg.y, z: p.tg.z };
   if (p.kind === "chart") return { kind: "system", name: p.s.n, id: p.s.id, x: p.s.x, y: p.s.y, z: p.s.z };
   if (p.kind === "chartgap") return { kind: "system", name: p.q.n, id: null, x: p.q.x, y: p.q.y, z: p.q.z };
@@ -467,7 +467,7 @@ function draw() {
     hopMark(g, hx, hy, h.i, 9);
     lab.block(hx - 10, hy - 18, hx + 22, hy + 10);
     if (!h.i) lab.add(hx, hy, hopText(h), { colour: C.green, rank: 9, gap: 15, size: 13, bold: true, must: true });
-    picks.push({ sx: hx, sy: hy, kind: "hop", h, id: null });
+    picks.push({ sx: hx, sy: hy, kind: "hop", h, id: h.id || null });
   }
   // plotted route
   if (on.navroute && data.navroute.length > 1) {
