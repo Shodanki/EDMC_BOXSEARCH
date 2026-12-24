@@ -15,7 +15,7 @@
 import { getJSON } from "../api.js";
 import { el } from "../ui.js";
 import { t } from "../i18n.js";
-import { buildScene, drawOverlay } from "./scene.js";
+import { buildScene, drawOverlay, overviewDistance } from "./scene.js";
 
 /** SYSTEM shows on a tablet with WebGL, unless 3D is switched off (⚙ or no3d=1). */
 export function systemAvailable(o) {
@@ -42,7 +42,10 @@ export function hasWebGL() {
 export function frameView(scene, aspect = 1) {
   if (!scene) return null;
   const k = 1 / Math.min(1, aspect > 0 ? aspect : 1);
-  const whole = { c: [0, 0, 0], d: (scene.extent || 10) * 2.2 * k };
+  // the whole system: fitted like the SYSTEM tab's overview (render3d.js: this direction, 45 degrees)
+  const w = scene.whole, whole = w && (scene.bodies || []).length
+    ? { c: w.c, d: overviewDistance(scene.bodies, w.c, [0, 0.545, 0.839], 45, aspect > 0 ? aspect : 1) }
+    : { c: [0, 0, 0], d: (scene.extent || 10) * 2.2 * k };
   const route = Array.isArray(scene.route) ? scene.route : [];
   const stop = route.find((l) => l && l.isNext) || route.find((l) => l && !l.done);
   const a = scene.fix && scene.fix.p, b = stop && stop.b;

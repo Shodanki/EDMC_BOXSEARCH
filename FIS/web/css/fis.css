@@ -2255,6 +2255,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .disp-sysmap { flex: 1; display: flex; min-height: 0; }
 .disp-sysmap-stage { position: relative; flex: 1; min-height: 12em; overflow: hidden; border: 1px solid var(--line-dim); background: rgba(var(--bg-rgb), .6); }
 .disp-sysmap .tac-gl { pointer-events: none; touch-action: auto; }
+.disp-sysmap .tac-overlay { width: 100%; height: 100%; }     /* a canvas has its own size: twice the stage on a tablet with 2 pixels per dot */
 .disp-sysmap-note { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: max-content; max-width: 86%;
   font-size: 1.1em; text-align: center; }
 .disp-sysmap-note[hidden] { display: none; }

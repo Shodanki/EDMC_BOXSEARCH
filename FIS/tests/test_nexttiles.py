@@ -164,6 +164,17 @@ class Wiring(unittest.TestCase):
         fit = css.index(".disp-body > :is(.disp-surface, .disp-sysmap, .disp-pad) { flex: 1 1 0; }")
         self.assertGreater(fit, grow, "of equal weight: the later rule counts")
 
+    def test_the_labels_lie_on_the_map_with_two_pixels_per_dot(self):
+        """24.12.2026: on a tablet the SYSTEM page's labels stood at twice their place."""
+        self.assertIn(".disp-sysmap .tac-overlay { width: 100%; height: 100%; }", self.read("css", "fis.css"))
+
+    def test_a_camera_moved_while_drawing_is_drawn(self):
+        """24.12.2026: a cockpit display turned to portrait kept the labels of the landscape picture -
+        the loop forgot that the frame it had just drawn had asked for another one."""
+        js = self.read("js", "views", "render3d.js")
+        draw = js[js.index("if (dirty && shown) {"):]
+        self.assertLess(draw.index("dirty = false;"), draw.index("api.onFrame()"))
+
     def test_both_maps_use_the_middle(self):
         for name in ("render3d.js", "render2d.js"):
             self.assertIn("const w = scene.whole || { c: [0, 0, 0], r: scene.extent }", self.read("js", "views", name))

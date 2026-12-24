@@ -239,9 +239,9 @@ export function create3D(container, opts = { controls: true }) {
     const shown = !document.hidden && container.getClientRects().length > 0;
     if (controls && shown) controls.update();
     if (dirty && shown) {
+      dirty = false;                      // first: onFrame may move the camera (a turned tablet) and ask for one more
       renderer.render(scene3, camera);
       api.onFrame && api.onFrame();
-      dirty = false;
     }
     requestAnimationFrame(loop);
   }

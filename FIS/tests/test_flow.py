@@ -2715,7 +2715,12 @@ const stubs = "const el = () => null; const t = (s) => s; const N_ = (s) => s; c
   + " const buildScene = () => null; const LAMP = {}; const LEGAL_BAD = new Set(); const PAD_DEPTH = {};"
   + " const PAD_DECK = {}; const locale = () => 'en-GB'; const drawMap = () => null; const drawOverlay = () => null;"
   + " const fmt = (v, d) => Number(v).toFixed(d);" + String.fromCharCode(10);
-const sys = await import("data:text/javascript;base64," + Buffer.from(stubs + strip(sysPath)).toString("base64"));
+// scene.js itself for the camera's fit
+const scenePath = sysPath.replace(/displaysystem\.js$/, "scene.js");
+const { overviewDistance } = await import("data:text/javascript;base64," + Buffer.from(
+  "const fixLabel = (x) => x, C = {}, alpha = () => '';" + strip(scenePath)).toString("base64"));
+globalThis.__fit = overviewDistance;
+const sys = await import("data:text/javascript;base64," + Buffer.from(stubs + "const overviewDistance = globalThis.__fit;" + strip(sysPath)).toString("base64"));
 const view = await import("data:text/javascript;base64," + Buffer.from(stubs
   + "const systemAvailable = () => true;" + String.fromCharCode(10) + strip(dispViewPath)).toString("base64"));
 const all = ["tasks", "jump", "fuel", "system", "surface", "mining", "target", "lamps"];
@@ -2740,6 +2745,17 @@ const out = {
     sys.frameView({ extent: 50, fix: null, route: [{ b: [30, 0, 0], isNext: true }] }),
     sys.frameView({ extent: 50, fix: { p: [10, 0, 0] }, route: [] }),
     sys.frameView(null)],
+  // audit 24.12.2026: the whole system fitted by its bodies, in every shape of the stage
+  whole: [0.6, 1, 1.6].map((aspect) => {
+    const p = [[0, 0, 0], [200, 5, 300], [-250, 0, -40], [90, -8, 420]];
+    const s = { extent: 430, fix: null, route: [], bodies: p.map((x) => ({ p: x, size: 4 })), whole: { c: [-10, 0, 180], r: 260 } };
+    const f = sys.frameView(s, aspect), tv = Math.tan(22.5 * Math.PI / 180), n = Math.hypot(0.545, 0.839);
+    const e = [0, 0.545 / n, 0.839 / n];                      // to the camera; right = x, up = (0, e2, -e1)
+    return Math.max(...p.map((x) => {
+      const q = x.map((v, i) => v - f.c[i]), z = f.d * n - (q[1] * e[1] + q[2] * e[2]);
+      return z <= 0 ? 99 : Math.max(Math.abs(q[0]) / (z * tv * aspect), Math.abs(q[1] * e[2] - q[2] * e[1]) / (z * tv));
+    }));
+  }),
   // portrait (601x962): the fix and the stop side by side must fit the narrower horizontal field
   portrait: [0.625, 1.6].map((aspect) => {
     const f = sys.frameView({ extent: 500, fix: { p: [-20, 0, 0] }, route: [{ b: [20, 0, 0], isNext: true }] }, aspect);
@@ -2852,6 +2868,12 @@ class TestSystemPage(unittest.TestCase):
         for g, why in ((f[1], "no fix: the whole extent"), (f[2], "no route stop: the whole extent")):
             self.assertEqual((g["c"], round(g["d"], 6)), ([0, 0, 0], 110), why)
         self.assertIsNone(f[3])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_whole_system_fits_the_stage(self):
+        for x in self.run_js()["whole"]:
+            self.assertLessEqual(x, 0.9, "every body inside the picture")
+            self.assertGreater(x, 0.6, "and not lost in the middle")
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_system_camera_fits_portrait(self):
