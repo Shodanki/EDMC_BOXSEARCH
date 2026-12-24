@@ -10,8 +10,8 @@
 // click fits everything. The map starts on the focus - the current system, or
 // the last one of the log - and a click moves the focus elsewhere; a double
 // click (or "details") opens that system in SYSTEM in its own popup window.
-// 2D | 3D: the same data in Three.js (galaxy3d.js), loaded on demand; if the
-// CDN is not reachable the view stays 2D. The replay slider draws the path
+// 2D | 3D: the same data in Three.js (galaxy3d.js), loaded on demand; if
+// WebGL is not there the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
 import { labels, hopMark } from "./mapkit.js";

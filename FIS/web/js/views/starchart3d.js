@@ -14,11 +14,11 @@
 // amber line. What a jump cannot reach now is dimmed; createSky is the Milky Way band.
 // Galactic coordinates as galaxy3d.js: Three.js (x, y, -z).
 
-const STAR = [
+const STAR = [                 // first match wins: the names longer than a letter come first
+  [/^(TTS|AeBe)/, 0xffc070, 1.0], [/^(C|S(?!uper)|MS)/, 0xff6a3a, 1.2],
   [/^O/, 0x9bb0ff, 1.6], [/^B/, 0xaabfff, 1.45], [/^A/, 0xcad7ff, 1.3], [/^F/, 0xf8f7ff, 1.2], [/^G/, 0xfff1d8, 1.15],
   [/^K/, 0xffcf96, 1.05], [/^M/, 0xff9f5a, 0.95], [/^L/, 0xff7a4a, 0.8], [/^T/, 0xd05a5a, 0.72], [/^Y/, 0x8a4a5a, 0.65],
-  [/^D/, 0xe8f0ff, 0.7], [/^N/, 0x7fd8ff, 0.9], [/^H/, 0x9a7cff, 1.0], [/^W/, 0x9fd0ff, 1.3], [/^(C|S|MS)/, 0xff6a3a, 1.2],
-  [/^(TTS|AeBe)/, 0xffc070, 1.0]];
+  [/^D/, 0xe8f0ff, 0.7], [/^N/, 0x7fd8ff, 0.9], [/^(H|Super)/, 0x9a7cff, 1.0], [/^W/, 0x9fd0ff, 1.3]];
 const HOLO = 0x3ef2e0, GREEN = 0x7cff6b, GREY = 0x8aa3a0, AMBER = 0xffb23e, AFTER = 0xb38a4a;
 const SEEN = 14;        // a star keeps the size it has at this distance (ly) when farther away ...
 const GROW = 2.5;       // ... but grows at most this much, so the chart stays readable from outside
@@ -113,7 +113,7 @@ export function createStarChart(THREE, c, { range = null, far = [] } = {}) {
     const op = (s.level === "stub" ? 0.6 : 1) * (s.star ? 1 : 0.6) * (near ? 1 : 0.42);   // class unknown: fainter
     const g = new THREE.Group(); g.position.copy(p);
     g.add(sprite(T.glow, col, op, 2.4 * sz, true), sprite(T.core, 0xffffff, op * 0.9, 0.55 * sz, true));
-    if (/^([OBAFN]|W)/.test(s.star || "")) g.add(sprite(T.spikes, col, op * 0.55, 3.4 * sz, true));
+    if (/^([OBFNW]|A(?!eBe))/.test(s.star || "")) g.add(sprite(T.spikes, col, op * 0.55, 3.4 * sz, true));
     if (s.level === "visited") g.add(sprite(T.ring, GREEN, near ? 0.55 : 0.3, 1.25 * sz));
     if (s.level === "stub") g.add(sprite(T.stub, GREY, near ? 0.6 : 0.3, 1.1));
     group.add(g); scaled.push([g, 1]);

@@ -175,7 +175,12 @@ def colour_key(row) -> str:
         st = (row["star_type"] or "?").upper()
         if st.startswith(("D", "N", "H")) or st in ("SUPERMASSIVEBLACKHOLE",):
             return "star-remnant"
-        return "star-" + (st[:1] if st[:1] in "OBAFGKMLTY" else "x").lower()
+        head = st.split("_", 1)[0]                          # "M_RedGiant" is an M; "TTS" is no T dwarf (5.6.0)
+        if head in ("TTS", "AEBE"):
+            return "star-" + head.lower()
+        if head.startswith(("C", "S", "MS")):               # carbon stars and their kin: deep red
+            return "star-c"
+        return "star-" + (head if len(head) == 1 and head in "OBAFGKMLTY" else "x").lower()
     pc = (row["planet_class"] or "").lower()
     if "gas giant" in pc or "water giant" in pc:        # before water/ammonia: "with water based life"
         return _gas_key(pc)

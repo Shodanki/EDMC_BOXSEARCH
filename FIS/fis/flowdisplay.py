@@ -45,7 +45,6 @@ def _failed(what: str, exc: BaseException) -> None:
 SCHEMA = 1
 PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target",   # T7, E3, E6, E1/E8, 5.4.0
          "surface", "mining", "system", "pad", "approach")     # 18.12.2026: + APPROACH
-SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
@@ -81,7 +80,8 @@ def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[st
     step = next((s for s in (res or {}).get("steps") or [] if s.get("key") == "jump"), None)
     j["checks"] = (step or {}).get("checks") or []
     sc = (j.get("star_class") or "")
-    j["scoop"] = bool(sc) and sc[:1].upper() in SCOOP
+    from .model import is_scoopable
+    j["scoop"] = is_scoopable(sc)            # the plugin's rule: "AeBe" and "MS" are no A or M star (5.6.0)
     tg = live.get("target") or {}
     j["remaining"] = tg.get("remaining_jumps") if tg.get("name") == j.get("name") else None
     return {"id": "jump", "level": 0, "jump": j}

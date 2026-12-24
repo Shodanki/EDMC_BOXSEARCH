@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2025-2026 Shodanki
-// GALAXY in 3D (Three.js from the CDN, like SYSTEM). Same data as the 2D map.
+// GALAXY in 3D (Three.js, shipped in /vendor/three, like SYSTEM). Same data as the 2D map.
 // Galactic coordinates in ly: x to the right, y up (height above the galactic
 // plane), z towards the core - in Three.js (x, y, -z), so that seen from
 // above the core is "up" like in the 2D view.

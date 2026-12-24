@@ -19,6 +19,8 @@ export const COLOURS = {
   "star-g": "#FFF4E8", "star-k": "#FFD2A1", "star-m": "#FFB27A",
   // brown dwarfs (SB2, 19.11.): deep red to magenta, darker than any M star
   "star-l": "#C4482E", "star-t": "#A3406E", "star-y": "#74405E",
+  // more than a first letter (5.6.0): T Tauri and Herbig stars, carbon stars and their kin
+  "star-tts": "#FFC070", "star-aebe": "#FFC070", "star-c": "#FF6A3A",
   "star-x": "#FFFFFF", "star-remnant": "#E6F0FF",
   elw: "#4FA3FF", water: "#3E7BFF", ammonia: "#C9B25A", gas: "#D9A46A", icy: "#BFE3F2",
   metal: "#C9C3B5", rocky: "#A88C74", rockyice: "#9FB3B8", other: "#8FA3A0",

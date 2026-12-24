@@ -3,7 +3,7 @@
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2025-2026 Shodanki
-// 3D renderer for SYSTEM (Three.js, loaded by the browser from the CDN).
+// 3D renderer for SYSTEM (Three.js, shipped in /vendor/three).
 // Expanse-like: thin orbit lines, faint range rings, lines instead of
 // surfaces; labels live on the shared 2D overlay (scene.js).
 
