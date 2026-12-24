@@ -9,7 +9,7 @@
 
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { UI } from "./scene.js";
+import { UI, overviewDistance } from "./scene.js";
 
 function glowTexture() {
   const c = document.createElement("canvas");
@@ -191,13 +191,11 @@ export function create3D(container, opts = { controls: true }) {
   api.focus = (c, r) => goTo(c, Math.max(1.2, r * 3.2));
   api.overview = (instant) => {
     if (!scene) return;
-    const w = scene.whole || { c: [0, 0, 0], r: scene.extent }, d = w.r * (camera.aspect > 1.2 ? 1.6 : 2.2), c = w.c;   // a wide map has room at the sides
-    if (instant) {
-      tween = null;
-      target.set(c[0], c[1], c[2]);
-      camera.position.set(c[0], c[1] + d * 0.55, c[2] + d * 0.85);
-      aim(); dirty = true;
-    } else goTo(c, d);
+    const w = scene.whole || { c: [0, 0, 0], r: scene.extent }, c = w.c;
+    // the button keeps the direction you turned the map to, a new system starts from the front
+    const at = camera.position, dir = instant ? [0, 0.545, 0.839] : [at.x - target.x, at.y - target.y, at.z - target.z];
+    const d = overviewDistance(scene.bodies, c, dir, camera.fov, camera.aspect);
+    if (instant) api.view(c, d); else goTo(c, d);
   };
   api.setScene = (s, keepView) => {
     const first = !scene;

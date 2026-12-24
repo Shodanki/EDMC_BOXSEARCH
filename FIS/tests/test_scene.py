@@ -84,18 +84,43 @@ def _on_the_map(p):
     return (u0 + scale * x / depth, v0 - scale * (up * math.cos(high) + away * math.sin(high)) / depth)
 
 
+# Oochoxt EO-S a113-0 on 24.12.2026: planet 6 far out on the near side was cut off by the overview
+CUT_POS = {"A": [0.0, 0.0, 0.0], "1": [-402.8, -208.9, -0.7], "2": [467.1, -390.0, -0.4], "3": [732.3, -444.9, 0.4],
+           "4": [416.8, -1367.1, 22.5], "5": [1415.8, -1564.6, 0.3], "6": [-339.2, -2744.2, 0.4],
+           "7": [-1246.3, 3592.7, 0.4]}
+CUT_SYS = {"bodies": [_b(i, k, "Star" if k == "A" else "Planet", CUT_POS[k], None if k == "A" else [0.0, 0.0, 0.0],
+                         None if k == "A" else 0, 5000, k) for i, k in enumerate(CUT_POS)]}
+FRONT, FOV = (0.0, 0.545, 0.839), 45.0       # the overview's direction and field of view (render3d.js)
+
+
+def _in_picture(p, c, d, aspect, towards=FRONT):
+    """Where a scene point lands, -1 ... 1 across the picture both ways, for
+    the camera d away from c."""
+    n = math.hypot(*towards)
+    f = [v / n for v in towards]
+    s = math.hypot(f[0], f[2])
+    right = (f[2] / s, 0.0, -f[0] / s)
+    up = (f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2], f[0] * right[1] - f[1] * right[0])
+    q = [a - b for a, b in zip(p, c)]
+    depth = d - sum(a * b for a, b in zip(q, f))
+    t = math.tan(math.radians(FOV / 2)) * depth
+    return (sum(a * b for a, b in zip(q, right)) / t / aspect, sum(a * b for a, b in zip(q, up)) / t, depth)
+
+
 SCRIPT = r"""
 import fs from "fs";
 const code = fs.readFileSync(process.argv[2], "utf8")
   .replace(/^import .*ui\.js";$/m, 'const fixLabel = (x) => x, C = {}, alpha = () => "";');
 fs.writeFileSync(process.argv[3], code);
-const { buildScene } = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
+const { buildScene, overviewDistance } = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
 const sys = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
 const out = {};
 for (const mode of ["log", "lin"]) {
   const sc = buildScene(sys, mode);
   out[mode] = Object.fromEntries(sc.bodies.map((b) => [b.short,
     { p: b.p, size: b.size, glow: b.glow, far: b.far, colour: b.colour, orbit: b.orbit, pole: b.pole }]));
+  out[mode + ":view"] = { c: sc.whole.c, d: Object.fromEntries([0.5, 1, 1.6, 2.4].map((a) =>
+    [a, [[0, 0.545, 0.839], [0.9, 0.2, -0.4]].map((dir) => overviewDistance(sc.bodies, sc.whole.c, dir, 45, a))])) };
 }
 console.log(JSON.stringify(out));
 """
@@ -141,6 +166,8 @@ class SceneTest(unittest.TestCase):
         """Orbit line and pole go through the same mapping as the body, in
         both scales; from above, x and y stay as they were."""
         for mode, m in _scene(MAP_SYS).items():
+            if ":" in mode:
+                continue
             b = m["5"]
             with self.subTest(mode=mode):
                 self.assertLess(b["p"][1], 0.0)                         # 5 below the plane ...
@@ -149,6 +176,19 @@ class SceneTest(unittest.TestCase):
                 self.assertEqual(b["pole"], [MAP_POLE[0], -MAP_POLE[2], -MAP_POLE[1]])
                 self.assertLess(b["p"][0], 0.0)
                 self.assertGreater(b["p"][2], 0.0)
+
+    def test_overview_shows_every_body(self):
+        """Nothing outside the picture, and no needless step back: the widest
+        body stands near the edge."""
+        out = _scene(CUT_SYS)
+        for mode in ("log", "lin"):
+            c = out[mode + ":view"]["c"]
+            for aspect, dists in out[mode + ":view"]["d"].items():
+                for d, towards in zip(dists, (FRONT, (0.9, 0.2, -0.4))):
+                    at = {k: _in_picture(b["p"], c, d, float(aspect), towards) for k, b in out[mode].items()}
+                    with self.subTest(mode=mode, aspect=aspect, towards=towards):
+                        self.assertTrue(all(abs(x) < 0.89 and abs(y) < 0.89 and z > 0 for x, y, z in at.values()), at)
+                        self.assertGreater(max(max(abs(x), abs(y)) for x, y, _z in at.values()), 0.7)
 
     def test_moon_clear_of_its_planet(self):
         m = self.out["log"]

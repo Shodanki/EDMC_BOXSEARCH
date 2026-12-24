@@ -261,6 +261,27 @@ export function groupBounds(scene, group) {
   return { c, r: Math.max(r, 4), n: m.length };
 }
 
+/**
+ * How far back the overview's camera stands so that every body is in the picture (5.6, user
+ * 24.12.2026: bodies far out on the near side were cut off). It looks at c from the direction
+ * dir (scene axes, y up); fov: the vertical field of view in degrees; aspect: width / height.
+ * A body nearer to the camera needs more room than one behind c, so each is asked.
+ */
+export function overviewDistance(bodies, c, dir, fov, aspect) {
+  const n = len(dir) || 1, f = dir.map((v) => v / n);          // from c to the camera
+  const s = Math.hypot(f[0], f[2]);
+  const right = s > 1e-6 ? [f[2] / s, 0, -f[0] / s] : [1, 0, 0];
+  const up = [f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2], f[0] * right[1] - f[1] * right[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const tv = Math.tan(fov * Math.PI / 360) * 0.88, th = tv * Math.max(0.2, aspect || 1);   // 0.88: the edge is for the labels
+  let d = 6;
+  for (const b of bodies) {
+    const q = sub(b.p, c), r = b.size || 0;
+    d = Math.max(d, dot(q, f) + Math.max((Math.abs(dot(q, right)) + r) / th, (Math.abs(dot(q, up)) + r) / tv));
+  }
+  return d;
+}
+
 // ---------------------------------------------------------------------------
 // overlay: labels with hairlines, declutter, moon groups (shared by 2D and 3D)
 // ---------------------------------------------------------------------------

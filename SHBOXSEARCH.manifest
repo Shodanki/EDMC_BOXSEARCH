@@ -149,11 +149,11 @@ a221ce18d666bb0da48683bc908343f9f5bb5746e246ff439a7495e714129584  FIS/web/js/vie
 98c845a3fa14a154651a22dd62ed3cc59269444a993ae1335d693f4164fa42f4  FIS/web/js/views/planet.js
 975270b99a4ec0ae5b2c23486e949e37fce374dcd296b592871661a1d081b208  FIS/web/js/views/planet3d.js
 d0e53ce0d40723437c57032c987157a6fa88daf2c1b1a5c8d1c1a36b3e735deb  FIS/web/js/views/render2d.js
-05ce896b75f82d1d38da0f1e6a096a8e922bc5c681579cdcce6d2d17c1c3ceaa  FIS/web/js/views/render3d.js
+b9304bf9f2e369459687a6d18042b5566ae909b5a2ffcdac1c96d328956f68f0  FIS/web/js/views/render3d.js
 b7eac1d56997e41c3ba600ff1974230d9cd22414f248b0b62d43ba8de50e5bf6  FIS/web/js/views/returnpoints.js
 514dbd693baa9700607a6eb80e414747b536e05709f16bf72cd2fb480a0a0375  FIS/web/js/views/rhino.js
 744c668f582f57c2c5af2e0e4becb2646f9436a4d91e57abc25eed660eba7861  FIS/web/js/views/rolecheck.js
-18445da6c564396395051fa0f2e5626d106e3bb2d38e022a35e61764f7e98808  FIS/web/js/views/scene.js
+5347597b19a014edb423f51baa5460ea4ee0c732f09f0f3c77c15637dbeb7716  FIS/web/js/views/scene.js
 ad5f9cb2d25d0b6739f6e19765d8c947c716aa9a207f363d0f474cde3ecc8e8f  FIS/web/js/views/settings.js
 8de62a95fe64e7bed13a11b61e5f51cb95d1fe0e20f047e9bc970176229bb955  FIS/web/js/views/ship.js
 41552dda923117c13bdfb6c73f22cab9c5b8c1e69094923e264e51ebd49b7966  FIS/web/js/views/starchart3d.js
