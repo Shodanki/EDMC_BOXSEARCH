@@ -2472,6 +2472,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
    sets: the face of the figures, the fill, how a scale is cut. */
 
 .disp-body > :first-child { flex: 1 0 auto; }
+.disp-body > :is(.disp-surface, .disp-sysmap, .disp-pad) { flex: 1 1 0; }   /* a map takes the room there is - it never makes the page scroll */
 
 .m-num { display: flex; align-items: baseline; gap: .5em; flex-wrap: wrap; font-size: 1.15em; }
 .m-num > b { font: 500 2.6em/1 var(--m-num); color: var(--m-hot); font-variant-numeric: tabular-nums; }

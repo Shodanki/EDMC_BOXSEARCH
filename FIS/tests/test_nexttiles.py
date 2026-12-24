@@ -157,6 +157,13 @@ class Wiring(unittest.TestCase):
         for theme in [t for t in ("console", "next") if any(t in s and "border: 0" in b for s, b in frames)]:
             self.assertTrue([1 for s, b in calls if theme in s and "box-shadow" in b and "var(--call)" in b], theme + " has no border")
 
+    def test_a_map_page_of_the_cockpit_display_never_scrolls(self):
+        """24.12.2026: PLANET CLOSE was as high as its canvas, 77 px more than the page had (1000x700)."""
+        css = self.read("css", "fis.css")
+        grow = css.index(".disp-body > :first-child { flex: 1 0 auto; }")
+        fit = css.index(".disp-body > :is(.disp-surface, .disp-sysmap, .disp-pad) { flex: 1 1 0; }")
+        self.assertGreater(fit, grow, "of equal weight: the later rule counts")
+
     def test_both_maps_use_the_middle(self):
         for name in ("render3d.js", "render2d.js"):
             self.assertIn("const w = scene.whole || { c: [0, 0, 0], r: scene.extent }", self.read("js", "views", name))
