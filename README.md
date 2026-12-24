@@ -112,7 +112,7 @@ failure that actually hurts.
   - next targets, the star ahead, unsold data at risk, fuel and the carrier countdown;
   - a surface compass to your samples, SRV and ship;
   - warnings for gear or hardpoints still out, life support off, suit temperature, and a ship that has flown off.
-- **Task flow (off until you switch it on):** what is left to do in this system, in the order it pays - FSS, DSS, bodies, jump - with what each step is worth and an emergency list in front when fuel, heat or hull call for it. As extra lines in the EDMC panel, an overlay block and cockpit pages.
+- **Task flow (off until you switch it on):** what is left to do in this system, in the order it pays - FSS, DSS, bodies, panel sweep, jump - with what each step is worth and an emergency list in front when fuel, heat or hull call for it. As extra lines in the EDMC panel, an overlay block and cockpit pages.
 - **Threat warning:** pirate messages, a cargo scan, an interdiction or an attack raise a warning - NPC or player, your shields and hull, the help to expect in this system, a rough danger estimate. SHIP › RISK › HAZARD LOG keeps one line per attack.
 - **Approach to a known settlement:** target a settlement whose place you know and it guides you down like an instrument approach - one 30-degree path through the game's glide, glide slope and localizer scales, after the glide the speed that fits (`SLOW TO ~129`), learnt per ship type and gravity band, then the pad, with pads learnt from your own dockings. In the overlay, on FIS PLANET and on the cockpit displays; read and display only.
 - **Fuel you can trust:** every jump priced from the ship's own drive, laden or empty; *calibrating* until the first jumps confirm it. A plotted route says where to scoop at the latest; a calm, dimmed warning while a scoop star is ahead. A ship without a fuel scoop is sent to a station or carrier with a pad it fits, never to a star.
@@ -123,12 +123,12 @@ failure that actually hurts.
 
 **SHBOX FIS – flight information system in your browser** (local, also on a tablet or second screen)
 
-- **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds; the plotted route with its fuel and refuel stops, the target system's security.
-- **SYSTEM and GALAXY:** the system in 3D with real orbits, bodies where they are now; the survey sphere in 3D, codex regions, WAYFINDER and return points.
-- **PLANET, PLANET INFO and ATLAS:** surface with bio finds and each species' colony range; the approach to a settlement with glide slope and localizer, a speed tape and the path from the side, learnt landing pads as numbered boxes; datasheets, biology, rings and signals.
-- **SHIP and VEHICLE:** annunciator, damage and modules, materials, synthesis, the target you lock, the landing pad you were given, the hazard log; SRV, Nomad and Scarab.
+- **BRIEFING:** the next target and the sphere ahead, with time, value and the chance of finds; without a target the three best next hops; the plotted route with its fuel and refuel stops, the target system's security.
+- **SYSTEM and GALAXY:** the system in 3D with real orbits, seen like the game's own system map, bodies where they are now; the survey sphere in 3D, a star chart of your neighbourhood, also seen from your ship, codex regions, WAYFINDER and return points.
+- **PLANET, PLANET INFO and ATLAS:** the body as a 3D globe with your points on it, up close the surface with bio finds and each species' colony range; the approach to a settlement with glide slope and localizer, a speed tape and the path from the side, learnt landing pads as numbered boxes; datasheets, biology, rings and signals.
+- **SHIP and VEHICLE:** annunciator, damage and modules, the task your ship is fitted for, materials, synthesis, the target you lock, the landing pad you were given, the hazard log; SRV, Nomad and Scarab.
 - **CARRIER:** tritium and range, a jump plan with the time per jump, carrier trade, carriers near you and every carrier you met; EQUIPMENT with a TARGET BUILD from a Coriolis export; AIR WING with a role check per ship.
-- **MINING:** live rocks and hold, history with every field rated, places with the chance of a good field.
+- **MINING:** live rocks and hold, the limpets each ship should take, history with every field rated, places with the chance of a good field.
 - **STATISTICS:** trends, rates, forecasts, records and the codex atlas, play patterns, engineering, a trip report, CMDR STATUS (your crime record), colonisation candidates, and a reality check of every learnt model.
 - **LEDGER and TRADE:** gain and loss like a company's books, a DAILY P&L with a month calendar; your prices against the galactic mean.
 - **CG and ENGINEERS:** the community goals you joined; per module of your ship which engineer can roll it further (Remote Workshop or only at the workshop), the pinned blueprints and the shortest trip to the workshops.
@@ -165,8 +165,8 @@ SHBOXSEARCH sends them nothing.
 | **Python 3.11 or newer** (python.org) | for SHBOX FIS only | the flight information system runs on it; the plugin itself needs nothing beyond EDMC |
 | **EDMCModernOverlay** | optional | backup for the cockpit overlay (route targets, surface compass, mining block, situation column) - by default the plugin draws it in a window of its own (5.2.0) |
 
-> **Updating from 4.0?** Replace the `.py` files and start EDMC - that is
-> all. On the first start 4.1 repairs boxel records written under a wrong
+> **Updating from 4.0?** Unpack the release ZIP over the plugin folder and
+> start EDMC - that is all. On the first start 4.1 repairs boxel records written under a wrong
 > naming rule and replays your journals once in the background to fill the
 > new per-body fields. See [What changed in 4.1](#what-changed-in-41).
 
@@ -203,9 +203,9 @@ update v4.1.0 available - click to open GitHub
 Clicking opens the release page. Then:
 
 1. Close EDMC.
-2. Replace the `.py` files and the folders (`edts_pgnames`, `regionmap`,
-   `FIS`) with the new ones. **Leave `shboxsearch.sqlite`
-   alone** - that is your survey data.
+2. Unpack the release ZIP over the plugin folder and let it replace every
+   file; do not delete the folder. The ZIP carries none of your files, and
+   `shboxsearch.sqlite` stays where it is - that is your survey data.
 3. Start EDMC.
 
 The database migrates itself: new columns are added in place, nothing is
@@ -270,10 +270,10 @@ on first run and is **your data** - never overwrite it on an update.
 | `flightshare.py` | 81 | The head of the flight list (25 targets) for the FIS star chart, written to the database from a worker thread (5.6.0) | `uithread` |
 | `overlayscene.py` | 185 | Which overlay blocks the scene allows - in flight, docked, on foot aboard, on a planet - from Status.json (5.3.0) | — |
 | `routewin.py` | 891 | In-system route and its window with the system map | the plugin layer |
-| `statswin.py`, `probewin.py`, `miningwin.py` | 691 | The statistics, probe and mining/atlas windows | the plugin layer |
+| `statswin.py`, `probewin.py`, `miningwin.py` | 696 | The statistics, probe and mining/atlas windows | the plugin layer |
 | `probehelp.py` | 102 | The probe window's "?": every button in plain words, and the step-by-step guide | the plugin layer |
 | `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
-| `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
+| `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 728 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4142 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1491 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1278 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
@@ -312,6 +312,25 @@ on first run and is **your data** - never overwrite it on an update.
 | `biosig.py` | 170 | Open biological signals: one signal per genus, but Brain Trees can be several species on one body | — |
 | `journalscan.py` | 378 | Reading the journal files: last location and body, bodies approached, work timings (live and replay), fuel replay | — |
 | `systasks.py` | 1329 | The task flow as a pure model: the steps of one system and the next action, emergency lists, checks before the jump, flight plan, worth, the pages' priority (5.3.0; the plugin and the FIS use it) | — |
+| `callcount.py` | 171 | The FIS's own online requests per UTC day, so plugin and FIS share one daily cap (5.1.0) | — |
+| `deadend.py` | 211 | Dead-end check before a boosted jump: can the ship get out again under its own power? The rules (5.2.0) | — |
+| `oneway.py` | 66 | The dead-end check in the plugin: the overlay's ONE-WAY? line (5.2.0) | `deadend` |
+| `eddcheck.py` | 193 | Systems never looked up are asked in EDDiscovery's file by id64, read only (5.0) | the plugin layer |
+| `eddhistory.py` | 126 | Older journal lines from EDDiscovery's archive for the learnt models, off by default, read only (5.0) | — |
+| `existmodel.py` | 435 | What each kind of evidence says about a system name existing, counted per mass code and region (5.2.0) | `procgen` |
+| `findodds.py` | 309 | How likely a system still holds an undiscovered body, counted from your own visits (5.0) | — |
+| `findlog.py` | 177 | Keeps the chance of a find worked out before each first visit, to check the model against the outcome (5.0) | the plugin layer, `findodds` |
+| `journalgap.py` | 365 | When EDMC stops passing on journal events: tells you and stores what is missing (4.12.1) | the plugin layer |
+| `learnreset.py` | 245 | When a learnt model was reset; plugin and FIS start from there (5.0) | — |
+| `lifesupport.py` | 153 | Life support switched off, worked out from the files the game writes (5.0) | — |
+| `miningfields.py` | 460 | Mining fields rated and predicted from your own runs, for overlay and FIS (5.1.0) | — |
+| `panelsweep.py` | 330 | The NAV panel as proof that a system exists: selections and finished sweeps (5.2.0) | the plugin layer |
+| `permitmarks.py` | 278 | Your own permit marks from the FIS (5.2.0) | `procgen` |
+| `rebuywarn.py` | 75 | Overlay warning when the credits would not pay the rebuy, off by default (5.1.0) | — |
+| `shipsync.py` | 319 | The ship you really fly, when EDMC does not pass on its Loadout (5.3.0) | the plugin layer |
+| `vouchers.py` | 166 | Bounty vouchers and combat bonds not redeemed yet (5.1.0) | — |
+| `walkeeper.py` | 179 | Keeps the database's housekeeping off EDMC's main thread (5.1.1) | — |
+| `wayfindermode.py` | 207 | The WAYFINDER switch the FIS sets and the plugin reads (5.2.0) | — |
 | `edts_pgnames/` | | Sector names computed with EDTS's algorithm, hand-authored sector table (third-party, BSD 3-Clause, see its `SOURCE.md`) | — |
 | `regionmap/` | | Codex regions of the galaxy (third-party, MIT, see its `SOURCE.md`) | — |
 | `landingpad/` | | Where a landing pad lies in starports and on carriers (third-party, GPL-2.0-or-later, see its `SOURCE.md`) | — |
@@ -359,7 +378,7 @@ you want to keep the survey record.
 **No Python installation is required.** EDMC ships its own interpreter and the
 migration runs inside the plugin.
 
-1. Copy the `.py` files into
+1. Copy the whole folder from the release ZIP to
    `%LOCALAPPDATA%\EDMarketConnector\plugins\SHBOXSEARCH\` (see
    [Install](#install) at the top). If you come from v3 and still have
    `neareststars.json` and `survey_state.json`, leave them in place for the
@@ -376,12 +395,12 @@ Progress appears in the plugin status line (`first-run import: journals`,
 `journals 12/340`) and in full in the EDMC log. With years of flight history
 this can take a few minutes; EDMC stays usable throughout.
 
-3. Open Preferences → SHBOXSEARCH → Maintenance and check:
-   * *Journal folder* — must show a path, not `NOT FOUND`; if the game writes
-     its journals somewhere else, set the folder on the *Data* tab
-   * *First import* — shows the timestamp of the run
-   * *EDDSystem.sqlite* — set the path via `...` if needed
-   * per-source status — `ok`, or the reason it is not
+3. Open Preferences → SHBOXSEARCH and check:
+   * **Maintenance**, *Journal folder* — must show a path, not `NOT FOUND`; if
+     the game writes its journals somewhere else, set the folder on the *Data* tab
+   * **Maintenance**, *First import* — shows the timestamp of the run
+   * **Data**, *EDDSystem.sqlite* — set the path via `...` if needed
+   * **Data**, per-source status — `ok`, or the reason it is not
 4. Press **Self test**. It verifies the procgen maths and writes the result to
    the EDMC log (`selftest | failures: 0`).
 5. Fly to the start system, pick a radius, press **Start**.
@@ -394,7 +413,8 @@ this can take a few minutes; EDMC stays usable throughout.
 | **Replay journals** | re-reads the journals only |
 | **Import JSON** | re-reads the two JSON files only |
 | **Export plan (CSV)** | writes the full target list |
-| **Export boxel prefixes** | writes the prefix list for the galaxy map search |
+| **Boxel prefixes** | writes the prefix list for the galaxy map search |
+| **Check for update** | asks GitHub now whether a newer release is there |
 | **Self test** | verifies maths and reports database statistics |
 
 The plugin imports the old JSON files itself on first start. The 4.0 helper
@@ -407,20 +427,26 @@ Since 4.12 the plugin's settings page has tabs of its own - all options at
 once had grown taller than a 1080p screen.
 
 **Survey** — radius (50/100/150), active mass codes, probe depth above the
-boxel maximum, empty probes on/off, queue outstanding scans on/off, carrier
-start on/off, what counts as needing a visit.
+boxel maximum, probing of unexplored boxels on/off, queue outstanding scans
+on/off, carrier start on/off, what counts as needing a visit, the range of the
+cockpit's NAV panel (20 ly), and the order of the flight list: nearest first,
+or the best chance of a find per ly first (5.6, off by default).
 
 **Data** — EDDiscovery / Spansh / EDSM individually switchable, offline,
 fuel stops online (5.4, on by default: the one Spansh lookup for a ship
 without a fuel scoop, see section 7), path to `EDDSystem.sqlite` with a
 file picker, the journal folder (empty = the game's default folder; EDMC's
-own setting is not read), per-source status line; read NavRoute, read
+own setting is not read), per-source status line; learn from EDDiscovery's
+archive (off by default, read only); read NavRoute, read
 target selection, auto-copy; the update check; the main commander when
 several fly on this PC.
 
-**Overlay** — draw with EDMCModernOverlay or the own window, position, the
-blocks (route targets, briefing, surface compass, mining) and the situation
-column (warnings, places, session tally); the task flow (5.3, off by
+**Overlay** — draw in the plugin's own window (the default) or with
+EDMCModernOverlay, position, the blocks (route targets, briefing, surface
+compass, mining) and the situation column (warnings, places, session tally);
+the warnings one by one: gear, lights or hardpoints still out, suit too hot or
+cold, credits below the rebuy (off by default), work left behind; the landing
+pad (experimental); hide finished bio signals (off by default); the task flow (5.3, off by
 default): the TASKS block, the Tasks / Next panel lines, what counts (full,
 bio, mapping, quick or your own choice), from how much unsold data the
 risk turns amber and below what a step "hardly pays".
@@ -440,11 +466,10 @@ import, carrier; verbose logging.
 
 ## Known limits
 
-* **Sectors without a name mapping.** The plugin learns the sector name ↔
-  sector index mapping from observed systems; Frontier's sector name generator
-  is not reimplemented. One known system per sector is enough. At 150 ly a few
-  neighbouring sectors are typically missing at first — an EDSM/Spansh query or
-  a single jump there resolves it. The count appears in the plan summary.
+* **Sectors without a name.** Sector names are computed (since 4.10). Only
+  without the folder `edts_pgnames` does the plugin fall back to names learnt
+  from systems it has seen; the plan summary then counts the sectors without a
+  name. Unpacking the release ZIP again brings the folder back.
 * **WAYFINDER is experimental.** It relies on the cockpit's NAV panel and on
   regions where the galaxy map is blocked; the panel's range is learnt from
   your own selections. It is off by default and changes nothing until you
@@ -454,12 +479,8 @@ import, carrier; verbose logging.
 * **Position uncertainty** for unconfirmed candidates is half the boxel space
   diagonal (a ±9 ly, b ±17 ly, c ±35 ly, d ±69 ly). After the first jump the
   position is exact.
-* The EDDiscovery source supplies names and exact coordinates, but no
-  SystemAddress. Catalogue numbers (HD, HIP …) are packed in a format that is
-  not decoded yet and still come from EDSM/Spansh.
-* Named "... Sector" regions (NGC 2232 Sector, Cephei Sector …) are
-  hand-authored and have their own boxel origin; the planner's grid does not
-  apply to them, so they are flown but never probed.
+* **EDDiscovery's file** holds the systems' id64 only when EDDiscovery built it
+  from Spansh's data; without them boxels are counted by name.
 
 ---
 
@@ -722,7 +743,7 @@ That is what the probe bar is built around:
 
 | Button | What it does |
 |---|---|
-| **prefix** | copies `Synuefe SH-N a6-` — one paste lists the whole boxel |
+| **copy prefix** | copies `Synuefe SH-N a6-` — one paste lists the whole boxel |
 | **list ends at [n]** + **list end** | type the highest number the list shows (the field starts with the highest one the plugin knows) → the boxel ends there, every probe above it goes at once (since 4.10; was **boxel done**) |
 | **not there** | a single name is missing → above the highest known number it closes the boxel from there up; below it, only that name goes (a catalogue star holds the number) |
 | **later** | move this boxel to the back |
@@ -770,8 +791,12 @@ measured — no model of the galaxy involved:
    knows is a symptom of thin reporting — and thin reporting is exactly where
    undiscovered systems survive. Counted over the same neighbourhood.
 
-The queue then sorts by **distance divided by promise**, so a boxel twice as
-far but three times as likely comes first:
+The queue then sorts by **distance divided by the expected finds**: the learnt
+chance of a find in the boxel, raised by this score (without learnt chances,
+the score and your own results per mass code). So a boxel twice as far but three
+times as likely comes first. Names you marked as permit-locked come last. Since
+5.6 unknown boxels of mass code a at heights where no a-system was ever seen are
+left out, but for a few that are kept as probes:
 
 ```
 probe  Synuefe SH-N a6-2    5.0 ly  score 2.33
@@ -879,8 +904,8 @@ jump is never checked.
 reported before the game wrote a journal, without a position (what the
 EDSM-RSE plugin shows). After EDDiscovery's file, the plan's probe
 candidates are asked by name: ONE EDSM request with at most 40 names per
-plan, at most 10 such requests a day (EDSM's other 40 stay for the shells),
-same gateway, offline switch and EDSM switch. A name asked is not asked
+plan, at most 10 such requests a day (EDSM's other 40 stay for the shells) -
+and one a day once 200 names were answered and EDSM knew none (5.6) -, same gateway, offline switch and EDSM switch. A name asked is not asked
 again for 14 days - also when EDSM did not know it, which does not make it
 absent. A name EDSM knows without a position is certain to exist: it
 becomes a flight target at the centre of its boxel (the galaxy map finds it
@@ -985,8 +1010,10 @@ There are two, because these are two different activities.
 
 **Probe** — check in the galaxy map: `gap`, `probe`, `empty`.
 
-Ordering: distance in 5 ly bands first, priority within a band. That keeps the
-flight path short without letting outstanding work rot.
+Ordering: nearest first, in 5 ly steps. That keeps the flight path short
+without letting outstanding work rot. With the setting *flight list: best chance
+of a find per ly first* (5.6, off by default) the chance of a find per light year
+decides instead. No jump is planned to a system you marked as permit-locked.
 
 ### Names without a dash: `Synuefe XV-C d12`
 
@@ -1297,7 +1324,7 @@ Fly     Synuefe QM-N a6-0        7.3 ly
         NEW known, not yet visited
 Probe   Synuefe SH-N a6-2   5.0 ly  +-9   [2 in boxel]  odds fair
 Here    Synuefe SH-N a6-0   FSS 11/11 | DSS 1 | Bio 1
-[Start] [50 v] [copy] [route] [info] [probe]
+[Start] [Pause] [50 v] [copy] [route] [info] [probe] [atlas] [scoop]
 ```
 
 Everything else opens in its own window. A fuel **warning** always appears in
@@ -1306,10 +1333,13 @@ switchable in the preferences.
 
 | Button | Opens |
 |---|---|
+| **Pause** / **Resume** | puts the sphere aside for a trip and takes it up again exactly there |
 | **copy** | puts the flight target on the clipboard |
 | **route** | the in-system route with map and checklist |
 | **info** | statistics, fuel, all-time totals |
 | **probe** | the galaxy map checking controls |
+| **atlas** | ring hotspots and materials, nearest first |
+| **scoop** / **refuel** | copies the nearest scoop star in reach - for a ship without a fuel scoop the nearest refuel point |
 
 ### The probe window
 
@@ -1322,7 +1352,7 @@ this boxel   1 candidate   odds void   known to -
 queue        973 probes (gap 0, probe 2, empty 971)
 
 [copy prefix] [copy bundle] [not there]  list ends at [  ] [list end] [later]
-[replan] [copy FC] [carrier spot] [x] carrier start
+[replan] [copy route target] [copy FC] [carrier spot] [x] carrier start   [?]
 ```
 
 Clicking **Fly** or **Probe** in the main panel copies that name.
@@ -1485,7 +1515,7 @@ marker.
 
 ## 16. Statistics window
 
-**stats** now opens its own window, in the host's colours, as labelled tables
+**info** opens its own window, in the host's colours, as labelled tables
 rather than a wall of text. Only figures that inform the next decision are
 included.
 
@@ -1598,7 +1628,7 @@ Platinum              4 rings,  8 hotspots
 Tritium               3 rings,  3 hotspots
 ```
 
-**mining** opens a searchable list, nearest first:
+**atlas** opens a searchable list, nearest first:
 
 ```
 material [Platinum v] [refresh] [close]
@@ -1617,7 +1647,7 @@ already in your own data rather than a forum search.
 
 ## 19. Learning, fuel and commanders
 
-Three later parts are described where they arrived, in the version history:
+Some later parts are described where they arrived, in the version history:
 
 * **Learning from your own data** (4.7) - counting, averages and 95 % ranges
   from your own prospected rocks, mining runs and Rhino rigs; a thin group

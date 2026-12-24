@@ -46,7 +46,7 @@ function render() {
   root.replaceChildren();
   if (!data || data.error) {
     root.append(frame(t("SETTINGS"), "", el("div", { class: "empty" }, t("Settings only on the game PC."), el("br"),
-      el("span", { class: "c-dim", text: t("Open the FIS there (http://127.0.0.1:{p}/) or use fis_settings.bat.", { p: location.port || "8765" }) }))));
+      el("span", { class: "c-dim", text: t("Open the FIS there (http://127.0.0.1:{p}/) or use fis_settings.bat.", { p: location.port || "8770" }) }))));
     return;
   }
   const lang = el("select", { class: "lay-pick" }, el("option", { value: "en", text: "English" }), el("option", { value: "de", text: "Deutsch" }));
@@ -191,9 +191,9 @@ function flowRows() {
     render();
   };
   return [
-    el("div", { class: "c-dim small", text: t("The task flow of each system as add-on elements: FSS, DSS, panel sweep, bodies, next jump. The FIS tabs stay as they are.") }),
+    el("div", { class: "c-dim small", text: t("The task flow of each system as add-on elements: FSS, DSS, bodies, panel sweep, next jump. The FIS tabs stay as they are.") }),
     // 5.6.0 (G5): what the steps and marks mean
-    helpText(t("FSS: honk, then the Full Spectrum Scanner until every body is found. DSS: map the planets your profile counts. Bodies: the stops of the in-system route. Panel: look through the NAV panel - in a sphere with candidates in range, or while WAYFINDER is on. Jump: fuel, scoop star, carrier and tritium checked; an open check never holds the jump. ✓ done · ▸ next · ○ open · ◔ partly · — does not apply. It fills itself from the game; you never tick anything."), guideLink("tasks")),
+    helpText(t("FSS: honk, then the Full Spectrum Scanner until every body is found. DSS: map the planets your profile counts. Bodies: the stops of the in-system route. Panel: look through the NAV panel - in a sphere with candidates in range, or while WAYFINDER is on. Jump: fuel, scoop star, carrier and tritium checked; an open check never holds the jump. ✓ done · ▸ next · ○ open · ◔ partly · — does not apply. It fills itself from the game; only at Panel you press Panel checked."), guideLink("tasks")),
     el("div", { class: "st-set" }, el("span", { text: t("TASKS block in the overlay") }), onOff(F.overlay)),
     el("div", { class: "st-set" }, el("span", { text: t("Tasks / Next lines in the EDMC panel") }), onOff(F.panel)),
     el("div", { class: "st-set" }, el("span", { text: t("What counts") }), el("span", { text: t(PROFILE_NAMES[F.profile] || "full") })),

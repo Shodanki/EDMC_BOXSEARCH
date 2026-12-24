@@ -65,7 +65,7 @@ carries that prefix plus a number.
 |---|---|---|
 | Survey | Radius | **50 ly** for your first sphere. 100 and 150 ly produce thousands of probes. |
 | Survey | Mass codes | Leave the defaults. Mass code **a** rarely pays (see [section 10](#10-what-helps-when)). Mass code **h** is off on purpose. |
-| Survey | Empty probes | On. They find whole boxels nobody has looked at. |
+| Survey | *probe unexplored boxels* | On. They find whole boxels nobody has looked at. |
 | Data | EDDiscovery / Spansh / EDSM | On, if you are online. The plugin keeps to a daily limit and works offline too. |
 | Overlay | Task flow | Switch on the **Tasks / Next** lines and the **TASKS** block if you want a checklist per system. |
 
@@ -232,8 +232,8 @@ line says how many stops no database knows - first finds for no extra flight.
 *The TASKS page: FSS done, DSS next (map planet 3 b with 3 bio signals), the
 bodies still open, the jump already checked.*
 
-The task flow is a checklist per system. It fills itself from the game - you
-never tick anything by hand. It is **off until you switch it on**:
+The task flow is a checklist per system. It fills itself from the game; only
+the **Panel** step needs a press from you. It is **off until you switch it on**:
 
 - **Tasks / Next** lines in the EDMC panel and the **TASKS** block in the
   overlay: EDMC › Settings › SHBOXSEARCH › Overlay › *Task flow*.
@@ -272,12 +272,13 @@ never tick anything by hand. It is **off until you switch it on**:
 
 Each step shows what it is worth (`~1.4 Mcr`). A step that pays below your
 threshold (50 kCr) is shown dim as "hardly pays" - never hidden, never
-skipped. Above the list, **SPHERE 7/215 · ~271h26** shows systems visited of
-all known and the time left, learnt from your own minutes per system - without
+skipped. The systems visited of all known and the time left stand above the list
+in the overlay (**SPHERE 7/215 · ~271h26**) and as a ring beside it on the TASKS
+page. The time is learnt from your own minutes per system - without
 docked time and mining.
 
 **When something goes wrong**, an emergency list stands in front of the task
-list: fuel low, heat, hull, FSD damaged, ship lost. It names what helps (the
+list: an attack, fuel low, heat, hull, FSD damaged, ship lost. It names what helps (the
 nearest scoop star, the AFMU, your carrier) and closes by itself when the
 cause is over.
 
@@ -285,18 +286,20 @@ cause is over.
 
 ![FIS GALAXY with the sphere and NEXT HOP](img/guide_galaxy.png)
 
-*FIS › GALAXY: the map with the sphere layer, and NEXT HOP below it.*
+*FIS › GALAXY: the map with the sphere layer, and NEXT HOP on the right.*
 
 In some regions the galaxy map shows systems as permit-locked and plots no
 route, though they are not locked. Then:
 
 - **NEXT HOP** (FIS › GALAXY) lists the unvisited systems within one jump
   of the ship as it is loaded now, the best chance of a find first, plus the boxel prefixes to search there.
-  ⧉ copies a name. It is worked out again after every jump.
+  ⧉ copies a name. It is worked out again after every jump. The best five stand
+  numbered on the map, and BRIEFING shows the best three while no target is set.
 - **WAYFINDER (experimental, off by default)** guides you through the
   cockpit's NAV panel (about 20 ly per pick). Switch it on in FIS › GALAXY
   with a goal (a system, your carrier, or "out of the region"). It goes off by
-  itself at the goal. In the BRIEFING you can mark a target as permit-locked.
+  itself at the goal. In the BRIEFING you can mark a target as permit-locked,
+  in GALAXY a system or its whole sector; the flight list then plans no jump there.
 - **Panel checked**: after you looked through the NAV panel, press it (FIS ›
   BRIEFING or GALAXY). Candidates whose whole boxel lies inside the panel's
   range are then ruled out.
@@ -310,7 +313,7 @@ one commander's sphere (since 19 November 2026: 265 jumps, 998 bodies and 29 sys
 |---|---|---|
 | New sphere, nothing done yet | **Plot routes** through it (section 7) and work the **gaps** first. | Routes found half of all known systems; gaps almost always exist. |
 | Many probes left | Use **copy prefix** and **list end**, not single names. Work `high` and `fair` odds first. | One search per boxel instead of one per name. |
-| Probes in mass code **a** | Leave them for last or switch a off. | In that sphere 317 probes in mass code a found nothing; 4 of 332 probes paid in all. |
+| Probes in mass code **a** | Leave them for last or switch a off. | In that sphere 317 probes in mass code a found nothing; 4 of 332 probes paid in all. The plugin already leaves out a-boxels at heights where no a-system was ever seen. |
 | You want speed | Profile *quick*: honk, jump. | About 3 minutes per system. |
 | You want value | Profile *full*: FSS, DSS on valuable, terraformable and bio planets. | About 4 minutes per system with a full FSS; systems with mapping and sampling take about an hour. |
 | Thin reporting (the plugin says "good odds for systems no database knows") | Probe hard here before you move the carrier. | Where databases disagree, unknown systems survive. |
@@ -336,6 +339,6 @@ one commander's sphere (since 19 November 2026: 265 jumps, 998 bodies and 29 sys
 | **list end** refuses my number | The number is smaller than one already known: the map list was cut off. | Scroll the result list to its end and type the highest number. |
 | The panel says `position unknown - jump first` | The plugin has not seen a jump yet in this session. | Jump once, then press Start. |
 | A probe I marked "not there" is back | 90 days or a game patch passed. | Check it once more; the map may have been wrong. |
-| Many sectors missing at 150 ly | The plugin learns sector names from known systems. | One jump into the sector, or an online lookup, fixes it. |
+| The plan says sectors have no name mapping | The folder `edts_pgnames` is missing or damaged. | Unpack the release ZIP over the plugin folder again. |
 | Spansh does not know my new find | Spansh is up to 48 hours behind. | Nothing - the plugin already has it. |
 | The task flow does not show | It is off by default. | EDMC › Settings › SHBOXSEARCH › Overlay › *Task flow*. |

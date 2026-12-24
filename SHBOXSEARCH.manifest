@@ -1,6 +1,6 @@
 # SHBOXSEARCH 5.5.1 - SHA-256 of every file of this version (line endings as LF)
 bfeb35af37b5c462d21c74d0bc49832dc8601d41492fdcccddeebdfaed26bb4a  AI_TRANSPARENCY.md
-0f620ad6860a71d74aaaee864471e0ce954e1f1fdcabea6f22ac39585e2ff864  FIS/README.md
+1ca62cdbe78d90883210ac0c1a1d8ae4cc77b5f537654562ef85a9fbae5146c7  FIS/README.md
 443510f60d980d6ce15f22e1304b0b79cb863aaee4e62e5c59126d69969dea71  FIS/fis.ini.example
 f3d481448359d6742b646a12c67bf6d5d2ff17b43fe2ac73ac144d0ec1881142  FIS/fis/__init__.py
 8f859af9b37149a53e8168caa4cb75cf843d1d1167fea88a7eb718f45e43803e  FIS/fis/__main__.py
@@ -112,7 +112,7 @@ eac5fba4c1e9ffb3df9befe95be89e5bc13d9b1ebfb3b67c82937c50fc952b0d  FIS/web/js/car
 c3101c1ae29203e5ee8b5117a36ad397d8032e4db260974821b08bf4c1ccd3e0  FIS/web/js/dailypnl.js
 8fadce8f0192cd5b84af143bd171d794a8c441a4d38d8e67ccbcd3cc3f58dbad  FIS/web/js/displayer.js
 5ffb2f461a0c4eb44c4e0f356eeedca5d7a0634a75ba1657e7cc22d00e9e2d52  FIS/web/js/fullscreen.js
-3ca005d784679459d38e1fdf9315171942e783d3c408756241395f2c1de7d0b7  FIS/web/js/i18n.js
+96e4c4eba2cdd32e8987c17890ea7c1b7b2e8e9b824f49385e74889b7c88d5eb  FIS/web/js/i18n.js
 86bce0a66756e1bc33f88754f6ce5d571183da8e4a0d396bf162173483a1e564  FIS/web/js/layout.js
 79c98b35378b0f87bcc52096ae0ca1b141845fdb233a80632b0b2845c0a3b421  FIS/web/js/ledgerbook.js
 a4762fc0a3d6b4a5b7e516fb88dfe1a51ed13b1afde13aa921ce313685056e20  FIS/web/js/situation.js
@@ -154,7 +154,7 @@ b7eac1d56997e41c3ba600ff1974230d9cd22414f248b0b62d43ba8de50e5bf6  FIS/web/js/vie
 514dbd693baa9700607a6eb80e414747b536e05709f16bf72cd2fb480a0a0375  FIS/web/js/views/rhino.js
 744c668f582f57c2c5af2e0e4becb2646f9436a4d91e57abc25eed660eba7861  FIS/web/js/views/rolecheck.js
 07723d5c549fb3094a2c7a84d02a6a6f705e373940f928d742ae0a6005edc786  FIS/web/js/views/scene.js
-ad5f9cb2d25d0b6739f6e19765d8c947c716aa9a207f363d0f474cde3ecc8e8f  FIS/web/js/views/settings.js
+804935af800a574653701f0c6d3abb8a9420c5ac126814f31462e9af176f913a  FIS/web/js/views/settings.js
 fabe329303cde10191f703fb2b6537b937c50fd89b5d1f24ba5fe0c2a8085187  FIS/web/js/views/ship.js
 8f6d205c80fa5ab60d001e8506765fc071a91631c1d917fb218a5c15c25a26ed  FIS/web/js/views/starchart3d.js
 afee04fc1be8c4783d94deec5f6eda7b81b728c10ba7f85a754ea16b00dbd24a  FIS/web/js/views/statistics.js
@@ -169,7 +169,7 @@ f5f7ff436acee2d564360a35ca9e7aa32e22ab3ce53ffe181156caaf54fd6cd7  FIS/web/vendor
 80efaadea4f8a636a65fb0bd08bfef62f3d93a0bb94e2e7500f23176c5c07f4e  FIS/web/vendor/three/addons/controls/OrbitControls.js
 ce1fa418de16a19495a9f72495580e3015d7745c296d3ce0485897f902ddedfb  FIS/web/vendor/three/three.module.js
 3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04  LICENSE
-3b7da4c37e34312004de6bacf1ae6561e1eec74401753306aeb721311ab53baa  README.md
+694dd053fcd748098e6ccde9fe0d81d39a089f6448211448ef15ea65f453d1bf  README.md
 59d9497c8b1866abd95f2a4b20bd3d4acbbdef7afc4b5234fcc2eb16ab40ddbe  __init__.py
 b057e4bb511dbc9a1c0627cdfe8fb281b6ed60d6630f0ee6d954c6d0fdc7f5f2  ai-disclosure.json
 a189416e01603378751ea860f8f4ed4ee78bf8e956179359b8052fc65e362c57  approach.py

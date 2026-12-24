@@ -72,7 +72,7 @@ Jedes System darin trägt diesen Anfang plus eine Nummer.
 |---|---|---|
 | Survey | Radius | **50 ly** für die erste Sphere. 100 und 150 ly ergeben Tausende Probes. |
 | Survey | Mass codes | Standard lassen. Masse-Klasse **a** lohnt selten (siehe [Abschnitt 10](#10-was-wann-hilft)). Klasse **h** ist absichtlich aus. |
-| Survey | Empty probes | An. Sie finden ganze Boxel, in die noch niemand geschaut hat. |
+| Survey | *probe unexplored boxels* | An. So findest du ganze Boxel, in die noch niemand geschaut hat. |
 | Data | EDDiscovery / Spansh / EDSM | An, wenn du online bist. Das Plugin hält eine Tagesgrenze ein und arbeitet auch offline. |
 | Overlay | Task flow | Schalte die Zeilen **Tasks / Next** und den Block **TASKS** ein, wenn du pro System eine Checkliste willst. |
 
@@ -246,8 +246,8 @@ Erstfunde ohne einen Sprung extra.
 *Die Seite TASKS: FSS fertig, DSS als Nächstes (Planet 3 b mit 3 Bio-Signalen
 kartieren), die Körper noch offen, der Sprung schon geprüft.*
 
-Der Task-Flow ist eine Checkliste pro System. Er füllt sich aus dem Spiel -
-du hakst nie etwas von Hand ab. Er ist **aus, bis du ihn einschaltest**:
+Der Task-Flow ist eine Checkliste pro System. Er füllt sich aus dem Spiel; nur
+beim Schritt **Panel** drückst du selbst. Er ist **aus, bis du ihn einschaltest**:
 
 - Zeilen **Tasks / Next** im EDMC-Panel und der Block **TASKS** im Overlay:
   EDMC › Settings › SHBOXSEARCH › Overlay › *Task flow*.
@@ -289,12 +289,13 @@ Im deutschen FIS heißt die Seite **AUFGABEN**, und **Bodies** und **Jump** hei�
 
 Jeder Schritt zeigt, was er wert ist (`~1.4 Mcr`). Ein Schritt unter deiner
 Schwelle (50 kCr) wird blass als "lohnt kaum" gezeigt - nie versteckt, nie
-übersprungen. Über der Liste zeigt **SPHERE 7/215 · ~271h26** die besuchten von
-allen bekannten Systemen und die Restzeit, gelernt aus deinen eigenen Minuten
+übersprungen. Die besuchten von allen bekannten Systemen und die Restzeit stehen
+im Overlay über der Liste (**SPHERE 7/215 · ~271h26**) und auf der Seite TASKS
+als Ring daneben. Die Zeit ist gelernt aus deinen eigenen Minuten
 pro System - ohne Andock- und Miningzeit.
 
 **Wenn etwas schiefgeht**, steht eine Notfall-Liste vor der Task-Liste:
-Treibstoff knapp, Hitze, Hülle, FSD beschädigt, Schiff verloren. Sie nennt,
+ein Angriff, Treibstoff knapp, Hitze, Hülle, FSD beschädigt, Schiff verloren. Sie nennt,
 was hilft (den nächsten Stern zum Tanken, das AFMU, deinen Carrier), und
 schließt sich von selbst, wenn die Ursache vorbei ist.
 
@@ -302,7 +303,8 @@ schließt sich von selbst, wenn die Ursache vorbei ist.
 
 ![FIS GALAXY mit der Sphere und NEXT HOP](img/guide_galaxy.png)
 
-*FIS › GALAXY: die Karte mit der Sphere-Ebene und darunter NEXT HOP.*
+*FIS › GALAXY: die Karte mit der Sphere-Ebene und rechts daneben NEXT HOP. Im
+deutschen FIS heißen sie **GALAXIE** und **NÄCHSTER HOP**.*
 
 In manchen Regionen zeigt die Galaxiekarte Systeme als gesperrt (Permit) und
 plottet keine Route, obwohl sie gar nicht gesperrt sind. Dann:
@@ -310,11 +312,14 @@ plottet keine Route, obwohl sie gar nicht gesperrt sind. Dann:
 - **NEXT HOP** (FIS › GALAXY) listet die unbesuchten Systeme in einem Sprung
   mit deiner jetzigen Beladung, die beste Fundchance zuerst, und die
   Boxel-Anfänge, die du dort suchen kannst. ⧉ kopiert einen Namen. Es wird
-  nach jedem Sprung neu berechnet.
+  nach jedem Sprung neu berechnet. Die besten fünf stehen mit Nummern auf der
+  Karte, und BRIEFING zeigt die besten drei, solange kein Ziel gesetzt ist.
 - **WAYFINDER (experimentell, standardmäßig aus)** führt dich über das
   NAV-Panel im Cockpit (etwa 20 ly pro Auswahl). Einschalten in FIS › GALAXY
-  mit einem Ziel (ein System, dein Carrier oder "raus aus der Region"). Am Ziel
-  geht er von selbst aus. Im BRIEFING kannst du ein Ziel als gesperrt melden.
+  mit einem Ziel (ein System, dein Carrier oder "aus dem Gebiet"). Am Ziel
+  geht er von selbst aus. Im BRIEFING kannst du ein Ziel als gesperrt melden, in
+  GALAXY ein System oder seinen ganzen Sektor; die Fly-Liste plant dann keinen
+  Sprung dorthin.
 - **Panel durchgesehen**: Wenn du das NAV-Panel durchgesehen hast, drück das (FIS ›
   BRIEFING oder GALAXY). Kandidaten, deren ganzes Boxel in der Reichweite des
   Panels liegt, fallen dann weg.
@@ -329,7 +334,7 @@ Erster entdeckt).
 |---|---|---|
 | Neue Sphere, noch nichts getan | **Routen** durch sie plotten (Abschnitt 7) und zuerst die **gaps** abarbeiten. | Routen haben die Hälfte aller bekannten Systeme gefunden; gaps gibt es fast immer. |
 | Viele Probes übrig | **copy prefix** und **list end** nehmen, keine einzelnen Namen. Erst die Chancen `high` und `fair`. | Eine Suche pro Boxel statt einer pro Name. |
-| Probes in Masse-Klasse **a** | Zum Schluss machen oder a abschalten. | In dieser Sphere fanden 317 Probes in Klasse a nichts; insgesamt lohnten sich 4 von 332 Probes. |
+| Probes in Masse-Klasse **a** | Zum Schluss machen oder a abschalten. | In dieser Sphere fanden 317 Probes in Klasse a nichts; insgesamt lohnten sich 4 von 332 Probes. a-Boxel in Höhen, in denen nie ein a-System gesehen wurde, lässt das Plugin schon selbst weg. |
 | Du willst Tempo | Profil *quick*: Honk, Sprung. | Etwa 3 Minuten pro System. |
 | Du willst Wert | Profil *full*: FSS, DSS auf wertvollen, terraformbaren und Bio-Planeten. | Etwa 4 Minuten pro System mit vollem FSS; Systeme mit Kartieren und Proben dauern etwa eine Stunde. |
 | Dünne Datenlage (das Plugin sagt "good odds for systems no database knows") | Hier gründlich prüfen, bevor der Carrier weiterzieht. | Wo die Datenbanken sich widersprechen, überleben unbekannte Systeme. |
@@ -355,6 +360,6 @@ Erster entdeckt).
 | **list end** nimmt meine Nummer nicht | Die Nummer ist kleiner als eine schon bekannte: Die Liste in der Karte war abgeschnitten. | Ergebnisliste bis zum Ende scrollen und die höchste Nummer eintragen. |
 | Das Panel sagt `position unknown - jump first` | Das Plugin hat in dieser Sitzung noch keinen Sprung gesehen. | Einmal springen, dann Start. |
 | Eine Probe, die ich "not there" gemeldet habe, ist wieder da | 90 Tage oder ein Spiel-Patch sind vergangen. | Noch einmal prüfen; die Karte kann sich geirrt haben. |
-| Bei 150 ly fehlen viele Sektoren | Das Plugin lernt Sektornamen aus bekannten Systemen. | Ein Sprung in den Sektor oder eine Online-Abfrage behebt es. |
+| Der Plan meldet Sektoren ohne Namen (`no name mapping`) | Der Ordner `edts_pgnames` fehlt oder ist beschädigt. | Das Release-ZIP noch einmal über den Plugin-Ordner entpacken. |
 | Spansh kennt meinen neuen Fund nicht | Spansh hängt bis zu 48 Stunden hinterher. | Nichts - das Plugin hat ihn schon. |
 | Der Task-Flow erscheint nicht | Er ist standardmäßig aus. | EDMC › Settings › SHBOXSEARCH › Overlay › *Task flow*. |
