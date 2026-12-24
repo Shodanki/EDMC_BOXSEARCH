@@ -61,8 +61,8 @@ META_ADVICE = "panel_sweep_advice"      # N4 (5.6.0): sweep here? the next good 
 NEXT_LIMIT = 40                         # N4: the nearest flight targets looked at for the next point
 
 __all__ = ["SWEEP", "panel_ly", "on_arrival", "note_target", "close", "check_fis_file",
-           "fully_inside", "candidates_to_rule_out", "progress_text", "swept_near", "sweep_due", "next_point",
-           "META_ADVICE"]
+           "fully_inside", "candidates_to_rule_out", "progress_text", "swept_near", "covered_by", "sweep_due",
+           "next_point", "META_ADVICE"]
 
 
 class Sweep:
@@ -198,6 +198,20 @@ def swept_near(pos: Optional[Sequence[float]], sweeps: List[Dict[str, Any]], rad
         except (KeyError, TypeError, ValueError):
             continue
     return False
+
+
+def covered_by(here: Optional[Sequence[float]], sweeps: List[Dict[str, Any]],
+               radius: float) -> Optional[Dict[str, Any]]:
+    """5.6.0 (user 24.12.2026): the nearest valid sweep that makes one here
+    needless, so the FIS can say why no button is there - {system, ly} or
+    None."""
+    near = None
+    for s in sweeps or []:
+        if swept_near(here, [s], radius):
+            d = math.dist(tuple(here or ()), (float(s["x"]), float(s["y"]), float(s["z"])))
+            if near is None or d < near["ly"]:
+                near = {"system": s.get("system"), "ly": d}
+    return near and {"system": near["system"], "ly": round(near["ly"], 1)}
 
 
 def sweep_due(here: Optional[Sequence[float]], probe: List[Any], sweeps: List[Dict[str, Any]],

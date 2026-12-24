@@ -50,7 +50,9 @@ def _meta(db: Any, key: str) -> Optional[str]:
 def build(live: Optional[Dict[str, Any]], db: Any) -> Dict[str, Any]:
     """{active, selected, range_seen, last, sphere, due, next} for BRIEFING
     and GALAXY; active False outside the WAYFINDER region unless the sphere's
-    advice (N4) says a sweep pays here - "next" still names the next point."""
+    advice (N4) says a sweep pays here - "next" still names the next point,
+    and "idle" says why none is needed here (5.6.0): "covered" by the sweep in
+    `covered` {system, ly}, or "none" - no own candidate in range."""
     live = live or {}
     adv = advice(live, db)
     try:
@@ -65,7 +67,10 @@ def build(live: Optional[Dict[str, Any]], db: Any) -> Dict[str, Any]:
     due = int((adv or {}).get("due") or 0)
     sphere = adv is not None and (due > 0 or bool(last and last["here"]))
     if not wayfind.in_region(live) and not sphere:
-        return {"active": False, "next": (adv or {}).get("next")}
+        off: Dict[str, Any] = {"active": False, "next": (adv or {}).get("next")}
+        if adv is not None and "covered" in adv:       # not from an older plugin's advice
+            off.update(idle="covered" if adv["covered"] else "none", covered=adv["covered"])
+        return off
     try:
         seen = float(_meta(db, "panel_range_seen") or 0) or None
     except ValueError:

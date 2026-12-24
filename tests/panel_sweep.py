@@ -180,6 +180,11 @@ def main():
         sw = [{"x": here[0] + 5.0, "y": here[1], "z": here[2]}]
         check(ps.swept_near(here, sw, r) and ps.sweep_due(here, [near], sw, r) == 0,
               "a valid sweep 5 ly away: not due")
+        far_sw = {"x": here[0] + 12.0, "y": here[1], "z": here[2], "system": "FAR"}
+        check(ps.covered_by(here, [far_sw, dict(sw[0], system="NEAR")], r) == {"system": "NEAR", "ly": 5.0},
+              "covered: the nearest sweep in range is named")
+        check(ps.covered_by(here, [dict(far_sw, x=here[0] + 25.0)], r) is None and ps.covered_by(None, sw, r) is None,
+              "a sweep out of range or no position: not covered")
         check(ps.sweep_due(None, [near], [], r) == 0 and ps.sweep_due(here, [], [], r) == 0,
               "no position or no candidates: not due")
         hop = Target("HOP", K_PROBE, 0.0, pos=far_pt)

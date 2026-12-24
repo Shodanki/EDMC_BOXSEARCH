@@ -101,6 +101,10 @@ class TestBuild(unittest.TestCase):
         none_due = dict(adv, due=0)
         b = panelsweep.build(live, FakeDB({"panel_sweep_advice": json.dumps(none_due)}, survey={"active": 1}))
         self.assertEqual(b, {"active": False, "next": nxt})                     # GALAXY still names the next point
+        for cov, idle in (({"system": "Near", "ly": 10.0}, "covered"), (None, "none")):     # why no button
+            m = {"panel_sweep_advice": json.dumps(dict(none_due, covered=cov))}
+            b = panelsweep.build(live, FakeDB(m, survey={"active": 1}))
+            self.assertEqual(b, {"active": False, "next": nxt, "idle": idle, "covered": cov})
         from fis import flowfacts
         f = flowfacts.panel({}, panelsweep.build(live, FakeDB(meta, survey={"active": 1})))
         self.assertEqual((f["wayfinder"], f["sphere"], f["due"]), (False, True, 4))

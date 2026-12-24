@@ -3386,6 +3386,8 @@ const DE = /*DE*/{
   "Survey sphere: a sweep here can rule out {n} own candidates": "Suchsphäre: eine Durchsicht hier kann {n} eigene Kandidaten ausschließen",
   "A flight target with own candidates inside the NAV panel range and no sweep within one range.": "Ein Flugziel mit eigenen Kandidaten in NAV-Panel-Reichweite, ohne Durchsicht innerhalb einer Reichweite.",
   "Next sweep point: {s} · {d} ly · {n} candidates": "Nächster Durchsichtspunkt: {s} · {d} ly · {n} Kandidaten",
+  "Not needed here: the sweep in {s}, {d} ly away, covers it.": "Hier nicht nötig: Die Durchsicht in {s}, {d} ly entfernt, deckt das ab.",
+  "Not needed here: no own candidate within the panel's range.": "Hier nicht nötig: kein eigener Kandidat in Panel-Reichweite.",
   "NAME ONLY": "NUR NAME BEKANNT",
   "Spansh knows the name but no body – nobody has scanned the system yet; a find is likely": "Spansh kennt den Namen, aber keinen Körper – niemand hat das System bisher gescannt; ein Fund ist wahrscheinlich",
   "name only": "nur Name",

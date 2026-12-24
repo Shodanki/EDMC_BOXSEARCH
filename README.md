@@ -263,7 +263,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `survey.py` | 882 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
-| `taskstrip.py` | 561 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
+| `taskstrip.py` | 562 | The task flow in the plugin: its facts from the database and the journal, the Tasks / Next panel lines and the TASKS overlay block, all off by default (5.3.0) | the plugin layer, `systasks` |
 | `threatwarn.py` | 970 | The threat warning, pure: signs, encounter, danger estimate, texts (5.4.0) | `refuel` |
 | `threatlive.py` | 140 | The threat warning in the plugin: feeds `threatwarn` from the journal and Status.json, shows it in the situation column and hands it to the task flow's emergency list (5.4.0) | `threatwarn`, `cockpitinfo` |
 | `spherepause.py` | 408 | Pause a survey sphere and resume it later: the panel's Pause / Resume, the return message and the one-time control hint (5.3.0) | `sysdb` |

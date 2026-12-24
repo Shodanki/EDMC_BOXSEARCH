@@ -477,7 +477,8 @@ def sweep_advice(ps: Any) -> Dict[str, Any]:
         return _ADVICE["out"]
     here = ps.SWEEP.here
     out = {"system": ST.cur_system, "id64": ps.SWEEP.here_id64, "range": r, "ts": time.time(),
-           "due": ps.sweep_due(here, probe, sweeps, r), "next": ps.next_point(here, flight, probe, sweeps, r)}
+           "due": ps.sweep_due(here, probe, sweeps, r), "next": ps.next_point(here, flight, probe, sweeps, r),
+           "covered": ps.covered_by(here, sweeps, r)}
     with ST.lock:
         ST.db.set_meta(ps.META_ADVICE, json.dumps(out))
     _ADVICE.update(key=key, out=out)

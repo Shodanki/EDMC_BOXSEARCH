@@ -589,6 +589,7 @@ function permitRow(p, ctx) {
 // panel lists once, then "Panel checked": the plugin rules out the own probe
 // candidates not selected whose whole boxel lies inside the panel range
 function panelSweepRow(p) {
+  if (p && !p.active && p.idle) return row(t("PANEL SWEEP"), el("div", {}, sweepIdleLine(p), sweepNextLine(p)));
   if (!p || !p.active) return null;
   return row(t("PANEL SWEEP"), el("div", { title: t("Every selected system exists. A candidate not selected counts as absent only when its whole boxel lies 2 ly inside the panel range.") }, ...panelSweepParts(p)));
 }
@@ -614,6 +615,14 @@ export function panelSweepParts(p) {
   if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
     { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
   return parts.filter(Boolean);
+}
+// 5.6.0 (user 24.12.2026): in a running sphere, why no sweep - and so no button - is due here
+export function sweepIdleLine(p) {
+  if (!p || p.active || !p.idle) return null;
+  const c = p.covered;
+  return el("div", { class: "c-dim small", text: p.idle === "covered" && c
+    ? t("Not needed here: the sweep in {s}, {d} ly away, covers it.", { s: c.system || "?", d: fmt(c.ly, 1) })
+    : t("Not needed here: no own candidate within the panel's range.") });
 }
 // N4 (5.6.0): the next flight target where a sweep pays - GALAXY's sphere frame
 export function sweepNextLine(p) {

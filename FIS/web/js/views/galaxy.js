@@ -18,7 +18,7 @@ import { labels, hopMark } from "./mapkit.js";
 import { failText, getJSON, postJSON } from "../api.js";
 import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { oneWayText, hopReason, panelSweepParts, sweepNextLine } from "./briefing.js";
+import { oneWayText, hopReason, panelSweepParts, sweepIdleLine, sweepNextLine } from "./briefing.js";
 import { HOP_LEVEL } from "./nexttiles.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 
@@ -658,8 +658,9 @@ function focusGoal(f) {
 function sphereSweep() {
   const ps = way && way.panel_sweep;
   if (!ps || (way && way.active)) return [];              // with WAYFINDER on, its own frame shows the sweep
-  const out = ps.active && ps.sphere ? [el("div", { class: "gal-sub c-cyan", text: t("PANEL SWEEP") }), ...panelSweepParts(ps)] : [];
-  const nx = sweepNextLine(ps);
+  const idle = sweepIdleLine(ps), nx = sweepNextLine(ps);
+  const parts = ps.active && ps.sphere ? panelSweepParts(ps) : idle ? [idle] : [];
+  const out = parts.length ? [el("div", { class: "gal-sub c-cyan", text: t("PANEL SWEEP") }), ...parts] : [];
   if (nx) out.push(nx);
   return out;
 }

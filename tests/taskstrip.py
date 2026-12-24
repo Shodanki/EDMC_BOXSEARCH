@@ -347,7 +347,7 @@ ST.active = True
 a = taskstrip.sweep_advice(panelsweep)
 stored = json.loads(ST.db.get_meta(panelsweep.META_ADVICE) or "{}")
 check(a["due"] == 3 and stored.get("system") == "Here" and stored.get("id64") == 77
-      and stored.get("next", {}).get("name") == "Hop", "advice stored for the FIS (%s)" % stored)
+      and stored.get("next", {}).get("name") == "Hop" and stored.get("covered", 0) is None, "advice stored for the FIS (%s)" % stored)
 taskstrip.sweep_advice(panelsweep)
 check(calls == ["due"], "unchanged: not worked out again (%s)" % calls)
 ST.cur_system = "There"
