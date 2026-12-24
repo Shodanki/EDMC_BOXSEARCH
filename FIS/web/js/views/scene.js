@@ -7,8 +7,10 @@
 // scaling (log/linear), display sizes, colours, label layout with declutter.
 //
 // Coordinates: the server sends light seconds in the orbital frame
-// (x, y in the reference plane, z out of it). Scene space is Three.js style,
-// Y up: scene = [x, z, -y].
+// (x, y in the reference plane, z out of it). The journal's angles run
+// clockwise, so +z points BELOW the plane of the game's system map (measured
+// on a screenshot, 23.12.2026; distances cannot tell). Scene space is Three.js
+// style, Y up: scene = [x, -z, -y].
 
 import { fixLabel, C, alpha } from "../ui.js";
 
@@ -36,7 +38,7 @@ const len = (v) => Math.hypot(v[0], v[1], v[2]);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const toScene = (p) => [p[0], p[2], -p[1]];
+const toScene = (p) => [p[0], -p[2], -p[1]];
 
 // log scale: units per decade of light seconds, by hierarchy level
 const F0 = (r) => 12 * Math.log10(1 + r);               // around the arrival star

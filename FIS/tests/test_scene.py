@@ -10,9 +10,13 @@ arrival star, planet C 2 at 325 LS (radius 3 032 km) with its moon 0.315 LS
 out, the barycentre of C 4 / C 5 at 529 LS in nearly the same direction.
 SB1/SB2 (19.11.2026): replay of Synuefe AZ-K b27-1 - the brown dwarf B
 163 000 LS out was drawn with B 5 beside A 8 (2 510 LS), and lit like a star.
+Handedness (23.12.2026): checked against a screenshot of the game's own
+system map - the FIS drew every system mirrored, above the plane what lies
+below it. Distances cannot show that, a mirrored system has the same ones.
 Skipped without Node."""
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -55,6 +59,31 @@ AZK = {"bodies": [
     _b(24, "B 6", "Planet", [146515.0, -40383.0, -58484.0], BPOS, 2, 5140, "B 6", "icy"),
 ]}
 
+# Oochoxt FO-S a113-1 on 23.12.2026: positions as the server sends them (LS)
+# and where the game's system map drew the same bodies (pixels). The planets
+# 5 / 6 move on an orbit tilted by 47 degrees.
+MAP_POS = {"A": [0.0, 0.0, 0.0], "1": [-775.9, 1747.7, 1.8], "2": [2323.2, 213.3, -6.8],
+           "3": [-2627.3, -2245.8, 30.0], "5": [-2328.2, -2339.7, 2187.0], "7": [-4081.4, -3509.0, -589.3]}
+MAP_PX = {"A": (905, 515), "1": (790, 579), "2": (819, 423), "3": (1168, 592), "5": (1159, 727), "7": (1325, 590)}
+# the camera of that screenshot, above the plane: turn, height (rad), distance (LS), scale, centre (px)
+MAP_CAM = (1.95124, 0.57391, 49296.0, 4129.1, 904.75, 514.85)
+MAP_POLE = [0.3, 0.4, 0.8660254]
+MAP_SYS = {"bodies": [
+    dict(_b(i, k, "Star" if k == "A" else "Planet", MAP_POS[k], None if k == "A" else [0.0, 0.0, 0.0],
+            None if k == "A" else 0, 5000, k), pole=MAP_POLE, orbit=[MAP_POS[k]])
+    for i, k in enumerate(MAP_POS)]}
+
+
+def _on_the_map(p):
+    """Pixel of a scene point (Three.js axes: x right, y up, z towards the
+    viewer) in the screenshot, for a scene in LS."""
+    turn, high, dist, scale, u0, v0 = MAP_CAM
+    x, away, up = p[0], -p[2], p[1]
+    x, away = (x * math.cos(turn) - away * math.sin(turn), x * math.sin(turn) + away * math.cos(turn))
+    depth = dist + away * math.cos(high) - up * math.sin(high)
+    return (u0 + scale * x / depth, v0 - scale * (up * math.cos(high) + away * math.sin(high)) / depth)
+
+
 SCRIPT = r"""
 import fs from "fs";
 const code = fs.readFileSync(process.argv[2], "utf8")
@@ -66,7 +95,7 @@ const out = {};
 for (const mode of ["log", "lin"]) {
   const sc = buildScene(sys, mode);
   out[mode] = Object.fromEntries(sc.bodies.map((b) => [b.short,
-    { p: b.p, size: b.size, glow: b.glow, far: b.far, colour: b.colour }]));
+    { p: b.p, size: b.size, glow: b.glow, far: b.far, colour: b.colour, orbit: b.orbit, pole: b.pole }]));
 }
 console.log(JSON.stringify(out));
 """
@@ -97,6 +126,29 @@ class SceneTest(unittest.TestCase):
     @staticmethod
     def _d(a, b):
         return sum((x - y) ** 2 for x, y in zip(a["p"], b["p"])) ** 0.5
+
+    def test_drawn_like_the_games_system_map(self):
+        """Every body lands where the game's own map draws it - only a scene
+        with the game's handedness can (mirrored: planet 5 was 312 px off)."""
+        lin = _scene(MAP_SYS)["lin"]
+        far = max(math.hypot(*p) for p in MAP_POS.values())
+        for k, (u, v) in MAP_PX.items():
+            got = _on_the_map([c * far / 60 for c in lin[k]["p"]])       # 60 units = the farthest body
+            with self.subTest(body=k):
+                self.assertLess(math.hypot(got[0] - u, got[1] - v), 2.0)
+
+    def test_orbit_and_equator_turn_with_the_body(self):
+        """Orbit line and pole go through the same mapping as the body, in
+        both scales; from above, x and y stay as they were."""
+        for mode, m in _scene(MAP_SYS).items():
+            b = m["5"]
+            with self.subTest(mode=mode):
+                self.assertLess(b["p"][1], 0.0)                         # 5 below the plane ...
+                self.assertGreater(m["7"]["p"][1], 0.0)                 # ... and 7 above it
+                self.assertLess(max(abs(x - y) for x, y in zip(b["p"], b["orbit"][0])), 1e-6)
+                self.assertEqual(b["pole"], [MAP_POLE[0], -MAP_POLE[2], -MAP_POLE[1]])
+                self.assertLess(b["p"][0], 0.0)
+                self.assertGreater(b["p"][2], 0.0)
 
     def test_moon_clear_of_its_planet(self):
         m = self.out["log"]
