@@ -144,6 +144,9 @@ class Wiring(unittest.TestCase):
         self.assertIn("\n  await loadChart();", room, "also with the layer off: you may have jumped since")
         self.assertIn('if (m !== "3d" && g3 && g3.inRoom()) g3.room(false);', js)
 
+    def test_the_milky_way_shader_has_no_power_of_a_negative(self):
+        self.assertNotIn("pow(", self.read("js", "views", "starchart3d.js"))
+
     def test_a_called_page_shows_its_colour_in_every_theme(self):
         """Audit 24.12.2026: the themes' own page frames won over the alarm colour."""
         import re

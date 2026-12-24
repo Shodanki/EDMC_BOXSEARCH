@@ -175,7 +175,8 @@ export function createSky(THREE) {
         float w = mix(0.10, 0.24, c), f = fbm(v * 5.0);
         float band = exp(-lat * lat / (w * w)) * (0.25 + 0.75 * c) * (0.55 + 0.9 * f);
         float bulge = exp(-(1.0 - to) * 9.0) * 0.55;
-        float dust = exp(-pow((lat + 0.03 * (f - 0.45)) / 0.035, 2.0)) * smoothstep(0.35, 0.6, fbm(v * 9.0 + 4.0)) * (0.4 + 0.6 * c);
+        float dl = (lat + 0.03 * (f - 0.45)) / 0.035;      // squared by hand: GLSL's power of a negative number is undefined
+        float dust = exp(-dl * dl) * smoothstep(0.35, 0.6, fbm(v * 9.0 + 4.0)) * (0.4 + 0.6 * c);
         float a = (band + bulge) * (1.0 - 0.75 * dust);
         vec3 col = mix(vec3(0.26, 0.42, 0.86), vec3(1.0, 0.72, 0.42), clamp(c * 0.8 + bulge, 0.0, 1.0));
         gl_FragColor = vec4(col, a * 0.6 * k);
