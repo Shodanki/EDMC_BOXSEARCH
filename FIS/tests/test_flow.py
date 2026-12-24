@@ -562,6 +562,21 @@ class TestTargetPage(unittest.TestCase):
                          ["global_bounty", "global_fine", "unconfirmed_faction_bounty", "unconfirmed_faction_fine",
                           "unconfirmed_power_bounty", "unconfirmed_power_fine"])
 
+    def test_an_event_read_in_between_is_not_lost(self):
+        """Audit 24.12.2026: the cache key was taken after the events. A docking another thread read
+        in between was then kept out of TARGET until the next event that is no mining line."""
+        app = FakeTargetApp(TARGET_EVS[:-1])
+        keys = []
+        app.cached = lambda key, sig, build: keys.append((key, sig[0])) or build()
+
+        def events():
+            app.archive.rev += 1          # the reader thread stores an event right after the list was handed out
+            return TARGET_EVS[:-1]
+        app.archive.events = events
+        self.dt.page_target(app, {"system": {"name": "Alpha", "id64": 11}})
+        self.assertEqual({k: r for k, r in keys if k in ("display_missions", "display_stations")},
+                         {"display_missions": 0, "display_stations": 0}, "the revision of before the events were read")
+
     def test_station_by_name_in_its_system(self):
         from fis.live import parse_ts
         st = self.station(11, {"system": 11, "body": 9, "name": "Ray Port"})

@@ -64,11 +64,10 @@ class TestConflictMissions(unittest.TestCase):
         evs = [_accept(1074106437, 20), _accept(7, 5, expiry="2026-12-19T09:30:00Z")]
         app = FakeTargetApp(evs)
         with mock.patch.object(missions, "conflict_missions", wraps=missions.conflict_missions) as walk:
-            first = displaytarget._missions(app, evs, None, parse_ts("2026-12-19T09:00:00Z"))
-            later = displaytarget._missions(app, evs, None, NOW)
+            first = displaytarget._missions(app, evs, 0, parse_ts("2026-12-19T09:00:00Z"))
+            later = displaytarget._missions(app, evs, 0, NOW)
             self.assertEqual(walk.call_count, 1, "same revision: walked once")
-            app.archive.rev = 1
-            displaytarget._missions(app, evs, None, NOW)
+            displaytarget._missions(app, evs, 1, NOW)
             self.assertEqual(walk.call_count, 2, "new revision: walked again")
         self.assertEqual([m["id"] for m in first], [1074106437, 7])
         self.assertEqual([m["id"] for m in later], [1074106437], "the expiry still counts each time")

@@ -481,17 +481,15 @@ def jump_block(jump: Optional[Dict[str, Any]], live: Dict[str, Any], db: Any = N
 
 
 # ------------------------------------------------------------ the page
-def _history(app: Any, evs: List[Dict[str, Any]], fid: Any) -> Dict[str, Any]:
-    """station_index, rebuilt only when the archive moved (its calm
-    revision: no mining line names a station) or the commander changed."""
-    sig = (calm_rev(app.archive), fid)
+def _history(app: Any, evs: List[Dict[str, Any]], sig: Any) -> Dict[str, Any]:
+    """station_index, rebuilt only when sig changes: the archive's calm revision (no
+    mining line names a station), read BEFORE evs were, and the commander."""
     return app.cached("display_stations", sig, lambda: station_index(evs))
 
 
-def _missions(app: Any, evs: List[Dict[str, Any]], fid: Any, now: float) -> List[Dict[str, Any]]:
-    """The open conflict missions: the pass over the archive once per revision and commander, the
+def _missions(app: Any, evs: List[Dict[str, Any]], sig: Any, now: float) -> List[Dict[str, Any]]:
+    """The open conflict missions: the pass over the archive once per sig (as _history), the
     expiry checked each time (audit 20.12.2026, P-4: a Status.json burst walked every event each time)."""
-    sig = (calm_rev(app.archive), fid)
     every = app.cached("display_missions", sig, lambda: mi.conflict_missions(evs, float("-inf")))
     return [m for m in every if (parse_ts(m.get("expiry")) or float("inf")) > now]
 
@@ -516,7 +514,9 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
     in a fight (in_combat, 19.12.2026) the locked ship always first. `missions`
     the open conflict missions (5.6.0, missions.py), None without any."""
     live = live if isinstance(live, dict) else {}
+    rev = None
     try:
+        rev = calm_rev(app.archive)       # before the events: one read in between is then only read again
         evs = app.archive.events()
     except Exception:
         evs = []
@@ -535,12 +535,12 @@ def page_target(app: Any, live: Dict[str, Any], jump: Optional[Dict[str, Any]] =
     # F9 (5.4): what you know of a station (the docking history, the FSS) comes
     # from the archive - none until it is loaded, the page says "loading"
     wait = loading(getattr(app, "archive", None))
-    ms = [] if wait else _missions(app, evs, fid, now)
+    ms = [] if wait else _missions(app, evs, (rev, fid), now)
     blocks = {"jump": (jump_block(jump, live, db, fid, _known_cached(app, db, fid)),
                        (live.get("target") or {}).get("ts") or live.get("route_ts")),
               "ship": (ship_block(live.get("ship_target"), live, tw, now, ms),
                        float("inf") if fight else (live.get("ship_target") or {}).get("ts")),
-              "station": (None if wait else station_block(_history(app, evs, fid), evs, live, db),
+              "station": (None if wait else station_block(_history(app, evs, (rev, fid)), evs, live, db),
                           max(st.get("dest_ts") or 0, (live.get("pad") or {}).get("ts") or 0))}
     order = sorted((k for k in ("jump", "ship", "station") if blocks[k][0] is not None),
                    key=lambda k: -(blocks[k][1] or 0))
