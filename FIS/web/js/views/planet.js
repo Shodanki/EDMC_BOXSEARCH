@@ -162,6 +162,8 @@ const REPORT = {
   jumponium_standard: N_("All materials for standard FSD injection present."),
   jumponium_basic: N_("All materials for basic FSD injection present."),
   rings: N_("{n} ring(s), {c}, reserves {r}."),
+  rings_plain: N_("{n} ring(s), {c}."),
+  belts: N_("{n} belt(s), {c}."),
   hotspots: N_("Hotspots: {h}."),
   gravity_very_high: N_("Very high gravity ({g} g) – landing and SRV use are dangerous."),
   gravity_high: N_("High gravity ({g} g) – approach carefully."),

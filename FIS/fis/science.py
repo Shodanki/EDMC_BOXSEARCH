@@ -161,8 +161,10 @@ def _body_resources(b: Dict[str, Any]) -> List[Dict[str, Any]]:
             out.append(_f("resources", "jumponium_" + grade, level="good"))
             break
     if b.get("rings"):
-        out.append(_f("resources", "rings", n=len(b["rings"]),
-                      r=b.get("reserve") or "", c=", ".join(sorted({r.get("cls") or "?" for r in b["rings"]}))))
+        cls = ", ".join(sorted({r.get("cls") or "?" for r in b["rings"]}))
+        # a star has belts; the game names reserves only at planets, and not at every one (5.6.0)
+        key = "belts" if b.get("kind") == "Star" else "rings" if b.get("reserve") else "rings_plain"
+        out.append(_f("resources", key, n=len(b["rings"]), c=cls, **({"r": b["reserve"]} if key == "rings" else {})))
     if b.get("hotspots"):
         out.append(_f("resources", "hotspots", level="good",
                       h=", ".join("%s ×%s" % (h["material"], h["count"]) for h in b["hotspots"][:4])))

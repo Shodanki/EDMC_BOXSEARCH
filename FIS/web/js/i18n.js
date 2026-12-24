@@ -1668,6 +1668,8 @@ const DE = /*DE*/{
   "All materials for standard FSD injection present.": "Alle Materialien für Standard-FSD-Injektion vorhanden.",
   "All materials for basic FSD injection present.": "Alle Materialien für Basis-FSD-Injektion vorhanden.",
   "{n} ring(s), {c}, reserves {r}.": "{n} Ring(e), {c}, Vorkommen {r}.",
+  "{n} ring(s), {c}.": "{n} Ring(e), {c}.",
+  "{n} belt(s), {c}.": "{n} Gürtel, {c}.",
   "Hotspots: {h}.": "Hotspots: {h}.",
   "Very high gravity ({g} g) – landing and SRV use are dangerous.": "Sehr hohe Schwerkraft ({g} g) – Landung und SRV-Einsatz gefährlich.",
   "High gravity ({g} g) – approach carefully.": "Hohe Schwerkraft ({g} g) – vorsichtig anfliegen.",
