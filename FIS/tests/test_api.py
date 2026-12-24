@@ -190,6 +190,26 @@ class TestModel(_Base):
         star = self.model.build_body(self.db, fx.SYS_ID, 0)
         self.assertTrue(star["star"]["scoopable"])
 
+    def test_no_forecast_without_a_signal(self):
+        """24.12.2026: an airless ice world with 0 bio signals was given
+        "Brain Trees 50 %". Genera only where a signal was reported; no signal
+        known yet: the chance of life; looked at and nothing found: neither."""
+        path = fx.make_db(os.path.join(self.tmp, "nobio.sqlite"))
+
+        def body(fss, scanned, mapped, sig):
+            cx = sqlite3.connect(path)
+            cx.execute("UPDATE systems SET fss_complete=? WHERE id64=?", (fss, fx.SYS_ID))
+            cx.execute("UPDATE bodies SET landable=1, scanned=?, mapped=?, sig_bio=?, genuses=NULL WHERE sys_id64=? "
+                       "AND body_id=1", (scanned, mapped, sig, fx.SYS_ID))
+            cx.commit()
+            cx.close()
+            b = self.model.build_body(Database(path), fx.SYS_ID, 1)
+            return bool(b["bio"]["prediction"]), "chance" in b["bio"]
+        self.assertEqual(body(1, 1, 0, 2), (True, False))       # signals: which genera
+        self.assertEqual(body(0, 1, 0, 0), (False, True))       # none known yet: the chance
+        self.assertEqual(body(1, 1, 0, 0), (False, False))      # FSS complete, none reported
+        self.assertEqual(body(0, 1, 1, 0), (False, False))      # mapped, none reported
+
     def test_briefing(self):
         live = fed_tracker().snapshot()
         br = self.model.build_briefing(self.db, live)

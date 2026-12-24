@@ -1538,10 +1538,7 @@ def build_body(db: Database, id64: int, body_id: int, archive: Any = None,
     _body_visits(out, db, id64, r)
     if archive is not None:
         _body_journal(out, archive, id64, body_id)
-    if (r["sig_bio"] or 0) > 0 or r["landable"]:
-        _body_prediction(out, db, p, r)
-    if r["landable"] and not (r["sig_bio"] or 0):
-        out["bio"]["chance"] = _bio_chance(db, r)         # B-24: no signal known yet
+    _body_outlook(out, db, p, r, srow)
     from . import science
     try:
         _ring_mining(db, out["rings"], archive)    # rocks per ring, what to expect at a hotspot
@@ -1606,6 +1603,19 @@ def _body_journal(out: Dict[str, Any], archive: Any, id64: int, body_id: int) ->
                 s["value"], s["bonus"] = v["value"], v["bonus"]
     except Exception:  # pragma: no cover - journals are best effort
         pass
+
+
+def _body_outlook(out: Dict[str, Any], db: Database, p: Any, r: Any, srow: Any) -> None:
+    """What may live here. Signals reported: which genera (the forecast). None
+    known yet: how often such a planet carries life (B-24). Mapped, or scanned
+    in a system whose FSS is complete, without a signal: nothing (5.6.0, user
+    24.12.2026 - an airless ice world at 20 K was given Brain Trees 50 %)."""
+    if (r["sig_bio"] or 0) > 0:
+        _body_prediction(out, db, p, r)
+        return
+    looked = r["mapped"] or (r["scanned"] and srow is not None and srow["fss_complete"])
+    if r["landable"] and not looked:
+        out["bio"]["chance"] = _bio_chance(db, r)
 
 
 def _body_prediction(out: Dict[str, Any], db: Database, p: Any, r: Any) -> None:
