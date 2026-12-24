@@ -193,13 +193,14 @@ async function goRoom() {
   if (!on.cartography) { on.cartography = true; localStorage.setItem("fis.gal.layers", JSON.stringify(on)); if (g3) g3.setLayers(on); }
   if (!view3d()) { localStorage.setItem("fis.gal.mode", "3d"); await setMode("3d"); }
   if (!g3) return;
-  if (!chartData) await loadChart();
+  await loadChart();                       // always: with the layer off the last chart may be of another system
   if (!g3.room(true)) ui.head.textContent = t("no position yet");      // no star chart, no ship to sit in
   renderSide();
 }
 
 async function setMode(m) {
   mode = m;
+  if (m !== "3d" && g3 && g3.inRoom()) g3.room(false);          // 2D has no room to sit in
   if (m === "3d" && !g3) {
     ui.eng.textContent = t("loading 3D …"); ui.eng.className = "gal-eng small c-dim";
     try {

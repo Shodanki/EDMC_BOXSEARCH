@@ -138,6 +138,12 @@ class Wiring(unittest.TestCase):
     def test_the_briefing_asks_only_when_open_and_without_a_target(self):
         self.assertIn("if (!tg && !root.hidden) loadHops(", self.read("js", "views", "briefing.js"))
 
+    def test_the_room_has_the_chart_of_here_and_ends_in_2d(self):
+        js = self.read("js", "views", "galaxy.js")
+        room = js[js.index("async function goRoom()"):js.index("async function setMode(m)")]
+        self.assertIn("\n  await loadChart();", room, "also with the layer off: you may have jumped since")
+        self.assertIn('if (m !== "3d" && g3 && g3.inRoom()) g3.room(false);', js)
+
     def test_a_called_page_shows_its_colour_in_every_theme(self):
         """Audit 24.12.2026: the themes' own page frames won over the alarm colour."""
         import re
