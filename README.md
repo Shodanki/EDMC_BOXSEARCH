@@ -275,7 +275,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 727 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4142 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
-| `sysroute.py` | 1486 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
+| `sysroute.py` | 1491 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1278 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
@@ -1130,8 +1130,8 @@ groups down to 16** and put the nine moons of `AB 1` into one consecutive block.
 ### The system map
 
 The window carries a top-down map drawn on a plain tkinter Canvas — no extra
-dependency, redraws in about a millisecond. The projection is the X/Z plane
-seen from galactic north, the same orientation as the in-game system map.
+dependency, redraws in about a millisecond. The projection is the plane
+the orbits lie in, seen from above and turned like the in-game system map.
 
 Distances in one system span four orders of magnitude (a moon 2 LS out, a gas
 giant 4000 LS out), so the **radius is drawn on a log scale**: angles are exact,

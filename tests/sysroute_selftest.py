@@ -70,8 +70,17 @@ def _selftest() -> int:
     check(rmax == 1000.0 and proj((1000.0, 0.0, 0.5)) == (180.0, 100.0)
           and proj((0.0, 0.0, 7.0)) == (100.0, 100.0), "map: flattest axis (z) dropped, rmax at the edge")
     x, y = proj((0.0, 10.0, 0.0))
-    check(x == 100.0 and 100.0 + 80.0 * 0.3 < y < 100.0 + 80.0 * 0.4,
+    check(x == 100.0 and 100.0 - 80.0 * 0.4 < y < 100.0 - 80.0 * 0.3,
           "map: 10 LS of 1000 LS sits a third out on the log scale")
+    # 5.6.0: turned like the game's system map. Oochoxt EO-S a113-0, 24.12.2026: planet 7
+    # stands behind the star (top left of the picture), 5 in front of it on the right
+    proj, _ = map_projection([(-1246.3, 3592.7, 0.4), (1415.8, -1564.6, 0.3), (-402.8, -208.9, -0.7)],
+                             100.0, 100.0, 80.0)
+    (x7, y7), (x5, y5) = proj((-1246.3, 3592.7, 0.4)), proj((1415.8, -1564.6, 0.3))
+    check(x7 < 100.0 and y7 < 100.0 and x5 > 100.0 and y5 > 100.0,
+          "map: turned like the game's system map, not mirrored")
+    proj, _ = map_projection([(900.0, 0.1, 500.0), (-700.0, 0.0, -400.0)], 100.0, 100.0, 80.0)
+    check(proj((900.0, 0.1, 500.0))[1] > 100.0, "map: seen edge-on, +z hangs below the plane as in the game")
     print("failures: %d" % fails)
     return fails
 

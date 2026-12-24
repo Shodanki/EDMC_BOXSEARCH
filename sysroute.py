@@ -1003,6 +1003,10 @@ def map_projection(pts: Sequence[Sequence[float]], cx: float, cy: float, span: f
     line; dropping whichever axis varies least keeps the spread in every
     case. Distances span four orders of magnitude (a moon 2 LS out, a gas
     giant 4000 LS out), so the radius is on a log scale; angles are exact.
+
+    Turned like the game's system map (5.6.0, checked against its pictures):
+    x runs right, y away from the viewer, which is up on the screen, and z
+    points down. Screen y grows downwards, so y is the axis to turn round.
     """
     def _spread(idx: int) -> float:
         vals = [p[idx] for p in pts]
@@ -1012,6 +1016,7 @@ def map_projection(pts: Sequence[Sequence[float]], cx: float, cy: float, span: f
     spreads = [(_spread(i), i) for i in range(3)]
     flattest = min(spreads)[1]
     ax, ay = [i for i in range(3) if i != flattest][:2]
+    down = 1.0 if ay == 2 else -1.0
     rmax = max(math.sqrt(p[ax] ** 2 + p[ay] ** 2) for p in pts) or 1.0
 
     def project(p) -> Tuple[float, float]:
@@ -1021,7 +1026,7 @@ def map_projection(pts: Sequence[Sequence[float]], cx: float, cy: float, span: f
             return (cx, cy)
         # log radial scale so moons and outer giants both stay visible
         rr = math.log10(1.0 + rr0) / math.log10(1.0 + rmax)
-        return (cx + (u / rr0) * rr * span, cy + (v / rr0) * rr * span)
+        return (cx + (u / rr0) * rr * span, cy + down * (v / rr0) * rr * span)
 
     return project, rmax
 
