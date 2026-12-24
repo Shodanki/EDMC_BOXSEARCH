@@ -20,11 +20,20 @@ const TOP = 3;
 let hops = null, asked = null;
 
 /** What the answer depends on: the place, the visits, what is in the tank and
- *  the hold (the range), and whether the journals are still being read. */
-export function hopKey(live, survey, loading) {
+ *  the hold (the range), the NAV panel sweep, and whether the journals are still being read. */
+export function hopKey(live, survey, loading, sweep) {
   const l = live || {}, st = l.status || {}, fuel = (l.fuel || {}).main;
   return JSON.stringify([(l.system || {}).name || null, survey ? survey.visited : null,
-    fuel === undefined || fuel === null ? null : Math.round(fuel), st.cargo === undefined || st.cargo === null ? null : Math.round(st.cargo / 10), !!loading]);
+    fuel === undefined || fuel === null ? null : Math.round(fuel), st.cargo === undefined || st.cargo === null ? null : Math.round(st.cargo / 10), !!loading,
+    sweep ? [sweep.last || null, sweep.due || 0, sweep.next || null] : null]);
+}
+
+/** Ask again at the next update: something the key does not hold has changed (an own permit mark). */
+export function forgetHops() { asked = null; }
+
+/** Where a fuel stop is refuelled: the station and its pad (NS6, a ship without a scoop) or the star. */
+export function stopPlace(fs) {
+  return fs.station ? fs.station + " · " + t("{p} pad", { p: fs.pad || "?" }) : (fs.star_class || "?");
 }
 
 /** Ask once per key; done() when a new answer is there. A failed call is asked again with the next update. */
@@ -55,10 +64,9 @@ function tile(h, i, reason) {
 
 /** The frame, or null while there is nothing to offer here. reason(h) says why a hop is worth it. */
 export function hopTiles(here, reason, appear) {
-  const rows = topHops(hops, here);
-  if (!rows.length) return null;
-  const fs = hops.fuel_stop;                                // little fuel: the stop comes before any find
+  const rows = topHops(hops, here), fs = hops && here && hops.from === here ? hops.fuel_stop : null;
+  if (!rows.length && !fs) return null;                     // little fuel: the stop comes before any find
   return frame(t("NEXT HOP"), t("within {r} ly", { r: fmt(hops.range_ly, 1) }), [
-    fs ? el("div", { class: "c-red", text: t("FUEL STOP") + " " + fs.name + " · " + fmt(fs.dist, 1) + " ly" }) : null,
-    el("div", { class: "br-hops" }, ...rows.map((h, i) => tile(h, i, reason)))], { appear });
+    fs ? el("div", { class: "c-red", text: t("FUEL STOP") + " " + fs.name + " · " + fmt(fs.dist, 1) + " ly · " + stopPlace(fs) }) : null,
+    !rows.length ? null : el("div", { class: "br-hops" }, ...rows.map((h, i) => tile(h, i, reason)))], { appear });
 }

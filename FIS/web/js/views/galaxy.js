@@ -19,7 +19,7 @@ import { failText, getJSON, postJSON } from "../api.js";
 import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { oneWayText, hopReason, panelSweepParts, sweepIdleLine, sweepNextLine } from "./briefing.js";
-import { HOP_LEVEL } from "./nexttiles.js";
+import { HOP_LEVEL, forgetHops, stopPlace } from "./nexttiles.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
@@ -610,6 +610,7 @@ async function setMark(body, btn, msg) {
   btn.disabled = true;
   try {
     setMarks(await postJSON("/api/permitmarks", body));
+    forgetHops();                                              // BRIEFING's tiles rank by the marks too
     try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
     draw(); renderSide();
   } catch (e) {
@@ -740,8 +741,7 @@ function hopFrame() {
       onclick: () => copyText(hop.fuel_stop.name, fsb) });
     fuel.push(el("div", { class: "hop-row c-red" }, fsb, el("span", { class: "c-red", text: " " + t("FUEL STOP") + " " + hop.fuel_stop.name }),
       el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · "
-        + (hop.fuel_stop.station ? hop.fuel_stop.station + " · " + t("{p} pad", { p: hop.fuel_stop.pad || "?" })   // NS6
-          : (hop.fuel_stop.star_class || "?"))
+        + stopPlace(hop.fuel_stop)
         + " · " + t("full-range jumps left: {n}", { n: hop.fuel.jumps_left }) })));
   } else if (hop.fuel) {
     const f = hop.fuel;

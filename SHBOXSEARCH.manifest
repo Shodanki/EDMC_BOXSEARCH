@@ -123,7 +123,7 @@ ba9c2e6c8f2da87ded9ad5ad0e052522fc238ba3a5a512666d6b323f21ec91d9  FIS/web/js/sur
 bd33d26b7b939c2312594b6e1657506564a8d24448e0bb33a05161dfacfa68ac  FIS/web/js/ui.js
 02f04d8ecbbb5f9215d389b19b781b25023d3c8ff45da8213bf239ac291551ed  FIS/web/js/views/approachmap.js
 68ad1bc5a058ab313f99acd3b8c83b2c84171fb1bb13f1491c3f7b9ec4965a7d  FIS/web/js/views/atlas.js
-a917ecb018d5e9c43607c623b7ddf4977b7471972e2bf79748ef638fd80c9896  FIS/web/js/views/briefing.js
+821a563eb96703046df93fb894faafbde16723fff1e2e3f4fade2f17157c7f40  FIS/web/js/views/briefing.js
 ba265878684956eac1adbe0676e07b730ac8b966061cab17cca72fb0ad846b0d  FIS/web/js/views/carrier.js
 4a34ab801d239808ae529369b7f98bfda12a40a7c492dd935d13e94d41306e0a  FIS/web/js/views/cg.js
 ec31e06cd33e2cd1ecf39bcb4c47d9e8b678975c37e8759d6ffbad952f86bd13  FIS/web/js/views/cgcard.js
@@ -135,7 +135,7 @@ ec31e06cd33e2cd1ecf39bcb4c47d9e8b678975c37e8759d6ffbad952f86bd13  FIS/web/js/vie
 8234de371d0e6e49f31685ba8214c61076d2c955cabafe5e0ddffdc107a439bc  FIS/web/js/views/displaysystem.js
 148e8c8102a94fbd37400e7c03f29936db73ce6457df2d52c9715d25e0ba36a3  FIS/web/js/views/engineers.js
 69995854f4561cb7dc0b65139f99f7fa7e0c1f48b967148c920e832e29613254  FIS/web/js/views/equipment.js
-1eab5af7ab6e1bd99505529b35baccdcaf95b0d3503bbb0a3d893de3c0b20588  FIS/web/js/views/galaxy.js
+0a108e71c635d5b8c3e6205f465d60eab05cac8d065274c16fe0211bbf81c8f2  FIS/web/js/views/galaxy.js
 31d10c78af7984f860e1c69440a70c7f7b7e876b6cdced061dcbfc6b910c4d3d  FIS/web/js/views/galaxy3d.js
 519b5fc79a624bef840c07eb15bc2a51f667f52725649c0e0f544edc30e87791  FIS/web/js/views/globemode.js
 d5a6665f46bf0579c010c342a6e5581bc35ad07783344bf74319f25346dff034  FIS/web/js/views/hulls.js
@@ -144,7 +144,7 @@ cf106dfa263c22c721e20515fb992b7e83e567788c0264945c6d48ec29f809cb  FIS/web/js/vie
 970340b3a2c89f0cf7ce835d22c1560bb65bbb97cf786185d91384a777e70221  FIS/web/js/views/ledger.js
 c662dad253cf26d157ba5e91cd36d3495115d2319f57e4841ffbf079a80b2c62  FIS/web/js/views/mapkit.js
 8a96f3fbab742f3f924682ca224f16195b3e9293b6f7504d02add32a24c144da  FIS/web/js/views/mining.js
-cf6b1a46710c116729aadcc5ba67ec9c6f5bbfb2689544b59b849faa42662641  FIS/web/js/views/nexttiles.js
+98b19df8a37ed2463add79c924b12c4c01cc5f6fe5cc4529410558d8dc33f165  FIS/web/js/views/nexttiles.js
 a221ce18d666bb0da48683bc908343f9f5bb5746e246ff439a7495e714129584  FIS/web/js/views/padmap.js
 98c845a3fa14a154651a22dd62ed3cc59269444a993ae1335d693f4164fa42f4  FIS/web/js/views/planet.js
 975270b99a4ec0ae5b2c23486e949e37fce374dcd296b592871661a1d081b208  FIS/web/js/views/planet3d.js

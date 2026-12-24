@@ -28,7 +28,7 @@ globalThis.X = { fmt: (v, d) => Number(v).toFixed(d), t: (s, p) => s.replace(/\{
   copyText: () => 0, hbar: (l, v) => ({ text: l + Math.round(v) }), frame: (title, tag, kids) => ({ text: title + "|" + tag + "|", ...node("frame", kids) }),
   el: (tag, a = {}, ...k) => ({ text: a.text, ...node(a.class, k) }),
   getJSON: (u) => { calls.push(u); return fail ? Promise.reject(new Error("x")) : Promise.resolve(answer); } };
-const m = new Function(pre + src + "; return { hopKey, loadHops, topHops, hopTiles };")();
+const m = new Function(pre + src + "; return { hopKey, loadHops, topHops, hopTiles, forgetHops };")();
 const row = (n, x) => ({ name: n, ly: 10, level: "known", odds: { p: 30 }, ...x });
 const out = {};
 const ans = { from: "Here", range_ly: 18.45, rows: [row("Dead", { dead_end: true }), row("A"), row("Far", { beyond_panel: true }), row("B"), row("C"), row("D")] };
@@ -41,6 +41,8 @@ out.same = k === m.hopKey({ ...live, fuel: { main: 31.4 }, status: { cargo: 14 }
 out.differs = [m.hopKey({ ...live, system: { name: "B" } }, { visited: 3 }, false), m.hopKey(live, { visited: 4 }, false), m.hopKey(live, { visited: 3 }, true),
   m.hopKey({ ...live, status: { cargo: 322 } }, { visited: 3 }, false), m.hopKey({ ...live, fuel: { main: 8 } }, { visited: 3 }, false)].every((x) => x !== k);
 out.empty = m.hopKey(null, null, false).length > 0;
+const swept = (o) => m.hopKey(live, { visited: 3 }, false, { due: 4, selected: 0, last: null, next: null, ...o });
+out.sweep = [swept({}) === swept({ selected: 2 }), swept({}) !== swept({ due: 0, last: { here: true } })];
 const tick = () => new Promise((r) => setTimeout(r, 0));
 let done = 0;
 answer = ans;
@@ -54,6 +56,12 @@ out.fuel = text(m.hopTiles("Here", () => "why", false));
 fail = true; m.loadHops("3", () => done++); await tick();
 fail = false; m.loadHops("3", () => done++); await tick();
 out.again = [calls.length, done];
+m.forgetHops(); m.loadHops("3", () => done++); await tick();
+out.marked = [calls.length, done];
+answer = { from: "Here", range_ly: 18, rows: [row("Dead", { dead_end: true })], fuel_stop: { name: "Port", dist: 6, station: "Hub", pad: "L" } };
+m.loadHops("4", () => done++); await tick();
+out.stopOnly = text(m.hopTiles("Here", () => "why", false));
+out.stopGone = m.hopTiles("Elsewhere", () => "why", false);
 console.log(JSON.stringify(out));
 """
 
@@ -102,6 +110,14 @@ class NextTiles(unittest.TestCase):
         self.assertTrue(self.out["same"], "a little fuel or a few limpets are no new question")
         self.assertTrue(self.out["differs"], "place, visits, journals, hold and tank are")
         self.assertTrue(self.out["empty"])
+
+    def test_a_sweep_and_a_permit_mark_ask_again(self):
+        self.assertEqual(self.out["sweep"], [True, True], "a selection is no sweep; a sweep changes what is left")
+        self.assertEqual(self.out["marked"], [5, 4], "after an own permit mark")
+
+    def test_the_fuel_stop_shows_without_a_hop(self):
+        self.assertIn("FUEL STOP Port · 6.0 ly · Hub · L pad", self.out["stopOnly"])
+        self.assertIsNone(self.out["stopGone"], "never the one of another system")
 
     def test_a_failed_answer_is_asked_again(self):
         self.assertEqual(self.out["again"], [4, 3])

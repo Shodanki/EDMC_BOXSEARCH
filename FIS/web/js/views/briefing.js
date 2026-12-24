@@ -123,7 +123,7 @@ export function update(ctx, reason) {
   const ship = ctx.store.ship || {};
   const tg = b && b.target;
   // 5.6: no target - the best next hops instead of an empty page; asked only while the page is open
-  if (!tg && !root.hidden) loadHops(hopKey(ctx.store.live, ctx.store.survey, archiveLoading(b)), () => { lastSig = null; if (!root.hidden) update(ctx, "hops"); });
+  if (!tg && !root.hidden) loadHops(hopKey(ctx.store.live, ctx.store.survey, archiveLoading(b), b && b.panel_sweep), () => { lastSig = null; if (!root.hidden) update(ctx, "hops"); });
   // re-render only when something visible changed; animate only a new target
   const sig = JSON.stringify([b && { ...b, generated: 0 }, ship.jumping, ctx.store.survey]);
   if (sig === lastSig && reason !== "show") return;
