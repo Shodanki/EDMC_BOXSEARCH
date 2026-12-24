@@ -978,7 +978,7 @@ function logistics() {
     el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Fuel") }), bar(f.main, f.capacity, (f.main / (f.capacity || 1)) < 0.25 ? "warn" : ""),
       el("span", { text: fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t" })),
     f.jumps ? el("div", { class: "lg-row", title: t("At the {d} ly you jump lately; the range is the fuel model's scatter.", { d: fmt(f.jumps.ly, 1) }) },
-      el("span", { class: "c-dim", text: t("Jumps") }), el("span", { class: "c-dim small", text: t("learned from {n}", { n: f.jumps.n }) }),
+      el("span", { class: "c-dim", text: t("Jumps") }), el("span", { class: "c-dim small", text: t("at {d} ly", { d: fmt(f.jumps.ly, 1) }) + (f.jumps.n ? " · " + t("learned from {n}", { n: f.jumps.n }) : "") }),
       el("span", { class: f.jumps.thin ? "c-amber" : "", text: "~" + f.jumps.mid + " (" + f.jumps.lo + "–" + f.jumps.hi + ")" })) : null,
     el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Reservoir") }), bar(f.reservoir, f.reserve_cap),
       el("span", { text: fmt(f.reservoir, 2) + " / " + fmt(f.reserve_cap, 2) + " t" })),

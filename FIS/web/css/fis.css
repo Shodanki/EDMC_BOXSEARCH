@@ -2629,7 +2629,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .hull.dark { opacity: .38; }
 .sh-cut .cut-pad { fill: rgba(var(--dim-rgb), .05); stroke: rgba(var(--dim-rgb), .45); stroke-dasharray: 14 8; stroke-width: 1; }
 .sh-cut .cut-pad-t { font: 700 20px var(--font-display, monospace); fill: rgba(var(--dim-rgb), .8); }
-.cut-sheet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 500px) minmax(0, 1fr); gap: 12px; align-items: center; }
+.cut-sheet { display: grid; grid-template-columns: minmax(170px, 1fr) minmax(260px, 500px) minmax(170px, 1fr); gap: 12px; align-items: center; }
 .lay-desktop .sh-cut { max-height: 600px; }
 .cut-side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .fit-h { font-size: 10px; letter-spacing: .14em; color: var(--dim); margin-bottom: 3px; }
@@ -2654,6 +2654,7 @@ body.solo .disp-view { position: fixed; inset: var(--solo-top) 0 0 0; height: au
 .ann.ann-line { grid-template-columns: 130px minmax(0, 1fr) minmax(240px, 380px); }
 .ann-mid { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .ann-mid .ann-read { grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 22px; }
+.ann-mid .ann-r { grid-template-columns: 70px minmax(40px, 1fr) 96px; }   /* fits the 230 px of a column */
 .cag-board { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 .hull-row { display: block; height: 62px; max-width: 100%; margin-top: 6px; } div.hull-row { display: flex; align-items: center; }
 .cag-ship { display: flex; align-items: center; gap: 10px; } .hull-ico { width: 64px; height: 34px; flex: none; }

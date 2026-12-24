@@ -82,6 +82,7 @@ const DE = /*DE*/{
   "At the {d} ly you jump lately; the range is the fuel model's scatter.": "Bei den {d} ly, die du zuletzt springst; die Spanne ist die Streuung des Treibstoffmodells.",
   "Jumps": "Sprünge",
   "learned from {n}": "gelernt aus {n}",
+  "at {d} ly": "bei {d} ly",
   "{n} open": "{n} offen",
   "~{f} finds": "~{f} Funde",
   "{n} systems of this sphere": "{n} Systemen dieser Kugel",
