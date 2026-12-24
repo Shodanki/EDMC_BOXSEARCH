@@ -138,6 +138,25 @@ class Wiring(unittest.TestCase):
     def test_the_briefing_asks_only_when_open_and_without_a_target(self):
         self.assertIn("if (!tg && !root.hidden) loadHops(", self.read("js", "views", "briefing.js"))
 
+    def test_a_called_page_shows_its_colour_in_every_theme(self):
+        """Audit 24.12.2026: the themes' own page frames won over the alarm colour."""
+        import re
+        css = re.sub(r"/\*.*?\*/", "", self.read("css", "fis.css"), flags=re.S)
+
+        def weight(sel):
+            return sel.count(":root") + sel.count("[") + len(re.findall(r"\.[a-z]", sel))
+        frames, calls = [], []
+        for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", css):
+            for sel in (s.strip() for s in m[1].split(",")):
+                if sel.endswith((".disp-page", ".disp-called")) and re.search(r"(^|[; ])(border(-color)?|box-shadow) *:", m[2]):
+                    (calls if sel.endswith(".disp-page.disp-called") else frames).append((sel, m[2]))
+        self.assertGreater(len(frames), 5)
+        top = max(weight(s) for s, _b in frames)
+        self.assertEqual([s for s, b in calls if "border-color: var(--call)" in b and "data-theme" not in s], [":root:root .disp-page.disp-called"])
+        self.assertTrue(all(weight(s) > top for s, _b in calls), (top, calls))
+        for theme in [t for t in ("console", "next") if any(t in s and "border: 0" in b for s, b in frames)]:
+            self.assertTrue([1 for s, b in calls if theme in s and "box-shadow" in b and "var(--call)" in b], theme + " has no border")
+
     def test_both_maps_use_the_middle(self):
         for name in ("render3d.js", "render2d.js"):
             self.assertIn("const w = scene.whole || { c: [0, 0, 0], r: scene.extent }", self.read("js", "views", name))
