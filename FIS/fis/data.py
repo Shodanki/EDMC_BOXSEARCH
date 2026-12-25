@@ -5,9 +5,10 @@
 # Copyright (c) 2025-2026 Shodanki
 """Read-only access to the plugin database.
 
-The plugin (EDMC) writes in WAL mode while we read. Every query opens a short
-read-only connection (`mode=ro`), so the FIS can never lock or damage the
-data, and a missing database simply yields empty answers.
+The plugin (EDMC) writes in WAL mode while we read. Every query runs on a short
+read-only connection (`mode=ro`) - its own, or the one its request shares
+(`shared`) - so the FIS can never lock or damage the data, and a missing
+database simply yields empty answers.
 """
 
 from __future__ import annotations
@@ -17,7 +18,8 @@ import os
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
 
 EXTERNAL_DBS = ("EDDiscovery", "Spansh", "EDSM")
 # C1 (plugin 4.8): exploration per commander. The plugin sets this meta key
@@ -38,10 +40,12 @@ def _json(raw: Any, default: Any = None) -> Any:
 
 class Database:
     """The plugin's database, read only: every query opens its own read-only
-    connection, so the FIS never writes or locks it."""
+    connection or uses the one of its request, so the FIS never writes or
+    locks it."""
     def __init__(self, path: str) -> None:
         self.path = path
         self._lock = threading.Lock()
+        self._shared = threading.local()          # shared(): this thread's open connection
         self._bio_cache: Optional[tuple] = None   # (mtime, rows)
         # C1: the main commander from the FIS settings ("" = automatic: the
         # plugin's choice, else the suggestion) - survey and statistics
@@ -67,11 +71,36 @@ class Database:
         """All rows of one query; [] when the database is missing."""
         if not self.exists:
             return []
+        if getattr(self._shared, "depth", 0):
+            if self._shared.cx is None:
+                self._shared.cx = self.connect()
+            return self._shared.cx.execute(sql, args).fetchall()
         cx = self.connect()
         try:
             return cx.execute(sql, args).fetchall()
         finally:
             cx.close()
+
+    @contextmanager
+    def shared(self) -> Iterator[None]:
+        """One connection for all queries of this thread inside the block,
+        opened by the first one and closed at the end (25.12.2026).
+
+        Opening costs about 5 ms - SQLite reads the whole schema each time -
+        and a query 0.04 ms; one answer for the cockpit displays asked 30
+        times. Every query stays its own read (no transaction is held), so
+        what the plugin writes in between is seen as before."""
+        loc = self._shared
+        if getattr(loc, "depth", 0):              # nested: the outer block's connection
+            yield
+            return
+        loc.depth, loc.cx = 1, None
+        try:
+            yield
+        finally:
+            cx, loc.depth, loc.cx = loc.cx, 0, None
+            if cx is not None:
+                cx.close()
 
     def one(self, sql: str, args: tuple = ()) -> Optional[sqlite3.Row]:
         """The first row of one query, or None."""

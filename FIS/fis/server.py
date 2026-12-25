@@ -2243,8 +2243,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(401, "token required")
         path = url.path
         try:
+            if path == "/api/events":
+                return self._api(path, qs)              # stays open for hours: no connection held
             if path.startswith("/api/"):
-                return self._api(path, qs)
+                with self.app.db.shared():              # one database connection per answer
+                    return self._api(path, qs)
             return self._static(path, qs)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return None
