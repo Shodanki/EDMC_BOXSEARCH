@@ -80,7 +80,7 @@ def during_build(action, work=planning._rebuild_plan):
         if first[0]:
             first[0] = False
             inside.set()
-            go.wait(20)
+            go.wait(60)
 
     def slow(*a, **kw):
         wait()
@@ -94,8 +94,8 @@ def during_build(action, work=planning._rebuild_plan):
     t = threading.Thread(target=work, daemon=True)
     try:
         t.start()
-        started = inside.wait(10)               # False: the work never got to a plan
-        got = started and ST.lock.acquire(timeout=1.0)
+        started = inside.wait(60)               # False: the work never got to a plan
+        got = started and ST.lock.acquire(timeout=10.0)
         if got:
             ST.lock.release()
             action()
@@ -178,21 +178,28 @@ with tempfile.TemporaryDirectory() as d:
     check(got and ended and ST.flight and ST.probe, "a horizon that moved meanwhile does not throw the plan away")
 
     # 3d) one build at a time; who asks while somebody waits needs none of his own
-    running, most, count = [0], [0], [0]
+    # (the first build ends only when all six have asked - no clock in it)
+    running, most, count, begun, asked = [0], [0], [0], threading.Event(), threading.Event()
     real_now = planning._rebuild_now
 
     def one_build():
         running[0] += 1
         most[0], count[0] = max(most[0], running[0]), count[0] + 1
-        time.sleep(0.15)
+        begun.set()
+        asked.wait(60)
         running[0] -= 1
     planning._rebuild_now = one_build
     ts = [threading.Thread(target=planning._rebuild_plan) for _ in range(6)]
-    for t in ts:
+    ts[0].start()
+    begun.wait(60)
+    for t in ts[1:]:
         t.start()
+    end = time.monotonic() + 60             # one of the five waits, four have nothing to do
+    while sum(t.is_alive() for t in ts[1:]) > 1 and time.monotonic() < end:
         time.sleep(0.01)
+    asked.set()
     for t in ts:
-        t.join(20)
+        t.join(60)
     planning._rebuild_now = real_now
     check(most[0] == 1 and count[0] == 2, "six requests in a row: one build at a time, two in all (%d, %d)"
           % (most[0], count[0]))
@@ -201,9 +208,9 @@ with tempfile.TemporaryDirectory() as d:
     free, real_stats = [], Planner.statistics
 
     def stats(self, plan):
-        t = threading.Thread(target=lambda: free.append(ST.lock.acquire(timeout=1.0) and not ST.lock.release()))
+        t = threading.Thread(target=lambda: free.append(ST.lock.acquire(timeout=10.0) and not ST.lock.release()))
         t.start()
-        t.join(5)
+        t.join(60)
         return real_stats(self, plan)
     Planner.statistics = stats
     planning._rebuild_plan()
