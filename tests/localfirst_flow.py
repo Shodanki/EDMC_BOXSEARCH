@@ -167,10 +167,10 @@ with tempfile.TemporaryDirectory() as d:
     ST.db.cx.commit()
     ST.cur_pos = None
     seen = []
-    real_build = ST.planner.build
-    ST.planner.build = lambda c, r, **kw: seen.append(r) or real_build(c, r, **kw)
+    real_build = Planner.build
+    Planner.build = lambda self, c, r, **kw: seen.append(r) or real_build(self, c, r, **kw)
     planning._resume_worker()
-    ST.planner.build = real_build
+    Planner.build = real_build
     check(shell_requests() == [("spansh", 0.0, 25.0), ("edsm", 0.0, 25.0)]
           and ST.horizon == 25.0 and ST.flight,
           "expired: asked again, nearest shell first, then a real plan")

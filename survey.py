@@ -32,7 +32,7 @@ from . import findlog
 from . import fuelguard
 from . import miningstat
 from . import boxelplan
-from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Target, bundled_probe_prefix, set_origin
+from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Planner, Target, bundled_probe_prefix, set_origin
 from .deepspace import best_staging, staging_lines
 from .procgen import boxel_prefix
 from .sysdb import PLAN
@@ -360,9 +360,8 @@ def _plan_staging() -> None:
     if not (ST.db and ST.planner and ST.center):
         panel._set_status("no active sphere")
         return
-    with ST.lock:
-        rows = best_staging(ST.db, ST.planner, ST.center, ST.radius,
-                            get_masscodes())
+    with planning.reading() as db:          # PB1: one plan per candidate, not under the lock
+        rows = best_staging(db, Planner(db), ST.center, ST.radius, get_masscodes())
     ST.staging = rows
     for line in staging_lines(rows):
         logger.info("carrier | %s", line)
@@ -827,6 +826,16 @@ def order_flight(flight: List[Target], value_first: Optional[bool] = None) -> No
     flight.sort(key=lambda t: (t.p is None, -(t.p or 0.0) / max(t.dist_origin, VALUE_MIN_LY), t.dist_origin))
 
 
+def order_from(pos: Sequence[float], flight: List[Target], probe: List[Target]) -> None:
+    """Both queues in their order as seen from pos."""
+    for q in (flight, probe):
+        set_origin(q, pos)
+    order_flight(flight)
+    # WF4: own permit marks last - the marks read once (one stat), not per probe:
+    # this runs on the main thread after every jump (audit addendum 05.12.)
+    boxelplan.order_probes(probe, marked=permitmarks.index().match)
+
+
 def _resort_queues() -> None:
     """Re-rank both queues from the commander's current position: flight
     targets by distance, probes by distance per expected find (LN2: the
@@ -834,8 +843,6 @@ def _resort_queues() -> None:
     sorted by distance alone here)."""
     if not ST.cur_pos:
         return
-    for q in (ST.flight, ST.probe):
-        set_origin(q, ST.cur_pos)
     # WF4b (5.6.0): a permit mark set in the FIS since the plan holds its target back from now on
     kept, held = boxelplan.without_marked(ST.flight, permitmarks.index().match)
     if held:
@@ -843,42 +850,45 @@ def _resort_queues() -> None:
             ST.flight[:] = kept
         logger.info("flight list: %d target(s) left out - own permit mark in the FIS: %s",
                     len(held), ", ".join(t.name for t in held[:5]))
-    order_flight(ST.flight)
+    order_from(ST.cur_pos, ST.flight, ST.probe)
     flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
-    # WF4: own permit marks last - the marks read once (one stat), not per probe:
-    # this runs on the main thread after every jump (audit addendum 05.12.)
-    boxelplan.order_probes(ST.probe, marked=permitmarks.index().match)
+
+
+def drop_done() -> bool:
+    """Take what is done out of both queues: completed flight targets at the
+    head, and every probe that is known now - not only the head: a plotted
+    route or a pick in the galaxy map's list can confirm any of them (4.10 fix
+    - a stale entry kept "1 gaps left" after "list end"). True when one left.
+    Called with ST.lock held."""
+    changed = False
+    while ST.flight:
+        t = ST.flight[0]
+        row = ST.db.system(t.name)
+        done = False
+        if t.kind == K_NEW:
+            done = ST.db.is_visited(row, PLAN)
+        elif row is not None and row["id64"]:
+            p = ST.db.system_progress(row["id64"], PLAN)
+            if t.kind == K_SCAN:
+                done = p["fss_complete"] or (
+                    p["body_count"] and p["scanned"] >= p["body_count"])
+            elif t.kind == K_DSS:
+                done = not p["dss_open"]
+            elif t.kind == K_BIO:
+                done = not p["bio_open"]
+        if not done:
+            break
+        ST.flight.pop(0)
+        changed = True
+    return _drop_known_probes() or changed
 
 
 def _prune_queues() -> None:
     """Drop completed targets from the head of both queues."""
     if not ST.db:
         return
-    changed = False
     with ST.lock:
-        while ST.flight:
-            t = ST.flight[0]
-            row = ST.db.system(t.name)
-            done = False
-            if t.kind == K_NEW:
-                done = ST.db.is_visited(row, PLAN)
-            elif row is not None and row["id64"]:
-                p = ST.db.system_progress(row["id64"], PLAN)
-                if t.kind == K_SCAN:
-                    done = p["fss_complete"] or (
-                        p["body_count"] and p["scanned"] >= p["body_count"])
-                elif t.kind == K_DSS:
-                    done = not p["dss_open"]
-                elif t.kind == K_BIO:
-                    done = not p["bio_open"]
-            if not done:
-                break
-            ST.flight.pop(0)
-            changed = True
-        # every known name, not only the head: a plotted route or a pick
-        # in the galaxy map's list can confirm any of them (4.10 fix - a
-        # stale entry kept "1 gaps left" after "list end")
-        changed = _drop_known_probes() or changed
+        changed = drop_done()
     if changed:
         flightshare.publish(ST.flight)
         panel._refresh()

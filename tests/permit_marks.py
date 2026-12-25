@@ -101,7 +101,7 @@ def probes(d):
     src = open(os.path.join(HERE, "boxelplan.py"), encoding="utf-8").read()
     sv = open(os.path.join(HERE, "survey.py"), encoding="utf-8").read()
     check("order_probes(probe, mc_factor, permitmarks.index().match)" in src
-          and "order_probes(ST.probe, marked=permitmarks.index().match)" in sv, "both orderings use the marks")
+          and "order_probes(probe, marked=permitmarks.index().match)" in sv, "both orderings use the marks")
     # audit addendum 05.12.: the main thread stats the file once per ordering, not once per probe
     many = [Target("Col 132 Sector QS-I b10-%d" % i, K_PROBE, 0.0, mc=1, boxel_key="col-b", n2=i, id64=i)
             for i in range(200)]

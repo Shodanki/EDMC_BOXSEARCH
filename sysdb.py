@@ -29,11 +29,13 @@ Standard library only.
 from __future__ import annotations
 
 import calendar
+import copy
 import glob
 import json
 import logging
 import math
 import os
+import pathlib
 import shutil
 import sqlite3
 import time
@@ -1054,6 +1056,36 @@ class SystemDB:
                 "systems_retouched": touched, "n1zero_systems": len(n1zero_names)}
 
     # ------------------------------------------------------------------ util
+    def snapshot(self) -> "SystemDB":
+        """PB1 (5.6.0): the database as it is now, for a long read outside
+        ST.lock (the plan build): the same object on a read-only connection of
+        its own, held at this moment. Call it with the lock held, read without
+        it, then end_snapshot(). Raises sqlite3.Error when there is no file to
+        read (the caller then reads under the lock, as before)."""
+        self.cx.commit()                        # what was stored so far belongs to it
+        snap = copy.copy(self)
+        uri = pathlib.Path(self.path).resolve().as_uri() + "?mode=ro"
+        snap.cx = sqlite3.connect(uri, uri=True, check_same_thread=False, timeout=5.0)
+        try:
+            snap.cx.row_factory = sqlite3.Row
+            snap.cx.execute("BEGIN")
+            snap.cx.execute("SELECT COUNT(*) FROM meta").fetchone()     # the read starts here
+        except sqlite3.Error:
+            snap.cx.close()
+            raise
+        return snap
+
+    def end_snapshot(self) -> None:
+        """Close a snapshot's own connection (nothing was written)."""
+        self.cx.close()
+
+    def plan_marks(self) -> Tuple[Any, ...]:
+        """PB1: what a click on a probe changes - names ruled out, list ends,
+        panel sweeps. A plan built from other marks is out of date."""
+        one = self.cx.execute
+        return tuple(one("SELECT (SELECT COUNT(*) FROM absent), (SELECT COUNT(n2_end) FROM boxels), "
+                         "(SELECT TOTAL(n2_end) FROM boxels), (SELECT COUNT(*) FROM panel_sweeps)").fetchone())
+
     def close(self) -> None:
         """Commit and close the connection; errors on the way out are ignored."""
         try:

@@ -35,6 +35,7 @@ id64 bit layout (LSB -> MSB):
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 import zlib
@@ -69,6 +70,7 @@ __all__ = [
 GALAXY_ORIGIN: Tuple[float, float, float] = (-49985.0, -40985.0, -24105.0)
 SECTOR_SIZE: float = 1280.0
 MASSCODES: str = "abcdefgh"
+PARSE_CACHE = 65536         # names parse_name keeps taken apart (PB1)
 
 _NAME_RE = re.compile(
     r"^(?P<sector>.+?)\s+"
@@ -118,7 +120,7 @@ def boxel_size(mc: int) -> float:
 class ParsedName:
     """A decomposed procedurally generated system name."""
 
-    __slots__ = ("sector", "mc", "n1", "n2", "boxel", "letters", "raw")
+    __slots__ = ("sector", "mc", "n1", "n2", "boxel", "letters", "raw", "_key")
 
     def __init__(self, sector: str, mc: int, n1: int, n2: int,
                  boxel: Tuple[int, int, int], letters: Tuple[str, str, str], raw: str):
@@ -129,6 +131,7 @@ class ParsedName:
         self.boxel = boxel          # boxel index within the sector
         self.letters = letters
         self.raw = raw
+        self._key: Optional[str] = None     # boxel_key, put together at the first use
 
     @property
     def size(self) -> float:
@@ -138,11 +141,13 @@ class ParsedName:
     @property
     def boxel_key(self) -> str:
         """Stable identifier of the boxel (name without the -n2 suffix)."""
-        n1 = str(self.n1) if self.n1 else ""
-        return "%s %s%s-%s %s%s" % (
-            self.sector, self.letters[0], self.letters[1], self.letters[2],
-            MASSCODES[self.mc], n1,
-        )
+        if self._key is None:
+            n1 = str(self.n1) if self.n1 else ""
+            self._key = "%s %s%s-%s %s%s" % (
+                self.sector, self.letters[0], self.letters[1], self.letters[2],
+                MASSCODES[self.mc], n1,
+            )
+        return self._key
 
     @property
     def prefix(self) -> str:
@@ -158,8 +163,11 @@ class ParsedName:
             self.sector, MASSCODES[self.mc], self.boxel, self.n2)
 
 
+@functools.lru_cache(maxsize=PARSE_CACHE)
 def parse_name(name: str) -> Optional[ParsedName]:
-    """Decompose a procgen name. Returns None for catalogue/hand-authored names."""
+    """Decompose a procgen name. Returns None for catalogue/hand-authored names.
+    PB1 (5.6.0): a name is taken apart once and kept - one plan asked for each
+    known system six times. The result is shared: never change it."""
     if not name:
         return None
     m = _NAME_RE.match(name.strip())

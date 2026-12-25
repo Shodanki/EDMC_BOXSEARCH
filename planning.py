@@ -15,10 +15,12 @@ in worker threads; the panel is updated through ``uithread._ui``.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from . import flightshare
 from . import journalscan
@@ -72,20 +74,27 @@ def _log_net(rec: List[Tuple]) -> None:
         for k, v in sorted(per.items())))
 
 
+STORE_CHUNK = 100
+
+
 def _store_rows(rows: List[Dict]) -> int:
-    with ST.lock:
-        n = 0
-        for r in rows:
-            if ST.db.upsert(r.get("name"), r.get("x"), r.get("y"), r.get("z"),
-                            id64=r.get("id64"), source=r.get("source", "external"),
-                            commit=False):
-                n += 1
-            for extra in r.get("also") or []:
-                ST.db.upsert(r.get("name"), source=extra, quality=Q_UNKNOWN,
-                             commit=False)
-            if r.get("stub") is not None:          # 5.6.0: only the name known to Spansh?
-                ST.db.set_stub(r.get("name"), bool(r["stub"]))
-        ST.db.cx.commit()
+    """Store systems of a source, STORE_CHUNK under one hold of the lock (PB1:
+    a dense shell has thousands, half a millisecond each). Returns the new ones."""
+    n = 0
+    for i in range(0, len(rows), STORE_CHUNK):
+        with ST.lock:
+            for r in rows[i:i + STORE_CHUNK]:
+                if ST.db.upsert(r.get("name"), r.get("x"), r.get("y"), r.get("z"),
+                                id64=r.get("id64"), source=r.get("source", "external"),
+                                commit=False):
+                    n += 1
+                for extra in r.get("also") or []:
+                    ST.db.upsert(r.get("name"), source=extra, quality=Q_UNKNOWN,
+                                 commit=False)
+                if r.get("stub") is not None:          # 5.6.0: only the name known to Spansh?
+                    ST.db.set_stub(r.get("name"), bool(r["stub"]))
+            ST.db.cx.commit()
+        time.sleep(0.001)                      # let EDMC's main thread have the lock
     return n
 
 
@@ -435,13 +444,13 @@ EDSM_NAMES_PER_DAY_BARREN = 1
 EDSM_NAMES_LABEL = "systems/names"
 
 
-def _exist_model() -> Any:
+def _exist_model(db: Any) -> Any:
     """LN1: the learnt existence model, counted from the database again
-    (ST.lock held). None when it cannot be counted - the plan then keeps
-    the order it had before LN1."""
+    (db: a snapshot, or ST.db with ST.lock held). None when it cannot be
+    counted - the plan then keeps the order it had before LN1."""
     try:
         since = learnreset.since(survey._learn_marks(), "exist")
-        ST.exist = existmodel.build(lambda q, a: ST.db.cx.execute(q, a).fetchall(), since,
+        ST.exist = existmodel.build(lambda q, a: db.cx.execute(q, a).fetchall(), since,
                                     regionmap.find_region)
     except Exception:
         logger.debug("existence model: not counted", exc_info=True)
@@ -449,15 +458,53 @@ def _exist_model() -> Any:
     return ST.exist
 
 
-def _plan_build() -> Dict[str, Any]:
+@contextlib.contextmanager
+def reading() -> Iterator[Any]:
+    """PB1 (5.6.0): the database for a long read on a worker thread. Up to 5.5
+    a plan build held ST.lock for 0.5 to 3 s, and EDMC's window stood still
+    whenever a journal event or a click needed the database. Now the lock is
+    held only while the snapshot is taken; without one (no file) the read
+    goes on under the lock, as before."""
+    snap = None
     with ST.lock:
-        return ST.planner.build(
-            ST.center, _plan_radius(),
-            masscodes=get_masscodes(),
-            probe_depth=max(0, cfg_int(CFG["probe_depth"], 2)),
-            include_empty=cfg_bool(CFG["include_empty"], True),
-            include_tasks=cfg_bool(CFG["include_tasks"], True),
-            origin=ST.cur_pos, exist=_exist_model(), region_of=regionmap.find_region)
+        try:
+            snap = ST.db.snapshot()
+        except (sqlite3.Error, OSError):
+            logger.warning("no snapshot of the database - read under the lock", exc_info=True)
+            yield ST.db
+    if snap is not None:
+        try:
+            yield snap
+        finally:
+            snap.end_snapshot()
+
+
+def _sphere_now() -> Tuple[Any, ...]:
+    """What a plan is built for: another value means another plan. Not the
+    horizon: whoever moves it builds the next plan, after this one."""
+    return ST.active, ST.center, ST.radius
+
+
+def _plan_build() -> Dict[str, Any]:
+    """The plan from a snapshot of the database, with what it was built on:
+    the sphere, the ship's place and the marks (SystemDB.plan_marks)."""
+    built_on = {"sphere": _sphere_now(), "pos": ST.cur_pos}
+    with reading() as db:
+        plan = _plan_from(db)
+        plan["marks"] = db.plan_marks()
+    plan.update(built_on)
+    return plan
+
+
+def _plan_from(db: Any) -> Dict[str, Any]:
+    """The plan of the current sphere, read from db."""
+    return Planner(db).build(
+        ST.center, _plan_radius(),
+        masscodes=get_masscodes(),
+        probe_depth=max(0, cfg_int(CFG["probe_depth"], 2)),
+        include_empty=cfg_bool(CFG["include_empty"], True),
+        include_tasks=cfg_bool(CFG["include_tasks"], True),
+        origin=ST.cur_pos, exist=_exist_model(db), region_of=regionmap.find_region)
 
 
 def _edd_fill(probe: Sequence[Target]) -> int:
@@ -607,7 +654,75 @@ def _name_results(todo: Sequence[Target], res: Dict[str, Any]) -> Dict[str, str]
     return out
 
 
+def _new_plan() -> Dict[str, Any]:
+    """The plan for the queues: its probes looked up, the permit marks and the
+    flight order applied, with its statistics and tritium systems (PB1: read
+    from a snapshot, not under the lock)."""
+    plan = _fill_probes(_plan_build())
+    _mark_permits(plan)
+    if plan.get("permit_held"):                              # WF4b (5.6.0)
+        logger.info("plan: %d flight target(s) left out - own permit mark in the FIS: %s",
+                    len(plan["permit_held"]), ", ".join(plan["permit_held"][:5]))
+    if cfg_bool(CFG["flight_value_first"], False):          # N2 (5.6.0): the option is on
+        try:
+            findlog.flight_odds(plan["flight"])
+            if ST.cur_pos:
+                set_origin(plan["flight"], ST.cur_pos)
+            survey.order_flight(plan["flight"], True)
+        except Exception:
+            logger.exception("value first: the find chances failed - nearest first")
+    with reading() as db:
+        plan["stats"] = Planner(db).statistics(plan)
+        try:
+            plan["tritium"] = tritium_systems(db, plan["center"], ST.radius)
+        except Exception:
+            logger.exception("tritium summary failed")
+    return plan
+
+
+def _take_over(plan: Dict[str, Any], last: bool) -> Optional[bool]:
+    """Put a plan into the queues - what happened while it was built goes
+    first (PB1). True: done. False: a probe was ruled out or a boxel's list
+    ended meanwhile, build it once more (not when ``last``). None: the sphere
+    was stopped, paused or changed; its queues stay as they are, and a new
+    sphere brings its own plan."""
+    here = ST.cur_pos
+    if here and here != plan["pos"]:         # jumped meanwhile: the order from here
+        survey.order_from(here, plan["flight"], plan["probe"])
+    with ST.lock:
+        if plan["sphere"] != _sphere_now():
+            logger.info("plan: the sphere was stopped or changed while it was built - not used")
+            return None
+        if ST.db.plan_marks() != plan["marks"] and not last:
+            logger.info("plan: a probe was marked while it was built - built once more")
+            return False
+        ST.flight, ST.probe = plan["flight"], plan["probe"]
+        survey.drop_done()                   # visited, or picked in the map, meanwhile
+        ST.stats, ST.plan_counts = plan["stats"], plan["counts"]
+    return True
+
+
+# PB1: one plan at a time - ST.lock used to see to that. Who asks while one is
+# built waits for his turn; who asks while somebody waits needs no turn of his
+# own, the waiting build sees everything stored so far.
+_BUILD = threading.RLock()
+_ASK = threading.Lock()
+_waiting = [False]
+
+
 def _rebuild_plan() -> None:
+    """Build the plan again and put it into the queues (on a worker)."""
+    with _ASK:
+        if _waiting[0]:
+            return
+        _waiting[0] = True
+    with _BUILD:
+        with _ASK:
+            _waiting[0] = False
+        _rebuild_now()
+
+
+def _rebuild_now() -> None:
     if not (ST.center and ST.planner):
         return
     if ST.active and ST.horizon <= 0.0:
@@ -622,40 +737,25 @@ def _rebuild_plan() -> None:
         uithread._ui(statswin._stats_window_refresh)
         _maybe_extend()
         return
-    plan = _fill_probes(_plan_build())
-    _mark_permits(plan)
-    if plan.get("permit_held"):                              # WF4b (5.6.0)
-        logger.info("plan: %d flight target(s) left out - own permit mark in the FIS: %s",
-                    len(plan["permit_held"]), ", ".join(plan["permit_held"][:5]))
-    if cfg_bool(CFG["flight_value_first"], False):          # N2 (5.6.0): the option is on
-        try:
-            findlog.flight_odds(plan["flight"])
-            if ST.cur_pos:
-                set_origin(plan["flight"], ST.cur_pos)
-            survey.order_flight(plan["flight"], True)
-        except Exception:
-            logger.exception("value first: the find chances failed - nearest first")
-    with ST.lock:
-        ST.stats = ST.planner.statistics(plan)
-    ST.flight = plan["flight"]
+    for last in (False, True):
+        plan = _new_plan()
+        taken = _take_over(plan, last)
+        if taken is None:
+            return
+        if taken:
+            break
     flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
-    ST.probe = plan["probe"]
-    ST.plan_counts = plan["counts"]
     ST.plan_info = Planner.summary(plan)
     ST.stats_lines = Planner.stats_lines(ST.stats)
     uithread._ui(statswin._stats_window_refresh)
-    try:
-        with ST.lock:
-            tri = tritium_systems(ST.db, ST.center, ST.radius)
-        if tri:
-            ST.stats_lines.append(
-                "tritium: %d system%s with icy rings here (nearest %s at %.0f ly)"
-                % (len(tri), "" if len(tri) == 1 else "s",
-                   tri[0]["name"], min(t["dist"] for t in tri)))
-        else:
-            ST.stats_lines.append("tritium: none found in this sphere yet")
-    except Exception:
-        logger.exception("tritium summary failed")
+    tri = plan.get("tritium")
+    if tri:
+        ST.stats_lines.append(
+            "tritium: %d system%s with icy rings here (nearest %s at %.0f ly)"
+            % (len(tri), "" if len(tri) == 1 else "s",
+               tri[0]["name"], min(t["dist"] for t in tri)))
+    elif tri is not None:
+        ST.stats_lines.append("tritium: none found in this sphere yet")
     if ST.fuel.capacity:
         ST.stats_lines.append(ST.fuel.summary())
     if ST.horizon < ST.radius - 1e-6:
