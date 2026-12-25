@@ -700,6 +700,9 @@ def _discovery_flags(entry: dict) -> Dict[str, Optional[int]]:
                 was_footfalled=_flag(entry, "WasFootfalled"))
 
 
+KNOWN_CHUNK = 500           # values per bundled read (SQLite's old limit is 999)
+
+
 class SystemDB:
     """All writes are idempotent and commit-safe."""
 
@@ -1302,6 +1305,19 @@ class SystemDB:
     def system(self, name: str) -> Optional[sqlite3.Row]:
         """The systems row with this exact name, or None."""
         return self.cx.execute("SELECT * FROM systems WHERE name=?", (name,)).fetchone()
+
+    def known_of(self, names: Sequence[str], ids: Sequence[int]) -> Tuple[Set[str], Set[int]]:
+        """PB2 (5.6.0): which of these names and which of these id64s are
+        stored - a few bundled reads instead of two per name."""
+        out: List[Set[Any]] = []
+        for col, vals in (("name", names), ("id64", ids)):
+            got: Set[Any] = set()
+            for i in range(0, len(vals), KNOWN_CHUNK):
+                part = list(vals[i:i + KNOWN_CHUNK])
+                got.update(r[0] for r in self.cx.execute(
+                    "SELECT %s FROM systems WHERE %s IN (%s)" % (col, col, ",".join("?" * len(part))), part))
+            out.append(got)
+        return out[0], out[1]
 
     def sphere(self, center: Sequence[float], radius: float,
                min_quality: int = 0) -> List[sqlite3.Row]:

@@ -228,6 +228,24 @@ def part_flow(tmp, edd_path):
     survey._list_end()
     left = sorted(q.n2 for q in ST.probe if q.boxel_key == KEY)
     check(left == [6, 16, 18], "'list end' counts no stale entry: gaps left %s" % left)
+    # Col 121 / Oochoxt (05.12.): the slot known under another name fills it
+    ST.db.upsert("Other Name 16", id64=ID0 + 16 * STEP, source="navroute")
+    survey._prune_queues()
+    left = sorted(q.n2 for q in ST.probe if q.boxel_key == KEY)
+    check(left == [6, 18], "a probe whose slot is known under another name leaves the queue (%s)" % left)
+    # PB2 (5.6.0): a long queue is looked up in a few reads, not two per name
+    # (it ran on EDMC's main thread at every scan and every target)
+    rest = list(ST.probe)
+    ST.probe = rest + [Target("%s-%d" % (KEY, n), K_GAP, 0.0, mc=2, boxel_key=KEY, n2=n, id64=ID0 + n * STEP)
+                       for n in range(100, 1100)]
+    n_probe, reads = len(ST.probe), []
+    ST.db.upsert(KEY + "-900", id64=ID0 + 900 * STEP, source="navroute")
+    ST.db.cx.set_trace_callback(reads.append)
+    survey._prune_known_probes()
+    ST.db.cx.set_trace_callback(None)
+    check(len(ST.probe) == n_probe - 1 and KEY + "-900" not in {q.name for q in ST.probe} and len(reads) <= 12,
+          "%d probes looked up in %d reads, the one known now is gone" % (n_probe, len(reads)))
+    ST.probe = rest
     ST.db.close()
 
 

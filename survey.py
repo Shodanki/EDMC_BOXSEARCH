@@ -710,12 +710,20 @@ def _log_confirmed(gone: Sequence[Any]) -> None:
         boxelplan.log_test(ST.db, q, not ext, "db" if ext else "pick")
 
 
-def _probe_unknown(q: Any) -> bool:
-    """True while a probe candidate is known neither by its name nor by its
-    slot: every name of a boxel shares its numbers, so a system known under
-    another name (Col 121 Sector ... for Oochoxt ..., user 05.12.) fills it.
-    Called with ST.lock held."""
-    return ST.db.system(q.name) is None and (q.id64 is None or ST.db.system_by_id64(q.id64) is None)
+def _drop_known_probes() -> bool:
+    """Take every probe candidate out of the queue that is known now, by its
+    name or by its slot: every name of a boxel shares its numbers, so a system
+    known under another name (Col 121 Sector ... for Oochoxt ..., user 05.12.)
+    fills it. True when one left. Called with ST.lock held.
+    PB2 (5.6.0): one bundled read - two per candidate took about 50 ms of
+    EDMC's main thread at every scan and every target."""
+    names, ids = ST.db.known_of([q.name for q in ST.probe], [q.id64 for q in ST.probe if q.id64 is not None])
+    gone = [q for q in ST.probe if q.name in names or q.id64 in ids]
+    if not gone:
+        return False
+    _log_confirmed(gone)
+    ST.probe = [q for q in ST.probe if not (q.name in names or q.id64 in ids)]
+    return True
 
 
 def _prune_known_probes() -> None:
@@ -724,10 +732,8 @@ def _prune_known_probes() -> None:
     if not ST.db or not ST.probe:
         return
     with ST.lock:
-        keep = [q for q in ST.probe if _probe_unknown(q)]
-        _log_confirmed([q for q in ST.probe if q not in keep])
-    if len(keep) != len(ST.probe):
-        ST.probe = keep
+        changed = _drop_known_probes()
+    if changed:
         uithread._ui(panel._refresh)
 
 
@@ -872,11 +878,7 @@ def _prune_queues() -> None:
         # every known name, not only the head: a plotted route or a pick
         # in the galaxy map's list can confirm any of them (4.10 fix - a
         # stale entry kept "1 gaps left" after "list end")
-        keep = [q for q in ST.probe if _probe_unknown(q)]
-        _log_confirmed([q for q in ST.probe if q not in keep])
-        if len(keep) != len(ST.probe):
-            ST.probe = keep
-            changed = True
+        changed = _drop_known_probes() or changed
     if changed:
         flightshare.publish(ST.flight)
         panel._refresh()

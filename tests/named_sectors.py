@@ -128,9 +128,6 @@ def main():
     check("or under" not in list_end_hint(2, "", "Oochoxt IK-C d14-"), "one name only: no other list")
     check(list_end_hint(1, "also named: Oochoxt IK-C d14-", "Oochoxt IK-C d14-").endswith("pick them in the map"),
           "the list just ended is not offered again")
-    sv = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "survey.py"),
-              encoding="utf-8").read()
-    check("system_by_id64(q.id64)" in sv and sv.count("_probe_unknown(q)") >= 2, "a probe whose slot is known under another name leaves the queue")
 
     db.cx.close()
     print("failures: %d" % FAILS)
