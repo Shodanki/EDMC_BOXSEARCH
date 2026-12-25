@@ -276,7 +276,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 728 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
 | `sysdb.py` | 4190 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1491 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
-| `boxelplan.py` | 1278 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
+| `boxelplan.py` | 1280 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
 | `netgate.py` | 407 | The one door to the internet: pacing, Retry-After, rate-limit headers, call log | — |
 | `shells.py` | 248 | Local-first: shells nearest first, coverage, 5-14 day validity, EDSM sphere cover | — |

@@ -14,12 +14,14 @@ waits for it.
     stopped meanwhile stays stopped; a jump meanwhile counts for the order;
   - one plan is built at a time;
   - the snapshot can only read; without one the plan is built all the same;
-  - a system name is taken apart only once.
+  - a system name is taken apart only once;
+  - PB3: the search along a route counts the same boxels as its definition.
 
     python tests/plan_build.py      (from the plugin folder)
 """
 import math
 import os
+import random
 import sqlite3
 import sys
 import tempfile
@@ -29,7 +31,7 @@ import time
 import plugin_pkg
 load = plugin_pkg.import_plugin()
 from SHBOXSEARCH import existmodel, netgate, panel, planning, procgen, state, survey, uithread  # noqa: E402
-from SHBOXSEARCH.boxelplan import Planner  # noqa: E402
+from SHBOXSEARCH.boxelplan import Planner, corridor_targets  # noqa: E402
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
 
 ST = state.ST
@@ -246,6 +248,28 @@ with tempfile.TemporaryDirectory() as d:
 # 8) one name is taken apart once
 check(procgen.parse_name("Oochoxt GF-I b57-1") is procgen.parse_name("Oochoxt GF-I b57-1"),
       "a name taken apart is kept")
+
+# 9) PB3: the boxels along a line, against the plain definition (distance to
+# the nearest point of the line, 2 % at both ends left out)
+rnd = random.Random(5)
+boxels = [tuple(rnd.uniform(-90, 90) for _ in range(3)) + (rnd.uniform(0, 4),) for _ in range(400)]
+goals = [{"name": "Goal %d" % i, "x": rnd.uniform(-80, 80), "y": rnd.uniform(-80, 80), "z": rnd.uniform(-80, 80)}
+         for i in range(60)]
+start, want = (3.0, -7.0, 11.0), {}
+for g in goals:
+    p = (g["x"], g["y"], g["z"])
+    if math.dist(start, p) < 30.0:
+        continue
+    near = []
+    for e in boxels:
+        t = sum((e[k] - start[k]) * (p[k] - start[k]) for k in range(3)) / math.dist(start, p) ** 2
+        if 0.02 < t < 0.98 and math.dist(e[:3], [start[k] + t * (p[k] - start[k]) for k in range(3)]) <= 16.0:
+            near.append(1.0 + e[3])
+    if near:
+        want[g["name"]] = (len(near), round(sum(near), 6))
+# one goal at a time: together only one per direction is offered
+got = {r["name"]: (r["boxels"], round(r["score"], 6)) for g in goals for r in corridor_targets(start, [g], boxels, 32.0)}
+check(len(want) > 30 and got == want, "the boxels along a route: %d goals as by the plain definition" % len(want))
 
 print("\nplan build: %s" % ("all OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)
