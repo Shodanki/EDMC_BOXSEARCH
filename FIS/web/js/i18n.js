@@ -2676,7 +2676,7 @@ const DE = /*DE*/{
   "Turn the pages": "Seiten durchschalten",
   "(the situation pages pause meanwhile)": "(die Lageseiten pausieren solange)",
   "Keep the screen awake": "Bildschirm wach halten",
-  "Keeping the screen awake works on this PC or over HTTPS only.": "Wach halten geht nur an diesem PC oder über HTTPS.",
+  "Tap the display once - then the screen stays awake.": "Einmal auf die Anzeige tippen – dann bleibt der Bildschirm an.",
   "The browser did not keep the screen awake.": "Der Browser hält den Bildschirm nicht wach.",
   "Cancel": "Abbrechen",
   "No emergency open.": "Kein Notfall offen.",

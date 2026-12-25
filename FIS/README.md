@@ -276,7 +276,8 @@ close (switch by hand) - a fixed page of three the commander turns like an
 MFD, never switched by itself. The **⚙** button on a display sets its own ring, its role (main,
 side or fixed page - a fixed page is never taken over), whether advisories
 switch pages, page turning (off by default) and keeping the screen awake
-(only on this PC or over HTTPS). This is kept in the device's browser,
+(while the page is in front; a tablet in the home network may ask for one tap).
+This is kept in the device's browser,
 nothing is stored on the PC.
 
 ### Files

@@ -44,12 +44,13 @@ import { padRows, padWhere } from "./padmap.js";
 import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHASE, speedWords } from "./approachmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
+import * as keepawake from "../keepawake.js";
 import { ring as ringGauge, tank, jumpMarks, leg } from "./displaygauge.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", fetchedAt = 0;
 // the view state of the ticks, as situation.js newView() makes it (a literal: the node tests load this file alone)
 const view = { overview: false, allPages: false, panel: false, pushedKey: null, lastCycle: 0 };
-let wakeLock = null, wakeNote = "", swipeX = null;
+let swipeX = null;
 // 5.4.0: the situation layer; SYSTEM 3D - shown on this device?, WebGL (null: not probed yet), the page's element and view
 let layer = null, sysOk = false, webgl = null, sysHost = null, sysView = null;
 // PLANET CLOSE: the map (/api/surface), when and for which place it was asked, the page, the size
@@ -396,16 +397,8 @@ function step(dir) { goto(ringStep(ring(), disp.cur, dir)); }
 // CLR: acknowledge the page that called itself up and go back
 function clr() { if (disp.pushed !== null) goto(disp.back || ring()[0]); }
 
-// keep the screen awake (an option): the browser allows it only on this PC or over HTTPS
-async function wake() {
-  wakeNote = "";
-  if (!prof || !prof.wake) { if (wakeLock) { try { await wakeLock.release(); } catch (e) { /* gone */ } wakeLock = null; } return; }
-  if (!("wakeLock" in navigator) || !window.isSecureContext) {
-    wakeNote = t("Keeping the screen awake works on this PC or over HTTPS only.");
-    return;
-  }
-  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { wakeNote = t("The browser did not keep the screen awake."); }
-}
+// keep the screen awake (an option of this display)
+function wake() { keepawake.set(!!(prof && prof.wake)); }
 
 function note(head, text) {
   root.replaceChildren(el("div", { class: "disp-note" }, el("h2", { text: head }), el("p", { class: "c-dim", text })));
@@ -537,7 +530,7 @@ function openPanel() {
     el("label", { class: "disp-set" }, lampsAuto, el("span", { text: t("Ship events show the LAMPS page") })),
     el("label", { class: "disp-set" }, no3d, el("span", { text: t("3D off (slow devices)") })),
     el("label", { class: "disp-set" }, start, el("span", { text: t("Start with the overview") })),
-    wakeNote ? el("div", { class: "c-amber small", text: wakeNote }) : null,
+    keepawake.why() ? el("div", { class: "c-amber small", text: keepawake.why() }) : null,
     el("div", { class: "disp-osbs" }, el("button", { class: "disp-osb", text: t("Save"), onclick: save }),
       el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
 }
