@@ -274,7 +274,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `probehelp.py` | 102 | The probe window's "?": every button in plain words, and the step-by-step guide | the plugin layer |
 | `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 728 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 4190 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `sysdb.py` | 4262 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1491 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1280 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |
@@ -2219,7 +2219,8 @@ Gypseeum Brain Tree         903 m  < 13
 * **species not finished yet**, with the samples taken (a new Log restarts the
   count, as in the game)
 * **earlier finds on this body** - codex entries, settlements, screenshots;
-  take a screenshot to keep any spot as a waypoint
+  take a screenshot to keep any spot as a waypoint (not one from orbital
+  cruise or the surface scanner - its position is the ship's)
 * genera the detailed surface scan named that you have not started yet
 
 Switch it off under "surface compass" in the settings.
@@ -2383,7 +2384,8 @@ The atlas window now has one **tab** per kind - **rings**, **signals**,
 settlements and screenshots, each with the body and the latitude / longitude
 where it was, nearest system first. The same thing logged several times on
 one body (the codex writes an entry per sighting) is one row with a count.
-A screenshot is the simplest way to keep any spot as a waypoint.
+A screenshot is the simplest way to keep any spot as a waypoint; one taken
+from space is none.
 
 Rings in a system known under two names (a catalogue name and a procedural
 one) no longer show up twice.

@@ -255,6 +255,7 @@ CREATE TABLE IF NOT EXISTS surface_marks (
     kind      TEXT NOT NULL,     -- touchdown, liftoff, srv_out, srv_in, disembark,
                                  -- srv_parked, embark, bio_log, bio_sample, bio_analyse,
                                  -- material, codex, settlement, screenshot,
+                                 -- orbit_photo (from space, no waypoint),
                                  -- refined (one tonne from a Rhino rig),
                                  -- pad (18.12.2026: docked at a ground station, "Pad 3")
     label     TEXT,
@@ -515,8 +516,10 @@ def _now() -> str:
 # One-time data repairs; each sets its meta key when done. A database that
 # still misses one of them (or has another schema version) gets a backup
 # before it is touched.
+ORBIT_PHOTO = "orbit_photo"      # surface_marks: a screenshot taken from space (5.6.0), no waypoint
 REPAIRS = ("fix_phantoms", "fix_marks45", "fix_n1zero", "fix_lost_ticks",
-           "fix_boxel_end410", "fix_prediscovered", "fix_hotspot_case")
+           "fix_boxel_end410", "fix_prediscovered", "fix_hotspot_case",
+           "fix_orbit_photos")
 BACKUP_KEEP = 3          # newest backups kept next to the database
 
 
@@ -758,6 +761,7 @@ class SystemDB:
         # where the commander is, for MaterialCollected (which names no body)
         self._here_sys: Optional[int] = None
         self._here_body: Optional[str] = None
+        self._cruise: Optional[bool] = None      # in supercruise; None: not known yet
         # last Status.json position on a body (live only), for marks whose
         # journal event carries no position (ScanOrganic, MaterialCollected)
         self._pos: Optional[Dict[str, Any]] = None
@@ -878,6 +882,9 @@ class SystemDB:
         self._repair_once("fix_hotspot_case", self.repair_hotspot_case,
                           "database repair (ring materials in one spelling): %s",
                           "database repair (ring materials) failed")
+        self._repair_once("fix_orbit_photos", self.repair_orbit_photos,
+                          "database repair (screenshots from space are no waypoints): %d",
+                          "database repair (screenshots from space) failed")
         try:                                    # LM1: on every start, not once
             self.lost_taken_back = self.repair_false_losses()
         except Exception:
@@ -2597,8 +2604,36 @@ class SystemDB:
         return [r["name"] or r["fid"] for r in rows if r["fid"] != but]
 
     # -------------------------------------------------------------- ingestion
+    CRUISE_ON = ("SupercruiseEntry", "FSDJump", "ApproachBody")
+    CRUISE_OFF = ("SupercruiseExit", "Touchdown", "Liftoff", "Docked", "Undocked", "Disembark", "Embark",
+                  "LaunchSRV", "DockSRV", "LaunchVessel", "DockVessel", "CarrierJump")
+
+    def _track_cruise(self, ev: str, entry: dict) -> None:
+        """Whether the ship is in supercruise - where a screenshot shows the
+        planet from space (_from_space)."""
+        if ev in self.CRUISE_ON:
+            self._cruise = True
+        elif ev in self.CRUISE_OFF:
+            self._cruise = False
+        elif ev in ("Location", "StartUp"):      # a position there means: on the ground
+            self._cruise = False if entry.get("Docked") or entry.get("Latitude") is not None else None
+        elif ev in ("LoadGame", "Died"):
+            self._cruise = None
+
+    def _from_space(self, e: dict) -> bool:
+        """5.6.0 (user 25.12.2026): a screenshot from orbital cruise or the
+        surface scanner. Its position is the point below the ship, not what
+        the picture shows - no waypoint. Where the journal has not told yet
+        (EDMC started in flight): one without an altitude, unless Status.json
+        says that we stand on the ground."""
+        if self._cruise is not None:
+            return self._cruise
+        p = self._fresh_pos(e.get("Body"), _epoch(e.get("timestamp")))
+        return e.get("Altitude") is None and not (p and (p["mode"] != "ship" or p.get("landed")))
+
     def _track_location(self, ev: str, entry: dict) -> None:
         """Keep track of the body we are at, for MaterialCollected."""
+        self._track_cruise(ev, entry)
         if ev in ("FSDJump", "CarrierJump", "Location", "StartUp"):
             self._here_sys = entry.get("SystemAddress") or self._here_sys
             self._here_body = entry.get("Body") if entry.get("BodyType") in (
@@ -2774,8 +2809,17 @@ class SystemDB:
             self._mark(e, "settlement", e.get("BodyName"), e.get("Name_Localised") or
                        e.get("Name") or "", lat=e.get("Latitude"), lon=e.get("Longitude"))
         elif ev == "Screenshot" and e.get("Latitude") is not None:
-            self._mark(e, "screenshot", e.get("Body"), e.get("Filename") or "",
-                       lat=e.get("Latitude"), lon=e.get("Longitude"))
+            self._mark_screenshot(e)
+
+    def _mark_screenshot(self, e: dict) -> None:
+        """A screenshot with a position: a waypoint, or a picture from space
+        (kind ORBIT_PHOTO: kept, shown nowhere). A replay puts right what was
+        stored as the other kind."""
+        kind, other = ((ORBIT_PHOTO, "screenshot") if self._from_space(e) else ("screenshot", ORBIT_PHOTO))
+        self.cx.execute("DELETE FROM surface_marks WHERE ts=? AND kind=? AND label=?",
+                        (e.get("timestamp"), other, e.get("Filename") or ""))
+        self._mark(e, kind, e.get("Body"), e.get("Filename") or "",
+                   lat=e.get("Latitude"), lon=e.get("Longitude"))
 
     # 18.12.2026: stations on the ground - where their pads lie is learnt from own dockings
     SURFACE_PORTS = ("CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
@@ -3264,6 +3308,34 @@ class SystemDB:
         self.set_meta("fix_marks45", _now())
         self.cx.commit()
         return {"srv_parked": parked, "vehicle_set": vehicle}
+
+    def repair_orbit_photos(self) -> int:
+        """5.6.0, once: screenshots stored as waypoints that were taken from
+        space (_from_space) become ORBIT_PHOTO; nothing is deleted. A mark does
+        not say so itself, the track does: its altitude was measured from the
+        average radius, or there is no track at that time at all - the surface
+        scanner's view reports no position. Kept as they are: pictures of a
+        landed ship, and those from before the first track (4.4)."""
+        first = self.cx.execute("SELECT MIN(ts) FROM surface_track").fetchone()[0]
+        n = 0
+        for r in self.cx.execute("SELECT rowid, ts, sys_id64, body_name FROM surface_marks "
+                                 "WHERE kind='screenshot'").fetchall():
+            t = _epoch(r["ts"])
+            if t is None or first is None or t < first:
+                continue
+            at = (r["sys_id64"], r["body_name"])
+            tr = self.cx.execute("SELECT alt_mean FROM surface_track WHERE sys_id64=? AND body_name=? "
+                                 "AND ts BETWEEN ? AND ? ORDER BY abs(ts-?) LIMIT 1",
+                                 at + (t - 60, t + 60, t)).fetchone()
+            land = self.cx.execute("SELECT kind FROM surface_marks WHERE sys_id64=? AND body_name=? AND ts<=? "
+                                   "AND kind IN ('touchdown','liftoff') ORDER BY ts DESC LIMIT 1",
+                                   at + (r["ts"],)).fetchone()
+            if (tr["alt_mean"] if tr is not None else land is None or land["kind"] == "liftoff"):
+                self.cx.execute("UPDATE surface_marks SET kind=? WHERE rowid=?", (ORBIT_PHOTO, r["rowid"]))
+                n += 1
+        self.set_meta("fix_orbit_photos", _now())
+        self.cx.commit()
+        return n
 
     def repair_phantoms(self) -> int:
         """

@@ -308,18 +308,19 @@ class Database:
                           (id64,))
 
     def surface_marks(self, id64: int, body: str) -> List[sqlite3.Row]:
-        """The surface marks of a body (samples, SRV, finds), oldest first."""
+        """The surface marks of a body (samples, SRV, finds), oldest first -
+        without the screenshots from space: their position is the ship's."""
         if not self.has_table("surface_marks"):
             return []
         return self.query("SELECT * FROM surface_marks WHERE sys_id64=? AND body_name=? "
-                          "ORDER BY ts", (int(id64), body))
+                          "AND kind <> 'orbit_photo' ORDER BY ts", (int(id64), body))
 
     def surface_last_body(self) -> Optional[sqlite3.Row]:
         """The body with the most recent mark - shown when not on a body now."""
         if not self.has_table("surface_marks"):
             return None
         return self.one("SELECT sys_id64, body_name FROM surface_marks "
-                        "WHERE lat IS NOT NULL ORDER BY ts DESC LIMIT 1")
+                        "WHERE lat IS NOT NULL AND kind <> 'orbit_photo' ORDER BY ts DESC LIMIT 1")
 
     def body_by_name(self, id64: int, name: str) -> Optional[sqlite3.Row]:
         """One body row by its name, or None."""
