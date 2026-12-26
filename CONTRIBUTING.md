@@ -16,7 +16,7 @@ three places:
 
 A change that breaks one of them is not merged.
 
-The rules were last checked on 20.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
+The rules were last checked on 26.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
 
 ## 1. The game and the community services
 
@@ -208,3 +208,4 @@ exists and runs in CI, and that no row is dropped.
 | 5.6.0 | 20.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of everything since 19.12. (search model, name-only level, STAR CHART NEARBY, conflict missions, faction standing, situation scan, GALAXY rework): compliance and security; every FIS endpoint and page by hand, desktop, tablet and phone |
 | 5.6.0 | 22.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the limpet calibration and the fixes since 20.12.: compliance and security; the logic of the task flow, search, routes and mining replayed against own journals |
 | 5.6.0 | 24.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of everything since 22.12. (planets and rings in 3D, the cockpit display's instruments, the reworked GALAXY, BRIEFING and SHIP pages, the journal gap watch, map orientation, panel sweep notes) by two independent readers, compliance and security; the findings fixed with a test each; the changed pages by hand in all six themes |
+| 5.6.0 | 26.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | everything since 24.12. (plans built outside the lock, one database connection per FIS request, screenshots from space, themes across windows, the home-network brake) by an independent reader, compliance and security; its three findings fixed with a test each |
