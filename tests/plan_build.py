@@ -145,6 +145,29 @@ with tempfile.TemporaryDirectory() as d:
     check(got and ended and ST.probe and gone.name not in {q.name for q in ST.probe},
           "a probe ruled out meanwhile does not come back")
 
+    # 3a) nor one ruled out while it is built once more for that - this plan
+    # counts, with what was marked meanwhile taken out (audit 26.12.2026)
+    one, two = ST.probe[0], ST.probe[1]
+    top = max((q for q in ST.probe if q.boxel_key not in (one.boxel_key, two.boxel_key)), key=lambda q: q.n2 or 0)
+    todo, real_new = [one, two], planning._new_plan
+
+    def marked_each_time():
+        plan = real_new()
+        with ST.lock:
+            db.mark_absent(todo.pop(0).name)
+            if not todo:
+                db._touch_boxel(top.name, n2_end=top.n2)        # its boxel's list ends there
+        return plan
+    planning._new_plan = marked_each_time
+    try:
+        planning._rebuild_plan()
+    finally:
+        planning._new_plan = real_new
+    left = {q.name for q in ST.probe}
+    check(not todo and left and not left & {one.name, two.name, top.name},
+          "nor one ruled out, or past a list's end, during the second build: %s"
+          % sorted(left & {one.name, two.name, top.name}))
+
     # 3b) nor does a probe picked in the galaxy map meanwhile (it exists now)
     pick = ST.probe[0]
 

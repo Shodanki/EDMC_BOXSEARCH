@@ -680,10 +680,23 @@ def _new_plan() -> Dict[str, Any]:
     return plan
 
 
+def _still_open(probe: Sequence[Target]) -> List[Target]:
+    """The probe candidates neither ruled out by name nor past the end of
+    their boxel's list by now. Called with ST.lock held."""
+    absent = ST.db.absent_set()
+    ends = {k: ST.db.boxel_end(k) for k in {q.boxel_key for q in probe if q.boxel_key is not None}}
+
+    def past_end(q: Target) -> bool:
+        end = ends.get(q.boxel_key)
+        return end is not None and q.n2 is not None and q.n2 >= end
+    return [q for q in probe if q.name not in absent and not past_end(q)]
+
+
 def _take_over(plan: Dict[str, Any], last: bool) -> Optional[bool]:
     """Put a plan into the queues - what happened while it was built goes
     first (PB1). True: done. False: a probe was ruled out or a boxel's list
-    ended meanwhile, build it once more (not when ``last``). None: the sphere
+    ended meanwhile, build it once more (when ``last``: such probes are taken
+    out of this one). None: the sphere
     was stopped, paused or changed; its queues stay as they are, and a new
     sphere brings its own plan."""
     here = ST.cur_pos
@@ -693,9 +706,11 @@ def _take_over(plan: Dict[str, Any], last: bool) -> Optional[bool]:
         if plan["sphere"] != _sphere_now():
             logger.info("plan: the sphere was stopped or changed while it was built - not used")
             return None
-        if ST.db.plan_marks() != plan["marks"] and not last:
-            logger.info("plan: a probe was marked while it was built - built once more")
-            return False
+        if ST.db.plan_marks() != plan["marks"]:
+            if not last:
+                logger.info("plan: a probe was marked while it was built - built once more")
+                return False
+            plan["probe"] = _still_open(plan["probe"])
         ST.flight, ST.probe = plan["flight"], plan["probe"]
         survey.drop_done()                   # visited, or picked in the map, meanwhile
         ST.stats, ST.plan_counts = plan["stats"], plan["counts"]

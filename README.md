@@ -259,7 +259,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `state.py` | 342 | Version, settings keys, the shared state of the survey | the helpers below |
 | `uithread.py` | 159 | Worker threads, and their one way to the window (EDMC's threading rule) | `state`, `panel` |
 | `journal.py` | 1204 | EDMC's journal and Status.json hooks: one handler per event | the plugin layer |
-| `planning.py` | 988 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
+| `planning.py` | 1003 | Local-first data flow, online shells, EDD lookups, the plan | the plugin layer |
 | `survey.py` | 894 | Start and stop, targets, galaxy map checks, queues, work timings | the plugin layer |
 | `cockpit.py` | 423 | Briefing, route check, fuel-scoop plan, cockpit overlay | the plugin layer |
 | `panel.py` | 457 | The panel in EDMC's window | the plugin layer |
