@@ -53,7 +53,7 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
     once it is loaded; the answer says ``"archive": "loading"``."""
     live = live or {}
     if not body:
-        id64, body = shown_body(app, live)
+        id64, body = shown_body(live)
     from .fleet import LOADING, loading
     if loading(getattr(app, "archive", None)):
         return dict(app.model.build_surface(app.db, live, id64, body, archive=None, fid=_fid(app)), archive=LOADING)
@@ -72,19 +72,19 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
     return out
 
 
-def shown_body(app: Any, live: Dict[str, Any]) -> Tuple[Optional[int], Optional[str]]:
+def shown_body(live: Dict[str, Any]) -> Tuple[Optional[int], Optional[str]]:
     """PLANET with no body asked for (user 20.12.2026): the body below you - and
-    off a body the last one shown, so a planet you only flew past stays until
-    you come close to another (it no longer springs back to the last body you
-    landed on). (None, None): the model's own choice - below you, or after a
-    start the last body with marks. Remembered per FIS, for every client."""
+    off a body the last one you were close to, so a planet you only orbited
+    stays until you come close to another (it does not spring back to the last
+    body you landed on). (None, None): the model's own choice - below you, or
+    the last body with marks where the recent journals name none. The live
+    state keeps it (26.12.2026, last_near): whether PLANET was open during the
+    orbit does not matter, nor a start of the FIS after it."""
     st = live.get("status") or {}
-    sid = (live.get("system") or {}).get("id64")
-    if st.get("body_name") and st.get("lat") is not None and sid:
-        app.surface_shown = (sid, st["body_name"])
+    if st.get("body_name") and st.get("lat") is not None:
         return None, None
-    last = getattr(app, "surface_shown", None)
-    return (last[0], last[1]) if last else (None, None)
+    last = live.get("last_near") or {}
+    return last.get("id64"), last.get("body")
 
 
 def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
