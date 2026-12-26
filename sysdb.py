@@ -3309,13 +3309,29 @@ class SystemDB:
         self.cx.commit()
         return {"srv_parked": parked, "vehicle_set": vehicle}
 
+    def _on_ground(self, at: Tuple[Any, ...]) -> bool:
+        """Were we on the ground of a body at a time (system, body, stamp)? Out
+        of the ship - on foot or in the SRV, wherever the ship went without us
+        (detail 'auto') or how we came (a port writes no Touchdown) - or in
+        the ship while it stood there."""
+        last = ("SELECT kind FROM surface_marks WHERE sys_id64=? AND body_name=? AND ts<=? AND %s "
+                "ORDER BY ts DESC LIMIT 1")
+        out = self.cx.execute(last % "(kind IN ('disembark','srv_out','srv_parked','embark','srv_in') OR "
+                              "(kind='liftoff' AND COALESCE(detail,'')<>'auto')) "
+                              "AND NOT (kind='embark' AND label='SRV')", at).fetchone()
+        if out is not None and out["kind"] in ("disembark", "srv_out", "srv_parked"):
+            return True
+        ship = self.cx.execute(last % "kind IN ('touchdown','liftoff')", at).fetchone()
+        return ship is not None and ship["kind"] == "touchdown"
+
     def repair_orbit_photos(self) -> int:
         """5.6.0, once: screenshots stored as waypoints that were taken from
         space (_from_space) become ORBIT_PHOTO; nothing is deleted. A mark does
         not say so itself, the track does: its altitude was measured from the
         average radius, or there is no track at that time at all - the surface
-        scanner's view reports no position. Kept as they are: pictures of a
-        landed ship, and those from before the first track (4.4)."""
+        scanner's view reports no position. Kept as they are: pictures taken
+        on the ground (_on_ground: standing still leaves no track), and those
+        from before the first track (4.4)."""
         first = self.cx.execute("SELECT MIN(ts) FROM surface_track").fetchone()[0]
         n = 0
         for r in self.cx.execute("SELECT rowid, ts, sys_id64, body_name FROM surface_marks "
@@ -3327,10 +3343,7 @@ class SystemDB:
             tr = self.cx.execute("SELECT alt_mean FROM surface_track WHERE sys_id64=? AND body_name=? "
                                  "AND ts BETWEEN ? AND ? ORDER BY abs(ts-?) LIMIT 1",
                                  at + (t - 60, t + 60, t)).fetchone()
-            land = self.cx.execute("SELECT kind FROM surface_marks WHERE sys_id64=? AND body_name=? AND ts<=? "
-                                   "AND kind IN ('touchdown','liftoff') ORDER BY ts DESC LIMIT 1",
-                                   at + (r["ts"],)).fetchone()
-            if (tr["alt_mean"] if tr is not None else land is None or land["kind"] == "liftoff"):
+            if (tr["alt_mean"] if tr is not None else not self._on_ground(at + (r["ts"],))):
                 self.cx.execute("UPDATE surface_marks SET kind=? WHERE rowid=?", (ORBIT_PHOTO, r["rowid"]))
                 n += 1
         self.set_meta("fix_orbit_photos", _now())

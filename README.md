@@ -274,7 +274,7 @@ on first run and is **your data** - never overwrite it on an update.
 | `probehelp.py` | 102 | The probe window's "?": every button in plain words, and the step-by-step guide | the plugin layer |
 | `prefs.py` | 402 | The plugin's page in EDMC's settings | the plugin layer |
 | `skin.py`, `updater.py`, `fislaunch.py`, `maintenance.py` | 728 | Window colours; update check; starting the FIS; journal import, export | the plugin layer |
-| `sysdb.py` | 4262 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
+| `sysdb.py` | 4275 | SQLite store: systems, bodies, boxels, hotspots, earnings, spheres | `procgen` |
 | `sysroute.py` | 1491 | In-system routing: Kepler positions, 2-opt tour, cost model | — |
 | `boxelplan.py` | 1280 | Sphere planner: gaps, probes, prospecting score, statistics, labels of named sectors | `procgen`, `sysdb` |
 | `sources.py` | 875 | External data: EDDiscovery, Spansh, EDSM | `netgate`, `shells` |

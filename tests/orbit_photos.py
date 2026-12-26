@@ -115,6 +115,29 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
     check(db.cx.execute("SELECT COUNT(*) FROM surface_marks").fetchone()[0] == n
           and db.get_meta("fix_orbit_photos"), "nothing is deleted")
 
+    # audit 26.12.2026: on foot while the ship is away, or at a port without a
+    # touchdown, standing still (no track): the picture is from the ground
+    def mark(s, kind, label="", detail=None):
+        db.cx.execute("INSERT INTO surface_marks(ts,sys_id64,body_name,kind,label,detail,lat,lon) "
+                      "VALUES (?,?,?,?,?,?,1,2)", (stamp(s), SYS, "Test 7", kind, label, detail))
+    for s, kind, label, detail in (
+            (4000, "screenshot", "s1 nothing told", None),
+            (4100, "disembark", "on foot", None), (4200, "screenshot", "g1 at a port", None),
+            (4300, "embark", "ship", None), (4400, "screenshot", "s2 in the ship again", None),
+            (5000, "touchdown", "", "ship"), (5100, "disembark", "on foot", None), (5200, "liftoff", "", "auto"),
+            (5300, "screenshot", "g2 ship sent away", None), (5350, "embark", "SRV", None),
+            (5400, "screenshot", "g3 in the SRV", None), (5500, "touchdown", "", "auto"),
+            (5600, "embark", "ship", None), (5700, "screenshot", "g4 in the landed ship", None),
+            (5800, "liftoff", "", "ship"), (5900, "screenshot", "s3 in space", None),
+            (6000, "touchdown", "", "ship"), (6050, "srv_out", "SRV", None),
+            (6100, "liftoff", "", "auto"), (6200, "screenshot", "g5 SRV out, ship away", None),
+            (6300, "srv_in", "SRV", None), (6400, "screenshot", "s4 docked in the flying ship", None)):
+        mark(s, kind, label, detail)
+    db.repair_orbit_photos()
+    got = {k: v for k, v in kinds(db).items() if k[0] in "gs" and k[1:2].isdigit()}
+    wrong = sorted(k for k, v in got.items() if (v == "screenshot") != (k[0] == "g"))
+    check(len(got) == 9 and not wrong, "the ship away, a port, the SRV: ground or space - wrong: %r" % wrong)
+
     # the journals read again have the last word, without a second entry
     db.ingest_journal_event(ev("Touchdown", 2990, Latitude=10.0, Longitude=20.0))
     db.ingest_journal_event(shot(3000, "long after the start"))
