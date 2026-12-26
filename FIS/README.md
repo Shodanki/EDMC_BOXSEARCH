@@ -218,7 +218,7 @@ caps, flat and without glow), *Belt industrial* (worn metal, teal and brass, not
 rivets and hazard stripes), *Station era* (blue consoles, phosphor glow and a
 fine grid) and *Next* with an accent colour of your own. A theme repaints the
 interface only - stars and planets keep their real colours. Changing it
-reloads the page.
+reloads the page, and every other FIS window open in the same browser with it.
 
 ### Display links and OBS
 
