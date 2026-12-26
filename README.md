@@ -5,7 +5,7 @@ file, You can obtain one at https://mozilla.org/MPL/2.0/.
 SPDX-License-Identifier: MPL-2.0
 Copyright (c) 2025-2026 Shodanki
 -->
-# SHBOXSEARCH v5.5.1
+# SHBOXSEARCH v5.6.0
 
 > **AI disclosure (Art. 50 EU AI Act):** developed with the help of the AI
 > assistant Claude (Anthropic); every change is reviewed and tested in the game
@@ -64,6 +64,10 @@ scoop. See [What changed in 5.4](#what-changed-in-54).
 
 **5.5** lays the FIS out by when you need it: the tabs in the order of a flight, the sub-tabs
 in one place, SHIP by task. See [What changed in 5.5](#what-changed-in-55).
+
+**5.6** shows planets as a globe, says why the search sends you somewhere, plans a mining
+trip that ends with a full hold, and gives the cockpit displays one big instrument per page.
+See [What changed in 5.6](#what-changed-in-56).
 
 **Licence:** [Mozilla Public License 2.0](LICENSE) since 4.7 - use, change and
 share it freely; whoever passes on a changed file of this project keeps that
@@ -1713,6 +1717,7 @@ what changed in each release from 4.1 on.
 | 5.4.0 | approach to a known settlement like an instrument approach (one path through the game's glide, glide slope and localizer scales, the speed after the glide from the sink rate learnt per ship type and gravity band, the pad block, pads learnt from your own dockings); threat warning and HAZARD LOG; TARGET BUILD from a Coriolis export; ROLE CHECK; DAILY P&L; fuel without a fuel scoop (own refuel points, one capped Spansh lookup, route check); a calmer low-fuel warning at scoop stars; CARRIER TRADE of someone else's carrier; carrier cooldown in the overlay; cockpit displays as an MFD (overview, situation pages, MINING, APPROACH, LANDING PAD, SYSTEM); the modules of Law & Disorder; load time; two compliance and security audits; fixes |
 | 5.5.0 | the FIS laid out by when you need it: tabs in the order of a flight in five groups (FLIGHT, SHIP, WORK, MONEY, LOG) with the keys 1 to 0 in that order, sub-tabs in one place, SHIP by task (LIVE, FLIGHT ENGINEER, RISK, SYNTHESIS, MATERIALS, QRH), a calmer BRIEFING, GALAXY, SYSTEM, STATISTICS and ATLAS; the data and calculations of 5.4 |
 | 5.5.1 | fixes from a combat zone: the threat warning stays through a long fight and ignores police stops; hull, modules and ammunition say how old they are, a rearm or ammunition synthesis refills; life support; TARGET and the cockpit displays in a fight; security fixes for the FIS's own files, connections and settings page |
+| 5.6.0 | planets in 3D (PLANET, PLANET INFO with a situation scan); STAR CHART NEARBY in GALAXY; the three best next hops without a target; the NAV panel sweep where it pays, height bands and find odds learnt, a step-by-step guide; SYSTEM turned like the game's map; limpets, collectors and tonnes per rock learnt per ship and tool, LIMPET LOAD; cockpit displays with one instrument per page and six themes; the source of every value; journals the game writes anew told at once; safer files |
 
 ## Fixed since v3.0.8
 
@@ -3674,6 +3679,31 @@ Fixes from a flight through a combat zone, and from the security audit.
 
 **Updating to 5.5.1:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries
 none of your files. No database change.
+
+## What changed in 5.6
+
+**The focus of 5.6:** planets in 3D, a search that says why it sends you somewhere, a mining trip that ends with a full hold, and cockpit displays you can read at a glance. It contains everything of [5.5](#what-changed-in-55) and 5.5.1.
+
+* **PLANET in 3D:** the body as a globe with its settlements, marks and your ship, beside the close 2D map; 3D, 2D or by altitude. Planets and rings are drawn from their scan. Every planet and moon in SYSTEM opens as a globe, and back. It stays on the body you orbited last until you come close to another.
+* **PLANET INFO:** a situation scan with a turning globe and the figures around it; a ring has its own data sheet. Genera are named only where a bio signal was reported.
+* **GALAXY:** STAR CHART NEARBY shows the stars around your ship in 3D, with a view from the cockpit (room); the next hops stand on the map; the layer switches lie under it.
+* **BRIEFING without a target:** the three best next hops with their chance and the name to copy, the fuel stop first when fuel is low.
+* **Sphere search:** the NAV panel sweep is a step of its own where it pays - with the reason when it does not; the height band of each mass code is learnt; systems known by name only count as such; the find odds know the place. A [step-by-step guide](https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/docs/GUIDE.md) in English and [German](https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/docs/GUIDE.de.md) opens from the FIS and the probe window.
+* **SYSTEM and the route map** are turned like the game's system map; the overview shows every body.
+* **Mining:** limpets, collectors and tonnes per rock are learnt from your own journals per ship and tool. LIMPET LOAD and the balance aim at a full hold with no limpet left. REFINED and the last rock are bars.
+* **SHIP:** a hull per pad size and task, and the ship's role with its reasons.
+* **Cockpit displays:** one big instrument per page, six themes told apart by shape, a warning's colour on the frame. TARGET names the sides of your conflict missions.
+* **Where a value comes from:** every block says whether it is live, from events, the journals, the database or a file.
+* **Journals the game writes anew** are told at once, and the plugin stores what EDMC did not pass on.
+* **Screenshots as waypoints:** only those taken near or on the ground count; one from orbital cruise or the surface scanner no longer does.
+* **On a phone:** no page wider than the screen, a compact header and footer.
+* **EDMC stays responsive:** the plugin no longer holds up EDMC's window while it works out the plan of a sphere; scans, jumps and targets are handled several times faster.
+* **Faster FIS:** a page opens the database once per request, not once per question - the cockpit displays are built several times faster.
+* **Keep the screen awake** now also works on a tablet in the home network, not only on the game PC (option of each cockpit display).
+* **Themes:** a change reaches every FIS window open in the same browser, and changing back and forth quickly no longer leaves the page empty on a tablet in the home network.
+* **Safer files:** a broken or busy file of yours is never saved over as empty.
+
+**Updating to 5.6.0:** close EDMC and the FIS and unpack the ZIP over the old folder; it carries none of your files. Coming from 5.3 or older, read [What changed in 5.4](#what-changed-in-54) too: the first start replays your journals once in the background.
 
 ## Releasing (for whoever maintains this)
 
