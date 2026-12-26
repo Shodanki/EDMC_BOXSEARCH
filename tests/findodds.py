@@ -65,6 +65,22 @@ check(0.2 < pk["p"] < pb["p"] and pk["why"] == "pg/?/b",
 lv = m.predict("Synuefe WD-G b44-0", "M", "checked")
 check(abs(lv["p"] - pb["p"]) < 1e-9, "a level without data changes nothing")
 check(pb["high"] - pb["low"] < p0["high"] - p0["low"], "more data, narrower range")
+print("S2+: the data level counts on its own, across all kinds")
+lm = findodds.FindOdds()
+for i in range(40):                       # b/M one in two, old visits without a level
+    lm.add("b", "M", "", i % 2 == 0)
+for i in range(5):                        # "in no database": every visit a find
+    lm.add("c", "K", "checked", True)
+for i in range(70):                       # "known": one in ten
+    lm.add("d", "G", "known", i % 10 == 0)
+f_chk, f_kn = lm.level_factor("checked"), lm.level_factor("known")
+check(f_chk > 2.0 and f_kn < 1.0 and lm.level_factor("unchecked") == 1.0 and lm.level_factor("") == 1.0,
+      "checked x%.2f, known x%.2f, a level without visits x1" % (f_chk, f_kn))
+base = lm.predict("Synuefe WD-G b44-0", "M")
+chk = lm.predict("Synuefe WD-G b44-0", "M", "checked")
+want = base["p"] * f_chk / (1 - base["p"] + base["p"] * f_chk)
+check(abs(chk["p"] - want) < 1e-9 and base["p"] < chk["p"] < 1.0 and "level" in chk["why"],
+      "b/M in no database: %.2f, not %.2f - the level reaches the prediction (%s)" % (chk["p"], base["p"], chk["why"]))
 hm = findodds.FindOdds()
 for i in range(60):                       # above the plane one in four, near it never
     hm.add("c", "K", "", i % 4 == 0, "high")
@@ -169,6 +185,21 @@ findodds.model = lambda q, skip=None: even
 check(findlog.height_hint(-40.0) is None, "off-plane only a little better (10 vs 8 %): no hint")
 findodds.model = real_model
 
+print("5.6: finds stand together - the visits nearby")
+nm = findodds.FindOdds()
+for i in range(30):
+    nm.add("b", "M", "known", i % 2 == 0, "low", (1500.0 + i, -50.0, -1100.0))       # the sphere: one in two
+    nm.add("b", "M", "known", False, "low", (100.0 + i, -50.0, 0.0))                  # the bubble: none
+near_, far_, no_ = (nm.predict("Synuefe WD-G b44-0", "M", "known", -50.0, q)
+                    for q in ((1510.0, -40.0, -1110.0), (90.0, -40.0, 5.0), None))
+check(near_["near"] == [15, 30] and 0.4 < near_["p"] < 0.55, "in the sphere: its own share decides (%.2f)" % near_["p"])
+check(far_["near"] == [0, 30] and far_["p"] < 0.08, "where nothing was ever found: low (%.2f)" % far_["p"])
+check(no_["near"] == [0, 0] and far_["p"] < no_["p"] < near_["p"], "no position: as before (%.2f)" % no_["p"])
+check(near_["low"] <= near_["p"] <= near_["high"], "the range holds the chance")
+check(findodds.reason(near_).startswith("15 of 30 visits nearby paid, near plane"), findodds.reason(near_))
+check(findodds.reason({"why": "pg/low/b/M x level 2.10"}) == "near plane, mc b, M star",
+      "the level factor stays out of the words (was 'M x level 2.10 star')")
+
 print("FX5: the briefing's odds and their reason")
 check(findodds.reason({"why": "prior"}) == "no own data yet", "prior: no own data yet")
 check(findodds.reason({"why": "pg/high/b/M/checked"}) == "off-plane, mc b, M star, in no DB",
@@ -210,6 +241,34 @@ check(findlog.star_class_before({"StarSystem": "Nowhere AA-A a0-0"}) is None,
       "a system the database does not know: no star, no error")
 check(findlog.star_class_before({"StarSystem": C, "StarClass": "K"}) == "K",
       "a star class in the event itself wins")
+
+print("N2 (5.6.0): the flight list, best chance of a find per ly first (option)")
+from SHBOXSEARCH import survey  # noqa: E402
+from SHBOXSEARCH.boxelplan import K_NEW, K_SCAN, Target  # noqa: E402
+
+
+def tgt(name, kind, d, p=None):
+    t = Target(name, kind, d)
+    t.dist_origin, t.p = d, p
+    return t
+
+
+near_low, far_high, scan = tgt("near", K_NEW, 6.0, 0.05), tgt("far", K_NEW, 30.0, 0.9), tgt("scan", K_SCAN, 2.0)
+q = [far_high, scan, near_low]
+survey.order_flight(q, False)
+check([t.name for t in q] == ["scan", "near", "far"], "the default: nearest first (%s)" % [t.name for t in q])
+survey.order_flight(q, True)
+check([t.name for t in q] == ["far", "near", "scan"],
+      "value first: 0.9/30 before 0.05/6, a target without a chance last (%s)" % [t.name for t in q])
+q = [tgt("a", K_NEW, 0.1, 0.1), tgt("b", K_NEW, 4.0, 0.12)]
+survey.order_flight(q, True)
+check([t.name for t in q] == ["b", "a"], "nearer than %.0f ly counts as that far" % survey.VALUE_MIN_LY)
+ST.db.upsert("Oddsys AB-C a1-1", 10.0, -30.0, 10.0, source="Spansh")
+odd = tgt("Oddsys AB-C a1-1", K_NEW, 10.0)
+odd.x, odd.y, odd.z = 10.0, -30.0, 10.0
+other = tgt("scan", K_SCAN, 3.0)
+check(findlog.flight_odds([odd, other]) == 1 and odd.p is not None and 0.0 <= odd.p <= 1.0 and other.p is None,
+      "flight_odds: a chance for each unvisited system, none for a scan task (%r)" % odd.p)
 
 print("%d failure(s)" % fails)
 sys.exit(1 if fails else 0)

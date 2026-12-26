@@ -107,7 +107,7 @@ class TestShipViewShowsTheAge(unittest.TestCase):
         qrh = js.split("function qrhView()", 1)[1].split("\nfunction ", 1)[0]
         self.assertIn("data.ship.loadout_ts", qrh, "QRH: FSD/AFMU answers say the Loadout's time")
         self.assertIn("data.ship.modules_old", qrh)
-        self.assertEqual(js.count('"%" + oldMark()') + js.count('" %" + oldMark()'), 2, "ammo marked in both places")
+        self.assertEqual(js.count('"%" + oldMark()') + js.count('" %" + oldMark()'), 3, "ammo marked in every place")   # 5.6: + beside the cutaway
         self.assertIn("data.ship.ammo_old", js.split("const oldMark", 1)[1].split("\n", 1)[0])
 
     def test_crime_totals_say_their_day(self):

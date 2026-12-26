@@ -18,7 +18,16 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import linemsg
 
-__all__ = ["page_surface", "surface_now", "lines", "msg_lines", "nearest_open", "surface_answer"]
+__all__ = ["page_surface", "surface_now", "lines", "msg_lines", "nearest_open", "shown_body", "surface_answer"]
+
+
+def _fid(app: Any) -> Optional[str]:
+    """The commander playing (5.6: their missions on the globe), None without one."""
+    fn = getattr(app, "fid", None)
+    try:
+        return fn() if callable(fn) else None
+    except Exception:
+        return None
 
 
 def _empty(here: bool = False) -> Dict[str, Any]:
@@ -43,20 +52,39 @@ def surface_answer(app: Any, live: Optional[Dict[str, Any]], id64: Optional[int]
     cached - the bio values (``bio_all``) and the Rhino's ship part come
     once it is loaded; the answer says ``"archive": "loading"``."""
     live = live or {}
+    if not body:
+        id64, body = shown_body(live)
     from .fleet import LOADING, loading
     if loading(getattr(app, "archive", None)):
-        return dict(app.model.build_surface(app.db, live, id64, body, archive=None), archive=LOADING)
+        return dict(app.model.build_surface(app.db, live, id64, body, archive=None, fid=_fid(app)), archive=LOADING)
     rev = getattr(getattr(app, "archive", None), "rev", None)
     sig = (id64, body, _mtime(app), rev, (live.get("system") or {}).get("id64"),
            json.dumps([live.get("status"), live.get("vehicle"), live.get("suit")], sort_keys=True, default=str))
     ar = getattr(app, "archive", None)
-    out = app.cached("surface_answer", sig, lambda: app.model.build_surface(app.db, live, id64, body, archive=ar))
+    fid = _fid(app)
+    out = app.cached("surface_answer", sig,
+                     lambda: app.model.build_surface(app.db, live, id64, body, archive=ar, fid=fid))
     if out.get("rhino") is not None and ar is not None:
         # F6 review (5.4): whether you are on a rig moves with the clock - the
         # Rhino's part at the time asked, as model.build_surface makes it
         from .mining import rhino_hold
         out = dict(out, rhino=rhino_hold(live, evs=ar.events()))
     return out
+
+
+def shown_body(live: Dict[str, Any]) -> Tuple[Optional[int], Optional[str]]:
+    """PLANET with no body asked for (user 20.12.2026): the body below you - and
+    off a body the last one you were close to, so a planet you only orbited
+    stays until you come close to another (it does not spring back to the last
+    body you landed on). (None, None): the model's own choice - below you, or
+    the last body with marks where the recent journals name none. The live
+    state keeps it (26.12.2026, last_near): whether PLANET was open during the
+    orbit does not matter, nor a start of the FIS after it."""
+    st = live.get("status") or {}
+    if st.get("body_name") and st.get("lat") is not None:
+        return None, None
+    last = live.get("last_near") or {}
+    return last.get("id64"), last.get("body")
 
 
 def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
@@ -84,7 +112,8 @@ def nearest_open(surf: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 def surface_now(app: Any, live: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], Optional[list]]:
     """(model.build_surface of the body below you, the map's sig) - (None, None)
     off a body. Built once per place, height, target, glide leg, speed fixes, ship and database state; the
-    sig (place and database) says when the display fetches the map again.
+    sig (place and database) says when the display fetches the map again. 19.12.: the music too
+    (the docking computer, model._surface_approach).
     18.12.2026: also the APPROACH page's source (displayapproach)."""
     st = (live or {}).get("status") or {}
     if not st.get("body_name") or st.get("lat") is None or st.get("lon") is None:
@@ -96,7 +125,7 @@ def surface_now(app: Any, live: Optional[Dict[str, Any]]) -> Tuple[Optional[Dict
                         json.dumps(st.get("destination"), sort_keys=True, default=str),
                         json.dumps(live.get("approach_leg"), sort_keys=True, default=str),
                         json.dumps(live.get("approach_fixes"), sort_keys=True, default=str),
-                        str((live.get("ship") or {}).get("type") or ""))
+                        str((live.get("ship") or {}).get("type") or ""), str(live.get("music") or ""))
     return app.cached("display_surface", key, lambda: app.model.build_surface(app.db, live)), sig
 
 

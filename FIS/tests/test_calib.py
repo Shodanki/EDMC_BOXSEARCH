@@ -75,7 +75,33 @@ class MeasureTest(unittest.TestCase):
         cm = calib.fit(sr, m)
         self.assertIsNot(cm, sr.DEFAULT_MODEL)
         self.assertEqual(round(cm.dss), 120)
-        self.assertAlmostEqual(cm.k, 5.0, delta=0.6)
+        for d in (200.0, 1000.0, 4000.0):
+            self.assertAlmostEqual(cm.hop(d), 60 + 5 * d ** 0.5, delta=30.0, msg="%d LS" % d)
+
+    def test_fit_learns_a_long_entry_time(self):
+        """22.12.2026: legs that need about 170 s before the distance counts ended on the edge of the
+        grid - every fit was thrown away, the shown times stayed the generic ones."""
+        sr = _sysroute()
+        real = [(d, 170.0 + 8.0 * d ** 0.4) for d in (
+            120, 160, 210, 280, 350, 420, 510, 640, 800, 990, 1200, 1500,
+            1800, 2200, 2600, 3100, 3900, 5200, 9000, 40000, 160000, 400000)]
+        cm = sr.calibrate_from_journal(real)
+        self.assertEqual(cm.samples, 22)
+        for d, t in real:
+            self.assertAlmostEqual(cm.hop(d), t, delta=2.0, msg="%d LS" % d)
+        self.assertGreater(sr.DEFAULT_MODEL.hop(400000.0), 4 * cm.hop(400000.0))
+        # a third of the legs stretched by scans and breaks: the shown time hardly moves
+        dirty = [(d, t + (1500.0 if i % 3 == 0 else 0.0)) for i, (d, t) in enumerate(real)]
+        self.assertAlmostEqual(sr.calibrate_from_journal(dirty).hop(1000.0), cm.hop(1000.0), delta=60.0)
+        # times that do not grow with the distance teach nothing
+        self.assertIs(sr.calibrate_from_journal([(d, 400.0) for d, _ in real]), sr.DEFAULT_MODEL)
+
+    def test_order_as_in_the_plugin(self):
+        """The order of the stops uses what the plugin has after its start: both parts measured."""
+        sr = _sysroute()
+        m = calib.Measurements()
+        m.dss, m.sc = [120.0] * 6, [(d, 150 + 5 * d ** 0.4) for d in range(150, 5000, 200)]
+        self.assertEqual(calib.fit_like_plugin(sr, m).as_dict(), calib.fit(sr, m).as_dict())
 
     def test_calibrator_reads_folder(self):
         sr = _sysroute()

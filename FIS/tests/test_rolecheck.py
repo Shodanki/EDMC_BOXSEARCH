@@ -877,10 +877,10 @@ class Panel(unittest.TestCase):
         self.assertIn('"role check"', js)
         de = test_i18n.german()
         self.assertEqual(de[next(k for k in de if k.endswith("role check"))], "Rollen-Check")
-        others = []
+        others = []                      # the panel is AIR WING's; SHIP TASK (5.6) takes only the names of the checks
         for p in glob.glob(os.path.join(WEB, "js", "**", "*.js"), recursive=True):
             with open(p, encoding="utf-8") as fh:
-                if "rolecheck.js" in fh.read() and p != PANEL:
+                if "rolecheck.js" in fh.read().replace('import { RULE_TEXT } from "./rolecheck.js"', "") and p != PANEL:
                     others.append(p)
         self.assertEqual([os.path.basename(p) for p in others], ["carrier.js"])
 

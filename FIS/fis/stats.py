@@ -288,9 +288,11 @@ def build_statistics(archive: fl.Archive, days: Optional[float] = None,
     out["delta"] = delta
     rank = next((e for e in reversed(evs) if e["event"] == "Rank"), None) or {}
     prog = next((e for e in reversed(evs) if e["event"] == "Progress"), None) or {}
+    promoted = promotions(evs)
     out["ranks"] = [{"key": k, "rank": rank.get(k), "name": rank_name(k, rank.get(k)),
-                     "progress": prog.get(k), "max": len(RANKS[k]) - 1}
+                     "progress": prog.get(k), "max": len(RANKS[k]) - 1, "promoted": promoted.get(k)}
                     for k in RANK_ORDER if rank.get(k) is not None]
+    out["fighters"] = fighters(evs)
     rep = next((e for e in reversed(evs) if e["event"] == "Reputation"), None) or {}
     out["reputation"] = {k: rep.get(k) for k in ("Federation", "Empire", "Alliance", "Independent")
                          if rep.get(k) is not None}
@@ -303,6 +305,30 @@ def build_statistics(archive: fl.Archive, days: Optional[float] = None,
     out["first_discoveries"] = first_discoveries(evs)
     out["dss"] = dss_tiles(evs, now - days * 86400 if days else None)
     return out
+
+
+def promotions(evs: List[Dict[str, Any]]) -> Dict[str, str]:
+    """J4 (5.6.0): when each rank last went up - the Promotion events ({"Trade": 8}) by rank key."""
+    out: Dict[str, str] = {}
+    for e in evs:
+        if e.get("event") == "Promotion":
+            for k in RANK_ORDER:
+                if isinstance(e.get(k), int):
+                    out[k] = e.get("timestamp")
+    return out
+
+
+def fighters(evs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """J4 (5.6.0): ship-launched fighters from LaunchFighter - how many, how many flown by you
+    (PlayerControlled), the last launch; None when none was ever launched."""
+    n = own = 0
+    last = None
+    for e in evs:
+        if e.get("event") == "LaunchFighter":
+            n += 1
+            own += 1 if e.get("PlayerControlled") else 0
+            last = e.get("timestamp")
+    return {"launched": n, "flown": own, "last": last} if n else None
 
 
 # CMDR STATUS (5.3.0): the own crime record after game 4.5 "Law & Disorder".

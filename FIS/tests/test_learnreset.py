@@ -15,6 +15,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 from fis import calib
 from fis import learn
@@ -103,6 +104,14 @@ class TestResetEndpoint(_Base):
         except urllib.error.HTTPError as e:
             e.close()
             return e.code, None
+
+    def test_busy_file_is_503(self):
+        """Review 20.12.2026: a reset file that is busy right now is a 503 (try again), not a 500."""
+        lr = self.model.plugin().learnreset
+        with mock.patch.object(lr, "mark", side_effect=lr.FileBusy("learn_reset.json")):
+            self.assertEqual(self._post({"part": "approach"}, {"X-FIS-Settings": "1"})[0], 503)
+        with mock.patch.object(lr, "mark", side_effect=OSError("disk")):
+            self.assertEqual(self._post({"part": "approach"}, {"X-FIS-Settings": "1"})[0], 500)
 
     def test_reset(self):
         path = os.path.join(self.tmp, "learn_reset.json")

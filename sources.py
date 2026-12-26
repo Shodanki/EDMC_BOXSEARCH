@@ -251,7 +251,10 @@ class SpanshSource(Source):
                 if not nm or s.get("x") is None:
                     continue
                 out[nm] = {"name": nm, "x": float(s["x"]), "y": float(s["y"]),
-                           "z": float(s["z"]), "id64": s.get("id64") or s.get("id")}
+                           "z": float(s["z"]), "id64": s.get("id64") or s.get("id"),
+                           # 5.6.0 (user 20.12.2026): no body known to Spansh - a "stub"
+                           # from a route upload, nobody scanned there
+                           "stub": not s.get("body_count") and not s.get("bodies")}
             if len(results) < self.PAGE:
                 complete = True
                 break
@@ -860,6 +863,8 @@ class SourceManager:
                     else:
                         # keep the first hit but remember every source that has it
                         prev.setdefault("also", []).append(src.name)
+                        if r.get("stub") is not None:          # 5.6.0: Spansh's body status
+                            prev["stub"] = r["stub"]
                 elif r.get("id64"):
                     by_id.setdefault(r["id64"], r)
         # unnamed hits (EDD) are only taken when the id64 is not known yet

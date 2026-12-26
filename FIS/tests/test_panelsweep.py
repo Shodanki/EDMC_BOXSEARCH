@@ -37,11 +37,15 @@ def _region_events():
 
 
 class FakeDB:
-    def __init__(self, meta):
+    def __init__(self, meta, survey=None):
         self.meta = meta
+        self.row = survey
 
     def has_table(self, name):
-        return name == "meta"
+        return name == "meta" or (name == "survey" and self.row is not None)
+
+    def survey(self):
+        return self.row
 
     def query(self, sql, args):
         v = self.meta.get(args[0])
@@ -63,7 +67,7 @@ class TestBuild(unittest.TestCase):
         for e in _region_events():
             lt.feed(e)
         live = lt.snapshot()
-        self.assertEqual(panelsweep.build(live, FakeDB({})), {"active": False})   # WF3: picks alone - off
+        self.assertEqual(panelsweep.build(live, FakeDB({})), {"active": False, "next": None})   # WF3: picks alone - off
         live["wayfinder"] = {"active": True}                                     # switched on in GALAXY
         last = {"ts": 1.0, "system": "Here", "selected": 5, "ruled_out": 3, "closed": 2, "range": 20.0}
         b = panelsweep.build(live, FakeDB({"panel_range_seen": "19.40", "panel_sweep_last": json.dumps(last)}))
@@ -72,8 +76,38 @@ class TestBuild(unittest.TestCase):
         self.assertEqual((b["last"]["ruled_out"], b["last"]["here"]), (3, True))
         b = panelsweep.build(live, FakeDB({"panel_range_seen": "x", "panel_sweep_last": "{"}))
         self.assertEqual((b["range_seen"], b["last"]), (None, None))           # damaged meta: nothing
-        self.assertEqual(panelsweep.build({"unrouted": 0}, FakeDB({})), {"active": False})
-        self.assertEqual(panelsweep.build(None, None), {"active": False})
+        self.assertEqual(panelsweep.build({"unrouted": 0}, FakeDB({})), {"active": False, "next": None})
+        self.assertEqual(panelsweep.build(None, None), {"active": False, "next": None})
+
+    def test_sphere_advice(self):
+        """N4 (5.6.0): in a running sphere the sweep shows where it pays - for
+        the current system only - and the next good point."""
+        lt = LiveTracker(".")
+        for e in _region_events():
+            lt.feed(e)
+        live = lt.snapshot()
+        cur = live["system"]
+        nxt = {"name": "Hop", "ly": 31.5, "candidates": 3}
+        adv = {"system": cur["name"], "id64": cur.get("id64"), "due": 4, "next": nxt}
+        meta = {"panel_sweep_advice": json.dumps(adv)}
+        b = panelsweep.build(live, FakeDB(meta, survey={"active": 1}))
+        self.assertTrue(b["active"] and b["sphere"])
+        self.assertEqual((b["due"], b["next"]), (4, nxt))
+        off = panelsweep.build(live, FakeDB(meta, survey={"active": 0}))
+        self.assertEqual(off, {"active": False, "next": None})                  # no sphere: no advice
+        other = dict(adv, system="Elsewhere", id64=123)
+        b = panelsweep.build(live, FakeDB({"panel_sweep_advice": json.dumps(other)}, survey={"active": 1}))
+        self.assertFalse(b["active"])                                            # meant for another system
+        none_due = dict(adv, due=0)
+        b = panelsweep.build(live, FakeDB({"panel_sweep_advice": json.dumps(none_due)}, survey={"active": 1}))
+        self.assertEqual(b, {"active": False, "next": nxt})                     # GALAXY still names the next point
+        for cov, idle in (({"system": "Near", "ly": 10.0}, "covered"), (None, "none")):     # why no button
+            m = {"panel_sweep_advice": json.dumps(dict(none_due, covered=cov))}
+            b = panelsweep.build(live, FakeDB(m, survey={"active": 1}))
+            self.assertEqual(b, {"active": False, "next": nxt, "idle": idle, "covered": cov})
+        from fis import flowfacts
+        f = flowfacts.panel({}, panelsweep.build(live, FakeDB(meta, survey={"active": 1})))
+        self.assertEqual((f["wayfinder"], f["sphere"], f["due"]), (False, True, 4))
 
     def test_write_close(self):
         d = tempfile.mkdtemp(prefix="fis-ps-")

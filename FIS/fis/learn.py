@@ -53,7 +53,7 @@ def _key(name: Optional[str]) -> str:
 # ---------------------------------------------------------------- L3 rings
 def ring_runs(events: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Laser-mining runs (mining._runs) with the ring they were flown in."""
-    from .mining import _runs
+    from .mining import _cut_runs            # the tagged list is a new one: not the runs kept
     ring: Optional[str] = None
     tagged: List[Dict[str, Any]] = []
     for e in events:
@@ -66,7 +66,7 @@ def ring_runs(events: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
             e = dict(e, _ring=ring)
         tagged.append(e)
     out = []
-    for run in _runs(tagged):
+    for run in _cut_runs(tagged):
         if any(e.get("_vehicle") for e in run):
             continue                                    # ground mining: rig_rates
         count: Dict[str, int] = {}
@@ -235,11 +235,12 @@ _CACHE: Dict[str, Any] = {"key": None, "runs": None}
 
 
 def runs_of(archive: Any) -> List[Dict[str, Any]]:
-    """ring_runs over every commander's journals, once per archive change."""
+    """ring_runs over every commander's journals, once per archive change
+    (its calm revision: a session counts when it is flown)."""
     if archive is None:
         return []
-    from .fleet import ALL_COMMANDERS
-    key = (id(archive), getattr(archive, "rev", None))
+    from .fleet import ALL_COMMANDERS, calm_rev
+    key = (id(archive), calm_rev(archive))       # 5.6: not by the lines of the session that runs
     if _CACHE["key"] != key:
         _CACHE["runs"] = ring_runs(archive.events(ALL_COMMANDERS))
         _CACHE["key"] = key
@@ -290,9 +291,45 @@ def learning_status(archive: Any, db: Any) -> Dict[str, Any]:
     except Exception:
         pass
     out["bio"] = bio
+    try:
+        out["limpet_cal"] = limpet_calibration(archive.events())
+    except Exception:
+        out["limpet_cal"] = []
     out["thin"] = {"rocks": sum(1 for r in rocks if r["thin"]), "runs": sum(1 for r in runs if r["thin"]),
                    "rigs": sum(1 for r in out["rigs"] if r["thin"]),
                    "genera": sum(1 for g in bio["genera"] if g["thin"])}
+    return out
+
+
+CAL_MATERIALS = 3                # materials shown per setup, the most mined first
+
+
+def limpet_calibration(evs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """5.6.0: what the limpet calibration (the plugin's minecal) has learnt
+    per ship and mining tool and material - tonnes per rock by share, the
+    habit and the fields it plans for - learnt up to the last docking."""
+    from . import mining
+    from .model import _optional
+    from .targetnames import ship_name
+    mc = _optional("minecal")
+    if mc is None:
+        return []
+    mining._calibration(evs, "tritium")                  # fills the shared cache of rocks
+    counts: Dict[str, int] = {}
+    for r in mining._CAL["rocks"]:
+        for m in r["tonnes"] if r["collectors"] else ():
+            counts[m] = counts.get(m, 0) + 1
+    out = []
+    for mat in sorted(counts, key=lambda m: -counts[m])[:CAL_MATERIALS]:
+        for setup, c in mining._calibration(evs, mat).items():
+            ship, tool = setup.split("|", 1)
+            fields = sorted(({"ring": k, "rocks": len(v), "ratio": round(mc.ratio_for(c, v) or 0.0, 3)}
+                             for k, v in c["fields"].items() if len(v) >= mc.FIELD_MIN), key=lambda f: -f["rocks"])
+            out.append({"setup": setup, "ship": ship_name(ship) or ship, "tool": tool, "mat": mat,
+                        "mined": c["mined"], "prospected": c["prospected"], "learnt": c["learnt"],
+                        "need": mc.MIN_ROCKS, "bands": c["bands"], "k": c["k"], "col": c["col"],
+                        "col90": c["col90"], "pros": c["pros"], "fields": fields[:4]})
+    out.sort(key=lambda x: (x["mat"] != "tritium", -x["mined"]))
     return out
 
 
@@ -329,7 +366,7 @@ def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: A
     the fuel forecast rest on, each with what it learnt from and since when
     (a reset leaves older journals out; None = never reset):
 
-      route  supercruise seconds per leg: entry + k * sqrt(LS), n legs
+      route  supercruise seconds per leg: entry + k * LS^power, n legs
       work   a surface scan and a bio sample, n measurements each
       fuel   fuel per jump of the current ship (deepspace.FuelState.learned)
     """
@@ -339,7 +376,7 @@ def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: A
     cm = cost_model.as_dict() if cost_model is not None else {}
     out: Dict[str, Any] = {
         "route": {"n": int(cm.get("travel_samples") or 0), "measured": meas.get("sc", 0),
-                  "entry_s": cm.get("entry"), "k": cm.get("k"),
+                  "entry_s": cm.get("entry"), "k": cm.get("k"), "power": cm.get("power"),
                   "calibrated": bool(cm.get("travel_samples")), "since": since.get("route")},
         "work": {"dss_n": meas.get("dss", 0), "bio_n": meas.get("bio", 0),
                  "dss_s": cm.get("dss"), "bio_s": cm.get("bio"), "since": since.get("work")},
@@ -352,6 +389,28 @@ def model_status(calib_info: Dict[str, Any], live: Dict[str, Any], cost_model: A
             out["fuel"] = dict(fs.learned(), ship=ship.get("name") or ship.get("type"))
         except Exception:
             out["fuel"] = None
+    return out
+
+
+def approach_status(db: Any, reset_ts: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """20.12.2026 for LEARNING STATUS: the approach aid's glide end and sink
+    rates per ship type (plugin approach.learnt_status, from the database's
+    meta); None with an older plugin or no database."""
+    from .model import plugin
+    ap = plugin().approach
+    if ap is None or db is None or not hasattr(ap, "learnt_status"):
+        return None
+
+    def meta(key: str) -> Any:
+        row = db.one("SELECT v FROM meta WHERE k=?", (key,))
+        return row["v"] if row else None
+    from .targetnames import ship_name
+    try:
+        out = ap.learnt_status(meta(ap.GLIDE_END_KEY), meta(ap.SINK_KEY), reset_ts, meta(ap.RESET_KEY))
+    except Exception:
+        return None
+    for row in out.get("sinks") or []:
+        row["ship_name"] = ship_name(row["ship"])          # "Type-8 Transporter", not "type8"
     return out
 
 
@@ -369,12 +428,26 @@ def find_odds(db: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def area_finds(db: Any, center: Any, radius: float) -> Optional[Dict[str, int]]:
+    """5.6: the settled visits inside a sphere and how many of them found an
+    undiscovered body - {"hits", "n"}; None when nothing can be counted."""
+    try:
+        from .model import plugin
+        import math
+        rows = [v for v in plugin().findodds.visits(lambda q, a: db.query(q, tuple(a)))
+                if v["pos"] is not None and math.dist(v["pos"], center) <= radius]
+    except Exception:
+        return None
+    return {"hits": sum(1 for v in rows if v["hit"]), "n": len(rows)}
+
+
 ODDS_TTL_S = 60.0        # the counted model is reused this long (BRIEFING polls)
 _odds_cache: Dict[str, Any] = {"t": 0.0, "db": None, "m": None}
 
 
 def target_odds(db: Any, name: Optional[str], star: Optional[str], level: Optional[str],
-                y: Optional[float], now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+                y: Optional[float], now: Optional[float] = None,
+                pos: Optional[Any] = None) -> Optional[Dict[str, Any]]:
     """
     FX5 for BRIEFING and GALAXY: the chance that a first visit to this
     system finds an undiscovered body, from the commander's own settled
@@ -392,11 +465,11 @@ def target_odds(db: Any, name: Optional[str], star: Optional[str], level: Option
         c = _odds_cache
         if c["m"] is None or c["db"] is not db or now - c["t"] > ODDS_TTL_S:
             c["m"], c["db"], c["t"] = fo.model(lambda q, a: db.query(q, tuple(a))), db, now
-        pr = c["m"].predict(name, star, level or "", y)
+        pr = c["m"].predict(name, star, level or "", y, pos)
     except Exception:
         return None
     return {"p": round(100 * pr["p"], 1), "low": round(100 * pr["low"], 1), "high": round(100 * pr["high"], 1),
-            "n": pr["n"], "learnt": pr["learnt"], "why": pr["why"]}
+            "n": pr["n"], "learnt": pr["learnt"], "why": pr["why"], "near": pr.get("near")}
 
 
 EXIST_TTL_S = 60.0       # LN1: the counted existence model is reused this long

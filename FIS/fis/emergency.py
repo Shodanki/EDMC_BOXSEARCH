@@ -51,7 +51,7 @@ __all__ = ["CONFIRMED_SHIP", "FUEL_RATS_URL", "STEPS_NO_SCOOP", "STEPS_NO_SCOOP_
            "help_nearby", "synth_rows"]
 
 FUEL_RATS_URL = "https://fuelrats.com/i-need-fuel"
-HULL_LOW = 0.5
+HULL_LOW = 0.6           # systasks.HULL_LOW: the same hull opens the list in TASKS and here
 FSD_LOW = 0.8
 LISTS = ("fuel", "damage", "life", "stranded", "fsd")
 SYNTH_FOR = {
@@ -196,6 +196,14 @@ def help_nearby(evs: List[Dict[str, Any]], pos: Optional[List[float]],
     out["state"] = "ok" if (c_ly is not None and c_ly <= 500) or (best and best[0] <= 500) else "bad"
     out["text"] = " · ".join(bits) or "nothing known nearby - ask online"
     return out
+
+
+def _oxygen_help(helpn: Dict[str, Any]) -> Dict[str, Any]:
+    """The nearest help, green only in this system: the oxygen lasts minutes
+    (22.12.2026: a carrier 480 ly away was "ok")."""
+    lys = [helpn.get("carrier_ly"), (helpn.get("station") or {}).get("ly")]
+    near = any(ly is not None and ly < 0.1 for ly in lys)
+    return {"state": "ok" if near else "bad", "text": helpn.get("text")}
 
 
 NO_SCOOP = "no fuel scoop fitted - refuel at a station or carrier"
@@ -411,6 +419,8 @@ def build(ship: Dict[str, Any], live: Dict[str, Any], fs: Dict[str, Any], lo: Di
         steps = []
         for sid, text, check in _steps(key, fs.get("scoop")):
             ans = _synth_check(rows, key) if check == "synth" else answers.get(check) if check else None
+            if sid == "life.4":
+                ans = _oxygen_help(helpn)
             steps.append({"id": sid, "text": text, "check": check,
                           "answer": {"state": ans.get("state"), "text": ans.get("text")} if ans else None})
         lists.append({"key": key, "title": TITLES[key], "active": act[key], "steps": steps})

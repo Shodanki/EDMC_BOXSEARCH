@@ -78,6 +78,15 @@ class FindOddsTest(unittest.TestCase):
         learn.target_odds(self.db, "Synuefe XT-Q c21-13", "K", "known", -150.0, now=1100.0)
         self.assertIsNot(learn._odds_cache["m"], m)
         self.assertIsNone(learn.target_odds(self.db, None, None, None, None))
+        near = learn.target_odds(self.db, "Synuefe XT-Q c21-13", "K", "known", -150.0, now=1100.0,
+                                 pos=(510, -150, -110))
+        self.assertEqual(near["near"], [1, 1])         # 5.6: the paid visit 15 ly away counts
+        self.assertGreater(near["p"], o["p"])
+
+    def test_area_finds(self):
+        """5.6: the settled visits of the sphere alone, for "finds still to expect"."""
+        self.assertEqual(learn.area_finds(self.db, (500, -140, -115), 50.0), {"hits": 1, "n": 1})
+        self.assertEqual(learn.area_finds(self.db, (0, 0, 0), 50.0), {"hits": 0, "n": 0})
         with mock.patch("fis.model.plugin", return_value=type("P", (), {"findodds": None})()):
             self.assertIsNone(learn.target_odds(self.db, "Synuefe XT-Q c21-13", "K", "known", 0.0))
 

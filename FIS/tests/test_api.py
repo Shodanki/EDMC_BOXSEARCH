@@ -190,6 +190,26 @@ class TestModel(_Base):
         star = self.model.build_body(self.db, fx.SYS_ID, 0)
         self.assertTrue(star["star"]["scoopable"])
 
+    def test_no_forecast_without_a_signal(self):
+        """24.12.2026: an airless ice world with 0 bio signals was given
+        "Brain Trees 50 %". Genera only where a signal was reported; no signal
+        known yet: the chance of life; looked at and nothing found: neither."""
+        path = fx.make_db(os.path.join(self.tmp, "nobio.sqlite"))
+
+        def body(fss, scanned, mapped, sig):
+            cx = sqlite3.connect(path)
+            cx.execute("UPDATE systems SET fss_complete=? WHERE id64=?", (fss, fx.SYS_ID))
+            cx.execute("UPDATE bodies SET landable=1, scanned=?, mapped=?, sig_bio=?, genuses=NULL WHERE sys_id64=? "
+                       "AND body_id=1", (scanned, mapped, sig, fx.SYS_ID))
+            cx.commit()
+            cx.close()
+            b = self.model.build_body(Database(path), fx.SYS_ID, 1)
+            return bool(b["bio"]["prediction"]), "chance" in b["bio"]
+        self.assertEqual(body(1, 1, 0, 2), (True, False))       # signals: which genera
+        self.assertEqual(body(0, 1, 0, 0), (False, True))       # none known yet: the chance
+        self.assertEqual(body(1, 1, 0, 0), (False, False))      # FSS complete, none reported
+        self.assertEqual(body(0, 1, 1, 0), (False, False))      # mapped, none reported
+
     def test_briefing(self):
         live = fed_tracker().snapshot()
         br = self.model.build_briefing(self.db, live)
@@ -277,6 +297,17 @@ class TestModel(_Base):
         self.assertEqual(br["status"], "only_us")
         self.assertTrue(br["fuel"]["beyond_range"])        # 400 ly > 68.3 ly
         self.assertNotIn("after_t", br["fuel"])
+
+    def test_briefing_status_stub(self):
+        """5.6.0 (user 20.12.2026): Spansh knows the name only - NAME ONLY,
+        until you were there; NEXT HOP ranks it after "in no database"."""
+        f = self.model._briefing_status
+        self.assertEqual(f(["Spansh"], "stub", {"visited": 0}), "stub")
+        self.assertEqual(f(["Spansh"], "stub", {"visited": 1}), "visited")
+        self.assertEqual(f(["Spansh"], "known", {"visited": 0}), "known")
+        from fis import nexthop
+        r = nexthop.LEVEL_RANK
+        self.assertTrue(r["checked"] < r["stub"] < r["known"])
 
     def test_navroute_target_fallback(self):
         live = fed_tracker().snapshot()
@@ -392,6 +423,19 @@ class TestRealData(unittest.TestCase):
         self.assertLess(s["route"]["total_min"], base["route"]["total_min"])
         self.assertTrue(s["route"]["calibrated"])
         self.assertFalse(base["route"]["calibrated"])
+
+    def test_full_tour_only_when_nothing_is_open(self):
+        """22.12.2026: with a measured time model every route read "all done · full tour"."""
+        sr = self.model.plugin().sysroute
+        row = self.db.system_by_name("HIP 31189")
+        cm = sr.CostModel(entry=80.0, k=4.0)
+
+        def tour(filters, **kw):
+            return self.model.build_system(self.db, row["id64"], None, filters, now=1.8e9, **kw)["route"]["full_tour"]
+        self.assertFalse(tour(["all"], cost_model=cm, order_model=sr.DEFAULT_MODEL))
+        for kw in ({}, {"cost_model": cm, "order_model": sr.DEFAULT_MODEL}):
+            self.assertEqual(tour(["todo"], **kw), tour(["todo"]))
+        self.assertTrue(tour(["elw"], cost_model=cm, order_model=sr.DEFAULT_MODEL), "no such body: the whole system")
 
     def test_synuefe_body_sheets(self):
         row = self.db.system_by_name("Synuefe MQ-M b40-0")

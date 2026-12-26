@@ -262,6 +262,24 @@ function edsmNameRows(E, head) {
 }
 
 // L4: what the FIS has learnt from your own data - and where it is still thin
+// 5.6.0: the limpet calibration per ship and mining tool - tonnes per rock by the prospector's
+// share, your habit, the fields LIMPET LOAD plans for
+const CAL_TOOL = { volley: N_("volley repeater"), laser: N_("mining lasers") };
+function limpetCalRows(C, line, head) {
+  const rows = [head(t("Limpet calibration per ship and mining tool (needs {n} rocks mined)", { n: C[0].need }))];
+  for (const c of C) {
+    const mat = c.mat.charAt(0).toUpperCase() + c.mat.slice(1);
+    rows.push(line(c.ship + " · " + t(CAL_TOOL[c.tool] || c.tool) + " · " + mat,
+      t("{m} rocks mined of {p} prospected · {c} collectors per rock (90 % {c90})",
+        { m: c.mined, p: c.prospected, c: fmt(c.col, 1), c90: fmt(c.col90, 0) }), !c.learnt));
+    rows.push(el("div", { class: "small c-dim st-cal-bands", text: t("t per rock by share") + ": " + c.bands.map(b =>
+      (b.hi > 100 ? "≥" + fmt(b.lo, 0) : fmt(b.lo, 0) + "–" + fmt(b.hi, 0)) + " % " + fmt(b.t, 1) + " t (" + b.n + ")").join(" · ") }));
+    for (const f of c.fields) rows.push(el("div", { class: "small c-dim", text: "  " + t("{f}: {n} rocks - {r} limpets per tonne",
+      { f: f.ring.replace(/^.* Sector /, ""), n: f.rocks, r: fmt(f.ratio, 2) }) }));
+  }
+  return rows;
+}
+
 function learning() {
   const L = data.learning;
   if (!L) return null;
@@ -289,6 +307,7 @@ function learning() {
     rows.push(head(t("Mining runs per ring class and material (needs {n})", { n: L.thin_runs })));
     for (const r of L.runs) rows.push(line(r.cls + " · " + (r.name || r.mat), (r.runs === 1 ? t("1 run") : t("{n} runs", { n: r.runs })) + " · " + fmt(r.t_h, 1) + " t/h", r.thin));
   }
+  if (L.limpet_cal && L.limpet_cal.length) rows.push(...limpetCalRows(L.limpet_cal, line, head));
   if (L.rigs.length) {
     rows.push(head(t("Rhino rigs per planet class (needs {n})", { n: L.thin_rigs })));
     for (const r of L.rigs) rows.push(line(r.cls, t("{n} rigs", { n: r.rigs }) + " · " + fmt(r.t_per_rig, 1) + " t/rig", r.thin));
@@ -304,7 +323,9 @@ function learning() {
 
 // SK3: the route, work and fuel models - what each learnt from, since when, and a reset
 const MODEL_PARTS = { route: N_("route minutes"), work: N_("scan and sample times"), fuel: N_("fuel model of this ship"),
-  value: N_("exploration values"), exist: N_("existence model") };
+  value: N_("exploration values"), exist: N_("existence model"), approach: N_("approach learning") };
+
+const G_BAND = { low: N_("below 1 g"), mid: N_("1–2 g"), high: N_("above 2 g") };
 
 async function resetModel(part) {
   if (!window.confirm(t("Reset the {m}? What it learnt is forgotten; only journals from now on count - here and in the plugin at its next start.",
@@ -327,6 +348,14 @@ function existRows(X, line, head) {
       t("probe {a} · learned from {n}", { a: pc(r.next), n: r.next.n }), !r.next.learnt));
     const sub = [t("empty boxel {b} · gap {c}", { b: pc(r.empty), c: pc(r.gap) })];
     if (r.boxels) sub.push(t("≥ {k} systems per boxel known (90 %: {q}) · {b} boxels", { k: r.median, q: r.q90, b: r.boxels }));
+    // N3 (5.6.0): where this mass code's known systems lie in height - for a, the plan's band
+    if (r.band) {
+      const v = { lo: fmt(r.band.low, 1), hi: fmt(r.band.high, 1), m: fmt(r.band.margin || 0, 0), n: r.band.n,
+                  l: r.band.layers || 1, e: r.band.probe_every || 10 };
+      // P-5: one band per sector layer; a few empty boxels outside stay probes
+      sub.push(r.band.used ? t("height band y {lo} … {hi} ± {m} ly from {n} systems, learnt per sector layer ({l}) – outside it the plan probes only every {e}th empty boxel", v)
+        : t("known at y {lo} … {hi} ({n} systems)", v));
+    }
     rows.push(el("div", { class: "c-dim small", text: sub.join(" · ") }));
   }
   const M = X.met;
@@ -415,7 +444,7 @@ function modelRows(M, line, head) {
     el("button", { class: "small", text: t("reset"), title: t("Forget what this model learnt"), onclick: () => resetModel(part) }));
   const r = M.route;
   rows.push(line(t("Supercruise per leg"), r.calibrated
-    ? t("~{e} s + {k} × √LS · learned from {n} legs", { e: fmt(r.entry_s, 0), k: fmt(r.k, 1), n: r.n })
+    ? t("~{e} s + {k} × LS^{p} · learned from {n} legs", { e: fmt(r.entry_s, 0), k: fmt(r.k, 1), p: fmt(r.power ?? 0.5, 1), n: r.n })
     : t("default · {n} legs measured", { n: r.measured }), !r.calibrated), reset("route", r.since));
   const w = M.work;
   rows.push(line(t("Surface scan / bio sample"), t("~{d} s · ~{b} s · learned from {n} and {m}",
@@ -431,6 +460,19 @@ function modelRows(M, line, head) {
   if (v) rows.push(line(t("Exploration values"), v.factor !== null && v.factor !== undefined
     ? t("~{f} × formula ({lo}–{hi}) · learned from {n} sales", { f: fmt(v.factor, 2), lo: fmt(v.lo, 2), hi: fmt(v.hi, 2), n: v.n })
     : t("formula only · {n} of 3 sales over 1 M Cr", { n: v.n }), v.factor === null || v.factor === undefined), reset("value", v.since));
+  const a = M.approach;     // 20.12.2026: the approach aid
+  if (a) {
+    rows.push(line(t("Approach · glide end"), a.glide_n
+      ? t("~{h} km · learned from {n} glides", { h: fmt(a.glide_end_m / 1000, 1), n: a.glide_n })
+      : t("default {h} km · no glide yet", { h: fmt(a.glide_default_m / 1000, 1) }), !a.glide_n));
+    for (const s of a.sinks) {
+      rows.push(line(t("Approach · sink after the glide") + " · " + (s.ship_name || s.ship) + " · " + t(G_BAND[s.band] || s.band),
+        t("~{v} m/s · learned from {n} approaches", { v: fmt(s.sink, 0), n: s.n }), s.thin));
+    }
+    if (!a.sinks.length) rows.push(line(t("Approach · sink after the glide"),
+      t("default {v} m/s · learned from your own landings", { v: fmt(a.sink_default, 0) }), true));
+    rows.push(reset("approach", a.since));
+  }
   return rows;
 }
 
@@ -440,13 +482,20 @@ function ranks() {
     const top = r.rank >= r.max;
     return el("div", { class: "st-rank" },
       el("span", { class: "c-dim", text: t(RANK_LABEL[r.key] || r.key) }),
-      el("span", { class: top ? "c-amber" : "c-cyan", text: r.name + (top ? " ★" : "") }),
+      el("span", { class: top ? "c-amber" : "c-cyan", text: r.name + (top ? " ★" : ""),
+        title: r.promoted ? t("promoted {d}", { d: new Date(r.promoted).toLocaleDateString() }) : "" }),
       meter(top ? 100 : pct || 0),
       el("span", { class: "num", text: top ? "" : pct === null ? "–" : pct + " %" }));
   });
   const rep = Object.entries(data.reputation || {});
   if (rep.length) rows.push(el("div", { class: "c-dim small", text: t("Reputation") + ": "
     + rep.map(([k, v]) => t(REP_LABEL[k] || k) + " " + fmt(v, 0) + " %").join(" · ") }));
+  const lastUp = data.ranks.filter(r => r.promoted).sort((a, b) => (a.promoted < b.promoted ? 1 : -1))[0];
+  if (lastUp) rows.push(el("div", { class: "c-dim small", text: t("Last promotion: {rank} {name} · {d}",
+    { rank: t(RANK_LABEL[lastUp.key] || lastUp.key), name: lastUp.name, d: new Date(lastUp.promoted).toLocaleDateString() }) }));
+  const F = data.fighters;            // J4 (5.6.0)
+  if (F) rows.push(el("div", { class: "c-dim small", text: t("Fighters launched: {n} · flown by you {own} · last {d}",
+    { n: fmt(F.launched, 0), own: fmt(F.flown, 0), d: F.last ? new Date(F.last).toLocaleDateString() : "?" }) }));
   return frame(t("RANKS"), "", rows, { cls: "st-ranks", appear: false });
 }
 
@@ -530,7 +579,7 @@ function starsWorlds() {
       ...S.worlds.map(w => el("tr", {}, el("td", { text: t(WORLD[w.kind] || w.kind) }), el("td", { class: "num", text: fmt(w.found, 0) }),
         el("td", { class: "num" + (w.first ? " c-green" : " c-dim"), text: fmt(w.first, 0) })))),
     el("div", { class: "c-dim small", text: t("Arrival stars by class (the star you arrive at); first discovered = nobody had scanned it before you.") }),
-  ], { cls: "st-card", appear: false });
+  ], { cls: "st-card st-stars", appear: false });
 }
 
 function journey() {
@@ -914,11 +963,11 @@ function timePerSystem() {
       s.landings ? t("{n} landings", { n: s.landings }) : ""].filter(Boolean).join(" · ") || t("scans only");
     rows.push(el("div", { class: "st-row st-systime", title: t("{v} visits · {b} bodies scanned · FSS {h}×", { v: s.visits, b: s.scans, h: s.honk }) },
       el("span", {}, el("div", { text: new Date(s.first * 1000).toLocaleDateString() + " · " + s.name }), el("div", { class: "c-dim small", text: work })),
-      el("span", { class: "num", text: hm(s.minutes) }),
+      el("span", { class: "num", text: hm(s.survey_min ?? s.minutes) }),
       el("span", { class: "num c-dim", text: s.estimate === null ? "–" : "~" + hm(s.estimate) }),
       el("span", { class: "num " + (s.ratio === null ? "c-dim" : s.ratio > 1.5 ? "c-amber" : "c-green"), text: s.ratio === null ? "" : fmt(s.ratio, 1) })));
   }
-  rows.push(el("div", { class: "c-dim small", text: t("Time in a system from the arrival to the next jump; a pause of 30 min does not count. Systems you only passed through are left out. Active commander.") }));
+  rows.push(el("div", { class: "c-dim small", text: t("Time in a system from the arrival to the next jump; a pause of 30 min, docked and mining time do not count. Systems you only passed through are left out. Active commander.") }));
   return frame(t("TIME PER SYSTEM"), t("{n} systems · {h} h", { n: T.n, h: fmt(T.hours, 0) }), rows, { cls: "st-card", appear: false });
 }
 

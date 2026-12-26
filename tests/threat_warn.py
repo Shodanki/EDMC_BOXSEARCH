@@ -665,6 +665,8 @@ def check_limits():
     w.feed("LoadGame", {"event": "LoadGame"}, T0 + 2)
     s = w.snapshot()
     check(s["hull"] is None and s["shields_up"] is None, "LoadGame forgets hull and shields")
+    w.feed("LoadGame", {"event": "LoadGame", "GameMode": "Solo"}, T0 + 3)
+    check(w.snapshot()["mode"] == "solo", "J1: LoadGame tells the game mode")
     w = new_watch()
     interdicted(w, "Pinky Nicholson", T0)
     w.feed("Docked", {"event": "Docked"}, T0 - 30)
@@ -755,6 +757,14 @@ def check_known_ship_lines():
     check(texts[2] == "Shields DOWN \u00b7 Hull 25 %", "own line: %s" % texts)
     check(texts[3] == "Security high \u2013 police likely", "help: %s" % texts)
     check(texts[4] == "Danger high \u2013 without guarantee", "danger: %s" % texts)
+    # J1 (5.6.0): the game mode from LoadGame follows the help line in Solo or a private group
+    check(tw.mode_of("Solo") == "solo" and tw.mode_of(" Group ") == "group" and tw.mode_of("Open") == "open"
+          and tw.mode_of(None) is None and tw.mode_of("Mystery") is None, "game modes")
+    for mode, want in (("solo", " \u00b7 Solo \u2013 no other players"),
+                       ("group", " \u00b7 Private group \u2013 only its players"), ("open", ""), (None, "")):
+        sm = dict(w.snapshot(), mode=mode)
+        got = [tw.render(i) for i in tw.view(sm, T0 + 3)["items"]][3]
+        check(got == "Security high \u2013 police likely" + want, "help in %s: %s" % (mode, got))
     check("shields down" in texts[5] and "hull 25 %" in texts[5] and "large ship" in texts[5], "reasons: %s" % texts[5])
     lines = tw.overlay_lines(v)
     check([c for _, c in lines][:5] == ["alert", "data", "data", "data", "warn"], "colours: %s" % lines)
@@ -1034,7 +1044,27 @@ def check_readme():
         check(("| `%s` | %d |" % (name, n)) in text, "Files table: %s with %d lines" % (name, n))
 
 
-for fn in (check_authority_stop, check_symbol, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
+def check_headline_is_the_danger():
+    """B5 (5.6.0): the EMERGENCY box named the latest attacker (an NPC) while the danger came from an
+    earlier player interdictor - the headline and its ship line now name the attacker the danger is about."""
+    print("view: headline = the most dangerous attacker")
+    att = {"cmdr x": {"name": "CMDR X", "kind": "player", "ship": None, "ship_key": None, "rank": None,
+                      "t": T0 + 5, "down": False, "killed": False},
+           "lise": {"name": "Lise Yates", "kind": "npc", "ship": "Sidewinder", "ship_key": "sidewinder",
+                    "rank": None, "t": T0 + 20, "down": False, "killed": False}}
+    snap = {"open": {"start": T0, "last": T0 + 20, "level": 3, "police": False, "security": "low",
+                     "attackers": att}, "shields_up": True, "hull": 1.0}
+    v = tw.view(snap, T0 + 21)
+    who = v["items"][0]
+    check(who["a"].get("name") == "CMDR X" and "why_player" in v["danger"]["why"],
+          "headline names the player the danger is about: %s" % who["a"])
+    check(v["items"][1]["t"] == tw.MSG["lock_hint"], "the ship line is the player's (not known yet), not the NPC's Sidewinder")
+    att["cmdr x"]["kind"] = "npc"
+    v = tw.view(snap, T0 + 21)
+    check(v["items"][0]["a"].get("name") == "Lise Yates", "equal danger: the latest attacker as before")
+
+
+for fn in (check_authority_stop, check_symbol, check_headline_is_the_danger, check_sign, check_case_insensitive, check_security, check_kind_size_rank, check_danger,
            check_texts_and_consts, check_no_imports,
            check_pre_warning, check_attack_and_escape, check_died_is_destroyed, check_jump_ends_it,
            check_police_coming, check_not_a_pirate, check_player_interdiction_without_lock, check_ship_key_gives_size,

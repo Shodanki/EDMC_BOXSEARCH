@@ -102,6 +102,43 @@ class TestApproachPage(unittest.TestCase):
         self.assertEqual(final[1], ("active", "FINAL – DOWN OVER THE PADS"))
         self.assertEqual(len(final), 2)
 
+    def test_docking_computer_flies(self):
+        """19.12.2026 (Broo's Legacy): while the docking computer flies (its music) the page gives no
+        orders - no "TOO HIGH – CIRCLE", no "slow to" - only that it flies; the cached answer follows the music."""
+        now = time.time()
+        fix = lambda d, alt, t: {"body": "Sys 1 a", "lat": 0.1 - d * KM, "lon": 0.0, "alt": alt, "t": t}  # noqa: E731
+        live = self.live(1, 1900)
+        live["approach_fixes"] = [fix(1.24, 2000, now - 2), fix(1, 1900, now)]
+        pilot = self.da.page_approach(self.app, live)
+        self.assertNotIn("autodock", pilot["approach"])
+        self.assertGreater(len(self.da.lines(pilot)), 2, "the pilot flies: the orders")
+        live["music"] = "DockingComputer"
+        auto = self.da.page_approach(self.app, live)
+        self.assertIs(auto["approach"]["autodock"], True)
+        got = self.da.lines(auto)
+        self.assertEqual(got[0], ("active", "Demolition Unlimited · 1.0 km · course 0°"))
+        self.assertEqual(got[1:], [("active", "DOCKING COMPUTER FLIES – no guidance")])
+        live["music"] = "NoTrack"
+        self.assertNotIn("autodock", self.da.page_approach(self.app, live)["approach"])
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_docking_computer_words(self):
+        """approachmap.js (FIS PLANET and the display): the same words, no speed or glide-end order."""
+        run = r'''
+import fs from "node:fs";
+const strip = (s) => s.replace(/^import [^;]*;$/gm, "").replace(/^export /gm, "");
+const stubs = "const fmt = (v, d) => Number(v).toFixed(d); const t = (s) => s; const N_ = (s) => s;";
+const f = new Function(stubs + strip(fs.readFileSync(process.argv[1], "utf8")) + "; return [sayOf, toneOf, speedWords, glideEndWords];")();
+const a = { autodock: true, phase: "approach", state: "steep", speed: "slow", gs_ms: 120, speed_want_ms: 56, glide_end: "ok", glide_end_m: 10 };
+console.log(JSON.stringify({ say: f[0](a), tone: f[1](a), sp: f[2](a), end: f[3](a), pilot: f[0](Object.assign({}, a, { autodock: false })) }));
+'''
+        r = subprocess.run(["node", "--input-type=module", "-e", run, str(WEB / "views" / "approachmap.js")],
+                           capture_output=True, text=True, encoding="utf-8", timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        got = json.loads(r.stdout)
+        self.assertEqual(got, {"say": "DOCKING COMPUTER FLIES – no guidance", "tone": "c-cyan", "sp": None,
+                               "end": None, "pilot": "TOO HIGH – CIRCLE"})
+
     def test_where_the_glide_ends(self):
         now = time.time()
         live = self.live(20, 11000, glide=True)
@@ -188,6 +225,7 @@ class TestApproachPage(unittest.TestCase):
         cx.commit()
         cx.close()
         cases.append(heavy)
+        cases.append(dict(self.live(3, 2500), music="DockingComputer"))     # 19.12.: the docking computer flies
         for live in cases:
             for _state, _text, m in self.da.msg_lines(self.da.page_approach(self.app, live)):
                 for seg in m["t"].split(" · "):

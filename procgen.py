@@ -35,9 +35,11 @@ id64 bit layout (LSB -> MSB):
 
 from __future__ import annotations
 
+import functools
 import math
 import re
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+import zlib
+from typing import Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 try:
     # Sector names computed with EDTS's algorithm (BSD 3-Clause, Andy
@@ -57,7 +59,9 @@ __all__ = [
     "sector_index_of_coords", "boxel_index_of_coords",
     "boxel_corner", "boxel_center", "boxel_intersects_sphere",
     "boxels_in_sphere", "SectorRegistry", "parse_boxel_only",
-    "boxel_prefix", "name_in_boxel", "parse_boxel_key",
+    "boxel_prefix", "name_in_boxel", "parse_boxel_key", "A_BAND_MIN_N", "A_BAND_MARGIN_LY",
+    "height_band", "in_band", "slot_y",
+    "sector_layer", "height_bands", "in_bands", "band_probe", "A_BAND_PROBE_EVERY",
     "computed_sector_name", "computed_sector_index", "is_ha_sector",
     "ha_regions_near", "boxel_labels", "boxel_key_of",
 ]
@@ -66,6 +70,7 @@ __all__ = [
 GALAXY_ORIGIN: Tuple[float, float, float] = (-49985.0, -40985.0, -24105.0)
 SECTOR_SIZE: float = 1280.0
 MASSCODES: str = "abcdefgh"
+PARSE_CACHE = 65536         # names parse_name keeps taken apart (PB1)
 
 _NAME_RE = re.compile(
     r"^(?P<sector>.+?)\s+"
@@ -115,7 +120,7 @@ def boxel_size(mc: int) -> float:
 class ParsedName:
     """A decomposed procedurally generated system name."""
 
-    __slots__ = ("sector", "mc", "n1", "n2", "boxel", "letters", "raw")
+    __slots__ = ("sector", "mc", "n1", "n2", "boxel", "letters", "raw", "_key")
 
     def __init__(self, sector: str, mc: int, n1: int, n2: int,
                  boxel: Tuple[int, int, int], letters: Tuple[str, str, str], raw: str):
@@ -126,6 +131,7 @@ class ParsedName:
         self.boxel = boxel          # boxel index within the sector
         self.letters = letters
         self.raw = raw
+        self._key: Optional[str] = None     # boxel_key, put together at the first use
 
     @property
     def size(self) -> float:
@@ -135,11 +141,13 @@ class ParsedName:
     @property
     def boxel_key(self) -> str:
         """Stable identifier of the boxel (name without the -n2 suffix)."""
-        n1 = str(self.n1) if self.n1 else ""
-        return "%s %s%s-%s %s%s" % (
-            self.sector, self.letters[0], self.letters[1], self.letters[2],
-            MASSCODES[self.mc], n1,
-        )
+        if self._key is None:
+            n1 = str(self.n1) if self.n1 else ""
+            self._key = "%s %s%s-%s %s%s" % (
+                self.sector, self.letters[0], self.letters[1], self.letters[2],
+                MASSCODES[self.mc], n1,
+            )
+        return self._key
 
     @property
     def prefix(self) -> str:
@@ -155,8 +163,11 @@ class ParsedName:
             self.sector, MASSCODES[self.mc], self.boxel, self.n2)
 
 
+@functools.lru_cache(maxsize=PARSE_CACHE)
 def parse_name(name: str) -> Optional[ParsedName]:
-    """Decompose a procgen name. Returns None for catalogue/hand-authored names."""
+    """Decompose a procgen name. Returns None for catalogue/hand-authored names.
+    PB1 (5.6.0): a name is taken apart once and kept - one plan asked for each
+    known system six times. The result is shared: never change it."""
     if not name:
         return None
     m = _NAME_RE.match(name.strip())
@@ -275,6 +286,78 @@ def id64_from_name(name: str, sector_idx: Sequence[int]) -> Optional[int]:
 # ---------------------------------------------------------------------------
 # Geometry
 # ---------------------------------------------------------------------------
+
+# S1+ (5.6.0, deep analysis 20.12.2026): mass-code-a systems occur only in a
+# thin height band - all 644 known ones at y -45.0 .. -25.1 (mass code b:
+# -745 .. +541), so a slot of an a-boxel far above or below was never there
+# to find (157 old "not there" misses in Synuefe, y -181 .. -228). The band
+# is learnt from the known systems, never fixed: at least A_BAND_MIN_N of
+# them, widened by A_BAND_MARGIN_LY on each side. P-5 (re-audit 20.12.2026,
+# user: both): the band is learnt per sector layer (y -45 .. -25 is the top
+# of one layer, so it says nothing about another), and every
+# A_BAND_PROBE_EVERY-th empty boxel outside it stays a probe, so the band
+# can still learn from the commander's own finds.
+A_BAND_MIN_N = 30
+A_BAND_MARGIN_LY = 5.0
+A_BAND_PROBE_EVERY = 10
+
+
+def height_band(ys: Iterable[float]) -> Optional[Tuple[float, float]]:
+    """(low, high) of the heights with the margin; None below A_BAND_MIN_N of them."""
+    ys = [float(y) for y in ys]
+    if len(ys) < A_BAND_MIN_N:
+        return None
+    return min(ys) - A_BAND_MARGIN_LY, max(ys) + A_BAND_MARGIN_LY
+
+
+def in_band(y: float, band: Optional[Tuple[float, float]]) -> bool:
+    """True inside the band - and always while no band is learnt."""
+    return band is None or band[0] <= y <= band[1]
+
+
+def sector_layer(y: float) -> int:
+    """The sector layer (sector index along y) a height lies in."""
+    return int(math.floor((float(y) - GALAXY_ORIGIN[1]) / SECTOR_SIZE))
+
+
+def height_bands(ys: Iterable[float]) -> Dict[int, Tuple[float, float]]:
+    """P-5: the height band per sector layer - only layers with A_BAND_MIN_N
+    known heights get one."""
+    per: Dict[int, List[float]] = {}
+    for y in ys:
+        per.setdefault(sector_layer(y), []).append(float(y))
+    out = {}
+    for layer, hs in per.items():
+        band = height_band(hs)
+        if band is not None:
+            out[layer] = band
+    return out
+
+
+def in_bands(y: float, bands: Optional[Dict[int, Tuple[float, float]]]) -> bool:
+    """in_band against the band of y's own sector layer - True where that
+    layer has none learnt."""
+    return in_band(y, (bands or {}).get(sector_layer(y)))
+
+
+def band_probe(boxel_key: str) -> bool:
+    """P-5: is this boxel outside the band kept as a probe? A fixed choice of
+    one in A_BAND_PROBE_EVERY (the same boxels every plan run)."""
+    return zlib.crc32(boxel_key.encode("utf-8")) % A_BAND_PROBE_EVERY == 0
+
+
+def slot_y(name: str, sector_idx: Optional[Sequence[int]] = None) -> Optional[float]:
+    """The height (y) of the boxel centre a system name lies in; the sector's
+    index from `sector_idx`, else computed (procedural sectors only)."""
+    p = parse_name(name)
+    if p is None:
+        return None
+    idx = sector_idx if sector_idx is not None else computed_sector_index(p.sector)
+    if idx is None:
+        return None
+    _, gidx, _ = id64_slot(id64_from_parts(idx, p.mc, p.boxel, p.n2))
+    return boxel_center(gidx, p.mc)[1]
+
 
 def star_pos(value: object) -> Optional[Tuple[float, float, float]]:
     """A journal StarPos as (x, y, z) - or None unless it is three finite

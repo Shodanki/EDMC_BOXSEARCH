@@ -312,7 +312,6 @@ def build_known(archive: Any, store: Any, live: Optional[Dict[str, Any]] = None,
     """
     fid, name = archive.commander()
     known = known_of(archive)                  # F8: the replay once per journal state
-    evs = archive.events()
     saved = store.get(fid) if store is not None else {"favourites": {}, "markets": {}}
     favs, markets = saved["favourites"], saved["markets"]
     _with_online(known, saved.get("online") or {})
@@ -320,7 +319,7 @@ def build_known(archive: Any, store: Any, live: Optional[Dict[str, Any]] = None,
     known = _fresh(known, favs, edge)
     here = ((live or {}).get("system") or {}).get("pos")
     try:
-        access = docking_access(evs, markets, favs)        # A1: may we dock
+        access = docking_access(access_events(archive), markets, favs)        # A1: may we dock
     except Exception:
         access = {}
     view = _KnownView(known, favs, markets, here, access, db)
@@ -550,6 +549,18 @@ ACCESS_MAYBE = {"friends", "squadron", "squadronfriends"}
 ACCESS_NONE = {"none"}
 
 
+def is_access_event(e: Dict[str, Any]) -> bool:
+    """An event docking_access may read."""
+    return e.get("StationType") == "FleetCarrier" and e.get("event") in ("Market", "DockingGranted", "DockingDenied")
+
+
+def access_events(archive: Any) -> List[Dict[str, Any]]:
+    """The archive's events for docking_access: its own memo (Archive.access_events),
+    a stand-in archive without one hands over all."""
+    memo = getattr(archive, "access_events", None)
+    return memo() if callable(memo) else archive.events()
+
+
 def docking_access(evs: Iterable[Dict[str, Any]], markets: Optional[Dict[str, Any]] = None,
                    favourites: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
     """
@@ -604,9 +615,9 @@ def _access_records(evs: Iterable[Dict[str, Any]], markets: Optional[Dict[str, A
                                         "ep": _epoch(ts) or 0.0, "ts": ts})
 
     for e in evs or ():
-        ev = e.get("event")
-        if e.get("StationType") != "FleetCarrier":
+        if not is_access_event(e):
             continue
+        ev = e.get("event")
         cs = e.get("StationName")
         if ev == "Market" and e.get("CarrierDockingAccess"):
             add(cs, e.get("CarrierDockingAccess"), "market", e.get("timestamp"))

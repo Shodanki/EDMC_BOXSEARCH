@@ -42,6 +42,13 @@ class ForecastTest(unittest.TestCase):
         self.assertEqual((m["lo"], m["mid"], m["n"]), (0.0, 2.0, 1))
         self.assertEqual(f["finds"]["mid"], 10.0)
         self.assertTrue(f["finds"]["lo"] < 10.0 < f["finds"]["hi"])
+        # 5.6: the sphere's own share of finds, once it has enough settled visits
+        own = forecast.sphere({"known": 110, "visited": 10}, [10], [], {"base": {"pg": {"hits": 10, "n": 100}}},
+                              {"hits": 4, "n": 10})
+        self.assertEqual((own["finds"]["mid"], own["finds"]["n"]), (40.0, 10))
+        few = forecast.sphere({"known": 110, "visited": 10}, [10], [], {"base": {"pg": {"hits": 10, "n": 100}}},
+                              {"hits": 4, "n": 9})
+        self.assertEqual(few["finds"]["mid"], 10.0)
         self.assertFalse(f["thin"])
         self.assertTrue(forecast.sphere({"known": 5, "visited": 1}, [9], [])["thin"])
         self.assertIsNone(forecast.sphere(None, [1], [1]))
@@ -51,6 +58,9 @@ class ForecastTest(unittest.TestCase):
         self.assertEqual((j["mid"], j["lo"], j["hi"], j["n"], j["thin"]), (10, 9, 10, 40, False))
         self.assertTrue(forecast.jumps(FuelStub(20.0, 2.0, None, 2, "prior"))["thin"])
         self.assertIsNone(forecast.jumps(FuelStub(0.0, 2.0, 5.0, 40)))
+        laden = FuelStub(20.0, 2.0, 5.0, 40)
+        laden.full_jump = 18.1                      # 22.12.2026: no jump is longer than the laden range
+        self.assertEqual(forecast.jumps(laden)["ly"], 18.1)
 
     def test_bio_chance(self):
         rates = {"planets": 200, "with_bio": 20,

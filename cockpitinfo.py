@@ -68,12 +68,13 @@ _lock = threading.RLock()
 _timer = False
 _drawn = False
 _danger: Optional[str] = None
+_risk_logged: Optional[str] = None
 _unsold: Optional[Dict[str, Any]] = None
 _unsold_t = 0.0
 _carrier_dist: Optional[float] = None    # ly from the carrier to its destination
 _spot_dest: Optional[tuple] = None       # SP2: the ring hotspot last set as target
 
-GROUPS = {"warn": ("threat", "journal", "ship", "hazard", "risk"),
+GROUPS = {"warn": ("threat", "scan", "journal", "ship", "hazard", "risk"),      # scan: J2 (5.6.0)
           "place": ("landing", "system", "spot", "ring", "boxel", "route", "carrier"),
           "session": ("session",)}
 
@@ -411,6 +412,11 @@ def dashboard(entry: Dict[str, Any]) -> None:
         why = situation.danger_why(int(entry.get("Flags") or 0))
     except (TypeError, ValueError):
         return
+    # 21.12.2026 (user: a RISK warning while mining): the game set "in danger" in a ring with no
+    # attack, scan or interdiction in the journal. While a mining session runs, only the events
+    # count (UnderAttack, Interdicted, HullDamage - _on_risk_event).
+    if why == "in danger" and ST.mine.active():
+        why = None
     if why and why != _danger:
         _risk(why)
     elif why:
@@ -463,6 +469,10 @@ def _spot_worker(key: tuple, material: str) -> None:
 
 def _risk(why: str) -> None:
     """Show what is at stake; the sum comes from a worker (cached a minute)."""
+    global _risk_logged
+    if why != _risk_logged:             # once per cause, so the log says what raised it
+        logger.info("risk | %s", why)
+        _risk_logged = why
     if _unsold is not None and time.time() - _unsold_t < UNSOLD_CACHE_S:
         _put("risk", situation.risk_lines(_unsold, why, VOUCHERS.totals()), RISK_KEEP_S)
         return

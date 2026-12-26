@@ -33,7 +33,7 @@ except ImportError:
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
 from SHBOXSEARCH import cockpit, journal, panel, planning, state, survey, sysdb, uithread  # noqa: E402
-from SHBOXSEARCH import netgate, shells  # noqa: E402
+from SHBOXSEARCH import flightshare, netgate, shells  # noqa: E402
 netgate.MIN_INTERVAL = {"edsm": 0.0, "spansh": 0.0, "github": 0.0}
 from SHBOXSEARCH.sysdb import SystemDB  # noqa: E402
 from SHBOXSEARCH.boxelplan import Planner  # noqa: E402
@@ -93,7 +93,9 @@ class Sess:
         Sess.log.append(("spansh", lo, hi))
         rc = body["reference_coords"]
         c = (rc["x"], rc["y"], rc["z"])
-        out = [{"name": n, "x": x[0], "y": x[1], "z": x[2]}
+        # 5.6.0: an even "Fake" number has bodies at Spansh, an odd one is a stub (name only)
+        out = [dict({"name": n, "x": x[0], "y": x[1], "z": x[2]},
+                    **({"body_count": 3} if int(n.split()[-1]) % 2 == 0 else {}))
                for n, x in GAL if lo <= math.dist(x, c) <= hi]
         return Resp({"results": out[:500]})
 
@@ -131,6 +133,15 @@ with tempfile.TemporaryDirectory() as d:
           "start: first shell 0-25 ly from Spansh and EDSM")
     check(ST.horizon == 25.0 and len(shell_requests()) == 2 and ST.flight,
           "targets left inside 25 ly: the next shell waits")
+    # 5.6.0 (user 20.12.2026): Spansh's systems without a body are "name only"
+    inside = [n for n, x in GAL if math.dist(x, (0.0, 0.0, 0.0)) <= 25.0]
+    odd = next(n for n in inside if int(n.split()[-1]) % 2)
+    even = next(n for n in inside if int(n.split()[-1]) % 2 == 0)
+    lv = {n: shells.info_level((ST.db.system(n)["sources"] or "").split(","), None, {})[0] for n in (odd, even)}
+    check(lv == {odd: "stub", even: "known"}, "Spansh without a body: name only; with bodies: known (%s)" % lv)
+    with ST.lock:
+        ST.db.set_stub(odd, False)
+    check(shells.STUB not in (ST.db.system(odd)["sources"] or ""), "Spansh knows a body later: the mark goes")
     ST.cur_pos = (16.0, 0.0, 0.0)
     planning._maybe_extend()
     check(ST.horizon == 50.0 and ("spansh", 25.0, 50.0) in shell_requests()
@@ -156,10 +167,10 @@ with tempfile.TemporaryDirectory() as d:
     ST.db.cx.commit()
     ST.cur_pos = None
     seen = []
-    real_build = ST.planner.build
-    ST.planner.build = lambda c, r, **kw: seen.append(r) or real_build(c, r, **kw)
+    real_build = Planner.build
+    Planner.build = lambda self, c, r, **kw: seen.append(r) or real_build(self, c, r, **kw)
     planning._resume_worker()
-    ST.planner.build = real_build
+    Planner.build = real_build
     check(shell_requests() == [("spansh", 0.0, 25.0), ("edsm", 0.0, 25.0)]
           and ST.horizon == 25.0 and ST.flight,
           "expired: asked again, nearest shell first, then a real plan")
@@ -195,8 +206,8 @@ with tempfile.TemporaryDirectory() as d:
           "EDSM off: only Spansh asked")
     cfg[state.CFG["src_edsm"]] = True
 
-    # 8) EDDiscovery current (its source is Spansh): Spansh is not asked,
-    #    its systems come from EDD's file; EDSM is still asked (L4e)
+    # 8) EDDiscovery current (its source is Spansh): its systems come from EDD's file; Spansh is asked
+    #    once per shell for the body status only (5.6.0); EDSM is still asked (L4e)
     class FakeEDD:
         name, priority, last_ok, truncated = "EDDiscovery", 10, False, False
         busy, current, reads = False, True, []
@@ -224,12 +235,13 @@ with tempfile.TemporaryDirectory() as d:
     Sess.log.clear()
     ST.center = (400.0, 0.0, 0.0)
     survey._start_worker()
-    check(shell_requests() and all(svc == "edsm" for svc, _, _ in shell_requests()),
-          "EDD current: only EDSM asked, Spansh's data from EDD")
+    check(shell_requests() and ("spansh", 0.0, 25.0) in shell_requests() and ("edsm", 0.0, 25.0) in shell_requests(),
+          "EDD current: 5.6.0 - Spansh still asked once per shell (body status), EDSM too")
     check(any(r == (0.0, 25.0) for r in edd.reads),
           "EDD read locally for the shell instead")
-    check("Spansh covered by EDDiscovery" in planning._external_today_line(),
-          "statistics say so")
+    check("Spansh systems from EDDiscovery (current), body status online" in planning._external_today_line()
+          and "covered" not in planning._external_today_line(),
+          "statistics say so - and no longer that Spansh is not asked (audit 20.12.2026, S-1)")
 
     # 9) EDDiscovery busy (EDD running): noted, read again later - no
     #    online request instead of it
@@ -276,6 +288,67 @@ with tempfile.TemporaryDirectory() as d:
                         "StarPos": [1.0, 2.0, 3.0], "timestamp": "2026-11-11T07:00:05Z"}, {})
     check(ST.cur_id64 == 815 and not ST.awaiting_position,
           "the new commander's Location sets the system")
+
+    # 11b) 20.12.2026: the game rewrote the newest journal mid-session - its
+    #      Location went with it. After an EDMC restart the place must not come
+    #      from yesterday's journal when the plugin saw a newer one itself.
+    jd = os.path.join(d, "journals")
+    os.makedirs(jd)
+
+    def jl(name, evs):
+        with open(os.path.join(jd, name), "w", encoding="utf-8") as f:
+            f.write("".join(json.dumps(e) + "\n" for e in evs))
+
+    jl("Journal.2026-12-19T135422.01.log",
+       [{"timestamp": "2026-12-19T18:39:00Z", "event": "Commander", "FID": "F1", "Name": "Beta"},
+        {"timestamp": "2026-12-19T19:31:07Z", "event": "FSDJump", "StarSystem": "Yesterday",
+         "SystemAddress": 901, "StarPos": [9.0, 9.0, 9.0]}])
+    jl("Journal.2026-12-20T100624.01.log",
+       [{"timestamp": "2026-12-20T09:58:25Z", "event": "Fileheader", "part": 1},
+        {"timestamp": "2026-12-20T09:59:24Z", "event": "FSDTarget", "Name": "Next", "SystemAddress": 77}])
+    real_dir = planning.maintenance._journal_dir
+    planning.maintenance._journal_dir = lambda: jd
+
+    def restart():
+        ST.cur_system = ST.cur_id64 = ST.cur_pos = None
+        ST.awaiting_position = False
+        planning._resolve_current_system()
+        return ST.cur_system
+
+    check(restart() == "Yesterday", "own record older than the journal (11.11.): the journal's place")
+    load.journal_entry("Beta", False, None, None,
+                       {"event": "Location", "StarSystem": "Today", "SystemAddress": 902,
+                        "StarPos": [1551.2, -52.7, -1122.1], "timestamp": "2026-12-20T09:56:30Z"}, {})
+    check(restart() == "Today" and ST.cur_id64 == 902 and ST.cur_pos == (1551.2, -52.7, -1122.1),
+          "journal rewritten: the plugin's own newer place, not yesterday's (%s)" % ST.cur_system)
+    jl("Journal.2026-12-20T110000.01.log",
+       [{"timestamp": "2026-12-20T10:00:00Z", "event": "LoadGame", "Commander": "Gamma"}])
+    check(restart() == "Yesterday", "another commander logged in since: not Beta's record")
+    planning.maintenance._journal_dir = real_dir
+
+    # 11c) 5.6.0: the flight queue's head goes to meta flight_order for the FIS
+    #      star chart - from a worker thread, an unchanged list not again
+    from SHBOXSEARCH.boxelplan import Target
+
+    def stored(wait=3.0):
+        end = time.time() + wait
+        while time.time() < end and flightshare._running[0]:
+            time.sleep(0.02)
+        raw = ST.db.get_meta(flightshare.FLIGHT_ORDER)
+        return json.loads(raw) if raw else None
+
+    uithread.config.shutting_down = False          # the config stub answers a MagicMock otherwise
+    q = [Target("Fly %d" % i, "new", 10.0 + i, pos=(1.0 * i, 2.0, 3.0)) for i in range(30)]
+    q.append(Target("No Pos", "gap", 50.0))
+    flightshare.publish(q)
+    rec = stored()
+    check(rec and len(rec["targets"]) == flightshare.SHOWN and rec["targets"][0] == {"name": "Fly 0", "kind": "new", "p": [0.0, 2.0, 3.0]},
+          "flight list: the first %d targets with kind and position" % flightshare.SHOWN)
+    ST.db.set_meta(flightshare.FLIGHT_ORDER, json.dumps(dict(rec, ts="old")))
+    flightshare.publish(q)
+    check(stored()["ts"] == "old", "an unchanged list is not written again")
+    flightshare.publish([Target("No Pos", "gap", 50.0)])
+    check(stored()["targets"] == [{"name": "No Pos", "kind": "gap", "p": None}], "a target without position: p null")
 
     # 12) overlay KNOWN POINTS / NAV (4.9): a species lost in a crash is not
     #     "done" - "lost - redo"; picked up within NAV_LOST_S without a new mark

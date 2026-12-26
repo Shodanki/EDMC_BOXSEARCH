@@ -14,7 +14,22 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
-from SHBOXSEARCH.miningstat import (MiningTracker, RockYield, _ts)  # noqa: E402
+from SHBOXSEARCH.miningstat import (PRIOR_T, BALANCE_ROCKS, MiningTracker, RockYield, _ts, rock_verdict, until)  # noqa: E402
+
+
+def _prospected_ahead() -> tuple:
+    """22.12.2026: rocks are prospected ahead while the one before still gives -
+    a tonne counts for the rock the collectors went to, not the last one seen."""
+    late = RockYield()
+
+    def rock(share):
+        return {"event": "ProspectedAsteroid", "Materials": [{"Name": "Tritium", "Proportion": share}]}
+    ore = {"event": "MiningRefined", "Type": "$tritium_name;"}
+    for _ in range(5):
+        for e in [rock(22.0), {"event": "LaunchDrone", "Type": "Collection"}] + [ore] * 9 + [rock(3.0)] + [ore] * 9:
+            late.feed(e)
+    late.feed({"event": "Docked"})
+    return late.expect(22.0), late.expect(3.0)
 
 
 def _selftest() -> int:
@@ -75,8 +90,8 @@ def _selftest() -> int:
     # undocked again: the next limpet starts a new session from zero
     m.feed({"timestamp": "2026-11-06T10:05:00Z", "event": "LaunchDrone", "Type": "Prospector"})
     fresh = sum(m.refined.values()) == 0 and m.limpets_used == 1
-    # 15.11.2026: the hold full with 43 limpets aboard - with the hold filling
-    # up, the limpets more than it still needs are named
+    # 21.12.2026 (user: a full hold, no limpet left, nothing thrown out): the LIMPETS line
+    # steers - limpets over or short of that end (15.11.2026: the hold full with 43 aboard)
     full = MiningTracker()
     full.feed({"event": "Loadout", "CargoCapacity": 322, "Modules": [{"Item": "hpt_mininglaser_fixed_small"}]})
     full.feed({"timestamp": t0 % 1, "event": "LaunchDrone", "Type": "Prospector"})
@@ -85,10 +100,26 @@ def _selftest() -> int:
     for i in range(30):
         full.feed({"timestamp": "2026-11-06T09:%02d:%02dZ" % (1 + i // 30, 10 + i), "event": "MiningRefined",
                    "Type": "$tritium_name;", "Type_Localised": "Tritium"})
+    later = now + 300                         # the collectors' working time is over
     full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 60, "tritium": 240})
-    spare_line = full.lines(now)[-1][0]
+    gate_line = full.lines(later)[-1][0]      # one rock alone tells too little (21.12.2026 evening)
+    full.prospectors += BALANCE_ROCKS         # as if three rocks had been finished at the same rate
+    over_line = full.lines(later)[-1][0]      # 22 t free at 0.4: 15 needed, 45 over
+    pending_line = full.lines(now)[-1][0]     # 11 collectors 57 s out still bring ~16 t
     full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 25, "tritium": 120})
-    early_line = full.lines(now)[-1][0]
+    short_line = full.lines(later)[-1][0]     # 177 t free: 118 needed, 93 short
+    full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 40, "tritium": 222})
+    target_line = full.lines(later)[-1][0]    # 60 t free: 40 needed
+    full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 10, "tritium": 312})
+    full_line = full.lines(later)[-1][0]
+    full.feed({"timestamp": "2026-11-06T09:02:00Z", "event": "EjectCargo", "Type": "bromellite", "Count": 5})
+    full.feed({"timestamp": "2026-11-06T09:02:01Z", "event": "EjectCargo", "Type": "drones", "Count": 3})
+    kept = full.kept()                        # 30 refined, 5 t thrown out; limpets are no ore
+    # 21.12.2026 evening (user: you fly on until the hold is full, not back to the carrier): with a
+    # finished rock you mined, the line names the collectors per rock that use the limpets up
+    full.feed({"timestamp": "2026-11-06T09:02:02Z", "event": "LaunchDrone", "Type": "Prospector"})
+    full.feed({"timestamp": t0 % 3, "event": "Cargo"}, cargo={"drones": 60, "tritium": 240})
+    aim_line = full.lines(later)[-1][0]       # r* 60/82, p 4/25 (the three rocks above), r 28/65, c 11
     # MP1: tonnes per rock, by the main material's share; the ROCK line says what to expect
     y = RockYield()
 
@@ -104,7 +135,8 @@ def _selftest() -> int:
     y.feed({"event": "MiningRefined", "Type": "$tritium_name;"})     # in the Rhino: not the ship's rock
     y.feed({"event": "DockSRV"})
     y.feed({"event": "Docked"})
-    exp20, exp30 = y.expect(18.0), y.expect(30.0)
+    exp20, exp30 = y.expect(22.0), y.expect(30.0)
+    exp_late, exp_left = _prospected_ahead()
     yt = MiningTracker()
     yt.yields = y
     yt.feed({"timestamp": t0 % 0, "event": "Loadout", "CargoCapacity": 320,
@@ -124,22 +156,57 @@ def _selftest() -> int:
     ex.feed({"timestamp": t0 % 0, "event": "Loadout", "CargoCapacity": 16,
              "Modules": [{"Item": "int_fuelscoop_size5_class5"}]})
     ex.status({"Flags": 1 << 24})
+    # 21.12.2026: a rock's limpets go out before its tonnes come in - the ratio counts finished rocks only,
+    # drawn to the default, and "room" never exceeds free + limpets (it read "room for 6600 t")
+    sw = MiningTracker()
+    sw.feed({"event": "Loadout", "CargoCapacity": 322, "Modules": [{"Item": "hpt_mininglaser_fixed_small"}]})
+    sw.feed({"timestamp": t0 % 1, "event": "LaunchDrone", "Type": "Prospector"})
+    for i in range(20):
+        sw.feed({"timestamp": t0 % 2, "event": "LaunchDrone", "Type": "Collection"})
+        sw.feed({"timestamp": t0 % 3, "event": "MiningRefined", "Type": "$tritium_name;"})
+    sw_open = sw.ratio()                       # 21 limpets for 20 t of a rock still being mined
+    sw.feed({"timestamp": t0 % 4, "event": "LaunchDrone", "Type": "Prospector"})
+    sw_done = sw.ratio()                       # (21 + 0.4 * PRIOR_T) / (20 + PRIOR_T)
+    sw.done = (57, 60, 0, 0, 0)                    # a ratio near 1: free / (1 - r) would be 950 t
+    sw.feed({"timestamp": t0 % 5, "event": "Cargo"}, cargo={"drones": 20, "tritium": 252})
+    sw_hold = sw.hold()
     fails = 0
     checks = [
+        (sw_open == 0.4, "the open rock does not count: %r" % sw_open),
+        (round(sw_done, 3) == round((21 + 0.4 * PRIOR_T) / (20 + PRIOR_T), 3), "the finished rock counts, with the prior: %r" % sw_done),
+        (sw_hold["room"] == 70, "room at most free + limpets (50 + 20): %r" % sw_hold),
         (fl_docked == [], "MO1: docked - no hold line"),
         (fl_flying and fl_flying[0][0] == "HOLD  40 limpets | 100 t ore | 180 t free",
          "MO1: flying a mining ship - the free room: %r" % (fl_flying,)),
         (ex.flight_lines() == [], "MO1: not in a mining ship - nothing"),
-        (exp20 == {"t": 11, "lo": 10, "hi": 12, "n": 5}, "rocks of 10-25 %%: median 11 t (10-12), n 5: %r" % (exp20,)),
+        (exp20 == {"t": 11, "lo": 10, "hi": 12, "n": 5}, "rocks of 20-25 %%: median 11 t (10-12), n 5: %r" % (exp20,)),
+        (exp_late == {"t": 18, "lo": 18, "hi": 18, "n": 5} and exp_left is None,
+         "the tonnes go to the rock the collectors went to: %r / %r" % (exp_late, exp_left)),
+        (rock_verdict(10.6, 10.6, 0) is None, "the first rock is not its own measure"),
+        (rock_verdict(10.6, 10.6, 0, 26.0) == "fair" and rock_verdict(8.0, 8.0, 0, 26.0) == "poor",
+         "the first rock against what you usually get"),
+        (rock_verdict(24.0, 24.0, 1, 26.0) == "good", "near your usual: good"),
+        (rock_verdict(12.0, 14.0, 5, 26.0) == "good", "after three rocks the session's best"),
+        (until(100.0, 29.0, 240) == ("limpets", 7), "limpets for 29 of 100 t: they run out first"),
+        (until(100.0, 99.0, 240) == ("full", 25), "enough limpets: full"),
+        (until(None, 5.0, 240) == (None, None) and until(9.0, 9.0, 0) == (None, None), "nothing to say"),
         (exp30 is None, "no rock of 25 % and more mined in the ship: no expectation"),
         ("| ~11 t (10-12)" in y_line, "ROCK line with the expectation: " + y_line),
         (len(lines) == 5, "five lines"),
-        (lines[0][0].startswith("ROCK  Tritium 31.5 %") and "GOOD" in lines[0][0], "rock line"),
+        (lines[0][0].startswith("ROCK  Tritium 31.5 %") and "GOOD" not in lines[0][0], "rock line, nothing to compare with"),
         ("HOLD  120 limpets | 10 t ore | 192 t free" == lines[1][0], "hold line: " + lines[1][0]),
-        (lines[2][0] == "RATE  60 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
+        (lines[2][0] == "RATE  300 t/h | 0.40 limpets/t", "rate line: " + lines[2][0]),
         (lines[3][0].startswith("SESSION  10 t Tritium") and "| full ~" in lines[3][0], "session line: " + lines[3][0]),
-        (spare_line == "LIMPETS  ~40 spare - eject them for ~40 t more ore", "spare limpets: " + spare_line),
-        (early_line.startswith("LIMPETS  last ~"), "plenty of room: no spare advice yet: " + early_line),
+        (gate_line == "LIMPETS  balance from 3 rocks (0 done) | last ~150 t", "balance gate: " + gate_line),
+        (over_line == "LIMPETS  +45 spare at full - more collectors per rock", "limpets over: " + over_line),
+        (pending_line == "LIMPETS  +56 spare at full - more collectors per rock",
+         "collectors out count in: " + pending_line),
+        (short_line == "LIMPETS  93 short - good rocks only, fewer collectors", "short: " + short_line),
+        (aim_line.startswith("LIMPETS  +") and aim_line.endswith(" - ~25.1 collectors/rock (now 11.0)"),
+         "collectors per rock to use them up: " + aim_line),
+        (target_line == "LIMPETS  on target - full with none left", "on target: " + target_line),
+        (full_line == "LIMPETS  hold full, 10 aboard - launch as collectors, refinery fills", "full: " + full_line),
+        (kept == 25, "ore thrown out is not kept: %r" % kept),
         (targeted == "tritium", "target from hotspot"),
         (was_active, "active"),
         (not docked_active, "docking ends the session"),

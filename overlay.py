@@ -163,6 +163,8 @@ def _known_lines(info: Dict[str, Any]) -> List[Line]:
     """What the databases know of the place (shells.info_level)."""
     src = info.get("known_sources")
     level = info.get("level")
+    if level == "stub":                 # 5.6.0: Spansh has the name only
+        return [("NAME ONLY - Spansh knows no body, nobody scanned it", COL["new"])]
     if src:
         return [("KNOWN  %s" % ", ".join(src), COL["dim"])]
     if level == "inhabited":

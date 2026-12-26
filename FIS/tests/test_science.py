@@ -29,6 +29,22 @@ PLANET = {
 
 
 class ScienceTest(unittest.TestCase):
+    def test_reserves_are_named_only_where_the_game_names_them(self):
+        """5.6.0: a star with a belt read "1 ring(s), Rocky, reserves ."."""
+        ring = [{"name": "A Ring", "cls": "Icy"}]
+
+        def fact(**body):
+            rep = science.body_report(dict(PLANET, rings=ring, **body))
+            return next((f["id"], f) for f in rep if f["id"] in ("rings", "rings_plain", "belts"))
+        self.assertEqual(fact(reserve="Pristine")[0], "rings")
+        self.assertEqual(fact(reserve=None)[0], "rings_plain")
+        self.assertEqual(fact(kind="Star", star_type="M", reserve=None)[0], "belts")
+        js = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web", "js", "views", "planet.js")
+        with open(js, encoding="utf-8") as fh:
+            text = fh.read()
+        for key in ("rings", "rings_plain", "belts"):
+            self.assertIn("  %s: N_(" % key, text)
+
     def test_planet_facts(self):
         rep = science.body_report(PLANET)
         got = ids(rep)

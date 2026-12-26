@@ -91,6 +91,31 @@ class InventoryTest(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
+    def test_carrier_bar(self):
+        """J3 (5.6.0): the last carrier bar (FCMaterials.json): what it sells, what it buys that we have."""
+        tmp = tempfile.mkdtemp()
+        try:
+            self.assertIsNone(inv.carrier_bar(tmp, None))
+            with open(os.path.join(tmp, "FCMaterials.json"), "w", encoding="utf-8") as fh:
+                json.dump({"timestamp": "2026-12-12T09:43:16Z", "event": "FCMaterials", "CarrierName": "Bar Ship",
+                           "CarrierID": "X9V-B6Y", "Items": [
+                               {"Name": "$suitschematic_name;", "Name_Localised": "Suit Schematic", "Price": 500000,
+                                "Stock": 2, "Demand": 0},
+                               {"Name": "$largecapacitypowerregulator_name;", "Name_Localised": "Power Regulator",
+                                "Price": 60000, "Stock": 0, "Demand": 5},
+                               {"Name": "$culinaryrecipes_name;", "Name_Localised": "Culinary Recipes", "Price": 10000,
+                                "Stock": 0, "Demand": 9}]}, fh)
+            locker = {"rows": [{"cat": "Items", "name": "Power Regulator", "count": 2}]}
+            b = inv.carrier_bar(tmp, locker)
+            self.assertEqual((b["carrier"], b["callsign"], b["ts"]), ("Bar Ship", "X9V-B6Y", "2026-12-12T09:43:16Z"))
+            self.assertEqual([(r["name"], r["stock"], r["have"]) for r in b["sells"]], [("Suit Schematic", 2, 0)])
+            self.assertEqual([(r["name"], r["demand"], r["have"]) for r in b["buys"]], [("Power Regulator", 5, 2)])
+            with open(os.path.join(tmp, "FCMaterials.json"), "w", encoding="utf-8") as fh:
+                fh.write("{broken")
+            self.assertIsNone(inv.carrier_bar(tmp, locker))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
     def test_tab_after_synthesis(self):
         js = _read("ship.js")
         self.assertIn('tb("synth", t("SYNTHESIS")), tb("mats", t("MATERIALS"))', js)

@@ -10,9 +10,13 @@ arrival star, planet C 2 at 325 LS (radius 3 032 km) with its moon 0.315 LS
 out, the barycentre of C 4 / C 5 at 529 LS in nearly the same direction.
 SB1/SB2 (19.11.2026): replay of Synuefe AZ-K b27-1 - the brown dwarf B
 163 000 LS out was drawn with B 5 beside A 8 (2 510 LS), and lit like a star.
+Handedness (23.12.2026): checked against a screenshot of the game's own
+system map - the FIS drew every system mirrored, above the plane what lies
+below it. Distances cannot show that, a mirrored system has the same ones.
 Skipped without Node."""
 
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -55,18 +59,68 @@ AZK = {"bodies": [
     _b(24, "B 6", "Planet", [146515.0, -40383.0, -58484.0], BPOS, 2, 5140, "B 6", "icy"),
 ]}
 
+# Oochoxt FO-S a113-1 on 23.12.2026: positions as the server sends them (LS)
+# and where the game's system map drew the same bodies (pixels). The planets
+# 5 / 6 move on an orbit tilted by 47 degrees.
+MAP_POS = {"A": [0.0, 0.0, 0.0], "1": [-775.9, 1747.7, 1.8], "2": [2323.2, 213.3, -6.8],
+           "3": [-2627.3, -2245.8, 30.0], "5": [-2328.2, -2339.7, 2187.0], "7": [-4081.4, -3509.0, -589.3]}
+MAP_PX = {"A": (905, 515), "1": (790, 579), "2": (819, 423), "3": (1168, 592), "5": (1159, 727), "7": (1325, 590)}
+# the camera of that screenshot, above the plane: turn, height (rad), distance (LS), scale, centre (px)
+MAP_CAM = (1.95124, 0.57391, 49296.0, 4129.1, 904.75, 514.85)
+MAP_POLE = [0.3, 0.4, 0.8660254]
+MAP_SYS = {"bodies": [
+    dict(_b(i, k, "Star" if k == "A" else "Planet", MAP_POS[k], None if k == "A" else [0.0, 0.0, 0.0],
+            None if k == "A" else 0, 5000, k), pole=MAP_POLE, orbit=[MAP_POS[k]])
+    for i, k in enumerate(MAP_POS)]}
+
+
+def _on_the_map(p):
+    """Pixel of a scene point (Three.js axes: x right, y up, z towards the
+    viewer) in the screenshot, for a scene in LS."""
+    turn, high, dist, scale, u0, v0 = MAP_CAM
+    x, away, up = p[0], -p[2], p[1]
+    x, away = (x * math.cos(turn) - away * math.sin(turn), x * math.sin(turn) + away * math.cos(turn))
+    depth = dist + away * math.cos(high) - up * math.sin(high)
+    return (u0 + scale * x / depth, v0 - scale * (up * math.cos(high) + away * math.sin(high)) / depth)
+
+
+# Oochoxt EO-S a113-0 on 24.12.2026: planet 6 far out on the near side was cut off by the overview
+CUT_POS = {"A": [0.0, 0.0, 0.0], "1": [-402.8, -208.9, -0.7], "2": [467.1, -390.0, -0.4], "3": [732.3, -444.9, 0.4],
+           "4": [416.8, -1367.1, 22.5], "5": [1415.8, -1564.6, 0.3], "6": [-339.2, -2744.2, 0.4],
+           "7": [-1246.3, 3592.7, 0.4]}
+CUT_SYS = {"bodies": [_b(i, k, "Star" if k == "A" else "Planet", CUT_POS[k], None if k == "A" else [0.0, 0.0, 0.0],
+                         None if k == "A" else 0, 5000, k) for i, k in enumerate(CUT_POS)]}
+FRONT, FOV = (0.0, 0.545, 0.839), 45.0       # the overview's direction and field of view (render3d.js)
+
+
+def _in_picture(p, c, d, aspect, towards=FRONT):
+    """Where a scene point lands, -1 ... 1 across the picture both ways, for
+    the camera d away from c."""
+    n = math.hypot(*towards)
+    f = [v / n for v in towards]
+    s = math.hypot(f[0], f[2])
+    right = (f[2] / s, 0.0, -f[0] / s)
+    up = (f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2], f[0] * right[1] - f[1] * right[0])
+    q = [a - b for a, b in zip(p, c)]
+    depth = d - sum(a * b for a, b in zip(q, f))
+    t = math.tan(math.radians(FOV / 2)) * depth
+    return (sum(a * b for a, b in zip(q, right)) / t / aspect, sum(a * b for a, b in zip(q, up)) / t, depth)
+
+
 SCRIPT = r"""
 import fs from "fs";
 const code = fs.readFileSync(process.argv[2], "utf8")
   .replace(/^import .*ui\.js";$/m, 'const fixLabel = (x) => x, C = {}, alpha = () => "";');
 fs.writeFileSync(process.argv[3], code);
-const { buildScene } = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
+const { buildScene, overviewDistance } = await import(new URL("file:///" + process.argv[3].replace(/\\/g, "/")).href);
 const sys = JSON.parse(fs.readFileSync(process.argv[4], "utf8"));
 const out = {};
 for (const mode of ["log", "lin"]) {
   const sc = buildScene(sys, mode);
   out[mode] = Object.fromEntries(sc.bodies.map((b) => [b.short,
-    { p: b.p, size: b.size, glow: b.glow, far: b.far, colour: b.colour }]));
+    { p: b.p, size: b.size, glow: b.glow, far: b.far, colour: b.colour, orbit: b.orbit, pole: b.pole }]));
+  out[mode + ":view"] = { c: sc.whole.c, d: Object.fromEntries([0.5, 1, 1.6, 2.4].map((a) =>
+    [a, [[0, 0.545, 0.839], [0.9, 0.2, -0.4]].map((dir) => overviewDistance(sc.bodies, sc.whole.c, dir, 45, a))])) };
 }
 console.log(JSON.stringify(out));
 """
@@ -97,6 +151,44 @@ class SceneTest(unittest.TestCase):
     @staticmethod
     def _d(a, b):
         return sum((x - y) ** 2 for x, y in zip(a["p"], b["p"])) ** 0.5
+
+    def test_drawn_like_the_games_system_map(self):
+        """Every body lands where the game's own map draws it - only a scene
+        with the game's handedness can (mirrored: planet 5 was 312 px off)."""
+        lin = _scene(MAP_SYS)["lin"]
+        far = max(math.hypot(*p) for p in MAP_POS.values())
+        for k, (u, v) in MAP_PX.items():
+            got = _on_the_map([c * far / 60 for c in lin[k]["p"]])       # 60 units = the farthest body
+            with self.subTest(body=k):
+                self.assertLess(math.hypot(got[0] - u, got[1] - v), 2.0)
+
+    def test_orbit_and_equator_turn_with_the_body(self):
+        """Orbit line and pole go through the same mapping as the body, in
+        both scales; from above, x and y stay as they were."""
+        for mode, m in _scene(MAP_SYS).items():
+            if ":" in mode:
+                continue
+            b = m["5"]
+            with self.subTest(mode=mode):
+                self.assertLess(b["p"][1], 0.0)                         # 5 below the plane ...
+                self.assertGreater(m["7"]["p"][1], 0.0)                 # ... and 7 above it
+                self.assertLess(max(abs(x - y) for x, y in zip(b["p"], b["orbit"][0])), 1e-6)
+                self.assertEqual(b["pole"], [MAP_POLE[0], -MAP_POLE[2], -MAP_POLE[1]])
+                self.assertLess(b["p"][0], 0.0)
+                self.assertGreater(b["p"][2], 0.0)
+
+    def test_overview_shows_every_body(self):
+        """Nothing outside the picture, and no needless step back: the widest
+        body stands near the edge."""
+        out = _scene(CUT_SYS)
+        for mode in ("log", "lin"):
+            c = out[mode + ":view"]["c"]
+            for aspect, dists in out[mode + ":view"]["d"].items():
+                for d, towards in zip(dists, (FRONT, (0.9, 0.2, -0.4))):
+                    at = {k: _in_picture(b["p"], c, d, float(aspect), towards) for k, b in out[mode].items()}
+                    with self.subTest(mode=mode, aspect=aspect, towards=towards):
+                        self.assertTrue(all(abs(x) < 0.89 and abs(y) < 0.89 and z > 0 for x, y, z in at.values()), at)
+                        self.assertGreater(max(max(abs(x), abs(y)) for x, y, _z in at.values()), 0.7)
 
     def test_moon_clear_of_its_planet(self):
         m = self.out["log"]

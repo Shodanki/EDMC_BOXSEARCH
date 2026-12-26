@@ -160,6 +160,7 @@ def old_statistics(h, days):
         out["learning"]["finds"] = learn.find_odds(app.db)
         out["learning"]["edsm_names"] = learn.edsm_names(app.db)
         out["learning"]["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))
+        out["learning"]["models"]["approach"] = learn.approach_status(app.db, app._learn_marks().get("approach"))
         out["learning"]["forecast"] = app.forecasts()
         out["learning"]["scoop"] = app.scoop()
         out["bio_rates"] = app.cached("bio_rates", (app.db.mtime(), app.archive.rev),
@@ -167,7 +168,8 @@ def old_statistics(h, days):
         from fis.shipview import _bodyvalue
         out["sessions"] = stats.play_sessions(app.archive.events(), _bodyvalue(), app.archive.organic_values())
         evs = app.archive.events()
-        out["systime"] = systime.build(evs, app.db, app.archive.commander()[0])
+        out["systime"] = systime.build(evs, app.db, app.archive.commander()[0],
+                                       since=app._learn_marks().get("route"))
         out["learning"]["reality"] = app.reality(out)
     except Exception:
         out["learning"] = None

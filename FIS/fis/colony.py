@@ -38,7 +38,6 @@ import math
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 RULE_LY = 15.0
-SCOOP = "KGBFOAM"
 MAX_ROWS = 500
 
 # reason -> (points per item, items counted at most)
@@ -100,14 +99,25 @@ def nearest(pos: Optional[Tuple[float, float, float]],
     return {"name": best[0], "ly": round(best[1], 1)} if best else None
 
 
+def _scanned(bodies: List[Any]) -> int:
+    """Stars, planets and moons; belt clusters and rings are no bodies of the game's count."""
+    return sum(1 for b in bodies if b["kind"] in ("Star", "Planet"))
+
+
+def scoops(star: Optional[str]) -> bool:
+    """Whether a fuel scoop works at the main star - the plugin's rule, not the first letter."""
+    from .model import is_scoopable
+    return is_scoopable(star)
+
+
 def _counts(bodies: List[Any], body_count: Optional[int], star: Optional[str]) -> Dict[str, int]:
     counts: Dict[str, int] = {}
     for b in bodies:
         for k in body_features(b):
             counts[k] = counts.get(k, 0) + 1
-    n = max(int(body_count or 0), sum(1 for b in bodies if b["kind"] in ("Star", "Planet")))
+    n = max(int(body_count or 0), _scanned(bodies))
     counts["bodies"] = n // 3
-    counts["scoop"] = 1 if (star or "")[:1].upper() in SCOOP and star else 0
+    counts["scoop"] = 1 if scoops(star) else 0
     return counts
 
 
@@ -129,7 +139,7 @@ def candidate(row: Any, bodies: List[Any], populated: List[Tuple[str, float, flo
     pts, reasons = score(counts)
     return {"name": row["name"], "id64": row["id64"], "score": pts, "reasons": reasons,
             "near": near, "within": within, "star": star,
-            "bodies": max(int(row["body_count"] or 0), len(bodies)), "scanned": len(bodies),
+            "bodies": max(int(row["body_count"] or 0), _scanned(bodies)), "scanned": _scanned(bodies),
             "visited": bool(row["visited"]), "pos_known": pos is not None}
 
 

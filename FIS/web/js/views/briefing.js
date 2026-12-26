@@ -5,9 +5,10 @@
 // Copyright (c) 2025-2026 Shodanki
 // BRIEFING – the next jump, Wing-Commander style.
 
-import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine } from "../ui.js";
+import { archiveLoading, blinkFor, el, frame, fmt, chip, countUp, hbar, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { postJSON, failText } from "../api.js";
+import { hopKey, hopTiles, loadHops } from "./nexttiles.js";
 import { pausedHint, rememberButton } from "./returnpoints.js";
 
 let root = null;
@@ -43,6 +44,8 @@ function card(title, rows, appear) {
 const STATUS = {
   only_us: [N_("ONLY KNOWN TO US"), N_("You were there, but neither EDSM, Spansh nor EDDiscovery know the system (according to the plugin database)")],
   unknown: [N_("IN NO DATABASE"), N_("Neither EDSM, Spansh nor EDDiscovery report the system (according to the plugin database) – first discovery possible")],
+  // 5.6.0 (user 20.12.2026): a route upload put the name into the databases, nobody scanned there
+  stub: [N_("NAME ONLY"), N_("Spansh knows the name but no body – nobody has scanned the system yet; a find is likely")],
   // I1: say "in no database" only where a source was asked
   inhabited: [N_("INHABITED"), N_("Population or a station seen in the journal – the databases know the system")],
   unchecked: [N_("NOT CHECKED"), N_("Outside our data frame – no database was asked about this system")],
@@ -64,11 +67,35 @@ function securityRow(s) {
 
 // FX5: the cell of the find odds that decided (findodds "why": root/height/kind/star/level)
 const WHY = { high: N_("off-plane"), low: N_("near plane"), named: N_("named system"), rest: N_("other star"),
-  known: N_("in a database"), checked: N_("in no database"), unchecked: N_("not checked"), inhabited: N_("inhabited") };
-export function oddsReason(o) {
-  const w = String(o.why || "prior").split("/");
-  if (w[0] === "prior") return t("no own data yet");
+  known: N_("in a database"), checked: N_("in no database"), unchecked: N_("not checked"), inhabited: N_("inhabited"),
+  stub: N_("name only") };
+// R1 (5.6.0): the target's factions, your standing (journal MyReputation) and what each already gave you
+const FAC_CLS = { friendly: "c-green", neutral: "c-dim", unfriendly: "c-red" };
+const FAC_BANDS = [N_("Allied"), N_("Friendly"), N_("Cordial"), N_("Neutral"), N_("Unfriendly"), N_("Hostile")];   // the game's bands, for t()
+void FAC_BANDS;
+function gainText(g) {
+  if (!g) return "";
   const parts = [];
+  if (g.missions) parts.push(t("{n} missions · {cr} cr", { n: g.missions, cr: fmt(g.credits, 0) }));
+  if (g.vouchers) parts.push(t("vouchers {cr} cr", { cr: fmt(g.vouchers, 0) }));
+  if (g.materials && g.materials.length) parts.push(g.materials.map(m => m.name + " ×" + m.count).join(", "));
+  return parts.join(" · ");
+}
+function factionRow(F) {
+  if (!F || !F.rows || !F.rows.length) return null;
+  const list = el("div", { class: "br-factions" }, ...F.rows.map(r => el("div", {},
+    el("span", { class: r.controlling ? "c-cyan" : "", text: (r.controlling ? "◆ " : "") + r.name }), " ",
+    el("span", { class: FAC_CLS[r.group] || "c-dim", text: r.band ? t(r.band) + " " + fmt(r.rep, 0) : "?" }),
+    r.gain ? el("span", { class: "c-amber small", text: " · " + t("gave you: {s}", { s: gainText(r.gain) }) }) : null)),
+    el("div", { class: "c-dim small", text: t("standing as of your visit {d} · bonus: missions and vouchers of all your journals",
+      { d: String(F.ts || "").slice(0, 10) }) }));
+  return row(t("FACTIONS"), list);
+}
+
+export function oddsReason(o) {
+  const w = String(o.why || "prior").split(" x ")[0].split("/");      // " x level 2.10" is a factor, no words
+  const parts = o.near && o.near[1] ? [t("{h} of {n} visits nearby paid", { h: o.near[0], n: o.near[1] })] : [];
+  if (w[0] === "prior") return parts[0] || t("no own data yet");
   w.slice(1).forEach((s, i) => {
     if (s === "?") return;
     if (i === 1 && s !== "named") parts.push(t("mass code {m}", { m: s }));
@@ -95,6 +122,8 @@ export function update(ctx, reason) {
   const b = ctx.store.briefing;
   const ship = ctx.store.ship || {};
   const tg = b && b.target;
+  // 5.6: no target - the best next hops instead of an empty page; asked only while the page is open
+  if (!tg && !root.hidden) loadHops(hopKey(ctx.store.live, ctx.store.survey, archiveLoading(b), b && b.panel_sweep), () => { lastSig = null; if (!root.hidden) update(ctx, "hops"); });
   // re-render only when something visible changed; animate only a new target
   const sig = JSON.stringify([b && { ...b, generated: 0 }, ship.jumping, ctx.store.survey]);
   if (sig === lastSig && reason !== "show") return;
@@ -107,12 +136,15 @@ export function update(ctx, reason) {
   const here = ctx.store.live && ctx.store.live.system;      // 5.3 RETURN POINTS
   if (!tg) {
     const ret = returnRow(b, here, null);
+    // 22.12.2026: the sweep is due before a target is chosen - TASKS sends you here for it
+    const nav = b ? [wayfinderRow(b.wayfinder, b.wayfinder_offer, ctx), panelSweepRow(b.panel_sweep)].filter(Boolean) : [];
     layout(frame("BRIEFING", t("no target"),
-      el("div", { class: "empty" },
+      [el("div", { class: "empty" },
         t("NO JUMP TARGET SET"), el("br"),
         el("span", { class: "c-dim", text: t("Pick a target in the galaxy map – the briefing appears by itself.") })),
+      ...(nav.length ? [el("div", { class: "br-rows" }, ...nav)] : [])],
       { cls: "br-main", appear }),
-    [ret ? frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }) : null],
+    [hopTiles(here && here.name, hopReason, appear), ret ? frame(t("RETURN POINTS"), "", el("div", { class: "br-rows" }, ret), { appear }) : null],
     [ap, carriersTile(b && b.carriers_here, appear, "here", archiveLoading(b)),
       b && b.navroute && b.navroute.length ? navList(b.navroute, null, appear, b.fuel_route) : null,
       surveyTile(ctx.store.survey, appear)]);
@@ -161,6 +193,8 @@ export function update(ctx, reason) {
     tg.region_from ? el("span", { class: "c-amber", text: " · " + t("new region – you leave {r}", { r: tg.region_from }) }) : null), "br-rt"));
   const sec = mark(securityRow(b.security), "br-rt");     // 5.4: criminal / anarchy target
   if (sec) rows.push(sec);
+  const fac = mark(factionRow(b.factions), "br-rt");      // R1 (5.6.0): standing and what each gave you
+  if (fac) rows.push(fac);
   if (tg.visited) rows.push(row(t("VISITED"), el("span", { class: "c-dim", text: t("You have been there") + (tg.body_count ? " · " + t("{n} bodies", { n: tg.body_count }) : "") })));
   // C1: another commander on this PC was there - your own exploration is still open
   // visited, yes - but what was done there went down with the ship
@@ -225,7 +259,7 @@ export function update(ctx, reason) {
 
   const has = (r, c) => r.classList.contains(c);
   layout(frame("BRIEFING", np, el("div", { class: "br-rows br-headrow" }, ...rows.filter(r => has(r, "br-hd"))),
-    { kind: unknown ? "disc" : "hot", cls: "br-main", appear }),
+    { src: "briefing.target", kind: unknown ? "disc" : "hot", cls: "br-main", appear }),
   [card(t("WHAT YOU CAN FIND"), rows.filter(r => !has(r, "br-hd") && !has(r, "br-rt")), appear),
     card(t("ROUTE & PLACE"), rows.filter(r => has(r, "br-rt")).sort((x, y) => has(y, "br-rt1") - has(x, "br-rt1")), appear)],
   [ap, carriersTile(b.carriers_here, appear, b.carriers_where, archiveLoading(b)),
@@ -262,7 +296,7 @@ function carAge(s) {
 function carriersTile(list, appear, where, reading = false) {
   // F9 (5.4): your carriers come from your journals - "reading", never "none", until they are read
   if (!list && reading) return frame(where === "target" ? t("CARRIERS AT THE TARGET") : t("CARRIERS HERE"), t("last known"),
-    journalsLine(), { cls: "br-carriers", appear });
+    journalsLine(), { src: "briefing.carriers", cls: "br-carriers", appear });
   if (!list || !list.length) return null;
   const rows = list.map((c) => el("div", { class: "br-car" },
     el("span", { class: c.kind === "own" ? "c-amber" : "c-cyan", text: (c.kind === "own" ? "◆ " : "★ ") + [c.name, c.callsign].filter(Boolean).join(" ") }),
@@ -270,7 +304,7 @@ function carriersTile(list, appear, where, reading = false) {
       + t(CAR_HOW[c.how] || "your journal") + (c.source === "stored" ? " (" + t("stored") + ")" : "") + " · " + carAge(c.age_s) }),
     c.note ? el("div", { class: "small c-dim", text: c.note }) : null));
   return frame(where === "target" ? t("CARRIERS AT THE TARGET") : t("CARRIERS HERE"), t("last known"),
-    el("div", {}, ...rows), { cls: "br-carriers", appear });
+    el("div", {}, ...rows), { src: "briefing.carriers", cls: "br-carriers", appear });
 }
 
 // Sphere progress (/api/survey) – a small tile beside the briefing.
@@ -287,7 +321,7 @@ function approach(a, appear) {
   if (a.parked) rows.push(el("div", { class: "c-amber", text: "◆ " + t("your SRV is parked here") }));
   for (const s of a.species) rows.push(el("div", { class: "c-amber", text: "◐ " + s.species + " " + s.samples + "/3" }));
   for (const f of a.finds) rows.push(el("div", {}, el("span", { class: "c-cyan", text: (FIND_ICON[f.kind] || "·") + " " }), f.label || f.kind));
-  return frame(t("APPROACH"), a.short || a.body, rows, { cls: "br-approach", appear });
+  return frame(t("APPROACH"), a.short || a.body, rows, { src: "briefing.approach", cls: "br-approach", appear });
 }
 
 // B-24: the sphere's rest - hours, value and finds ahead, each with its range and n
@@ -326,8 +360,10 @@ function surveyTile(s, appear) {
   if (n.only_us) extra.push(el("span", { class: "c-violet", text: t("{n} only known to us", { n: n.only_us }) }));
   if (s.carrier && s.carrier.system) extra.push(el("span", { class: "c-dim", text: "Carrier " + (s.carrier.callsign || s.carrier.name || "") + " · " + s.carrier.system }));
   if (extra.length) body.push(el("div", { class: "sv-extra" }, ...extra));
+  // 5.6.0 (G5): what the bars mean and where the sphere is worked
+  body.push(helpText(t("VISITED: systems of the sphere you have flown to, of all known in it. FSS ✓: systems with every body found. BOXEL ✓: boxels whose systems are all known or ruled out. AHEAD: what is left, with time, value and finds learnt from your own flights. Start, Pause and Stop are in the EDMC panel; the galaxy map checks in its probe window."), guideLink("sphere")));
   const tag = s.active ? t("active") : t("resting");
-  return frame(t("SPHERE"), tag, el("div", { class: "sv-body" }, ...body), { cls: "br-survey", appear });
+  return frame(t("SPHERE"), tag, el("div", { class: "sv-body" }, ...body), { src: "system.map", cls: "br-survey", appear });
 }
 
 // I1: a hop no database reports - unknown only where someone was asked
@@ -553,6 +589,7 @@ function permitRow(p, ctx) {
 // panel lists once, then "Panel checked": the plugin rules out the own probe
 // candidates not selected whose whole boxel lies inside the panel range
 function panelSweepRow(p) {
+  if (p && !p.active && p.idle) return row(t("PANEL SWEEP"), el("div", {}, sweepIdleLine(p), sweepNextLine(p)));
   if (!p || !p.active) return null;
   return row(t("PANEL SWEEP"), el("div", { title: t("Every selected system exists. A candidate not selected counts as absent only when its whole boxel lies 2 ly inside the panel range.") }, ...panelSweepParts(p)));
 }
@@ -570,13 +607,29 @@ export function panelSweepParts(p) {
     }
   } });
   const parts = [
+    p.sphere && p.due ? el("div", { class: "c-amber", text: t("Survey sphere: a sweep here can rule out {n} own candidates", { n: p.due }) }) : null,
     el("div", { class: "c-cyan", text: t("Select every system the NAV panel lists, then:") }),
     // UI (5.2.0): the primary action, lit in the theme's accent, the progress beside it
     el("div", {}, btn, el("span", { class: "btn-progress c-cyan", text: t("{n} selected here", { n: p.selected }) }), msg)];
   if (p.range_seen) parts.push(el("div", { class: "c-dim small", text: t("panel range seen: {r} ly", { r: fmt(p.range_seen, 1) }) }));
   if (p.last) parts.push(el("div", { class: "c-dim small", text: t("last sweep ({s}): {o} candidates ruled out, {c} boxels closed",
     { s: p.last.system || "?", o: p.last.ruled_out, c: p.last.closed }) }));
-  return parts;
+  return parts.filter(Boolean);
+}
+// 5.6.0 (user 24.12.2026): in a running sphere, why no sweep - and so no button - is due here
+export function sweepIdleLine(p) {
+  if (!p || p.active || !p.idle) return null;
+  const c = p.covered;
+  return el("div", { class: "c-dim small", text: p.idle === "covered" && c
+    ? t("Not needed here: the sweep in {s}, {d} ly away, covers it.", { s: c.system || "?", d: fmt(c.ly, 1) })
+    : t("Not needed here: no own candidate within the panel's range.") });
+}
+// N4 (5.6.0): the next flight target where a sweep pays - GALAXY's sphere frame
+export function sweepNextLine(p) {
+  const nx = p && p.next;
+  if (!nx) return null;
+  return el("div", { class: "c-cyan small", title: t("A flight target with own candidates inside the NAV panel range and no sweep within one range."),
+    text: t("Next sweep point: {s} · {d} ly · {n} candidates", { s: nx.name, d: fmt(nx.ly, 1), n: nx.candidates }) });
 }
 
 // one rated pick: "Name 14.3 ly | 7.3 ly closer (21.7 to go) | class M, scoopable"
@@ -616,5 +669,5 @@ function navList(hops, target, appear, fr) {
       h.lost ? chip(t("lost"), "alert") : null,
       fuel));
   }
-  return frame("NAVPOINTS", t("{n} jumps plotted", { n: hops.length }), [fuelLine(fr), el("div", { class: "scroll" }, list)], { cls: "br-nav", appear });
+  return frame("NAVPOINTS", t("{n} jumps plotted", { n: hops.length }), [fuelLine(fr), el("div", { class: "scroll" }, list)], { src: "briefing.target", cls: "br-nav", appear });
 }

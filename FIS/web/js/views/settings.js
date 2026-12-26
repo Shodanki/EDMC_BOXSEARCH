@@ -8,7 +8,7 @@
 // start, home network for a tablet - with the address to type there.
 
 import { getJSON, postJSON, withToken } from "../api.js";
-import { el, frame, fmt } from "../ui.js";
+import { el, frame, fmt, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
 import { cockpitRows, DISPLAY_PRESETS, presetQuery } from "./cockpit.js";
 import { hintBox } from "./display.js";
@@ -46,7 +46,7 @@ function render() {
   root.replaceChildren();
   if (!data || data.error) {
     root.append(frame(t("SETTINGS"), "", el("div", { class: "empty" }, t("Settings only on the game PC."), el("br"),
-      el("span", { class: "c-dim", text: t("Open the FIS there (http://127.0.0.1:{p}/) or use fis_settings.bat.", { p: location.port || "8765" }) }))));
+      el("span", { class: "c-dim", text: t("Open the FIS there (http://127.0.0.1:{p}/) or use fis_settings.bat.", { p: location.port || "8770" }) }))));
     return;
   }
   const lang = el("select", { class: "lay-pick" }, el("option", { value: "en", text: "English" }), el("option", { value: "de", text: "Deutsch" }));
@@ -123,7 +123,7 @@ function render() {
   if (!pages[page]) page = "general";
   const tabs = el("div", { class: "kc-tabs st-pages" }, ...PAGES.map(([k, label]) => el("button", { class: page === k ? "on" : "",
     text: t(label), onclick: () => { page = k; localStorage.setItem("fis.set.page", k); render(); } })));
-  root.append(el("div", { class: "st-grid scroll" }, tabs, ...pages[page],
+  root.append(el("div", { class: "st-grid scroll st-p-" + page }, tabs, ...pages[page],
     el("div", { class: "c-dim small st-ini", text: t("Stored in {f}.", { f: data.ini }) })));
 }
 
@@ -191,7 +191,9 @@ function flowRows() {
     render();
   };
   return [
-    el("div", { class: "c-dim small", text: t("The task flow of each system as add-on elements: FSS, DSS, panel sweep, bodies, next jump. The FIS tabs stay as they are.") }),
+    el("div", { class: "c-dim small", text: t("The task flow of each system as add-on elements: FSS, DSS, bodies, panel sweep, next jump. The FIS tabs stay as they are.") }),
+    // 5.6.0 (G5): what the steps and marks mean
+    helpText(t("FSS: honk, then the Full Spectrum Scanner until every body is found. DSS: map the planets your profile counts. Bodies: the stops of the in-system route. Panel: look through the NAV panel - in a sphere with candidates in range, or while WAYFINDER is on. Jump: fuel, scoop star, carrier and tritium checked; an open check never holds the jump. ✓ done · ▸ next · ○ open · ◔ partly · — does not apply. It fills itself from the game; only at Panel you press Panel checked."), guideLink("tasks")),
     el("div", { class: "st-set" }, el("span", { text: t("TASKS block in the overlay") }), onOff(F.overlay)),
     el("div", { class: "st-set" }, el("span", { text: t("Tasks / Next lines in the EDMC panel") }), onOff(F.panel)),
     el("div", { class: "st-set" }, el("span", { text: t("What counts") }), el("span", { text: t(PROFILE_NAMES[F.profile] || "full") })),
@@ -227,7 +229,7 @@ function displayLinkRow([, , label], i) {
   const local = linkUrl({ view: "display", obs: false, kiosk: true, scale: "1" }) + "&" + q;
   const lan = lanOn();
   const shown = lan ? data.lan_urls[Math.min(qrIndex, data.lan_urls.length - 1)] + "&solo=display&kiosk=1&" + q : local;
-  const row = el("div", { class: "st-url" }, el("span", { class: "small", text: t(label) }), el("code", { text: shown }),
+  const row = el("div", { class: "st-url st-dlink" }, el("span", { class: "small", text: t(label) }), el("code", { text: shown }),
     el("button", { text: t("copy"), onclick: () => navigator.clipboard && navigator.clipboard.writeText(shown) }),
     lan ? el("button", { text: "QR", title: t("Show this address as QR code"), onclick: () => { dispQr = dispQr === i ? -1 : i; render(); } }) : null,
     el("button", { text: t("open"), onclick: () => window.open(local, "fis-display", "popup,width=1024,height=600") }));

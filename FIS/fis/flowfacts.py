@@ -109,11 +109,15 @@ def body_values(rows: Any, bv: Any) -> Dict[Any, Any]:
 
 def stops(sysrec: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The stops of the SYSTEM record's route; a leg with nothing to do there
-    (the arrival star the route starts at) is a waypoint, not a task."""
+    (the arrival star the route starts at) is a waypoint, not a task. The full
+    tour (nothing outstanding) is no list of tasks: all done (22.12.2026, a
+    finished system read "Fly to (main star): first")."""
     ls = {b.get("body_id"): b.get("arrival_ls") for b in sysrec.get("bodies") or []}
-    legs = ((sysrec.get("route") or {}).get("legs")) or []
+    route = sysrec.get("route") or {}
+    full = bool(route.get("full_tour"))
     return [{"short": g.get("short"), "ls": ls.get(g.get("body_id")), "work": g.get("work"),
-             "done": bool(g.get("done"))} for g in legs if (g.get("work") or "").strip()]
+             "done": full or bool(g.get("done"))}
+            for g in route.get("legs") or [] if (g.get("work") or "").strip()]
 
 
 def fss(sysrec: Dict[str, Any], values: Optional[Dict[Any, Any]] = None) -> Dict[str, Any]:
@@ -127,26 +131,43 @@ def fss(sysrec: Dict[str, Any], values: Optional[Dict[Any, Any]] = None) -> Dict
     return out
 
 
-def jump(live: Dict[str, Any], here: Any, pos_of: Any = None) -> Dict[str, Any]:
-    """The next system: the selected target first, then the plotted route."""
+def jump(live: Dict[str, Any], here: Any, pos_of: Any = None, st: Any = None,
+         order: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """The next system, as in the plugin (taskstrip.jump_facts): the selected
+    target, the sphere's next target (order, the head of the plugin's flight
+    list), then the plotted route from where you are (st: systasks)."""
     tg = live.get("target") or {}
     if tg.get("name"):
         pos = pos_of(tg.get("id64"), tg.get("name")) if pos_of else None
         return {"name": tg["name"], "ly": _dist(here, pos), "star_class": tg.get("star_class"), "source": "target",
                 "pos": pos, "remaining": tg.get("remaining_jumps")}
-    hops = live.get("navroute") or []
-    if len(hops) > 1:
-        h = hops[1]
+    if order and order.get("name"):
+        pos = order.get("pos") or (pos_of(None, order["name"]) if pos_of else None)
+        return {"name": order["name"], "ly": _dist(here, pos), "star_class": order.get("star_class"),
+                "source": "sphere", "pos": pos}
+    hops = ahead(live, st)
+    if hops:
+        h = hops[0]
         return {"name": h.get("name"), "ly": _dist(here, h.get("pos")), "star_class": h.get("star_class"),
-                "source": "route", "pos": h.get("pos"), "remaining": len(hops) - 1}
+                "source": "route", "pos": h.get("pos"), "remaining": len(hops)}
     return {}
+
+
+def ahead(live: Dict[str, Any], st: Any = None) -> List[Dict[str, Any]]:
+    """The stops of the plotted route still ahead (systasks.route_ahead)."""
+    hops = live.get("navroute") or []
+    find = getattr(st, "route_ahead", None)
+    if len(hops) < 2 or find is None:
+        return hops[1:]
+    return hops[find([h.get("name") for h in hops], (live.get("system") or {}).get("name"),
+                     (live.get("target") or {}).get("remaining_jumps")):]
 
 
 def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]], carrier_pos: Any,
             scoopable: Any, tritium: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """E2: what the checks before the jump read - the tank (model.build_ship's
-    fuel), the next jumps of the plotted route, the own carrier, the carrier's
-    jump plan. The same facts the plugin's taskstrip.prejump_facts builds."""
+    fuel), the jumps ahead on the plotted route (hops, see ahead()), the own
+    carrier, the carrier's jump plan. The same facts the plugin's taskstrip.prejump_facts builds."""
     if not jmp.get("name"):
         return {}
     out: Dict[str, Any] = {}
@@ -157,7 +178,7 @@ def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]
             out["fuel"]["calm"] = True            # KOMFORT: a scoop star lies ahead (the plugin's gather sets it too)
     if fuel.get("capacity"):
         sc = jmp.get("star_class")
-        ahead = [h.get("star_class") for h in (hops or [])[1:n + 1] if h.get("star_class")]
+        ahead = [h.get("star_class") for h in (hops or [])[:n] if h.get("star_class")]
         out["scoop"] = {"full": float(fuel.get("pct") or 0) >= 99.0, "target": scoopable(sc) if sc else None,
                         "route": any(scoopable(c) for c in ahead), "n": n}
         if fuel.get("scoop") is not None:
@@ -171,7 +192,8 @@ def prejump(jmp: Dict[str, Any], fuel: Dict[str, Any], hops: List[Dict[str, Any]
 
 
 def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """PANEL: while WAYFINDER navigation is on and the sweep applies here.
+    """PANEL: while WAYFINDER navigation is on and the sweep applies here, or
+    (N4, 5.6.0) where the survey sphere's advice says a sweep pays.
     The FIS cannot see the plugin's probe queue: one candidate stands for
     'the sweep applies' (the plugin's own lines count them)."""
     wf = live.get("wayfinder") or {}
@@ -179,7 +201,8 @@ def panel(live: Dict[str, Any], sweep: Optional[Dict[str, Any]]) -> Dict[str, An
     on = bool(wf.get("active")) and bool(sw.get("active"))
     last = sw.get("last") or {}
     return {"wayfinder": on, "candidates": 1 if on else 0, "selected": sw.get("selected") or 0,
-            "checked": bool(last.get("here"))}
+            "checked": bool(last.get("here")), "sphere": bool(sw.get("sphere")),      # N4 (5.6.0)
+            "due": int(sw.get("due") or 0)}
 
 
 def session_from(events: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -220,12 +243,13 @@ def mining(prospect: Dict[str, Any], hold: Optional[Dict[str, Any]], carrier: bo
     key = (hold.get("target") or hold.get("key") or "").lower()
     return {"hotspot": hold.get("target_name"), "at_ring": prospect.get("prospected", 0) > 0,
             "prospected": prospect.get("prospected", 0), "best": prospect.get("best"),
-            "cargo": hold.get("used"), "capacity": hold.get("capacity") or None,
+            "cargo": hold.get("used"), "limpets": hold.get("limpets"),
+            "capacity": hold.get("capacity") or None,
             "tritium": carrier and key == "tritium"}
 
 
 ALERT_EVENTS = ("HeatWarning", "HeatDamage", "HullDamage", "Repair", "RepairAll", "JetConeDamage", "Died",
-                "Resurrect", "FSDJump", "CarrierJump", "Location", "LoadGame")
+                "Resurrect", "FSDJump", "CarrierJump", "Location", "LoadGame", "Loadout")
 
 
 def alerts_from(st: Any, events: List[Dict[str, Any]], flags: Any, now: float, parse_ts: Any) -> Any:
@@ -268,7 +292,8 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
                 mine: Optional[Dict[str, Any]] = None,
                 alerts: Optional[Dict[str, Any]] = None, pre: Any = None,
                 minutes: Optional[List[float]] = None, values: Optional[Dict[Any, Any]] = None,
-                risk_: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+                risk_: Optional[Dict[str, Any]] = None, st: Any = None,
+                order: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """All the facts systasks.build() reads; a missing record leaves its part out."""
     sysrec, live = sysrec or {}, live or {}
     cur = live.get("system") or {}
@@ -279,7 +304,7 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
         "sphere": sphere(survey, minutes),
         "docked": bool(flags & FLAG_DOCKED),
         "profile": (settings or {}).get("custom") or (settings or {}).get("profile") or "full",
-        "jump": jump(live, cur.get("pos"), pos_of),
+        "jump": jump(live, cur.get("pos"), pos_of, st, order),
         "panel": panel(live, sweep),
         "session": session or {},
         "alerts": alerts or {},
@@ -298,5 +323,5 @@ def build_facts(sysrec: Optional[Dict[str, Any]], live: Optional[Dict[str, Any]]
     return facts
 
 
-__all__ = ["build_facts", "alerts_from", "prejump", "plugin_settings", "planets", "stops", "fss", "jump", "panel",
-           "SETTING_KEYS"]
+__all__ = ["build_facts", "alerts_from", "prejump", "plugin_settings", "planets", "stops", "fss", "jump", "ahead",
+           "panel", "SETTING_KEYS"]

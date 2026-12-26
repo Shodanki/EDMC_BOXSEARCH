@@ -41,11 +41,29 @@ export function themeChanged() { tokenCache = null; }
 // 5.5 G3: a long explanation folds behind "?" - the readings stay in view, the help is one click
 // away; once opened it stays open across re-renders until closed again (per text, this page load)
 const HELP_OPEN = new Set();
-export function helpText(text) {
+export function helpText(text, ...more) {
   return el("details", { class: "help-d", open: HELP_OPEN.has(text) ? true : null,
     ontoggle: (e) => { if (e.target.open) HELP_OPEN.add(text); else HELP_OPEN.delete(text); } },
   el("summary", { title: t("explanation"), "aria-label": t("explanation"), text: "?" }),
-  el("div", { class: "c-dim small", text }));
+  el("div", { class: "c-dim small" }, text, ...(more.length ? [" ", ...more] : [])));
+}
+
+// 5.6.0 (G5): the step-by-step guide of the sphere search (docs/ in the repository), in the
+// FIS language, opened in the commander's browser - the FIS fetches nothing. Section anchors
+// per language: tests/guide_help.py checks that each one is a heading of its guide.
+export const GUIDE_URL = "https://github.com/Shodanki/EDMC_BOXSEARCH/blob/main/docs/";
+export const GUIDE_ANCHORS = {
+  sphere: ["3-start-pause-and-stop-a-sphere", "3-eine-sphere-starten-pausieren-beenden"],
+  probe: ["6-probing-in-the-galaxy-map", "6-prüfen-in-der-galaxiekarte-probe"],
+  tasks: ["8-in-the-system-the-task-flow", "8-im-system-der-task-flow"],
+  nexthop: ["9-when-the-galaxy-map-plots-nothing-next-hop-and-wayfinder",
+    "9-wenn-die-galaxiekarte-nichts-plottet-next-hop-und-wayfinder"],
+};
+export function guideLink(part) {
+  const de = lang() === "de";
+  const a = (GUIDE_ANCHORS[part] || [])[de ? 1 : 0];
+  return el("a", { class: "guide-link", href: GUIDE_URL + (de ? "GUIDE.de.md" : "GUIDE.md") + (a ? "#" + a : ""),
+    target: "_blank", rel: "noopener noreferrer", text: t("Step-by-step guide") + " ↗" });
 }
 
 export function el(tag, attrs = {}, ...kids) {
@@ -101,12 +119,19 @@ export async function copyText(text, btn) {
   return false;
 }
 
-/** A chamfered frame: <div.frame><div.frame-in>title + body</div></div> */
+// 19.12.2026: where a block's values come from - sources.js registers the maker of the chip in a
+// frame's title bar here (ui.js stays free of other imports: the node tests load it alone)
+let srcMaker = null;
+export function setSrcMaker(fn) { srcMaker = fn; }
+
+/** A chamfered frame: <div.frame><div.frame-in>title + body</div></div>; opts.src: a sources.js key */
 export function frame(title, tag, body, opts = {}) {
   const cls = ["frame", opts.kind || "", opts.appear === false ? "" : "appear", opts.cls || ""].join(" ");
   const inner = el("div", { class: "frame-in" });
+  const [chip, note] = opts.src && srcMaker ? srcMaker(opts.src) : [null, null];
   if (title) inner.append(el("div", { class: "frame-title" },
-    el("h2", { text: title }), tag ? el("span", { class: "tag", text: tag }) : null));
+    el("h2", { text: title }), chip, tag ? el("span", { class: "tag", text: tag }) : null));
+  if (title && note) inner.append(note);
   if (body) inner.append(...[body].flat().filter((x) => x !== null && x !== undefined && x !== false));
   return el("div", { class: cls, style: opts.style }, inner);
 }

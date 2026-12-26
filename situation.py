@@ -38,7 +38,8 @@ MAX_LINES = 9
 LINE_MAX = 44            # characters, as the other overlay blocks
 
 # what goes first: warnings, then tasks, then information
-PRIORITY = {"threat": 1, "journal": 2, "ship": 3, "hazard": 5, "risk": 8, "carrier": 20, "route": 25, "landing": 30,
+PRIORITY = {"threat": 1, "scan": 1.5,
+            "journal": 2, "ship": 3, "hazard": 5, "risk": 8, "carrier": 20, "route": 25, "landing": 30,
             "system": 50, "spot": 52, "ring": 55, "boxel": 60, "session": 70}
 COL = {"head": "#3EF2E0", "data": "#7CFF6B", "warn": "#FFB23E", "alert": "#FF4D4D",
        "new": "#B57CFF", "dim": "#8FA3A6"}
@@ -121,10 +122,11 @@ class Board:
 # Every line fits LINE_MAX characters, like the other overlay blocks - the
 # column stands in the right half of the 1280-wide canvas.
 
-def journal_gap_lines(added: int) -> List[Line]:
+def journal_gap_lines(added: int, rewritten: bool = False) -> List[Line]:
     """4.12.1: EDMC passes on no journal events (journalgap) - the plugin
-    stores the missed ones itself, but only a restart brings EDMC back."""
-    return [("! EDMC GETS NO JOURNAL EVENTS", COL["alert"]),
+    stores the missed ones itself, but only a restart brings EDMC back.
+    5.6: ``rewritten`` - the game wrote the file anew."""
+    return [("! GAME WROTE ITS JOURNAL ANEW" if rewritten else "! EDMC GETS NO JOURNAL EVENTS", COL["alert"]),
             (("  restart EDMC - %d missed ones stored" % added)[:LINE_MAX], COL["warn"])]
 
 

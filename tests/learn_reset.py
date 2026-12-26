@@ -65,14 +65,22 @@ class LearnReset(unittest.TestCase):
 
     def test_missing_and_broken_file(self):
         """No file or a broken one: nothing was reset."""
-        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}})
+        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "approach": None,
+                                              "fuel": {}, "sold": {}})
         with open(self.path, "w", encoding="utf-8") as fh:
             fh.write("{not json")
         self.assertIsNone(lr.since(lr.load(self.path), "route"))
         with open(self.path, "w", encoding="utf-8") as fh:
             json.dump({"route": "yesterday", "fuel": {"x": "y"}}, fh)
-        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}})
+        self.assertEqual(lr.load(self.path), {"version": 1, "route": None, "work": None, "value": None, "exist": None, "approach": None,
+                                              "fuel": {}, "sold": {}})
         self.assertEqual(lr.plugin_path("P"), os.path.join("P", "FIS", "learn_reset.json"))
+
+    def test_approach_part(self):
+        """20.12.2026: the approach learning is a part that can be reset, and its mark survives a read."""
+        self.assertIn("approach", lr.PARTS)
+        lr.mark(self.path, "approach", 4321.0)
+        self.assertEqual(lr.since(lr.load(self.path), "approach"), 4321.0)
 
     def test_busy_file_is_not_saved_over(self):
         """Audit 5.6 S-1: a file that cannot be read now is left alone - a

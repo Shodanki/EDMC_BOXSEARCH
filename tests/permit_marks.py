@@ -37,7 +37,7 @@ except ImportError:
 import plugin_pkg  # noqa: E402
 load = plugin_pkg.import_plugin()
 from SHBOXSEARCH import boxelplan, permitmarks as pm, wayfindermode as wm  # noqa: E402
-from SHBOXSEARCH.boxelplan import K_PROBE, Target  # noqa: E402
+from SHBOXSEARCH.boxelplan import K_DSS, K_NEW, K_PROBE, Target  # noqa: E402
 
 FAILS = 0
 COL = "Col 132 Sector QS-I b10-3"
@@ -101,7 +101,7 @@ def probes(d):
     src = open(os.path.join(HERE, "boxelplan.py"), encoding="utf-8").read()
     sv = open(os.path.join(HERE, "survey.py"), encoding="utf-8").read()
     check("order_probes(probe, mc_factor, permitmarks.index().match)" in src
-          and "order_probes(ST.probe, marked=permitmarks.index().match)" in sv, "both orderings use the marks")
+          and "order_probes(probe, marked=permitmarks.index().match)" in sv, "both orderings use the marks")
     # audit addendum 05.12.: the main thread stats the file once per ordering, not once per probe
     many = [Target("Col 132 Sector QS-I b10-%d" % i, K_PROBE, 0.0, mc=1, boxel_key="col-b", n2=i, id64=i)
             for i in range(200)]
@@ -110,6 +110,31 @@ def probes(d):
     with mock.patch.object(pm.os, "stat", wraps=pm.os.stat) as st:
         boxelplan.order_probes(many, marked=pm.index(path).match)
     check(st.call_count == 1, "200 probes: one stat (%d)" % st.call_count)
+
+
+def flight(d):
+    print("WF4b (5.6.0): no jump planned to an own permit mark")
+    path = os.path.join(d, "f_" + pm.FILE_NAME)
+    pm.add(path, "system", "Synuefe AB-C d13", 77)
+    pm.add(path, "sector", COL)
+    here = Target("Col 132 Sector QS-I b10-1", K_DSS, 0.0, id64=5)      # you are in a marked sector: its DSS stays
+    here.dist_origin = 0.0
+    col = Target("Col 132 Sector QS-I b10-2", K_NEW, 0.0, id64=6)
+    col.dist_origin = 8.0
+    syn = Target("Synuefe AB-C d13", K_NEW, 0.0, id64=77)
+    syn.dist_origin = 12.0
+    ok = Target("Synuefe XY-Z d1", K_NEW, 0.0, id64=78)
+    ok.dist_origin = 15.0
+    kept, held = boxelplan.without_marked([here, col, syn, ok], pm.index(path).match)
+    check(kept == [here, ok], "kept: the system you are in and the unmarked one")
+    check(held == [col, syn], "held back: the marked sector's and the marked system")
+    kept, held = boxelplan.without_marked([col, ok], None)
+    check(kept == [col, ok] and held == [], "without marks: nothing held back")
+    # the planner's queues and the resort after every jump both apply it
+    src = open(os.path.join(HERE, "boxelplan.py"), encoding="utf-8").read()
+    sv = open(os.path.join(HERE, "survey.py"), encoding="utf-8").read()
+    check("without_marked([t for t in targets if t.kind in FLIGHT_KINDS], permitmarks.index().match)" in src
+          and "boxelplan.without_marked(ST.flight, permitmarks.index().match)" in sv, "plan and resort use the marks")
 
 
 def hint(d):
@@ -197,6 +222,7 @@ def main():
     with tempfile.TemporaryDirectory() as d:
         marks(d)
         probes(d)
+        flight(d)
         hint(d)
         kept_safe(d)
         apart()

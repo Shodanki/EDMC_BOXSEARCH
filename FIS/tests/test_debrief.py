@@ -57,6 +57,42 @@ class TestDebrief(unittest.TestCase):
                              p.sysroute.VALUABLE, prices or {}, {"HullDamage": "danger", "HeatWarning": "warn"},
                              off, now)
 
+    def test_signals_before_the_scan(self):
+        """22.12.2026: the FSS names the bio signals before the body's Scan - they were lost (246 planets)."""
+        evs = [{"event": "LoadGame", "timestamp": ts(0)}] + system(0, "Bio", 7, [(1, "Icy body", True)])
+        evs.insert(2, {"event": "FSSBodySignals", "timestamp": ts(0), "SystemAddress": 7, "BodyID": 1,
+                       "Signals": [{"Type": "$SAA_SignalType_Biological;", "Count": 2}]})
+        s = self.build(evs)["systems"][0]
+        self.assertEqual((s["dss"], s["skipped"]), ([0, 1], 1), "a bio planet left unmapped")
+        evs[2]["SystemAddress"] = 8
+        self.assertEqual(self.build(evs)["systems"][0]["dss"], [0, 0], "signals of another system")
+
+    def test_known_system_no_first(self):
+        """19.12.2026 (Muang): a body others mapped but nobody "discovered" says the game knew the
+        system before the discovery tags - no first discovery there, also not on the star scanned before."""
+        evs = [{"event": "LoadGame", "timestamp": ts(0)}]
+        evs += system(0, "Muang", 7, [(1, "Rocky body", True), (2, "High metal content body", True)])
+        evs[2]["WasDiscovered"] = False                                       # the star: "undiscovered" too
+        known = system(0, "Muang", 7, [(1, "Rocky body", True), (2, "High metal content body", True)])
+        evs[3]["WasMapped"] = True                                            # body 1: mapped by others
+        muang = self.build(evs)["systems"][0]
+        self.assertEqual(muang["first"], 0, "no first discovery in a known system")
+        plain = self.build([{"event": "LoadGame", "timestamp": ts(0)}] + known)["systems"][0]
+        self.assertEqual(plain["first"], 2, "an untagged system keeps its first discoveries")
+        self.assertGreater(plain["value"], muang["value"], "the first discovery bonus only where it is paid")
+
+    def test_the_archive_keeps_what_the_debrief_reads(self):
+        """22.12.2026: FSSAllBodiesFound was not kept - every system read "FSS –" on real journals."""
+        from fis import fleet
+        self.assertEqual(set(debrief._HANDLERS) - set(fleet.EVENTS), set())
+
+    def test_fss_done_on_an_earlier_visit(self):
+        evs = [{"event": "LoadGame", "timestamp": ts(0)}] + system(0, "Again", 9, [], fss=False)
+        self.assertFalse(self.build(evs)["systems"][0]["fss"])
+        honk = {"event": "FSSDiscoveryScan", "timestamp": ts(1), "SystemAddress": 9, "Progress": 0.4}
+        self.assertFalse(self.build(evs[:3] + [honk] + evs[3:])["systems"][0]["fss"], "a honk alone is no FSS")
+        self.assertTrue(self.build(evs[:3] + [dict(honk, Progress=1.0)] + evs[3:])["systems"][0]["fss"])
+
     def test_system_line(self):
         evs = [{"event": "LoadGame", "timestamp": ts(0)}]
         evs += system(0, "Alpha", 1, [(1, "Water world", True), (2, "Icy body", False), (3, "Metal rich body", False)],

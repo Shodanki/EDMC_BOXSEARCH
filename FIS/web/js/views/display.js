@@ -33,6 +33,7 @@
 // SHIP's picture (padmap.js), and the situation layer shows it, above all, from docking granted until down.
 
 import { getJSON, postJSON } from "../api.js";
+import { PAGE_SOURCES, labelOf, linesOf } from "../sources.js";
 import { archiveLoading, archiveRetry, el, fmt, classDe } from "../ui.js";
 import { t, N_, locale } from "../i18n.js";
 import { Displayer } from "../displayer.js";
@@ -43,11 +44,13 @@ import { padRows, padWhere } from "./padmap.js";
 import { ilsSvg, profileSvg, sayOf, toneOf, glideEndWords, km, PHASE as APPR_PHASE, speedWords } from "./approachmap.js";
 import { drawMap, COL } from "../surfacedraw.js";
 import * as fullscreen from "../fullscreen.js";
+import * as keepawake from "../keepawake.js";
+import { ring as ringGauge, tank, jumpMarks, leg } from "./displaygauge.js";
 
 let root = null, data = null, busy = false, disp = null, prof = null, timer = null, shownSig = "", fetchedAt = 0;
 // the view state of the ticks, as situation.js newView() makes it (a literal: the node tests load this file alone)
 const view = { overview: false, allPages: false, panel: false, pushedKey: null, lastCycle: 0 };
-let wakeLock = null, wakeNote = "", swipeX = null;
+let swipeX = null;
 // 5.4.0: the situation layer; SYSTEM 3D - shown on this device?, WebGL (null: not probed yet), the page's element and view
 let layer = null, sysOk = false, webgl = null, sysHost = null, sysView = null;
 // PLANET CLOSE: the map (/api/surface), when and for which place it was asked, the page, the size
@@ -59,10 +62,11 @@ export const TEMPLATES = [
   N_("FSS"), N_("DSS"), N_("Panel"), N_("Bodies"), N_("Jump"), N_("Hotspot"), N_("Prospector"), N_("Cargo"),
   N_("Carrier"), N_("Honk: discovery scan"), N_("Finish the FSS: {n} bodies open"), N_("Finish the FSS"),
   N_("DSS: map {body} · {why} · {ls} LS"),
-  N_("Panel sweep: select each system in the NAV panel, then PANEL CHECKED (GALAXY)"),
+  N_("Panel sweep: select each system in the NAV panel, then PANEL CHECKED (FIS)"),
   N_("Fly to {body}: {work} · {ls} LS"), N_("System done – jump: {name} · {ly} ly"),
   N_("System done – pick the next target"), N_("Fly to the hotspot: {name}"), N_("Pick a ring hotspot"),
-  N_("Prospect the rocks"), N_("Fill the hold: {n} t free"), N_("Bring the tritium to the carrier"),
+  N_("Prospect the rocks"), N_("No room left: launch the {n} limpets as collectors, the ore takes their place"),
+  N_("Fill the hold: {n} t free"), N_("Bring the tritium to the carrier"),
   N_("Hold full – back to the carrier or a market"), N_("Free flight – no task here"),
   N_("Free flight – no task here · today: {n} systems, {ly} ly"), N_("terraformable"), N_("valuable"),
   N_("bio {n}"), N_("undiscovered"), N_("planet"), N_("{n} selected"), N_("{n} cand."),
@@ -89,6 +93,13 @@ export const TEMPLATES = [
 const PAGE_TITLE = { tasks: N_("TASKS"), jump: N_("NEXT JUMP"), fuel: N_("FUEL & SAFETY"), flightplan: N_("FLIGHT PLAN"),
   debrief: N_("DEBRIEF"), nn: N_("EMERGENCY"), lamps: N_("LAMPS"), target: N_("TARGET"), surface: N_("PLANET CLOSE"),
   mining: N_("MINING"), system: N_("SYSTEM"), pad: N_("LANDING PAD"), approach: N_("APPROACH") };
+// the keys at the edge, short as on a cockpit's MFD: with many pages the full titles were cut off
+const PAGE_CODE = { tasks: N_("TASK"), jump: N_("JUMP"), fuel: N_("FUEL"), flightplan: N_("PLAN"), debrief: N_("LOG"),
+  nn: N_("EMER"), lamps: N_("LAMP"), target: N_("TGT"), surface: N_("SURF"), mining: N_("MINE"), system: N_("SYS"),
+  pad: N_("PAD"), approach: N_("APPR") };
+const LONG_KEYS = 6;                                   // up to so many keys carry the full title
+/** The label of a page's key in a ring of `n` pages. */
+export function keyLabel(p, n) { return (n > LONG_KEYS ? PAGE_CODE : PAGE_TITLE)[p]; }
 // LAMPS: the rows - SHIP's WARNING lamps are the ALARM row, its CAUTION ones the WARNING row
 const LAMP_ROWS = [["warning", N_("ALARM")], ["caution", N_("WARNING")], ["advisory", N_("INFORMATION")]];
 // the edge chips: what calls a page up (systasks.page_causes keys)
@@ -109,6 +120,7 @@ export const LINE_TEMPLATES = [
   N_("Next: {msg}"), N_("Next: Finish the FSS: {n} bodies open"), N_("Next: DSS: map {body} · {why} · {ls} LS"),
   N_("Next: Fly to {body}: {work} · {ls} LS"), N_("Next: System done – jump: {name} · {ly} ly"),
   N_("Next: Fly to the hotspot: {name}"), N_("Next: Fill the hold: {n} t free"),
+  N_("Next: No room left: launch the {n} limpets as collectors, the ore takes their place"),
   N_("Next: Free flight – no task here · today: {n} systems, {ly} ly"),
   N_("{ly} ly"), N_("{ls} LS"), N_("star {star}"), N_("scoopable"), N_("No target selected and no route plotted."),
   N_("Fuel unknown."), N_("{main} t of {cap} t"), N_("{jumps} full jumps"), N_("Fuel critical"), N_("Fuel low"), N_("Fuel low, a scoop star lies ahead"),
@@ -135,7 +147,8 @@ export const LINE_TEMPLATES = [
   N_("Shields up"), N_("Shields DOWN"), N_("Hull {hull} %"), N_("Shields up · Hull last {hull} %"),
   N_("Shields DOWN · Hull last {hull} %"), N_("Hull last {hull} %"), N_("Threat: sender unknown"), N_("Police on the way"),
   N_("Security high – police likely"), N_("Security medium – police may come"), N_("Security low – police unlikely"),
-  N_("Criminal / anarchy – you are alone"), N_("Security unknown"), N_("Danger low – without guarantee"),
+  N_("Criminal / anarchy – you are alone"), N_("Security unknown"), N_("Solo – no other players"),
+  N_("Private group – only its players"), N_("Danger low – without guarantee"),
   N_("Danger medium – without guarantee"), N_("Danger high – without guarantee"), N_("player"), N_("rank {rank}"),
   N_("small ship"), N_("medium ship"), N_("large ship"), N_("shields down"), N_("hull {hullpct} %"),
   N_("{n} attackers"), N_("rank unknown"), N_("ship unknown"), N_("Attack by {who} ({kind}): escaped"),
@@ -150,6 +163,13 @@ function tmText(s, a) {
   return s.split(" · ").map((x) => t(x, a)).join(" · ");
 }
 
+// the plugin writes credits and distances as English text ("~6.8M", "1,204"): here as the display's own numbers
+function ownNumber(s) {
+  const m = /^~(\d+(?:\.\d+)?)M$/.exec(s);
+  if (m) return t("~{v} Mcr", { v: fmt(Number(m[1]), 1) });
+  return /^\d{1,3}(,\d{3})+$/.test(s) ? fmt(Number(s.replace(/,/g, "")), 0) : t(s);
+}
+
 /** A text of the task model (or a plain line's msg) in the display language: template + arguments;
  *  a float argument with its decimals (`d`) in the display's own number format. */
 export function tm(m) {
@@ -159,7 +179,7 @@ export function tm(m) {
   if (m.raw) return m.t;
   const a = {}, d = m.d || {};
   for (const [k, v] of Object.entries(m.a || {})) {
-    a[k] = typeof v === "string" ? t(v) : typeof v === "number" && Number.isInteger(d[k]) ? fmt(v, d[k]) : v;
+    a[k] = typeof v === "string" ? ownNumber(v) : typeof v === "number" && Number.isInteger(d[k]) ? fmt(v, d[k]) : v;
   }
   return tmText(m.t, a);
 }
@@ -377,22 +397,22 @@ function step(dir) { goto(ringStep(ring(), disp.cur, dir)); }
 // CLR: acknowledge the page that called itself up and go back
 function clr() { if (disp.pushed !== null) goto(disp.back || ring()[0]); }
 
-// keep the screen awake (an option): the browser allows it only on this PC or over HTTPS
-async function wake() {
-  wakeNote = "";
-  if (!prof || !prof.wake) { if (wakeLock) { try { await wakeLock.release(); } catch (e) { /* gone */ } wakeLock = null; } return; }
-  if (!("wakeLock" in navigator) || !window.isSecureContext) {
-    wakeNote = t("Keeping the screen awake works on this PC or over HTTPS only.");
-    return;
-  }
-  try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { wakeNote = t("The browser did not keep the screen awake."); }
-}
+// keep the screen awake (an option of this display)
+function wake() { keepawake.set(!!(prof && prof.wake)); }
 
 function note(head, text) {
   root.replaceChildren(el("div", { class: "disp-note" }, el("h2", { text: head }), el("p", { class: "c-dim", text })));
 }
 
 // one tick (tickDisplay) and the page it leaves; `clock`: the 1 s clock (the page turning)
+// 19.12.2026: where the page's values come from (sources.js) - one quiet line under the page,
+// the explanation as its tooltip
+function srcLine(id) {
+  const e = PAGE_SOURCES[id];
+  if (!e) return null;
+  return el("div", { class: "disp-src", title: linesOf(e).join("\n"), text: t("Source: {s}", { s: labelOf(e) }) });
+}
+
 function render(fresh, clock = false) {
   if (!data || data.error) return note(t("COCKPIT DISPLAYS"), t("No connection to the FIS service."));
   if (!data.available) return note(t("COCKPIT DISPLAYS"), t("The plugin is older than 5.3 - update SHBOXSEARCH."));
@@ -410,7 +430,7 @@ function render(fresh, clock = false) {
   if (view.overview) return showOverview(id, pages);
   const called = disp.pushed !== null ? " disp-called disp-called-" + ((page && page.level) || 1) : "";
   root.replaceChildren(el("div", { class: "disp-page" + called },
-    legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page)), osb(id)));
+    legend(id, r.chips), el("div", { class: "disp-body" }, body(id, page), srcLine(id)), osb(id)));
   if (id === "surface" && page && page.here) {
     if (lastId !== id || page.body !== surfBody) {   // entered, or another body: no old map
       surf = null; surfSig = null; surfAt = 0; surfBody = page.body;
@@ -433,9 +453,7 @@ function showOverview(id, pages) {
 }
 
 function legend(id, chips) {
-  const dots = osbPages(ring());
   return el("div", { class: "disp-legend" }, el("span", { class: "disp-title", text: t(PAGE_TITLE[id]) }),
-    dots.length ? el("span", { class: "disp-dots", text: dots.map((x) => (x === id ? "●" : "○")).join(" ") }) : null,
     el("span", { class: "disp-sys c-dim", text: data.system || "" }),
     chips.length ? el("span", { class: "disp-edges" }, chips.map((c) => el("button", {
       class: "disp-edge disp-edge-" + (c.level >= 3 ? "danger" : "warn"), text: "▲ " + t(CAUSE[c.key] || PAGE_TITLE[c.page] || c.key),
@@ -457,7 +475,9 @@ let fsKey = null;
 // the buttons at the edge (OSB): one per page of the ring, CLR while a page called itself up, full screen, the device profile
 function osb(id) {
   const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];
-  keys.push(...osbPages(ring()).map((p) => el("button", { class: "disp-osb" + (p === id && !view.overview ? " on" : ""), text: t(PAGE_TITLE[p]), onclick: () => goto(p) })));
+  const pages = osbPages(ring());
+  keys.push(...pages.map((p) => el("button", { class: "disp-osb" + (p === id && !view.overview ? " on" : ""), title: t(PAGE_TITLE[p]),
+    text: t(keyLabel(p, pages.length)), onclick: () => goto(p) })));
   if (disp.pushed !== null) keys.push(el("button", { class: "disp-osb disp-clr", text: t("CLR"), title: t("acknowledge and go back"), onclick: clr }));
   if (!fsKey) fsKey = fullscreen.button("disp-osb disp-fs");      // hidden where the browser cannot (iPhone)
   keys.push(fsKey);
@@ -510,7 +530,7 @@ function openPanel() {
     el("label", { class: "disp-set" }, lampsAuto, el("span", { text: t("Ship events show the LAMPS page") })),
     el("label", { class: "disp-set" }, no3d, el("span", { text: t("3D off (slow devices)") })),
     el("label", { class: "disp-set" }, start, el("span", { text: t("Start with the overview") })),
-    wakeNote ? el("div", { class: "c-amber small", text: wakeNote }) : null,
+    keepawake.why() ? el("div", { class: "c-amber small", text: keepawake.why() }) : null,
     el("div", { class: "disp-osbs" }, el("button", { class: "disp-osb", text: t("Save"), onclick: save }),
       el("button", { class: "disp-osb", text: t("Cancel"), onclick: closePanel }))));
 }
@@ -545,26 +565,71 @@ export function holdWidths(m) {
   return { limpets: l, ore: o, free: Math.max(0, 100 - l - o) };
 }
 
+// 21.12.2026 (user): REFINED - each tonne of the last ten minutes as a tick (−10 min … now), the rate beside it
+function refinedBar(m, n) {
+  const ticks = m.ticks || [];
+  return el("div", { class: "disp-ref" },
+    el("div", { class: "disp-ref-head" }, el("span", { class: "disp-tgt-k", text: t("Refined") }),
+      el("span", { class: "disp-big", text: m.per_hour === null || m.per_hour === undefined ? "—" : t("{n} t/h", { n: n(m.per_hour) }) })),
+    el("div", { class: "disp-ref-bar", title: t("each tonne refined in the last 10 minutes") },
+      ticks.filter((s) => s >= 0 && s <= 600).map((s) => el("b", { style: { left: (100 - 100 * s / 600).toFixed(2) + "%" } }))),
+    el("div", { class: "disp-ref-key c-dim" }, el("span", { text: "−10 min" }),
+      el("span", { text: ticks.length ? t("{n} t in 10 min", { n: fmt(ticks.length, 0) }) : t("nothing refined in 10 min") }),
+      el("span", { text: t("now") })));
+}
+
+// 21.12.2026 (user): the last rock's materials as bars (50 % fills the bar), the one followed marked
+function rockMats(last) {
+  const mats = last.mats || [];
+  if (!mats.length) return null;
+  return el("div", { class: "disp-rock-mats" }, mats.map((x) => el("div", { class: "disp-rock-mat" + (x.key ? " key" : "") },
+    el("span", { class: "disp-rock-mn", text: x.name || "—" }),
+    el("span", { class: "disp-rock-bar" }, el("i", { style: { width: Math.min(100, (x.pct || 0) * 2).toFixed(1) + "%" } })),
+    el("span", { class: "disp-rock-pct", text: fmt(x.pct || 0, 1) + " %" }))));
+}
+
+// 21.12.2026: steer to a hold that ends full with no limpet left (the MINING view's words)
+const LIMPET_BAL = {
+  full: [N_("hold full, {n} limpets aboard - launch them as collectors, the refinery fills the room"), "c-amber"],
+  ok: [N_("limpets on target: hold full with none left"), "c-green"],
+  over: [N_("+{n} limpets over full - more collectors per rock"), "c-amber", N_("+{n} limpets spare at full - about {c} collectors per rock mined (so far {c0})"),
+    N_("+{n} limpets spare at full - more than the {c90} collectors per rock you ever send; for rocks this rich load about {f} fewer")],
+  short: [N_("{n} limpets short of full - good rocks only, fewer collectors"), "c-amber", N_("{n} limpets short of full - good rocks only, about {c} collectors per rock mined (so far {c0})")],
+  learning: [N_("limpet balance from {need} finished rocks ({d} so far)"), "c-dim"],
+};
+function limpetBalance(B) {
+  const b = B && LIMPET_BAL[B.state];
+  if (!b) return null;
+  const key = b[3] && B.fewer !== null && B.fewer !== undefined ? b[3]
+    : b[2] && B.per_rock !== null && B.per_rock !== undefined ? b[2] : b[0];
+  return el("div", { class: "disp-bal " + b[1], text: t(key, { n: Math.abs(B.n || 0), c: fmt(B.per_rock, 1), c0: fmt(B.now, 1),
+    need: B.need, d: B.rocks, c90: fmt(B.cap, 0), f: B.fewer }) });
+}
+
 function miningPage(m) {
   const dash = "—", n = (v) => (v === null || v === undefined ? dash : fmt(v, 0));
   if (!m) return el("div", { class: "disp-mining" }, el("div", { class: "disp-empty c-dim", text: dash }),
     el("div", { class: "c-dim", text: t("hold not read yet") }));
   const wd = holdWidths(m);
   const last = m.last;
-  return el("div", { class: "disp-mining" },
+  const note = last ? [last.content ? t(CONTENT[last.content] || last.content) : "",
+    last.remaining !== null && last.remaining !== undefined && last.remaining < 100 ? t("{r} % left", { r: fmt(last.remaining, 0) }) : "",
+    last.motherlode ? "◆ " + t("motherlode") + ": " + last.motherlode : ""].filter(Boolean).join(" · ") : "";
+  return el("div", { class: "disp-mining m-cols m-even" }, el("div", { class: "m-main" },
     el("div", { class: "disp-hold" },
       el("div", { class: "disp-hold-bar" }, wd ? [["limpets", wd.limpets], ["ore", wd.ore], ["free", wd.free]].map(([k, w]) =>
         el("i", { class: "disp-hold-" + k, style: { width: w.toFixed(1) + "%" } })) : null),
       el("div", { class: "disp-hold-key" },
         el("span", { class: "disp-hold-l", text: m.limpets === null || m.limpets === undefined ? dash : t("{n} limpets", { n: n(m.limpets) }) }),
         el("span", { class: "disp-hold-o", text: m.ore === null || m.ore === undefined ? dash : t("{n} t ore", { n: n(m.ore) }) }),
-        el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) }))),
-    el("div", { class: "disp-kv" }, el("span", { class: "disp-big", text: m.per_hour === null || m.per_hour === undefined ? dash : t("{n} t/h", { n: n(m.per_hour) }) })),
-    el("div", { class: "disp-rock" },
+        el("span", { class: "disp-hold-f", text: m.free === null || m.free === undefined ? dash : t("{n} t free", { n: n(m.free) }) })),
+      limpetBalance(m.balance)),
+    refinedBar(m, n)),
+    el("div", { class: "disp-rock m-side" },
       el("div", { class: "disp-tgt-k", text: t("Last rock") }),
       last ? [el("div", { class: "disp-rock-name", text: (last.name || dash) + (last.pct === null || last.pct === undefined ? "" : " " + fmt(last.pct, 1) + " %") }),
-        el("div", { class: "c-dim", text: [last.content ? t(CONTENT[last.content] || last.content) : "",
-          last.best && last.best !== last.name ? t("richest: {m}", { m: last.best }) : ""].filter(Boolean).join(" · ") || dash })]
+        rockMats(last),
+        el("div", { class: "c-dim", text: note || dash })]
         : el("div", { class: "disp-rock-name", text: dash })));
 }
 
@@ -621,12 +686,12 @@ function planHead(p) {
 function planPage(p) {
   if (!p) return el("div", { class: "disp-empty c-dim", text: t("No active sphere.") });
   return el("div", { class: "disp-flight" },
-    el("div", { class: "disp-big", text: p.done + " / " + p.total }),
-    el("div", { class: "c-dim", text: t("systems of the sphere visited") }),
-    el("div", { class: "bar disp-bar" }, el("i", { style: { width: Math.min(100, p.pct || 0).toFixed(1) + "%" } })),
-    el("div", { class: "disp-kv" },
-      el("span", { class: "disp-big", text: eta(p.hours) }),
-      el("span", { class: "c-dim", text: p.hours === null || p.hours === undefined
+    ringGauge(p.pct, fmt(p.pct || 0, 0) + " %"),
+    el("div", { class: "m-read" },
+      el("div", { class: "m-num" }, el("b", { text: fmt(p.done, 0) }), el("span", { text: "/ " + fmt(p.total, 0) })),
+      el("div", { class: "c-dim", text: t("systems of the sphere visited") }),
+      el("div", { class: "m-num" }, el("b", { text: eta(p.hours) })),
+      el("div", { class: "c-dim", text: p.hours === null || p.hours === undefined
         ? t("time left once {k} systems are learnt (now {n})", { k: 5, n: p.n || 0 })
         : t("time left · {n} open × {m} min · learnt from {k}", { n: p.open, m: fmt(p.min_per_system, 1), k: p.n }) })));
 }
@@ -639,24 +704,26 @@ function tasksPage(r) {
     el("span", { class: "disp-cnt", text: s.count && s.state !== "done" ? s.count[0] + "/" + s.count[1] : "" }),
     el("span", { class: "disp-val", text: crText(s.value) }),
     el("span", { class: "disp-kind", text: s.kind === "you" ? t("YOU") : t("AUTO") }),
-    s.state === "active" && s.detail ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
+    s.state === "active" && s.detail && !(r.next && tm(r.next.text) === tm(s.detail)) ? el("div", { class: "disp-det", text: tm(s.detail) }) : null,
     s.key === "jump" ? checkList(s.checks) : null));
-  const next = r.next && r.next.text ? el("div", { class: "disp-next" }, el("span", { class: "disp-mark", text: "▸" }), tm(r.next.text)) : null;
+  const next = r.next && r.next.text ? el("div", { class: "disp-next m-now" }, el("span", { class: "m-now-k", text: t("NOW") }), el("span", { text: tm(r.next.text) })) : null;
   const nn = r.nn || [];
   const chips = (r.chips || []).map((c) => el("span", { class: "disp-chip disp-chip-" + c.key + (c.warn ? " disp-chip-warn" : ""), text: tm(c.text) }));
   return el("div", { class: "disp-tasks" + (nn.length ? " disp-folded" : "") },
-    nn.map(nnBlock), planHead(r.plan),
-    el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
-    rows.length ? el("div", { class: "disp-list" }, rows) : null,
-    chips.length ? el("div", { class: "disp-chips" }, chips) : null, nn.length ? null : next);
+    nn.map(nnBlock), nn.length ? null : next,
+    el("div", { class: "m-cols" }, el("div", { class: "m-main" }, rows.length ? el("div", { class: "disp-list" }, rows) : null),
+      el("div", { class: "m-side" }, r.plan ? [ringGauge(r.plan.pct, r.plan.done + "/" + r.plan.total, t("sphere")),
+        el("div", { class: "m-side-k", text: eta(r.plan.hours) })] : null,
+      el("div", { class: "disp-head c-dim", text: [t(MODE[r.mode] || r.mode || ""), r.profile ? (PROFILE[r.profile] ? t(PROFILE[r.profile]) : t("profile {p}", { p: r.profile })) : ""].filter(Boolean).join(" · ") }),
+      chips.length ? el("div", { class: "disp-chips" }, chips) : null)));
 }
 
 function jumpPage(j) {
   if (!j.name) return el("div", { class: "disp-empty c-dim", text: t("No target selected and no route plotted.") });
   return el("div", { class: "disp-jump" },
-    el("div", { class: "disp-big", text: j.name }),
+    el("div", { class: "disp-big m-name", text: j.name }),
+    leg(j.star_class, j.ly !== null && j.ly !== undefined ? fmt(j.ly, 1) + " ly" : "– ly"),
     el("div", { class: "disp-kv" },
-      el("span", { text: j.ly !== null && j.ly !== undefined ? fmt(j.ly, 1) + " ly" : "– ly" }),
       el("span", { text: j.star_class ? t("star {c}", { c: j.star_class }) : t("star unknown") }),
       el("span", { class: j.scoop ? "c-green" : "c-amber", text: j.star_class ? (j.scoop ? t("scoopable") : t("not scoopable")) : "" }),
       el("span", { class: "c-dim", text: SOURCE[j.source] ? t(SOURCE[j.source]) : "" }),
@@ -669,12 +736,13 @@ function fuelPage(f) {
   const calm = f.calm && f.state === "low";      // KOMFORT: a scoop star lies ahead - dim, no alarm
   const cls = f.state === "critical" ? "alert" : calm ? "" : f.state === "low" ? "warn" : "";
   return el("div", { class: "disp-fuel" },
-    el("div", { class: "bar disp-bar " + cls }, el("i", { style: { width: pct !== null ? Math.min(100, pct).toFixed(1) + "%" : "0" } })),
+    el("div", { class: "m-num m-hero " + cls }, el("b", { text: f.jumps_left === null || f.jumps_left === undefined ? "–" : String(f.jumps_left) }),
+      el("span", { text: f.jumps_left === 1 ? t("full jump") : t("full jumps") }),
+      el("span", { class: "m-num-r c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
+    tank(pct, jumpMarks(f.capacity, f.jump_t), cls),
     el("div", { class: "disp-kv" },
       el("span", { class: "disp-big", text: f.main !== null && f.main !== undefined ? fmt(f.main, 1) + " t" : "– t" }),
-      el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" }),
-      el("span", { text: f.jumps_left === null || f.jumps_left === undefined ? "" : f.jumps_left === 1 ? t("1 full jump") : t("{n} full jumps", { n: f.jumps_left }) }),
-      el("span", { class: "c-dim", text: f.range_ly ? t("range {r} ly", { r: fmt(f.range_ly, 1) }) : "" })),
+      el("span", { class: "c-dim", text: f.capacity ? t("of {c} t", { c: fmt(f.capacity, 0) }) : "" })),
     f.state ? el("div", { class: f.state === "critical" ? "c-red" : calm ? "c-dim" : "c-amber",
       text: calm ? t("Fuel low - a scoop star lies ahead") : f.scoop === false      // NS1: no fuel scoop fitted
         ? (f.state === "critical" ? t("FUEL CRITICAL - no fuel scoop: dock now") : t("Fuel low - no fuel scoop: refuel at a station or carrier"))
@@ -682,15 +750,6 @@ function fuelPage(f) {
 }
 
 // E6: each system folded into one log line, newest first; the session above
-export function sysLine(r) {
-  const parts = [r.fss ? "FSS ✓" : "FSS –"];
-  if (r.dss && r.dss[1]) parts.push("DSS " + r.dss[0] + "/" + r.dss[1] + (r.skipped ? " " + t("({n} skipped)", { n: r.skipped }) : ""));
-  if (r.bio) parts.push(t("Bio {n}", { n: r.bio }));
-  if (r.minutes !== null && r.minutes !== undefined) parts.push(t("{m} min", { m: fmt(r.minutes, 0) }));
-  if (r.first) parts.push(t("{n} first", { n: r.first }));
-  if (r.value) parts.push(crText(r.value));
-  return parts.join(" · ");
-}
 
 function sessionLine(s) {
   const parts = [s.systems === 1 ? t("1 system") : t("{n} systems", { n: s.systems }), fmt(s.ly || 0, 1) + " ly"];
@@ -719,16 +778,25 @@ async function hintOff(cls) {
 // F9 (5.4): a page part from the journals while they are still read
 function journalsEmpty() { return el("div", { class: "disp-empty c-dim", text: t("Reading your journals …") }); }
 
+// a system's line as columns: what was scanned, mapped, sampled, the time, the firsts, the worth
+function debCells(r) {
+  const c = (text, cls, title) => el("span", { class: "m-c" + (cls ? " " + cls : text ? "" : " c-dim"), text: text || "–", title: title || "" });
+  return [c(r.fss ? "✓" : "", r.fss ? "c-green" : ""), 
+    c(r.dss && r.dss[1] ? r.dss[0] + "/" + r.dss[1] : "", "", r.skipped ? t("({n} skipped)", { n: r.skipped }) : ""), c(r.bio ? String(r.bio) : ""),
+    c(r.minutes !== null && r.minutes !== undefined ? fmt(r.minutes, 0) : ""), c(r.first ? String(r.first) : ""), c(crText(r.value || null), r.value ? "m-cr" : "")];
+}
+
 function debriefPage(d) {
   const s = d.session;
   const rows = (d.systems || []).map((r) => el("div", { class: "disp-deb" + (r.open ? " st-active" : "") },
     el("span", { class: "disp-deb-name", text: (r.open ? "▸ " : "") + (r.name || "?") }),
-    el("span", { class: "disp-deb-line c-dim", text: sysLine(r) })));
+    ...debCells(r)));
   if (!s && !rows.length) return el("div", { class: "disp-empty c-dim", text: t("No jumps in the journals yet.") });
   return el("div", { class: "disp-debrief" },
     s ? el("div", { class: "disp-deb-sess" }, el("span", { class: "disp-plan-k", text: s.closed ? t("LAST SESSION") : t("THIS SESSION") }),
       el("span", { text: sessionLine(s) })) : null,
-    el("div", { class: "disp-list" }, rows),
+    el("div", { class: "disp-list" }, rows.length ? el("div", { class: "disp-deb m-deb-h" }, el("span", { text: t("System") }),
+      ["FSS", "DSS", "Bio", "min", t("firsts"), "Cr"].map((x) => el("span", { class: "m-c", text: x }))) : null, rows),
     hintBox((d.hints || [])[0], hintOff));
 }
 
@@ -801,8 +869,19 @@ function targetPage(page) {
   const blocks = { jump: tgtJump, ship: tgtShip, station: tgtStation };
   const order = targetOrder(page);
   const reading = archiveLoading(page) ? journalsEmpty() : null;       // F9 (5.4): what you know of a station follows
-  if (!order.length) return reading || el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
-  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])), reading);
+  const ms = tgtMissions(page && page.missions);                     // 5.6.0: open conflict missions, last
+  if (!order.length && !ms) return reading || el("div", { class: "disp-empty c-dim", text: t("Nothing selected - pick a target in the game.") });
+  return el("div", { class: "disp-target" }, order.map((k) => blocks[k](page[k])), ms, reading);
+}
+
+/** 5.6.0: the open conflict missions - for whom, against whom; a done one says where to hand it in. */
+export function tgtMissions(ms) {
+  if (!Array.isArray(ms) || !ms.length) return null;
+  return tgtBlock(t("MISSION"), ms.map((m) => el("div", { class: "disp-tgt-mission" },
+    el("div", { class: m.done ? "c-amber" : "", text: (m.done ? t("MISSION DONE") + " · " : "") + (m.name || "?") }),
+    el("div", { class: "c-dim small", text: m.done
+      ? t("hand in at {station}, {system}", { station: m.station || "?", system: m.system || "?" })
+      : t("for {who} · against {enemy}", { who: m.for || "?", enemy: m.against || "?" }) }))));
 }
 
 function tgtBlock(title, kids) {
@@ -836,7 +915,44 @@ const TGT_DANGER = { low: [N_("Danger low – without guarantee"), "c-dim"], med
   high: [N_("Danger high – without guarantee"), "c-red"] };
 const TGT_WHY = { why_player: N_("player"), why_rank: N_("rank {rank}"), why_size_s: N_("small ship"), why_size_m: N_("medium ship"),
   why_size_l: N_("large ship"), why_shields: N_("your shields down"), why_rank_unknown: N_("rank unknown"),
-  why_ship_unknown: N_("ship unknown") };
+  why_ship_unknown: N_("ship unknown"), why_heavy: N_("heavy weapons") };
+// 5.6.0: the modules seen while cycling the ship's subsystems (targetmods.py) - weapons with size and
+// mount, the defence that counters your own weapons, the core modules with their health
+const TGT_MOD = { "Plasma accelerator": N_("Plasma accelerator"), "Rail gun": N_("Rail gun"), Torpedoes: N_("Torpedoes"),
+  "Beam laser": N_("Beam laser"), "Pulse laser": N_("Pulse laser"), "Burst laser": N_("Burst laser"),
+  "Multi-cannon": N_("Multi-cannon"), Cannon: N_("Cannon"), "Fragment cannon": N_("Fragment cannon"),
+  Missiles: N_("Missiles"), "Seeker missiles": N_("Seeker missiles"), "Pack-hound missiles": N_("Pack-hound missiles"),
+  Mines: N_("Mines"), "Remote flak": N_("Remote flak"), Chaff: N_("Chaff"), ECM: N_("ECM"),
+  "Point defence": N_("Point defence"), "Heat sink": N_("Heat sink"), "Shield booster": N_("Shield booster"),
+  "Shield cell bank": N_("Shield cell bank"), Drive: N_("Drive"), "Power plant": N_("Power plant"), FSD: N_("FSD"),
+  "Life support": N_("Life support"), "Power distributor": N_("Power distributor"),
+  "Shield generator": N_("Shield generator"), Sensors: N_("Sensors"), Interdictor: N_("Interdictor"),
+  "Cargo hatch": N_("Cargo hatch"), "Fuel tank": N_("Fuel tank") };
+const TGT_MOUNT = { fixed: N_("fixed"), gimbal: N_("gimballed"), turret: N_("turret") };
+const TGT_DEF_TIP = { chafflauncher: N_("Chaff: gimballed and turreted weapons lose their aim"),
+  electroniccountermeasure: N_("ECM: breaks missile locks"), plasmapointdefence: N_("Point defence: shoots down missiles"),
+  shieldcellbank: N_("Shield cell bank: refills its shields during the fight") };
+
+function modHealth(m) {
+  return has(m.health) && m.health < 1 ? " " + Math.round(m.health * 100) + " %" : "";
+}
+
+function modName(m) {
+  const lab = m.label && TGT_MOD[m.label] ? t(TGT_MOD[m.label]) : m.label || m.name || "?";
+  return [lab, m.size, m.mount && TGT_MOUNT[m.mount] ? t(TGT_MOUNT[m.mount]) : null].filter(Boolean).join(" ") + modHealth(m);
+}
+
+/** the seen modules of the locked ship, or the hint how to see them once it is fully scanned */
+export function tgtModules(sh) {
+  const M = sh.modules;
+  if (!M) return (sh.stage ?? 0) >= 3 ? el("div", { class: "c-dim small", text: t("Cycle its subsystems to see its weapons.") }) : null;
+  const row = (head, items, cls) => items.length ? el("div", { class: "disp-tgt-mods" + (cls ? " " + cls : "") },
+    el("b", { text: head + " " }), items.flatMap((x, i) => (i ? [el("span", { class: "c-dim", text: " · " }), x] : [x]))) : null;
+  return el("div", null,
+    row(t("WEAPONS"), M.weapons.map((w) => el("span", { class: w.size === "H" || w.damage === "heavy" ? "c-amber" : "", text: modName(w) }))),
+    row(t("DEFENCE"), M.defence.map((d) => el("span", { text: modName(d), title: TGT_DEF_TIP[d.kind] ? t(TGT_DEF_TIP[d.kind]) : null }))),
+    row(t("CORE"), M.core.map((c) => el("span", { text: modName(c) })), "c-dim"));
+}
 export const SCAN_OLD_S = 20;
 
 /** the scan's age now: age_s at the fetch plus the time since (null when unknown) */
@@ -848,7 +964,7 @@ function dangerLine(d) {
   if (!d || !TGT_DANGER[d.level]) return null;
   const why = (d.why || []).map((k, i) => (TGT_WHY[k] ? t(TGT_WHY[k], (d.args || [])[i] || {}) : null)).filter(Boolean);
   return el("div", { class: "disp-tgt-danger " + TGT_DANGER[d.level][1],
-    title: t("A rough estimate from rank, ship size and CMDR or NPC – the game names no weapons.") },
+    title: t("A rough estimate from rank, ship size, CMDR or NPC and the heavy weapons seen when you cycle its subsystems.") },
   el("b", { text: t(TGT_DANGER[d.level][0]) }), why.length ? el("span", { class: "c-dim", text: " · " + t("why: {w}", { w: why.join(" · ") }) }) : null);
 }
 
@@ -872,6 +988,7 @@ function tgtShip(sh) {
     el("div", { class: old ? "disp-tgt-old" : "" }, tgtBar(t("Shield"), sh.shield), tgtBar(t("Hull"), sh.hull),
       old ? el("div", { class: "c-dim small", text: t("shield and hull as of the scan {s} s ago", { s: age }) }) : null),
     sh.subsystem ? el("div", { class: "c-dim", text: sh.subsystem + (has(sh.subsystem_health) ? " " + Math.round(sh.subsystem_health * 100) + " %" : "") }) : null,
+    tgtModules(sh),
     sh.side === "ally" ? null : dangerLine(sh.danger),
     el("div", { class: "c-dim small", text: age === null ? t("scan {n}/3", { n: sh.stage ?? 0 })
       : t("scan {n}/3 · {s} s ago", { n: sh.stage ?? 0, s: age }) })]);
@@ -933,7 +1050,7 @@ export function approachPage(page) {
   if (end) rows.push(el("div", { class: a.glide_end === "ok" ? "c-green" : "c-amber", text: end }));
   const sp = speedWords(a);          // 18.12.: after the glide the speed that fits, in place of the sink line
   if (sp) rows.push(el("div", { class: sp.tone, text: sp.text }));
-  else if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final")
+  else if (a.sink_ms !== null && a.sink_ms !== undefined && a.state !== "final" && !a.autodock)
     rows.push(el("div", { class: "c-dim", text: t("sink {s} m/s · asked {k} · ground {g} m/s", { s: fmt(a.sink_ms, 0),
       k: a.sink_ask_ms === null || a.sink_ask_ms === undefined ? "–" : fmt(a.sink_ask_ms, 0) + " m/s", g: fmt(a.gs_ms, 0) }) }));
   return el("div", { class: "disp-appr" },

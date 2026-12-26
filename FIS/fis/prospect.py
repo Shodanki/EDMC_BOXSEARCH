@@ -86,6 +86,46 @@ def ring_prospects(events: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]
     return out
 
 
+def _ring_mat(out: Dict[str, Dict[str, Any]], ring: str, sys_id: Any, key: str, name: str) -> Dict[str, Any]:
+    """The counters of one material in one ring (ring_yields)."""
+    r = out.setdefault(ring, {"sys": sys_id, "rocks": 0, "mats": {}})
+    return r["mats"].setdefault(key, {"name": name, "rocks": 0, "sum": 0.0, "refined": 0})
+
+
+def ring_yields(events: Iterable[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """
+    ATLAS (user 20.12.2026): per ring, what your prospector limpets found in
+    the rocks (rocks with the material, sum of the shares) and what your
+    refinery made of it (tonnes) - for the materials a ring gives besides its
+    hotspots. ring name -> {"sys": SystemAddress, "rocks": n,
+    "mats": {key: {"name", "rocks", "sum", "refined"}}}. Counted only while
+    the last supercruise exit was at a ring (as ring_prospects).
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    ring: Optional[str] = None
+    sys_id: Any = None
+    for e in events:
+        ev = e.get("event")
+        if ev == "SupercruiseExit":
+            ring = e.get("Body") if e.get("BodyType") == "PlanetaryRing" else None
+            sys_id = e.get("SystemAddress")
+        elif ev in ("SupercruiseEntry", "FSDJump", "Location", "CarrierJump", "Died", "LoadGame"):
+            ring = None
+        elif ev == "ProspectedAsteroid" and ring:
+            out.setdefault(ring, {"sys": sys_id, "rocks": 0, "mats": {}})["rocks"] += 1
+            for m in e.get("Materials") or []:
+                k = _key(m.get("Name"))
+                if k:
+                    d = _ring_mat(out, ring, sys_id, k, m.get("Name_Localised") or m.get("Name") or k)
+                    d["rocks"] += 1
+                    d["sum"] += float(m.get("Proportion") or 0.0)
+        elif ev == "MiningRefined" and ring:
+            k = _key(e.get("Type"))
+            if k:
+                _ring_mat(out, ring, sys_id, k, e.get("Type_Localised") or k)["refined"] += 1
+    return out
+
+
 def summary(r: Optional[Dict[str, Any]], top: int = TOP) -> Optional[Dict[str, Any]]:
     """A ring's prospecting for the view: the most frequent materials first."""
     if not r or not r.get("rocks"):

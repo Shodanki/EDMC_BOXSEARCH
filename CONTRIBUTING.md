@@ -16,7 +16,7 @@ three places:
 
 A change that breaks one of them is not merged.
 
-The rules were last checked on 19.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
+The rules were last checked on 26.12.2026, against EDMC 6.1.2 and the pre-release 6.1.3-beta3, and PLUGINS.md at its last commit 8320209 (21.01.2026). Section 8 has the audit record. When EDMC releases a new version (pre-releases included), read its changelog and PLUGINS.md again. Then update this file and the plugin in time.
 
 ## 1. The game and the community services
 
@@ -203,4 +203,9 @@ exists and runs in CI, and that no row is dropped.
 | 5.2.0 | 05.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, the whole plugin and FIS |
 | 5.4.0 | 13.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance (PLUGINS.md, own rules) and security, everything since 5.2.0: 5.3.0 and 5.4 (MFD, no-scoop fuel with spansh_fuel, foreign carrier page, LANDING PAD with bgol LandingPad, load time, stats_last.json) |
 | 5.4.0 | 15.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the last 5.4 changes since 13.12. (target build, ship sync, threat warning, role check, Powerplay vouchers, ENGINEERS cards): compliance and security |
+| 5.6.0 | 19.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance and security, everything since the 15.12. audit: the approach aid that still went into 5.4.0, 5.5.0 (UI) and 5.6 (PLANET 3D, mission marks); by hand the FIS's HTTP paths, token and every file writer; the plugin registry's automated checks (05.12.2026) read |
 | 5.5.1 | 19.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | compliance and security, everything since 5.5.0: the fixes from a combat zone (threat warning, hull and module age, ammunition, life support, TARGET and the cockpit displays in a fight, EDMC's config.toml read) and the security fixes of the 19.12. audit of 5.6 (user files never saved over as empty, connection timeout, Host check on the settings POST, '%' in read-only SQLite paths) |
+| 5.6.0 | 20.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of everything since 19.12. (search model, name-only level, STAR CHART NEARBY, conflict missions, faction standing, situation scan, GALAXY rework): compliance and security; every FIS endpoint and page by hand, desktop, tablet and phone |
+| 5.6.0 | 22.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of the limpet calibration and the fixes since 20.12.: compliance and security; the logic of the task flow, search, routes and mining replayed against own journals |
+| 5.6.0 | 24.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | re-audit of everything since 22.12. (planets and rings in 3D, the cockpit display's instruments, the reworked GALAXY, BRIEFING and SHIP pages, the journal gap watch, map orientation, panel sweep notes) by two independent readers, compliance and security; the findings fixed with a test each; the changed pages by hand in all six themes |
+| 5.6.0 | 26.12.2026 | 8320209 (21.01.2026) | 6.1.2, 6.1.3-beta3 | everything since 24.12. (plans built outside the lock, one database connection per FIS request, screenshots from space, themes across windows, the home-network brake) by an independent reader, compliance and security; its three findings fixed with a test each |

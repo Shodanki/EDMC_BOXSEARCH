@@ -55,12 +55,26 @@ def package() -> None:
 def import_plugin(stub: bool = True):
     """Register the checkout as package SHBOXSEARCH and import its load.py.
     The plugin's gateway starts offline (5.4 review): no test reaches the
-    internet; a test of the online path installs its own fake gateway."""
+    internet; a test of the online path installs its own fake gateway.
+
+    Nor does a test find the developer's own EDDiscovery files (5.6.0, B3):
+    the FSDTarget worker asked the real EDDSystem.sqlite, settled a test
+    system as "checked by EDDiscovery" and, when it was faster than the
+    test, broke the briefing check - only on a machine with EDD, never on
+    GitHub. A test of EDD hands its own file path."""
     if stub:
         stub_edmc()
     package()
     load = importlib.import_module(PKG + ".load")
-    importlib.import_module(PKG + ".state").ST.net.offline = True
+    st = importlib.import_module(PKG + ".state").ST
+    st.net.offline = True
+    sources = importlib.import_module(PKG + ".sources")
+    sources.EDDiscoverySource.CANDIDATE_PATHS = []
+    importlib.import_module(PKG + ".eddhistory").CANDIDATES = ()
+    if st.sources is not None:
+        edd = st.sources.sources.get("edd")
+        if isinstance(edd, sources.EDDiscoverySource) and edd.path:
+            st.sources.sources["edd"] = sources.EDDiscoverySource(None)
     return load
 
 

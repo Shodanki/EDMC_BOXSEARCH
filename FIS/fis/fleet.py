@@ -45,7 +45,7 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           "FSDJump", "Location", "ShipTargeted", "Commander", "LoadGame",
           "SAAScanComplete", "SellOrganicData",
           # unsold data at risk (M4)
-          "ScanOrganic", "FSSDiscoveryScan", "MultiSellExplorationData", "SellExplorationData",
+          "ScanOrganic", "FSSDiscoveryScan", "FSSAllBodiesFound", "MultiSellExplorationData", "SellExplorationData",
           "Resurrect",
           "ProspectedAsteroid", "MiningRefined", "LaunchDrone", "AsteroidCracked",
           # surface vehicles: ground mining with the Rhino (M2)
@@ -58,6 +58,8 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           # 5.0 EN1: which engineers are unlocked, at which rank
           "EngineerProgress",
           "MaterialTrade", "TechnologyBroker", "MissionCompleted", "ScientificResearch",
+          # J4 (5.6.0): rank promotions and ship-launched fighters in STATISTICS
+          "Promotion", "LaunchFighter",
           # hazard log and where it happened
           "UnderAttack", "Interdicted", "EscapeInterdiction", "HullDamage", "HeatWarning", "HeatDamage",
           "ShieldState", "CockpitBreached", "SystemsShutdown", "Died", "JetConeDamage", "JetConeBoost",
@@ -69,6 +71,8 @@ EVENTS = ("Loadout", "StoredShips", "ShipyardSwap", "ShipyardBuy", "ShipyardNew"
           "FSSSignalDiscovered",
           # known carriers (K1): where you docked, what you started there
           "Undocked", "MissionAccepted", "CommunityGoalJoin",
+          # 5.6.0: conflict missions - their sides, done or ended (fis/missions.py)
+          "MissionRedirected", "MissionAbandoned", "MissionFailed", "Missions",
           # may we dock there (A1): the carrier's access, granted / refused
           "Market", "DockingGranted", "DockingDenied",
           # a nav beacon handed over every body of the system (SYSTEM hint)
@@ -350,9 +354,23 @@ def slot_size(slot: str) -> Optional[int]:
     if m:
         return int(m.group(1))
     for k, v in (("Tiny", 0), ("Small", 1), ("Medium", 2), ("Large", 3), ("Huge", 4)):
-        if (slot or "").startswith(k + "Hardpoint"):
+        if re.match(k + r"(?:Mining)?Hardpoint", slot or ""):      # the Type-11 has "MediumMiningHardpoint1"
             return v
     return None
+
+
+# 5.5: landing pad size per Loadout ship key - only the look of the SHIP cutaway
+# (one hull form per size class); an unknown or new ship is drawn medium
+_SMALL = {"sidewinder", "eagle", "hauler", "adder", "viper", "viper_mkiv", "cobramkiii", "cobramkiv", "cobramkv",
+          "dolphin", "empire_courier", "empire_eagle", "diamondback", "diamondbackxl", "vulture", "smallcombat01_nx"}
+_LARGE = {"type7", "type9", "type9_military", "orca", "belugaliner", "anaconda", "cutter", "federation_corvette",
+          "empire_trader", "explorer_nx", "panthermkii"}
+
+
+def ship_size(key: Any) -> str:
+    """S, M or L for a Loadout ship key; M when the key is unknown."""
+    k = str(key or "").lower()
+    return "S" if k in _SMALL else "L" if k in _LARGE else "M"
 
 
 # --------------------------------------------------------------- roles
@@ -519,10 +537,29 @@ def _slim_position(e: Dict[str, Any]) -> Dict[str, Any]:
             "SystemAddress": e.get("SystemAddress"), "JumpDist": e.get("JumpDist")}
     if e.get("Docked"):
         slim.update({k: e.get(k) for k in ("Docked", "StationName", "StationType", "MarketID")})
+    if e.get("BodyType") == "PlanetaryRing":  # 22.12.2026: a relog in the ring - minecal's field goes on
+        slim.update({k: e.get(k) for k in ("Body", "BodyType")})
     sec = e.get("SystemSecurity")             # 5.4: the BRIEFING's criminal-target warning
     if isinstance(sec, str):
         slim["SystemSecurity"] = sys.intern(sec)
+    fac = _slim_factions(e)                   # R1 (5.6.0): the BRIEFING's factions and your standing
+    if fac:
+        slim["Factions"] = fac
+        sf = e.get("SystemFaction")
+        if isinstance(sf, dict) and isinstance(sf.get("Name"), str):
+            slim["SystemFaction"] = {"Name": sys.intern(sf["Name"])}
     return slim
+
+
+def _slim_factions(e: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """R1 (5.6.0): of each faction only name, influence, state and your reputation."""
+    out = []
+    for f in e.get("Factions") or []:
+        if isinstance(f, dict) and isinstance(f.get("Name"), str):
+            out.append({"Name": sys.intern(f["Name"]), "Influence": f.get("Influence"),
+                        "FactionState": sys.intern(str(f.get("FactionState") or "")),
+                        "MyReputation": f.get("MyReputation")})
+    return out
 
 
 def _slim_scan(e: Dict[str, Any]) -> Dict[str, Any]:
@@ -919,6 +956,20 @@ def _owned(lists: List[List[Dict[str, Any]]], fid: Optional[str], every: bool) -
     return out
 
 
+# 5.6 (T11 session, 22.12.2026): while you mine the journal grows every second
+# or two by these alone. Every such line made each replay of the whole journal
+# (110 000 events) run again for the cockpit displays; beside the game an answer
+# then took 3-13 s. What reads none of them keys on ``Archive.calm`` instead.
+DRIP = frozenset(("MiningRefined", "LaunchDrone", "ProspectedAsteroid", "AsteroidCracked", "Cargo",
+                  "MaterialCollected"))
+
+
+def calm_rev(archive: Any) -> Any:
+    """The archive's revision without the DRIP lines (a stand-in archive
+    without one: its plain revision)."""
+    return getattr(archive, "calm", getattr(archive, "rev", None))
+
+
 class Archive:
     """Relevant journal events from every journal, rescanned when files change.
 
@@ -941,6 +992,7 @@ class Archive:
         self._refresh_lock = threading.Lock()   # one refresh at a time; readers are not held up
         self._scanned = 0.0
         self.rev = 0
+        self.calm = 0                          # 5.6: the last revision that brought more than DRIP
         # OP2 (5.1.0): one list per commander view - the own commander's and
         # every commander's (MINING asks for both) no longer push each other out
         self._evcache: Dict[Any, List[Dict[str, Any]]] = {}
@@ -954,6 +1006,7 @@ class Archive:
         self._edd_path: Optional[str] = None
         self._edd_raw: List[Dict[str, Any]] = []     # every event read from it
         self._edd: List[Dict[str, Any]] = []         # those the journals on disk lack
+        self._edd_last = ""                          # the newest time among those (5.6)
         self._edd_sig: Any = None
         self._edd_loaded = 0.0
         self._edd_busy = False
@@ -1019,9 +1072,9 @@ class Archive:
             if path == self._edd_path:
                 return
             self._edd_path = path
-            self._edd_raw, self._edd, self._edd_sig = [], [], None
+            self._edd_raw, self._edd, self._edd_sig, self._edd_last = [], [], None, ""
             self.edd_state = {"state": "waiting", "path": path} if path else {"state": "off"}
-            self.rev += 1
+            self._bump()
         self._scanned = 0.0
         self._kick_edd()
         self._settle()                         # F2: switched off - nothing more to wait for
@@ -1072,8 +1125,7 @@ class Archive:
                 self.edd_state = state
                 if got:
                     self._edd_raw = got["events"]
-                    self._merge_edd()
-                    self.rev += 1
+                    self._bump()
         if moved:
             # final review (5.4): the new path's read was turned away while this one
             # ran (busy) - start it now, or ``loaded`` would wait until a page asks
@@ -1085,6 +1137,7 @@ class Archive:
         from . import eddarchive
         local = (e for _p, (_s, lst) in self._files.items() for e in lst)
         self._edd = eddarchive.missing_from(local, self._edd_raw)
+        self._edd_last = max((e.get("timestamp") or "" for e in self._edd), default="")
         if self.edd_state.get("state") == "ready":
             stamps = [e["timestamp"] for e in self._edd if e.get("event") != "Commander"]
             self.edd_state.update(added=len(stamps), first=min(stamps) if stamps else None)
@@ -1112,23 +1165,15 @@ class Archive:
                 if got is not None:
                     fresh[p] = got
             with self._lock:
-                changed = False
-                for p, (sig, events, tail, head) in fresh.items():
-                    changed = changed or self._moved(self._files.get(p), events)
-                    self._files[p] = (sig, events)
-                    self._tails[p] = tail
-                    if head is not None:
-                        self._heads[p] = head
+                changed, added = self._swap_in(fresh)
                 for p in list(self._files):
                     if p not in paths:
                         del self._files[p]
                         self._tails.pop(p, None)
                         self._heads.pop(p, None)
-                        changed = True
-                if changed and self._edd_raw:
-                    self._merge_edd()          # the journals on disk changed: what the archive adds, again
-                if changed:
-                    self.rev += 1
+                        changed, added = True, None
+                if changed:                    # the journals on disk changed: what the archive adds, again
+                    self._bump(added)
             self._refreshed = True             # F2: every journal read once
         self._kick_edd()
         self._settle()
@@ -1167,17 +1212,59 @@ class Archive:
             if not fresh:
                 return
             with self._lock:                   # the file list only changes under _refresh_lock
-                changed = False
-                for p, (sig, events, tail, head) in fresh.items():
-                    changed = changed or self._moved(self._files.get(p), events)
-                    self._files[p] = (sig, events)
-                    self._tails[p] = tail
-                    if head is not None:
-                        self._heads[p] = head
-                if changed and self._edd_raw:
-                    self._merge_edd()
+                changed, added = self._swap_in(fresh)
                 if changed:
-                    self.rev += 1
+                    self._bump(added)
+
+    def _swap_in(self, fresh: Dict[str, Any]) -> Tuple[bool, Optional[List[Dict[str, Any]]]]:
+        """Under the lock: take over what was read of the changed files.
+        (did any kept event change, the new events when they are nothing but
+        DRIP at the end of the newest journal - else None)."""
+        changed, added = False, None
+        for p, (sig, events, tail, head) in fresh.items():
+            old = self._files.get(p)
+            if self._moved(old, events):
+                added = None if changed or p != max(self._files, default=p) else self._drip(old, events)
+                changed = True
+            self._files[p] = (sig, events)
+            self._tails[p] = tail
+            if head is not None:
+                self._heads[p] = head
+        return changed, added
+
+    def _bump(self, added: Optional[List[Dict[str, Any]]] = None) -> None:
+        """Under the lock: a new revision; ``calm`` follows unless the change
+        was DRIP alone (``added``). Those events go to the end of the lists
+        already made and the login stays; anything else is put together and
+        sorted anew when it is asked for."""
+        was, self.rev = self.rev, self.rev + 1
+        if added is None:
+            self.calm = self.rev
+        lists = {k[1]: evs for k, evs in self._evcache.items() if k[0] == was}
+        first = added[0]["timestamp"] if added else ""
+        if not added or first <= self._edd_last or any(evs and evs[-1]["timestamp"] > first for evs in lists.values()):
+            if self._edd_raw:
+                self._merge_edd()
+            return
+        self._evcache = {(self.rev, fid): evs + [e for e in added if fid in (None, ALL_COMMANDERS, e["_fid"])]
+                         for fid, evs in lists.items()}
+        if self._cmdr is not None and self._cmdr[0] == was:
+            self._cmdr = (self.rev, self._cmdr[1])
+
+    @staticmethod
+    def _drip(old: Any, events: List[Dict[str, Any]]) -> Optional[List[Dict[str, Any]]]:
+        """5.6 (T11 session, 22.12.2026): the new events of a journal that
+        grew by nothing but DRIP, in time order and each with its commander;
+        else None - also when the file was read whole again (a rewritten
+        journal: equal events, but new objects)."""
+        was = old[1] if old else []
+        new = events[len(was):]
+        if not was or not events or events[0] is not was[0] or events[:len(was)] != was:
+            return None
+        if any(e["event"] not in DRIP or not e.get("_fid") for e in new):
+            return None
+        stamps = [e.get("timestamp") or "" for e in new]
+        return new if stamps[0] and stamps == sorted(stamps) else None
 
     @staticmethod
     def _moved(old: Any, events: List[Dict[str, Any]]) -> bool:
@@ -1439,7 +1526,8 @@ class Archive:
                         names[str(e[k]).lower()] = loc
         return names
 
-    def memo(self, name: str, build: Callable[[], Any], clone: Callable[[Any], Any] = copy.deepcopy) -> Any:
+    def memo(self, name: str, build: Callable[[], Any], clone: Callable[[Any], Any] = copy.deepcopy,
+             calm: bool = False) -> Any:
         """OP1 (5.1.0): ``build()`` once per journal state (revision, commander,
         EDDiscovery archive) - MINING, CARRIER and STATISTICS each asked for
         fleet() and carrier() anew, 0.3-0.4 s apiece with the archive on.
@@ -1450,8 +1538,13 @@ class Archive:
         pages share. ``build`` must read nothing but this archive's events
         (anything else - files, the database, the time - belongs outside or
         in the caller's own key). Two requests at once may both build; each
-        result is whole, the later one stays."""
+        result is whole, the later one stays.
+
+        ``calm`` (5.6): for a replay that reads none of the DRIP events - it
+        stays through a mining session."""
         key = self.state_key()
+        if calm:
+            key = (self.calm,) + key[1:]
         with self._lock:
             hit = self._memos.get(name)
         if hit is None or hit[0] != key:
@@ -1493,13 +1586,13 @@ class Archive:
         state (SYSTEM, the cockpit display, SHIP, GALAXY and KNOWN CARRIERS
         each replayed it, 0.4-0.6 s apiece); a deep copy for every caller."""
         from . import carriers
-        return self.memo("known_carriers", lambda: carriers.known_carriers(self.events()))
+        return self.memo("known_carriers", lambda: carriers.known_carriers(self.events()), calm=True)
 
     def positions(self) -> Dict[str, List[float]]:
         """F8 (5.4): system name -> StarPos from events(), the newest one,
         once per journal state (galaxy._positions). The caller gets its own
         dict; the positions in it are shared, read them only."""
-        return self.memo("positions", self._positions, dict)
+        return self.memo("positions", self._positions, dict, calm=True)
 
     def _positions(self) -> Dict[str, List[float]]:
         pos: Dict[str, List[float]] = {}
@@ -1515,7 +1608,7 @@ class Archive:
         with a ShipyardTransfer is still in transit is the one part that
         moves with the clock - set here, at ``now`` (default: the time now),
         not in the memo."""
-        out = self.memo("fleet", self._fleet)
+        out = self.memo("fleet", self._fleet, calm=True)
         now = time.time() if now is None else now
         for it in out["ships"]:
             if "_transit_until" in it:
@@ -1557,6 +1650,7 @@ class Archive:
         if current is not None and current in ships:
             ships[current]["current"] = True
         for it in ships.values():
+            it["size"] = ship_size(it.get("type"))
             it["type_name"] = names.get(it.get("type") or "", (it.get("type") or "?").replace("_", " ").title())
         stored_info = ({"station": stored.get("StationName"), "system": stored.get("StarSystem"),
                         "market_id": stored.get("MarketID"), "ts": stored.get("timestamp")}
@@ -1581,7 +1675,7 @@ class Archive:
     def organic_values(self) -> Dict[str, Dict[str, int]]:
         """Species -> value and first-logged bonus, from your own sales of
         organic data. F8 (5.4): once per journal state, a copy per caller."""
-        return self.memo("organic_values", self._organic_values)
+        return self.memo("organic_values", self._organic_values, calm=True)
 
     def _organic_values(self) -> Dict[str, Dict[str, int]]:
         out: Dict[str, Dict[str, int]] = {}
@@ -1616,14 +1710,35 @@ class Archive:
 
     def _own_carrier_events(self) -> List[Dict[str, Any]]:
         from . import carriers
-        evs = self.events()
-        return [e for e, foreign in zip(evs, carriers.own_jump_flags(evs)) if not foreign]
+
+        def jumps() -> Dict[int, Dict[str, Any]]:
+            evs = self.events()
+            return {id(e): e for e, foreign in zip(evs, carriers.own_jump_flags(evs)) if foreign}
+        # 5.6: whose jumps they were stays through a mining session (the events are kept: their ids hold)
+        others = self.memo("foreign_jumps", jumps, clone=lambda d: d, calm=True)
+        return [e for e in self.events() if id(e) not in others]
+
+    def access_events(self) -> List[Dict[str, Any]]:
+        """5.6: the events docking_access reads (carriers.is_access_event) - every
+        cockpit display answer walked the whole journal for them, twice."""
+        from . import carriers
+
+        def build() -> List[Dict[str, Any]]:
+            return [e for e in self.events() if carriers.is_access_event(e)]
+        return build() if loading(self) else self.memo("access_events", build, list, calm=True)
+
+    def ammo_full(self) -> Dict[tuple, int]:
+        """5.6: shipview._ammo_full of the events, once per calm journal state."""
+        from . import shipview
+        if loading(self):                      # F9: nothing kept from the empty archive
+            return shipview._ammo_full(self)
+        return self.memo("ammo_full", lambda: shipview._ammo_full(self), dict, calm=True)
 
     def carrier(self) -> Optional[Dict[str, Any]]:
         """The own carrier from the journals: stats, location, fuel, load, jump
         history, a pending jump with its tritium, upkeep and changed
         services (cached per journal state)."""
-        return self.memo("carrier", self._carrier)
+        return self.memo("carrier", self._carrier, calm=True)
 
     def _carrier(self) -> Optional[Dict[str, Any]]:
         c = _CarrierLog()
@@ -1660,9 +1775,11 @@ class Archive:
 
 def type_label(names: Dict[str, str], typ: Optional[str]) -> str:
     """A ship type for people: the game's own name from the journal, else
-    the internal one made readable ("type9_military" -> "Type9 Military")."""
+    the ship table's name (B5, 5.6.0: "smallcombat01_nx" -> "Kestrel Mk II"),
+    else the internal one made readable ("new_ship_x" -> "New Ship X")."""
+    from .targetnames import SHIP_NAMES    # here: targetnames reaches fleet through equipment
     t = (typ or "").lower()
-    return names.get(t) or (t.replace("_", " ").title() if t else "?")
+    return names.get(t) or SHIP_NAMES.get(t) or (t.replace("_", " ").title() if t else "?")
 
 
 def upkeep_between(balances: List[Tuple[float, int]], transfers: List[Dict[str, Any]],

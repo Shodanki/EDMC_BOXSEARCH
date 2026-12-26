@@ -45,7 +45,6 @@ def _failed(what: str, exc: BaseException) -> None:
 SCHEMA = 1
 PAGES = ("tasks", "jump", "fuel", "flightplan", "debrief", "nn", "lamps", "target",   # T7, E3, E6, E1/E8, 5.4.0
          "surface", "mining", "system", "pad", "approach")     # 18.12.2026: + APPROACH
-SCOOP = "KGBFOAM"
 # E8c: the pages' titles for devices we do not build (the FIS's view has its own)
 TITLES = {"tasks": ("TASKS", "AUFGABEN"), "jump": ("NEXT JUMP", "NÄCHSTER SPRUNG"),
           "fuel": ("FUEL & SAFETY", "TREIBSTOFF & SICHERHEIT"), "flightplan": ("FLIGHT PLAN", "FLUGPLAN"),
@@ -81,7 +80,8 @@ def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[st
     step = next((s for s in (res or {}).get("steps") or [] if s.get("key") == "jump"), None)
     j["checks"] = (step or {}).get("checks") or []
     sc = (j.get("star_class") or "")
-    j["scoop"] = bool(sc) and sc[:1].upper() in SCOOP
+    from .model import is_scoopable
+    j["scoop"] = is_scoopable(sc)            # the plugin's rule: "AeBe" and "MS" are no A or M star (5.6.0)
     tg = live.get("target") or {}
     j["remaining"] = tg.get("remaining_jumps") if tg.get("name") == j.get("name") else None
     return {"id": "jump", "level": 0, "jump": j}
@@ -90,9 +90,9 @@ def page_jump(facts: Dict[str, Any], live: Dict[str, Any], res: Optional[Dict[st
 def page_fuel(ship: Dict[str, Any]) -> Dict[str, Any]:
     """FUEL & SAFETY: the tank, full-range jumps left, the plugin's fuel warning."""
     f = (ship or {}).get("fuel") or {}
-    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "warning", "scoop")
+    keep = ("main", "reservoir", "capacity", "pct", "jumps_left", "range_ly", "jump_t", "warning", "scoop")
     out = {k: f.get(k) for k in keep}
-    out["state"] = fuel_state(out.get("jumps_left"))
+    out["state"] = fuel_state(out.get("jumps_left"), bool(f.get("topped")))
     out["calm"] = bool(f.get("calm")) and out["state"] == "low"      # KOMFORT: dim, a scoop star lies ahead
     return {"id": "fuel", "level": 0, "fuel": out}
 
@@ -185,28 +185,39 @@ def _ore(goods: Any) -> Optional[int]:
     return None
 
 
+ROCK_MATS = 6               # 21.12.2026: the last rock's materials on the MINING page, richest first
+
+
 def _last_rock(hold: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The last prospected rock of the hold: its material (the target's if it is in the rock,
-    else the richest), the content, the richest material, its share."""
+    else the richest), the content, the richest material, its share - and (21.12.2026, user)
+    every material with its share for the bars, the one followed marked."""
     rock = hold.get("last") or next(iter(hold.get("rocks") or []), None)
     mats = [m for m in (rock or {}).get("materials") or [] if isinstance(m, dict)]
     if not mats:
         return None
     top = max(mats, key=lambda m: m.get("pct") or 0)
     mat = next((m for m in mats if hold.get("key") and m.get("key") == hold["key"]), top)
-    return {"name": mat.get("name"), "content": rock.get("content"), "best": top.get("name"), "pct": mat.get("pct")}
+    mats_out = [{"name": m.get("name"), "pct": m.get("pct"), "key": m is mat}
+                for m in sorted(mats, key=lambda m: -(m.get("pct") or 0))[:ROCK_MATS]]
+    return {"name": mat.get("name"), "content": rock.get("content"), "best": top.get("name"), "pct": mat.get("pct"),
+            "mats": mats_out, "remaining": rock.get("remaining"), "motherlode": rock.get("motherlode")}
 
 
 def page_mining(hold: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """MINING (5.4.0): the hold (limpets, ore, free), the rate per hour and the
-    last rock, from mining.build_live's hold. Without a hold (the mining gate
+    last rock, from mining.build_live's hold; 21.12.2026: the tonnes refined in the last
+    ten minutes (seconds ago) for the REFINED bar, and the limpet balance (limpets over or
+    short of a hold that ends full with none left, mining.limpet_balance). Without a hold (the mining gate
     is shut, or the hold could not be read) `mining` is None. Level 0 always."""
     if not isinstance(hold, dict):
         return {"id": "mining", "level": 0, "mining": None}
     per_hour = hold["per_hour"] if "per_hour" in hold else hold.get("rate_h")
     return {"id": "mining", "level": 0,
             "mining": {"limpets": hold.get("limpets"), "ore": _ore(hold.get("goods")), "free": hold.get("free"),
-                       "capacity": hold.get("capacity"), "per_hour": per_hour, "last": _last_rock(hold)}}
+                       "capacity": hold.get("capacity"), "per_hour": per_hour, "last": _last_rock(hold),
+                       "ticks": [t for t in hold.get("ticks") or [] if isinstance(t, (int, float))][-300:],
+                       "balance": hold.get("balance")}}
 
 
 def page_system(sig: str) -> Dict[str, Any]:
@@ -222,14 +233,15 @@ def fuel_low(page: Dict[str, Any]) -> bool:
     return bool(f.get("state")) and not f.get("calm")
 
 
-def fuel_state(jumps_left: Any) -> Optional[str]:
+def fuel_state(jumps_left: Any, topped: bool = False) -> Optional[str]:
     """'critical' (2 full-range jumps or fewer), 'low' (5 or fewer) - the
-    plugin's own thresholds (deepspace.FuelState.warning) - or None."""
+    plugin's own thresholds (deepspace.FuelState.warning) - or None; a
+    topped tank (it misses less than one such jump) is never low."""
     try:
         j = int(jumps_left)
     except (TypeError, ValueError):
         return None
-    return "critical" if j <= 2 else "low" if j <= 5 else None
+    return "critical" if j <= 2 else "low" if j <= 5 and not topped else None
 
 
 def _pos_reader(db: Any) -> Any:
@@ -288,7 +300,30 @@ def gather(app: Any, settings: Dict[str, Any], ship: Optional[Dict[str, Any]] = 
                                  alerts=_alerts(app, live, evs, ship or {}),
                                  pre=lambda jmp: _prejump(app, jmp, live, ship or {}),
                                  minutes=_minutes(app, survey), values=_values(app, id64),
-                                 risk_=_risk(app, live, settings))
+                                 risk_=_risk(app, live, settings), st=app.model.plugin().systasks,
+                                 order=_sphere_next(app, live, survey))
+
+
+def _sphere_next(app: Any, live: Dict[str, Any], survey: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """The first target of the plugin's flight list (meta flight_order) that is
+    not here and not flown yet, while the sphere is active: {name, pos,
+    star_class}; None without one."""
+    if not (survey or {}).get("active"):
+        return None
+    try:
+        from .cartography import plugin_order
+        here = str(((live or {}).get("system") or {}).get("name") or "").lower()
+        for t in plugin_order(app.db.meta()) or []:
+            if not t["n"] or t["n"].lower() == here:
+                continue
+            row = app.db.system_by_name(t["n"])
+            if t["kind"] == "new" and row is not None and app.db.with_visits([dict(row)])[0].get("visited"):
+                continue
+            return {"name": t["n"], "pos": [t["x"], t["y"], t["z"]],
+                    "star_class": row["star_class"] if row is not None else None}
+    except Exception:
+        return None
+    return None
 
 
 def _risk(app: Any, live: Dict[str, Any], settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -318,21 +353,14 @@ def _values(app: Any, id64: Any) -> Dict[Any, Any]:
 
 
 def _minutes(app: Any, survey: Any) -> List[float]:
-    """E3: minutes per worked system (systime, the same as STATISTICS uses) -
-    the sphere's own once PLAN_MIN_N are learnt there, else all of yours."""
+    """E3: minutes per surveyed system - the very list STATISTICS uses."""
     sv = survey or {}
     if not sv.get("active") or not sv.get("center") or _loading(app):    # F9: learnt from the archive
         return []
     try:
-        mins = app.forecast_inputs()["minutes"]
-        c = sv["center"]
-        ids = {int(r["id64"]) for r in app.db.systems_in_sphere(c[0], c[1], c[2], sv.get("radius") or 0.0)
-               if r["visited"] and r["id64"] is not None}
+        return app.survey_minutes(sv)[0]
     except Exception:
         return []
-    own = [v for k, v in mins.items() if k in ids]
-    n = getattr(app.model.plugin().systasks, "PLAN_MIN_N", 5)
-    return own if len(own) >= n else list(mins.values())
 
 
 def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str, Any]) -> Dict[str, Any]:
@@ -345,7 +373,8 @@ def _prejump(app: Any, jmp: Dict[str, Any], live: Dict[str, Any], ship: Dict[str
     except Exception:
         cpos = None
     scoop = app.model.plugin().deepspace.is_scoopable
-    return flowfacts.prejump(jmp, ship.get("fuel") or {}, live.get("navroute") or [], cpos, scoop, _tritium(app))
+    return flowfacts.prejump(jmp, ship.get("fuel") or {}, flowfacts.ahead(live, app.model.plugin().systasks), cpos,
+                             scoop, _tritium(app))
 
 
 def _tritium(app: Any) -> Optional[Dict[str, Any]]:
@@ -360,13 +389,16 @@ def _tritium(app: Any) -> Optional[Dict[str, Any]]:
         if not plan or not plan.get("hops"):
             return None
         car = app.carrier_now()
-        hold = int((shipview.hold_tritium(capi.path_for(app.cfg.plugin_dir), time.time()) or {}).get("t") or 0)
+        info = shipview.hold_tritium(capi.path_for(app.cfg.plugin_dir), time.time())
+        hold = int((info or {}).get("t") or 0)
         out = jumpplan.build(plan, car, app.archive.own_carrier_events(), hold, time.time())
     except Exception:
         return None
     if out.get("arrived") or not out.get("need"):
         return None
     have = int((car or {}).get("fuel") or 0) + hold
+    if info is None and have < int(out["need"]):
+        return None                       # the hold is not known: no "short" to claim
     return {"need": int(out["need"]), "have": have,
             "short": any(r.get("short") for r in out.get("rows") or [] if not r.get("done"))}
 
@@ -478,14 +510,17 @@ def page_debrief(app: Any, settings: Dict[str, Any], now: Optional[float] = None
     if _loading(app):
         return {"id": "debrief", "level": 0, "debrief": None, "archive": LOADING}
     from . import debrief, hazards
+    from .fleet import calm_rev
     from .live import parse_ts
     p = app.model.plugin()
     st = p.systasks
     prof = st.profile_of({"profile": settings.get("custom") or settings.get("profile") or "full"})
+    # 5.6: a mining line is no new state (fleet.DRIP); its time comes with the minute
+    rev = calm_rev(app.archive)
     evs = _events(app)
     now = time.time() if now is None else now
-    sig = (len(evs), evs[-1].get("timestamp") if evs else None, prof.get("name"), tuple(prof.get("dss") or ()),
-           tuple(app.cfg.hint_off), int(now // 60))
+    state = (rev, app.archive.commander()[0]) if rev is not None else (len(evs), evs[-1].get("timestamp") if evs else 0)
+    sig = (state, prof.get("name"), tuple(prof.get("dss") or ()), tuple(app.cfg.hint_off), int(now // 60))
 
     def make() -> Dict[str, Any]:
         try:

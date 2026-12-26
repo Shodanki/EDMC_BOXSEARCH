@@ -65,6 +65,24 @@ class RankTest(unittest.TestCase):
     def setUpClass(cls):
         _cfg()
 
+    def test_boxels_outside_the_height_band_do_not_count(self):
+        """22.12.2026: the plan leaves out mass-code-a boxels at heights where no such system exists;
+        NEXT HOP promised a find there (0.97 where 0.15 was right)."""
+        def value(bands):
+            m = FakeModel()
+            m.a_bands = bands
+            hop = _hop("Far", (HERE[0] + 18.0, HERE[1], HERE[2]))
+            _rank([hop], model=m)
+            return hop["gain"]["boxels"], {mc for mc, _ in m.asked}
+        pg = plugin().procgen
+        layers = {pg.sector_layer(HERE[1] + d) for d in range(-60, 61, 5)}
+        n_all, asked = value({})
+        self.assertIn(0, asked)
+        n_none, asked = value({layer: (5000.0, 5001.0) for layer in layers})
+        self.assertNotIn(0, asked, "no mass-code-a boxel lies inside such a band")
+        self.assertLess(n_none, n_all)
+        self.assertEqual(value({layer: (-9000.0, 9000.0) for layer in layers})[0], n_all)
+
     def test_new_boxels_in_panel_range_win(self):
         # the same body odds: the hop 18 ly out brings boxels the panel does not show here
         near = _hop("Near", (HERE[0] + 1.0, HERE[1], HERE[2]))
@@ -181,6 +199,7 @@ class DbTest(unittest.TestCase):
         for h in out["rows"]:
             self.assertNotIn("_pos", h)
             self.assertIn("dead_end", h)
+            self.assertEqual(h["id"], self.db.system_by_name(h["name"])["id64"], "a pick on the map finds its facts by it")
             if out["value"] and out["value"]["valued"]:
                 self.assertIn("gain", h)
         if out["best"] is not None:

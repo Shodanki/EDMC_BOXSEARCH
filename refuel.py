@@ -530,9 +530,9 @@ class AskGate:
         self._done: Dict[str, float] = {}     # key -> when it was taken
         self._ship: Any = None
 
-    def phase(self, ship_key: Any, jumps_left: Optional[int]) -> None:
+    def phase(self, ship_key: Any, jumps_left: Optional[int], topped: bool = False) -> None:
         """Note the ship and its fuel; a closed phase may be asked again."""
-        low = jumps_left is not None and jumps_left <= WARN_JUMPS
+        low = jumps_left is not None and jumps_left <= WARN_JUMPS and not topped
         with self._lock:
             if ship_key != self._ship or not low:
                 self._done.pop("low", None)

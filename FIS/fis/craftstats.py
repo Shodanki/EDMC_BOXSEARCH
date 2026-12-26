@@ -16,6 +16,7 @@ STATISTICS > ENGINEERING (5.1.0, user 25.11.) - from the journals, read only:
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
+from .engineers import effect_name
 from .live import parse_ts
 
 ACTIVE_GAP_S = 30 * 60
@@ -54,8 +55,9 @@ def engineering(evs: Iterable[Dict[str, Any]]) -> Dict[str, Any]:
                 name = i.get("Name_Localised") or str(i.get("Name") or "?").capitalize()
                 u = used.setdefault(_mat(i.get("Name")), {"name": name, "n": 0})
                 u["n"] += int(i.get("Count") or 0)
+        effect, loc = e.get("ApplyExperimentalEffect"), e.get("ApplyExperimentalEffect_Localised")
         crafts.append({"ts": e.get("timestamp"), "engineer": who, "blueprint": bp, "level": level,
-                       "effect": e.get("ApplyExperimentalEffect_Localised") or e.get("ApplyExperimentalEffect")})
+                       "effect": effect_name(effect, loc) if effect or loc else None})
     rows = sorted(({"engineer": g["engineer"], "crafts": g["crafts"], "last": g["last"],
                     "blueprints": sorted(({"name": k, "grade": v} for k, v in g["blueprints"].items()),
                                          key=lambda b: (-b["grade"], b["name"]))[:4]}

@@ -127,6 +127,19 @@ with tempfile.TemporaryDirectory() as d:
     ST.db.cx.execute("UPDATE external_calls SET ts = ts - 86400")
     ST.db.cx.commit()
     check(planning._edsm_names(probe) > 0 and len(asked) == 1, "the next UTC day: asked again")
+    print("N5: one a day while EDSM knows none of the names")
+    ST.db.cx.execute("DELETE FROM external_calls")
+    ST.db.edsm_names_mark(["Barren %d" % i for i in range(planning.EDSM_NAMES_BARREN)], 0,
+                          results={"Barren %d" % i: "no" for i in range(planning.EDSM_NAMES_BARREN)})
+    ST.db.cx.execute("DELETE FROM edsm_names WHERE result IN ('pos', 'name')")
+    ST.db.cx.execute("INSERT INTO external_calls(ts, service, endpoint, status, ok, ms) VALUES (?,?,?,?,?,?)",
+                     (_t.time(), "edsm", "systems/names", 200, 1, 50))
+    ST.db.cx.commit()
+    check(ST.db.edsm_names_yield()[0] == 0 and ST.db.edsm_names_yield()[1] >= planning.EDSM_NAMES_BARREN,
+          "yield: %r" % (ST.db.edsm_names_yield(),))
+    asked.clear()
+    check(planning._edsm_names(probe) == 0 and asked == [],
+          "%d answers, none known: one request today, no second" % planning.EDSM_NAMES_BARREN)
     ST.db.cx.close()
     ST.db = None
 

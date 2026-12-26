@@ -15,20 +15,25 @@ in worker threads; the panel is updated through ``uithread._ui``.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
+from . import flightshare
 from . import journalscan
 from . import netgate
 from . import shells
-from .boxelplan import K_EMPTY, K_PROBE, Planner, Target, corridor_targets
+from .boxelplan import K_EMPTY, K_PROBE, Planner, Target, corridor_targets, set_origin
 from .deepspace import tritium_systems
+from .procgen import star_pos
 from .sysdb import CURRENT, Q_CONFIRMED, Q_EXTERNAL, Q_JOURNAL, Q_UNKNOWN
 from .state import CFG, ST, cfg_bool, cfg_int, cfg_str, get_masscodes, logger
 from . import cockpit
 from . import existmodel
+from . import findlog
 from . import learnreset
 from . import regionmap
 from . import maintenance
@@ -69,18 +74,27 @@ def _log_net(rec: List[Tuple]) -> None:
         for k, v in sorted(per.items())))
 
 
+STORE_CHUNK = 100
+
+
 def _store_rows(rows: List[Dict]) -> int:
-    with ST.lock:
-        n = 0
-        for r in rows:
-            if ST.db.upsert(r.get("name"), r.get("x"), r.get("y"), r.get("z"),
-                            id64=r.get("id64"), source=r.get("source", "external"),
-                            commit=False):
-                n += 1
-            for extra in r.get("also") or []:
-                ST.db.upsert(r.get("name"), source=extra, quality=Q_UNKNOWN,
-                             commit=False)
-        ST.db.cx.commit()
+    """Store systems of a source, STORE_CHUNK under one hold of the lock (PB1:
+    a dense shell has thousands, half a millisecond each). Returns the new ones."""
+    n = 0
+    for i in range(0, len(rows), STORE_CHUNK):
+        with ST.lock:
+            for r in rows[i:i + STORE_CHUNK]:
+                if ST.db.upsert(r.get("name"), r.get("x"), r.get("y"), r.get("z"),
+                                id64=r.get("id64"), source=r.get("source", "external"),
+                                commit=False):
+                    n += 1
+                for extra in r.get("also") or []:
+                    ST.db.upsert(r.get("name"), source=extra, quality=Q_UNKNOWN,
+                                 commit=False)
+                if r.get("stub") is not None:          # 5.6.0: only the name known to Spansh?
+                    ST.db.set_stub(r.get("name"), bool(r["stub"]))
+            ST.db.cx.commit()
+        time.sleep(0.001)                      # let EDMC's main thread have the lock
     return n
 
 
@@ -137,7 +151,8 @@ def _fetch_local(r_min: float = 0.0, r_max: float = 0.0) -> bool:
 
 def _edd_holds(service: str) -> bool:
     """Is EDDiscovery's file current and built from this service's data?
-    Then the same systems are not asked online again (user, 10.11.)."""
+    Then its systems are read from the file (user, 10.11.); since 5.6.0
+    Spansh is still asked once per shell for which have no body yet."""
     if not cfg_bool(CFG["src_edd"], True) or ST.edd_pending:
         return False
     try:
@@ -239,9 +254,11 @@ def _horizon_services() -> Tuple[List[str], bool]:
     services = _online_services()
     edd_spansh = "spansh" in services and _edd_holds("spansh")
     if edd_spansh:
-        services = [k for k in services if k != "spansh"]
-        logger.info("horizon: Spansh not asked - EDDiscovery is current and "
-                    "holds Spansh's data")
+        # 5.6.0 (user 20.12.2026): EDD's file holds Spansh's systems, not
+        # whether anybody scanned them - Spansh is still asked once per shell
+        # (through netgate, its daily cap) for the systems known by name only
+        logger.info("horizon: EDDiscovery holds Spansh's systems - Spansh asked "
+                    "once per shell for which of them have no body yet")
     if not services:
         logger.info("horizon: no online source to ask - planning on local "
                     "data to %.0f ly", ST.radius)
@@ -286,7 +303,7 @@ def _external_today_line() -> str:
     if ST.edd_pending:
         line += " | EDDiscovery busy - read again later"
     elif _edd_holds("spansh"):
-        line += " | Spansh covered by EDDiscovery (current)"
+        line += " | Spansh systems from EDDiscovery (current), body status online"
     return line
 
 
@@ -420,16 +437,20 @@ EDD_WALK_MAX = 64          # numbers walked upwards per boxel in one lookup
 EDSM_NAMES_MAX = 40        # H3 #5: probe names in the one EDSM request (as the route check)
 EDSM_NAMES_TTL_S = 14 * 86400
 EDSM_NAMES_PER_DAY = 10    # of EDSM's 50 a day - the shells of the sphere come first
+# N5 (5.6.0): 400 names asked 05./06.12.2026, EDSM knew none - after
+# EDSM_NAMES_BARREN answers without a single known name, one request a day
+EDSM_NAMES_BARREN = 200
+EDSM_NAMES_PER_DAY_BARREN = 1
 EDSM_NAMES_LABEL = "systems/names"
 
 
-def _exist_model() -> Any:
+def _exist_model(db: Any) -> Any:
     """LN1: the learnt existence model, counted from the database again
-    (ST.lock held). None when it cannot be counted - the plan then keeps
-    the order it had before LN1."""
+    (db: a snapshot, or ST.db with ST.lock held). None when it cannot be
+    counted - the plan then keeps the order it had before LN1."""
     try:
         since = learnreset.since(survey._learn_marks(), "exist")
-        ST.exist = existmodel.build(lambda q, a: ST.db.cx.execute(q, a).fetchall(), since,
+        ST.exist = existmodel.build(lambda q, a: db.cx.execute(q, a).fetchall(), since,
                                     regionmap.find_region)
     except Exception:
         logger.debug("existence model: not counted", exc_info=True)
@@ -437,15 +458,53 @@ def _exist_model() -> Any:
     return ST.exist
 
 
-def _plan_build() -> Dict[str, Any]:
+@contextlib.contextmanager
+def reading() -> Iterator[Any]:
+    """PB1 (5.6.0): the database for a long read on a worker thread. Up to 5.5
+    a plan build held ST.lock for 0.5 to 3 s, and EDMC's window stood still
+    whenever a journal event or a click needed the database. Now the lock is
+    held only while the snapshot is taken; without one (no file) the read
+    goes on under the lock, as before."""
+    snap = None
     with ST.lock:
-        return ST.planner.build(
-            ST.center, _plan_radius(),
-            masscodes=get_masscodes(),
-            probe_depth=max(0, cfg_int(CFG["probe_depth"], 2)),
-            include_empty=cfg_bool(CFG["include_empty"], True),
-            include_tasks=cfg_bool(CFG["include_tasks"], True),
-            origin=ST.cur_pos, exist=_exist_model(), region_of=regionmap.find_region)
+        try:
+            snap = ST.db.snapshot()
+        except (sqlite3.Error, OSError):
+            logger.warning("no snapshot of the database - read under the lock", exc_info=True)
+            yield ST.db
+    if snap is not None:
+        try:
+            yield snap
+        finally:
+            snap.end_snapshot()
+
+
+def _sphere_now() -> Tuple[Any, ...]:
+    """What a plan is built for: another value means another plan. Not the
+    horizon: whoever moves it builds the next plan, after this one."""
+    return ST.active, ST.center, ST.radius
+
+
+def _plan_build() -> Dict[str, Any]:
+    """The plan from a snapshot of the database, with what it was built on:
+    the sphere, the ship's place and the marks (SystemDB.plan_marks)."""
+    built_on = {"sphere": _sphere_now(), "pos": ST.cur_pos}
+    with reading() as db:
+        plan = _plan_from(db)
+        plan["marks"] = db.plan_marks()
+    plan.update(built_on)
+    return plan
+
+
+def _plan_from(db: Any) -> Dict[str, Any]:
+    """The plan of the current sphere, read from db."""
+    return Planner(db).build(
+        ST.center, _plan_radius(),
+        masscodes=get_masscodes(),
+        probe_depth=max(0, cfg_int(CFG["probe_depth"], 2)),
+        include_empty=cfg_bool(CFG["include_empty"], True),
+        include_tasks=cfg_bool(CFG["include_tasks"], True),
+        origin=ST.cur_pos, exist=_exist_model(db), region_of=regionmap.find_region)
 
 
 def _edd_fill(probe: Sequence[Target]) -> int:
@@ -545,7 +604,8 @@ def _edsm_names(probe: Sequence[Target]) -> int:
     Fair use: ONE request with up to EDSM_NAMES_MAX names (the same bundled
     request as the route check), through the gateway (pacing, daily cap,
     offline switch, EDSM switch), at most EDSM_NAMES_PER_DAY of EDSM's daily
-    50 (the sphere's shells come first); a name asked is not asked again for
+    50 (the sphere's shells come first) - one a day once EDSM_NAMES_BARREN
+    answers brought no known name (N5); a name asked is not asked again for
     EDSM_NAMES_TTL_S - also when EDSM did not know it (which does not make
     it absent). Returns the number of names EDSM knew.
     """
@@ -558,7 +618,9 @@ def _edsm_names(probe: Sequence[Target]) -> int:
     with ST.lock:
         asked = ST.db.edsm_names_asked()
         today = ST.db.external_calls_since(time.time() // 86400 * 86400, "edsm", EDSM_NAMES_LABEL)
-    if today >= EDSM_NAMES_PER_DAY:
+        knew, answered = ST.db.edsm_names_yield()
+    if today >= (EDSM_NAMES_PER_DAY_BARREN if knew == 0 and answered >= EDSM_NAMES_BARREN
+                 else EDSM_NAMES_PER_DAY):
         return 0
     todo = [t for t in probe if t.name and t.id64 and t.name not in asked][:EDSM_NAMES_MAX]
     if not todo:
@@ -592,7 +654,90 @@ def _name_results(todo: Sequence[Target], res: Dict[str, Any]) -> Dict[str, str]
     return out
 
 
+def _new_plan() -> Dict[str, Any]:
+    """The plan for the queues: its probes looked up, the permit marks and the
+    flight order applied, with its statistics and tritium systems (PB1: read
+    from a snapshot, not under the lock)."""
+    plan = _fill_probes(_plan_build())
+    _mark_permits(plan)
+    if plan.get("permit_held"):                              # WF4b (5.6.0)
+        logger.info("plan: %d flight target(s) left out - own permit mark in the FIS: %s",
+                    len(plan["permit_held"]), ", ".join(plan["permit_held"][:5]))
+    if cfg_bool(CFG["flight_value_first"], False):          # N2 (5.6.0): the option is on
+        try:
+            findlog.flight_odds(plan["flight"])
+            if ST.cur_pos:
+                set_origin(plan["flight"], ST.cur_pos)
+            survey.order_flight(plan["flight"], True)
+        except Exception:
+            logger.exception("value first: the find chances failed - nearest first")
+    with reading() as db:
+        plan["stats"] = Planner(db).statistics(plan)
+        try:
+            plan["tritium"] = tritium_systems(db, plan["center"], ST.radius)
+        except Exception:
+            logger.exception("tritium summary failed")
+    return plan
+
+
+def _still_open(probe: Sequence[Target]) -> List[Target]:
+    """The probe candidates neither ruled out by name nor past the end of
+    their boxel's list by now. Called with ST.lock held."""
+    absent = ST.db.absent_set()
+    ends = {k: ST.db.boxel_end(k) for k in {q.boxel_key for q in probe if q.boxel_key is not None}}
+
+    def past_end(q: Target) -> bool:
+        end = ends.get(q.boxel_key)
+        return end is not None and q.n2 is not None and q.n2 >= end
+    return [q for q in probe if q.name not in absent and not past_end(q)]
+
+
+def _take_over(plan: Dict[str, Any], last: bool) -> Optional[bool]:
+    """Put a plan into the queues - what happened while it was built goes
+    first (PB1). True: done. False: a probe was ruled out or a boxel's list
+    ended meanwhile, build it once more (when ``last``: such probes are taken
+    out of this one). None: the sphere
+    was stopped, paused or changed; its queues stay as they are, and a new
+    sphere brings its own plan."""
+    here = ST.cur_pos
+    if here and here != plan["pos"]:         # jumped meanwhile: the order from here
+        survey.order_from(here, plan["flight"], plan["probe"])
+    with ST.lock:
+        if plan["sphere"] != _sphere_now():
+            logger.info("plan: the sphere was stopped or changed while it was built - not used")
+            return None
+        if ST.db.plan_marks() != plan["marks"]:
+            if not last:
+                logger.info("plan: a probe was marked while it was built - built once more")
+                return False
+            plan["probe"] = _still_open(plan["probe"])
+        ST.flight, ST.probe = plan["flight"], plan["probe"]
+        survey.drop_done()                   # visited, or picked in the map, meanwhile
+        ST.stats, ST.plan_counts = plan["stats"], plan["counts"]
+    return True
+
+
+# PB1: one plan at a time - ST.lock used to see to that. Who asks while one is
+# built waits for his turn; who asks while somebody waits needs no turn of his
+# own, the waiting build sees everything stored so far.
+_BUILD = threading.RLock()
+_ASK = threading.Lock()
+_waiting = [False]
+
+
 def _rebuild_plan() -> None:
+    """Build the plan again and put it into the queues (on a worker)."""
+    with _ASK:
+        if _waiting[0]:
+            return
+        _waiting[0] = True
+    with _BUILD:
+        with _ASK:
+            _waiting[0] = False
+        _rebuild_now()
+
+
+def _rebuild_now() -> None:
     if not (ST.center and ST.planner):
         return
     if ST.active and ST.horizon <= 0.0:
@@ -607,28 +752,25 @@ def _rebuild_plan() -> None:
         uithread._ui(statswin._stats_window_refresh)
         _maybe_extend()
         return
-    plan = _fill_probes(_plan_build())
-    _mark_permits(plan)
-    with ST.lock:
-        ST.stats = ST.planner.statistics(plan)
-    ST.flight = plan["flight"]
-    ST.probe = plan["probe"]
-    ST.plan_counts = plan["counts"]
+    for last in (False, True):
+        plan = _new_plan()
+        taken = _take_over(plan, last)
+        if taken is None:
+            return
+        if taken:
+            break
+    flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
     ST.plan_info = Planner.summary(plan)
     ST.stats_lines = Planner.stats_lines(ST.stats)
     uithread._ui(statswin._stats_window_refresh)
-    try:
-        with ST.lock:
-            tri = tritium_systems(ST.db, ST.center, ST.radius)
-        if tri:
-            ST.stats_lines.append(
-                "tritium: %d system%s with icy rings here (nearest %s at %.0f ly)"
-                % (len(tri), "" if len(tri) == 1 else "s",
-                   tri[0]["name"], min(t["dist"] for t in tri)))
-        else:
-            ST.stats_lines.append("tritium: none found in this sphere yet")
-    except Exception:
-        logger.exception("tritium summary failed")
+    tri = plan.get("tritium")
+    if tri:
+        ST.stats_lines.append(
+            "tritium: %d system%s with icy rings here (nearest %s at %.0f ly)"
+            % (len(tri), "" if len(tri) == 1 else "s",
+               tri[0]["name"], min(t["dist"] for t in tri)))
+    elif tri is not None:
+        ST.stats_lines.append("tritium: none found in this sphere yet")
     if ST.fuel.capacity:
         ST.stats_lines.append(ST.fuel.summary())
     if ST.horizon < ST.radius - 1e-6:
@@ -677,6 +819,37 @@ def _mark_permits(plan: Dict[str, Any]) -> int:
         logger.info("plan: %d target(s) need a permit according to EDDiscovery: %s",
                     len(hit), ", ".join(t.name for t in hit[:8]) + (" ..." if len(hit) > 8 else ""))
     return len(hit)
+
+
+def _start_place() -> Tuple[Optional[Tuple[str, int, Tuple[float, float, float]]], str]:
+    """
+    Where we are at start: the newest place in the journals - unless the
+    plugin saw a newer one itself (journalscan.LAST_PLACE) for the same
+    commander. 20.12.2026: the game rewrote the journal; the newest place
+    left on disk was a day old, the plugin had seen the carrier arrive.
+    """
+    j = journalscan.newest_place(maintenance._journal_dir())
+    rec = _own_place()
+    newer = rec and (j["ts"] is None or rec["ts"] > j["ts"])
+    same = rec and (not j["cmdr"] or not rec["cmdr"] or rec["cmdr"] == j["cmdr"])
+    if newer and same:
+        return (rec["system"], rec["id64"], rec["pos"]), "from the plugin's own record (newer than the journals)"
+    return j["place"], "read from journal"
+
+
+def _own_place() -> Optional[Dict[str, Any]]:
+    """The place _remember_place stored last, with its time as Unix time."""
+    try:
+        with ST.lock:
+            raw = ST.db.get_meta(journalscan.LAST_PLACE)
+        rec = json.loads(raw) if raw else None
+        pos = star_pos(rec.get("pos")) if rec else None
+        ts = journalscan.event_time({"timestamp": rec.get("ts")}) if rec else None
+        if not (pos and ts and rec.get("system") and rec.get("id64")):
+            return None
+    except (ValueError, TypeError, AttributeError):
+        return None
+    return {"system": rec["system"], "id64": rec["id64"], "pos": pos, "ts": ts, "cmdr": rec.get("cmdr")}
 
 
 def _current_system_from_journal() -> Optional[Tuple[str, int, Tuple[float, float, float]]]:
@@ -771,10 +944,10 @@ def _resolve_current_system() -> None:
     """Establish the current system if no jump has been seen this session."""
     if ST.cur_id64 or not ST.db or ST.awaiting_position:
         return
-    found = _current_system_from_journal()
+    found, how = _start_place()
     if found:
         ST.cur_system, ST.cur_id64, ST.cur_pos = found
-        logger.info("current system read from journal: %s", ST.cur_system)
+        logger.info("current system %s: %s", how, ST.cur_system)
         with ST.lock:
             ST.db.upsert(ST.cur_system, ST.cur_pos[0], ST.cur_pos[1],
                          ST.cur_pos[2], id64=ST.cur_id64, quality=Q_JOURNAL,

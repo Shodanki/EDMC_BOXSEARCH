@@ -175,18 +175,25 @@ def colour_key(row) -> str:
         st = (row["star_type"] or "?").upper()
         if st.startswith(("D", "N", "H")) or st in ("SUPERMASSIVEBLACKHOLE",):
             return "star-remnant"
-        return "star-" + (st[:1] if st[:1] in "OBAFGKMLTY" else "x").lower()
+        head = st.split("_", 1)[0]                          # "M_RedGiant" is an M; "TTS" is no T dwarf (5.6.0)
+        if head in ("TTS", "AEBE"):
+            return "star-" + head.lower()
+        if head.startswith(("C", "S", "MS")):               # carbon stars and their kin: deep red
+            return "star-c"
+        return "star-" + (head if len(head) == 1 and head in "OBAFGKMLTY" else "x").lower()
     pc = (row["planet_class"] or "").lower()
+    if "gas giant" in pc or "water giant" in pc:        # before water/ammonia: "with water based life"
+        return _gas_key(pc)
     if "earthlike" in pc:
         return "elw"
     if "water world" in pc:
         return "water"
     if "ammonia" in pc:
         return "ammonia"
-    if "gas giant" in pc:
-        return "gas"
     if "icy" in pc:
         return "icy"
+    if "metal rich" in pc:
+        return "metalrich"
     if "metal" in pc:
         return "metal"
     if "rocky ice" in pc:
@@ -194,6 +201,17 @@ def colour_key(row) -> str:
     if "rocky" in pc:
         return "rocky"
     return "other"
+
+
+GAS_KEYS = (("water giant", "watergiant"), ("water based", "gas-water"), ("ammonia based", "gas-ammonia"),
+            ("helium", "gas-helium"), ("class v ", "gas-5"), ("class iv ", "gas-4"), ("class iii ", "gas-3"),
+            ("class ii ", "gas-2"), ("class i ", "gas-1"))
+
+
+def _gas_key(pc: str) -> str:
+    """The colour class of a gas giant (19.12.2026): its Sudarsky class or what lives in it; "gas"
+    for one the table does not know."""
+    return next((key for part, key in GAS_KEYS if part in pc), "gas")
 
 
 def is_scoopable(star_type: Optional[str]) -> bool:
@@ -253,7 +271,7 @@ def _kepler(b: Any) -> Optional[Dict[str, Any]]:
     the scan in % of its own orbit and of the arrival distance, and whether
     the game's distance placed it. None when the body could not be checked."""
     c = getattr(b, "check", None)
-    if not c:
+    if not c or getattr(b, "kind", None) == "Ring":     # a ring's scan carries no orbit of its own
         return None
     return {"orbit_pct": round(c[0] * 100.0, 2), "arrival_pct": round(c[1] * 100.0, 2),
             "trusted": bool(getattr(b, "trusted", False))}
@@ -621,9 +639,9 @@ def _system_route(sr: Any, db: Database, bodies: Any, name: Optional[str], filte
     if not route.stops and "all" not in flist:
         route = sr.plan_route(name or "", bodies, model=om, filters=["all"],
                               skip_arrival=skip_arrival, start=start)
+        full = bool(route.stops)            # nothing left to do: the whole system, "all done"
     if om is not cm:
         _recost(route, cm)
-        full = True
     return {"route": route, "cm": cm, "full": full, "start": start, "route_from": route_from,
             "flist": flist}
 
@@ -642,9 +660,9 @@ def _body_entry(sr: Any, bid: int, b: Any, r: Any, bodies: Any,
         "body_id": bid, "name": b.name, "short": b.short,
         "kind": r["kind"], "cls": body_class(r), "colour": colour_key(r),
         "parent_id": b.parent_id,
-        "pos": [round(v, 3) for v in pos],
+        "pos": [round(v, 6) for v in pos],              # 1e-6 LS: a moon pair turns within 0.005 LS
         # where the orbit is centred (parent body or unscanned barycentre)
-        "ppos": [round(v, 3) for v in ppos],
+        "ppos": [round(v, 6) for v in ppos],
         "orbit": _orbit_points(sr, b, ppos) if r["kind"] != "Ring" else None,
         # the equator: rings and moons lie in it (K2), None when unknown
         "pole": _pole(sr, b),
@@ -1084,11 +1102,14 @@ def _ring_class(v: Optional[str]) -> str:
 
 def build_atlas(db: Database, view: str, kind: Optional[str],
                 near: Optional[Sequence[float]], limit: int = 40,
-                q: Optional[str] = None, max_ly: Optional[float] = None) -> Dict[str, Any]:
+                q: Optional[str] = None, max_ly: Optional[float] = None,
+                archive: Any = None) -> Dict[str, Any]:
     """
     ATLAS: everything found of one kind, nearest system first.
 
-    rings     ring hotspots (material, count, ring class)
+    rings     ring hotspots (material, count, ring class); with one material
+              picked, after them the rings where it came only beside another
+              hotspot (secondary, from your prospecting and refining)
     signals   body signals, DSS genera, codex and pickup-marked sites
     materials materials picked up, per body
     finds     ground finds with latitude/longitude (codex, analysed species,
@@ -1107,8 +1128,9 @@ def build_atlas(db: Database, view: str, kind: Optional[str],
             "finds": db.atlas_finds, "bio": db.atlas_bio}.get(view, db.atlas_signals)(kind)
     text = q.strip().lower() if q else None
     items = []
-    for r in rows:
-        it = _atlas_item(view, kind, r)
+    extra = _atlas_secondary(db, kind, archive) if view == "rings" and kind else []
+    for r in list(rows) + extra:
+        it = r.pop("_item") if isinstance(r, dict) and "_item" in r else _atlas_item(view, kind, r)
         if it is None:
             continue
         if text and not any(text in str(v or "").lower()
@@ -1121,7 +1143,9 @@ def build_atlas(db: Database, view: str, kind: Optional[str],
         if max_ly and near and (it["dist_ly"] is None or it["dist_ly"] > max_ly):
             continue
         items.append(it)
-    items.sort(key=lambda x: (x["dist_ly"] if x["dist_ly"] is not None else 1e9,
+    # user 20.12.2026: a hotspot of the material always comes first, the rings
+    # where it is only secondary after all of them
+    items.sort(key=lambda x: (bool(x.get("secondary")), x["dist_ly"] if x["dist_ly"] is not None else 1e9,
                               -(x["count"] or 0)))
     totals = None
     if view == "bio":
@@ -1137,7 +1161,60 @@ def build_atlas(db: Database, view: str, kind: Optional[str],
            "total": len(items), "items": out}
     if totals is not None:
         res["totals"] = totals
+    if extra:
+        res["secondary"] = sum(1 for it in items if it.get("secondary"))
     return res
+
+
+_YIELDS: Dict[str, Any] = {"key": None, "rings": {}}
+
+
+def _ring_yields(archive: Any) -> Dict[str, Dict[str, Any]]:
+    """prospect.ring_yields over every commander's journals, once per archive change."""
+    if archive is None:
+        return {}
+    from . import prospect
+    from .fleet import ALL_COMMANDERS
+    key = (id(archive), getattr(archive, "rev", None))
+    if _YIELDS["key"] != key:
+        _YIELDS["rings"] = prospect.ring_yields(archive.events(ALL_COMMANDERS))
+        _YIELDS["key"] = key
+    return _YIELDS["rings"]
+
+
+def _atlas_secondary(db: Database, kind: str, archive: Any) -> List[Dict[str, Any]]:
+    """
+    User 20.12.2026: rings where the material came only beside another hotspot
+    (LTD primary, tritium secondary) - your prospector found it in the rocks or
+    your refinery made it, but the ring has no hotspot of it. The yield is far
+    lower, so they are marked and come after every hotspot. Rings without a
+    known hotspot stay out (the user: only where the ring is a mix).
+    """
+    from . import prospect
+    yields = _ring_yields(archive)
+    want = prospect._key(kind)
+    if not yields or not want:
+        return []
+    rings: Dict[str, Dict[str, Any]] = {}
+    for r in db.atlas_rings():
+        g = rings.setdefault(r["body_name"], {"row": r, "keys": set(), "labels": []})
+        g["keys"].add(prospect._key(r["material"]))
+        g["labels"].append(r["label"] or r["material"])
+    out = []
+    for name, y in yields.items():
+        m = (y.get("mats") or {}).get(want)
+        g = rings.get(name)
+        if not m or not g or want in g["keys"] or not (m["rocks"] or m["refined"]):
+            continue
+        r = g["row"]
+        it = _atlas_item("rings", kind, r)
+        n = y.get("rocks") or 0
+        it.update(key=kind, label=m["name"], count=None, secondary=True, primary=sorted(g["labels"]),
+                  rocks=m["rocks"], of_rocks=n, refined=m["refined"],
+                  share=round(100.0 * m["rocks"] / n) if n else None,
+                  avg=round(m["sum"] / m["rocks"], 1) if m["rocks"] else None)
+        out.append({"_item": it, "x": r["x"], "y": r["y"], "z": r["z"]})
+    return out
 
 
 def _atlas_item(view: str, kind: Optional[str], r: Any) -> Optional[Dict[str, Any]]:
@@ -1206,6 +1283,8 @@ def build_atlas_kinds(db: Database, view: str) -> List[Dict[str, Any]]:
         elif view == "materials" and r["category"]:
             label = "%s · %s" % (r["category"], label)
         out.append({"key": r["key"], "label": label, "count": r["n"]})
+    if view == "signals":       # the kinds "all" leaves out come last (stable sort keeps the counts' order)
+        out.sort(key=lambda k: k["key"] in Database.SIGNALS_APART)
     return out
 
 
@@ -1464,10 +1543,7 @@ def build_body(db: Database, id64: int, body_id: int, archive: Any = None,
     _body_visits(out, db, id64, r)
     if archive is not None:
         _body_journal(out, archive, id64, body_id)
-    if (r["sig_bio"] or 0) > 0 or r["landable"]:
-        _body_prediction(out, db, p, r)
-    if r["landable"] and not (r["sig_bio"] or 0):
-        out["bio"]["chance"] = _bio_chance(db, r)         # B-24: no signal known yet
+    _body_outlook(out, db, p, r, srow)
     from . import science
     try:
         _ring_mining(db, out["rings"], archive)    # rocks per ring, what to expect at a hotspot
@@ -1532,6 +1608,19 @@ def _body_journal(out: Dict[str, Any], archive: Any, id64: int, body_id: int) ->
                 s["value"], s["bonus"] = v["value"], v["bonus"]
     except Exception:  # pragma: no cover - journals are best effort
         pass
+
+
+def _body_outlook(out: Dict[str, Any], db: Database, p: Any, r: Any, srow: Any) -> None:
+    """What may live here. Signals reported: which genera (the forecast). None
+    known yet: how often such a planet carries life (B-24). Mapped, or scanned
+    in a system whose FSS is complete, without a signal: nothing (5.6.0, user
+    24.12.2026 - an airless ice world at 20 K was given Brain Trees 50 %)."""
+    if (r["sig_bio"] or 0) > 0:
+        _body_prediction(out, db, p, r)
+        return
+    looked = r["mapped"] or (r["scanned"] and srow is not None and srow["fss_complete"])
+    if r["landable"] and not looked:
+        out["bio"]["chance"] = _bio_chance(db, r)
 
 
 def _body_prediction(out: Dict[str, Any], db: Database, p: Any, r: Any) -> None:
@@ -1601,10 +1690,11 @@ def life_support(st: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 def build_surface(db: Database, live: Optional[Dict[str, Any]],
                   id64: Optional[int] = None, body: Optional[str] = None,
-                  archive: Any = None) -> Dict[str, Any]:
+                  archive: Any = None, fid: Optional[str] = None) -> Dict[str, Any]:
     """The SURFACE view of a body: track, marks, samples; on foot with the life
-    support."""
+    support. fid: the commander playing, whose missions the globe marks."""
     out = _build_surface(db, live, id64, body)
+    _surface_globe(db, live, out, fid)
     _surface_bio_all(db, archive, out)
     life = life_support((live or {}).get("status") or {})
     if life:
@@ -1614,6 +1704,27 @@ def build_surface(db: Database, live: Optional[Dict[str, Any]],
     if rh:
         out = dict(out, rhino=rh)
     return out
+
+
+def _surface_globe(db: Database, live: Optional[Dict[str, Any]], out: Dict[str, Any],
+                   fid: Optional[str] = None) -> None:
+    """5.6 PLANET 3D: what the globe adds (planet3d.globe) - the body, its
+    size among your landable bodies, the own position with its altitude's
+    reference - and the mission state of the settlements on it."""
+    if not out.get("radius_m") or not out.get("id64") or not out.get("body"):
+        return
+    from . import planet3d
+    brow = db.body_by_name(out["id64"], out["body"])
+    g = planet3d.globe(db, out["id64"], brow, out["radius_m"], (live or {}).get("status") or {},
+                       bool(out.get("here")))
+    if g is None:
+        return
+    out["globe"] = g
+    names = sorted({m["label"] for m in out.get("marks") or [] if m.get("kind") == "settlement" and m.get("label")})
+    states = planet3d.missions_at(db, names, out.get("system"), fid)
+    for m in out.get("marks") or []:
+        if m.get("kind") == "settlement" and m.get("label") in states:
+            m["mission"] = states[m["label"]]
 
 
 def _surface_bio_all(db: Database, archive: Any, out: Dict[str, Any]) -> None:
@@ -1750,6 +1861,9 @@ def _build_surface(db: Database, live: Optional[Dict[str, Any]],
     return out
 
 
+AUTODOCK_MUSIC = "DockingComputer"   # the game's music while the docking computer flies (live.py A1)
+
+
 def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy: Any,
                       live: Optional[Dict[str, Any]] = None, db: Any = None,
                       brow: Any = None) -> Optional[Dict[str, Any]]:
@@ -1762,7 +1876,8 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
     map (course_x/course_y) for the corridor; with the sink rate to plan
     with after the glide (the plugin's learnt one for this ship type and the
     body's gravity band - meta approach_sinks - and the body's gravity: the
-    scan's, else from its size) for the speed target."""
+    scan's, else from its size) for the speed target. 19.12.: `autodock`
+    while the docking computer flies (its music) - the pages then give no orders."""
     ap = getattr(p, "approach", None)
     dest = st.get("destination") or {}
     if ap is None or not dest.get("name"):
@@ -1781,13 +1896,15 @@ def _surface_approach(p: Any, st: Dict[str, Any], marks: Any, radius: float, xy:
         return None
     x, y = xy(target["lat"], target["lon"])
     out = {k: (_r(v, 1) if isinstance(v, float) and k not in ("lat", "lon") else v) for k, v in res.items()}
-    out.update(x=_r(x, 1), y=_r(y, 1))
+    out.update(x=_r(x, 1), y=_r(y, 1), target_lat=target["lat"], target_lon=target["lon"])   # 5.6: the globe's line
     if res.get("course"):
         cx, cy = xy(res["course"]["lat"], res["course"]["lon"])
         out.update(course_x=_r(cx, 1), course_y=_r(cy, 1))
     for k in ("gs_dots", "loc_deg"):
         if out.get(k) is not None:
             out[k] = _r(res[k], 2)
+    if (live or {}).get("music") == AUTODOCK_MUSIC:
+        out["autodock"] = True                     # 19.12.: the docking computer flies - no orders
     return out
 
 
@@ -1865,6 +1982,7 @@ def _surface_marks(out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) -> None
         if m["lat"] is not None:
             x, y = xy(m["lat"], m["lon"])
             item["x"], item["y"] = round(x, 1), round(y, 1)
+            item["lat"], item["lon"] = m["lat"], m["lon"]     # 5.6: the globe places it
             if me_xy is not None:
                 _dist_bearing(item, x, y)
         out["marks"].append(item)
@@ -1879,7 +1997,7 @@ def _surface_pads(p: Any, out: Dict[str, Any], marks: Any, xy: Any, me_xy: Any) 
     for pad in ap.pads([dict(m) for m in marks]):
         x, y = xy(pad["lat"], pad["lon"])
         item = {"kind": "pad", "label": pad["label"], "detail": pad["station"], "n": pad["n"], "ts": pad["ts"],
-                "x": round(x, 1), "y": round(y, 1)}
+                "x": round(x, 1), "y": round(y, 1), "lat": pad["lat"], "lon": pad["lon"]}
         if me_xy is not None:
             _dist_bearing(item, x, y)
         out["marks"].append(item)
@@ -1891,7 +2009,7 @@ def _surface_rigs(out: Dict[str, Any], nav: Any, xy: Any, me_xy: Any) -> None:
         x, y = xy(r["lat"], r["lon"])
         item = {"kind": "rig", "label": "Rig %d · %d t %s" % (r["n"], r["tonnes"], r["type"]),
                 "detail": r["type"], "n": r["n"], "tonnes": r["tonnes"], "ts": r["ts"],
-                "x": round(x, 1), "y": round(y, 1)}
+                "x": round(x, 1), "y": round(y, 1), "lat": r["lat"], "lon": r["lon"]}
         if me_xy is not None:
             _dist_bearing(item, x, y)
         out["marks"].append(item)
@@ -1908,7 +2026,7 @@ def _surface_vehicles(out: Dict[str, Any], nav: Any, xy: Any, me_xy: Any) -> Non
         if v is None:
             continue
         x, y = xy(v["lat"], v["lon"])
-        item = {"x": round(x, 1), "y": round(y, 1), "ts": v["ts"],
+        item = {"x": round(x, 1), "y": round(y, 1), "ts": v["ts"], "lat": v["lat"], "lon": v["lon"],
                 "label": (v["detail"] or "SRV") if key == "parked" else "ship"}
         if key == "ship" and isinstance(v, dict) and v.get("hover"):
             item["hover"] = True     # dropped the Rhino in a hover: it waits there
@@ -1975,6 +2093,16 @@ def _surface_focus(out: Dict[str, Any], track: Any, marks: Any, xy: Any, is_here
 # ---------------------------------------------------------------------------
 # BRIEFING
 # ---------------------------------------------------------------------------
+
+def reach_now(live: Dict[str, Any]) -> float:
+    """What one jump reaches now, laden as the ship is (FuelState.reach); the
+    Loadout's MaxJumpRange with an older plugin, 0 when unknown."""
+    try:
+        fs = _fuel_state(live or {})
+        return max(0.0, float(getattr(fs, "reach", None) or fs.max_jump or 0.0))
+    except (TypeError, ValueError):
+        return 0.0
+
 
 def _fuel_state(live: Dict[str, Any]):
     ds = plugin().deepspace
@@ -2322,7 +2450,7 @@ def build_briefing(db: Database, live: Optional[Dict[str, Any]],
     out["expectation"] = exp
     out["status"] = _briefing_status(known, level, row)
     from .learn import target_odds          # FX5: the chance of a find there
-    out["target"]["odds"] = target_odds(db, name, star, level, tpos[1] if tpos else None)
+    out["target"]["odds"] = target_odds(db, name, star, level, tpos[1] if tpos else None, pos=tpos)
     return out
 
 
@@ -2350,8 +2478,8 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
     fs = _fuel_state(live)
     f = {"level": _r(fs.level, 1), "capacity": _r(fs.capacity, 0),
          "jumps_left": fs.jumps_left, "warning": fs.warning()}
-    reach = getattr(fs, "full_jump", None) or fs.max_jump    # laden: shorter (06.12.2026)
-    if dist and reach and dist > reach * 1.02:
+    reach = getattr(fs, "reach", None) or fs.max_jump    # laden: shorter (06.12.2026)
+    if dist and reach and dist > reach + 0.05:
         # beyond one jump: the game will route it, a per-jump forecast lies
         f["beyond_range"] = True
     elif dist:
@@ -2375,6 +2503,8 @@ def _briefing_fuel(live: Dict[str, Any], dist: Optional[float], scoopable: Optio
 def _briefing_status(known: Any, level: Optional[str], row: Any) -> str:
     """What the BRIEFING says the target is: inhabited, unchecked, only us,
     unknown, visited or known."""
+    if level == "stub" and not (row is not None and row["visited"]):
+        return "stub"              # 5.6.0: Spansh has the name, no body - nobody scanned it
     if not known and level == "inhabited":
         return "inhabited"         # population/station: surely known
     if not known and level == "unchecked":
@@ -2507,9 +2637,9 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
     out["combat"] = combat_state(live, time.time(), getattr(plugin(), "threatwarn", None))   # M8 + 5.4 threat
     if ship.get("fuel_capacity"):
         fs = _fuel_state(live)
-        ahead = _scoop_ahead(live, db, fs.jumps_left)
+        ahead = _scoop_ahead(live, db, fs)
         out["fuel"].update(pct=_r(fs.pct, 1), jumps_left=fs.jumps_left,
-                           range_ly=_r(fs.range_left, 0),
+                           range_ly=_r(fs.range_left, 0), topped=fs.topped, jump_t=_r(fs.full_jump_cost, 2),
                            warning=fs.warning(ahead) if ahead is not None else fs.warning(),
                            calm=_fuel_calm(fs, ahead),
                            summary=fs.summary(), samples=fs.samples, scoop=getattr(fs, "scoop", None),
@@ -2518,14 +2648,14 @@ def build_ship(live: Optional[Dict[str, Any]], db: Any = None) -> Dict[str, Any]
     return out
 
 
-def _scoop_ahead(live: Dict[str, Any], db: Any, jumps_left: Optional[int]) -> Optional[bool]:
+def _scoop_ahead(live: Dict[str, Any], db: Any, fs: Any) -> Optional[bool]:
     """KOMFORT: fuelsafety.scoop_ahead; None on any error (the old warning stays)."""
     try:
         from .fuelsafety import scoop_ahead
         fsm = plugin().fuelsafe
-        if fsm is None or fsm.level_of(jumps_left) != "low":      # only a low tank can be calm: no lookup otherwise
+        if fsm is None or fsm.level_of(fs.jumps_left, fs.topped) != "low":   # only a low tank can be calm
             return None
-        return scoop_ahead(live, db, jumps_left)
+        return scoop_ahead(live, db, fs.jumps_left)
     except Exception:
         return None
 
@@ -2535,7 +2665,7 @@ def _fuel_calm(fs: Any, ahead: Optional[bool]) -> bool:
     fsm = getattr(plugin(), "fuelsafe", None)
     if fsm is None or not hasattr(fsm, "calm"):
         return False
-    return bool(fsm.calm(fsm.level_of(fs.jumps_left), getattr(fs, "scoop", None), ahead))
+    return bool(fsm.calm(fsm.level_of(fs.jumps_left, fs.topped), getattr(fs, "scoop", None), ahead))
 
 
 CALIB_NOTICE_S = 20      # CAL1: s "calibrated" stays, as the overlay's notice

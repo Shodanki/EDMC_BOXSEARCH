@@ -50,10 +50,24 @@ def reality(smp: List[Tuple[Any, int]]) -> Optional[Dict[str, Any]]:
     return mf().reality(smp)
 
 
+def settled_sig(events: List[Dict[str, Any]]) -> Tuple[Any, ...]:
+    """The journal state without the mining lines at its end (fleet.DRIP);
+    a journal of nothing else counts them all."""
+    from .fleet import DRIP
+    n = next((i for i in range(len(events), 0, -1) if events[i - 1].get("event") not in DRIP), len(events))
+    return (n, events[0].get("timestamp") if events else None, events[n - 1].get("timestamp") if events else None)
+
+
+def _sig(events: List[Dict[str, Any]], db: Any) -> Tuple[Any, ...]:
+    return settled_sig(events) + (id(db),)
+
+
 def model(events: List[Dict[str, Any]], db: Any) -> Tuple[Any, Dict[str, Dict[str, Any]], List[Tuple[Any, int]]]:
     """The model, the ring features and the samples - rebuilt only when the
-    journals moved."""
-    sig = (len(events), events[-1].get("timestamp") if events else None, id(db))
+    journals moved. 5.6: not by the lines of the session that runs - the
+    chance is that of a field before you mine it, and while you mine a line
+    comes every second or two."""
+    sig = _sig(events, db)
     with _lock:
         hit = _cache.get("model")
         if hit and hit[0] == sig:
@@ -72,7 +86,7 @@ def model(events: List[Dict[str, Any]], db: Any) -> Tuple[Any, Dict[str, Dict[st
 
 def rated(events: List[Dict[str, Any]], db: Any) -> List[Dict[str, Any]]:
     """The rated fields the model learnt from (same cache)."""
-    sig = (len(events), events[-1].get("timestamp") if events else None, id(db))
+    sig = _sig(events, db)
     with _lock:
         hit = _cache.get("rated")
         if hit and hit[0] == sig:

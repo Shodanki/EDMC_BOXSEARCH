@@ -125,6 +125,13 @@ class TestTargetBuildPage(unittest.TestCase):
         self.assertIn("function legRows(", eng)
         self.assertGreaterEqual(eng.count("legRows(trip"), 2, "tripFrame and the target frame share the legs")
 
+    def test_frame_names_the_ship(self):
+        """B5 (5.6.0): the TARGET BUILD frame shows the ship's own name beside its type."""
+        body = ('process.stdout.write(JSON.stringify([shipTitle({ type_name: "Kestrel Mk II", name: " NIGHTJAR " }), '
+                'shipTitle({ type_name: "Kestrel Mk II", name: "" }), shipTitle(null)]));')
+        got = run_view(os.path.join(WEB, SECTION), DOM_STUBS, body)
+        self.assertEqual(got, ["Kestrel Mk II · NIGHTJAR", "Kestrel Mk II", ""])
+
     def test_mounted_in_equipment(self):
         """T9 (user ruling): the section lives in CARRIER > EQUIPMENT only, also without a storage list."""
         eq = _read("js", "views", "equipment.js")

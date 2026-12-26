@@ -167,6 +167,13 @@ def in_shell(p: Sequence[float], center: Sequence[float], r_min: float,
 # or a station there - such a system is known to every database, no request
 # needed.
 INHABITED = "inhabited"
+# Pseudo source (5.6.0, deep analysis 20.12.2026): a check proved that no
+# database had the system (absence_proofs). Kept for good - our own NavRoute,
+# passed on to EDDN by EDMC, teaches the databases the system's name; 96 of
+# 176 proven systems later showed EDDiscovery and fell to "known" though
+# nobody had been there.
+PROVEN = "proven"
+STUB = "spansh_stub"     # 5.6.0 (user 20.12.2026): Spansh knows the name, no body - "only the name known"
 SERVICE_NAMES = {"edd": "EDDiscovery", "spansh": "Spansh", "edsm": "EDSM"}
 LEVELS = ("known", "inhabited", "checked", "unchecked")
 
@@ -178,8 +185,11 @@ def info_level(sources: Iterable[str], pos: Sequence[float] = None,
 
       known      an external database (EDDiscovery, Spansh, EDSM) reports it
       inhabited  population, factions or a station seen in the journal
+      stub       only the name known: Spansh has the system without any body
+                 (a route upload; nobody scanned there) - 5.6.0
       checked    its position lies in a shell a source delivered completely
-                 and still valid - and none of them had it: "in no database"
+                 and still valid - and none of them had it: "in no database";
+                 or a check once proved that (PROVEN), whatever came later
       unchecked  nobody was asked about that place - outside our data frame
 
     sources: the system's source names; pos: its position (None when only
@@ -192,6 +202,10 @@ def info_level(sources: Iterable[str], pos: Sequence[float] = None,
         for k in ("edd", "spansh", "edsm"):
             if any(_inside(pos, r) for r in (regions or {}).get(k) or ()):
                 by.append(SERVICE_NAMES[k])
+    if PROVEN in srcs and INHABITED not in srcs:
+        return "checked", by
+    if STUB in srcs and INHABITED not in srcs:
+        return "stub", by
     if srcs & set(SERVICE_NAMES.values()):
         return "known", by
     if INHABITED in srcs:

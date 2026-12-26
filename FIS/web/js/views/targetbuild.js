@@ -88,7 +88,14 @@ function draw() {
   if (data.target) parts.push(...targetParts());
   if ((data.others || []).length) parts.push(others());
   parts.push(el("div", { class: "c-dim small tb-note", text: t("Estimate, without guarantee. Only your export and your journals - nothing is sent anywhere.") }));
-  box.replaceChildren(frame(t("TARGET BUILD"), data.ship ? (data.ship.type_name || "") : "", parts, { cls: "tb-frame", appear: false }));
+  box.replaceChildren(frame(t("TARGET BUILD"), shipTitle(data.ship), parts, { cls: "tb-frame", appear: false }));
+}
+
+// B5 (5.6.0): the frame names the ship as you named it, not only its type ("Kestrel Mk II · NIGHTJAR")
+function shipTitle(ship) {
+  if (!ship) return "";
+  const name = String(ship.name || "").trim();
+  return [ship.type_name || "", name].filter(Boolean).join(" · ");
 }
 
 function clearTripFlag() {         // without a target ENGINEERS must not keep the TARGET BUILD VISITS frame

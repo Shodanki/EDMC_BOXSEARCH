@@ -55,6 +55,13 @@ class I18nTest(unittest.TestCase):
         missing = [k for k in used_keys() if k not in de]
         self.assertEqual(missing, [], "missing German entries:\n" + "\n".join(missing))
 
+    def test_one_german_word_per_thing(self):
+        """22.12.2026: the pages mixed "Carrier" with "Träger" and "Lj" with "ly" - often on one screen."""
+        keep = ("Fleet-Carrier-Router",)                             # a page name at Spansh
+        bad = [(k, v) for k, v in german().items()
+               if re.search(r"\b(Carriers?|Lj|Kollektor\w*)\b", v) and not any(x in v for x in keep)]
+        self.assertEqual(bad, [])
+
     def test_no_duplicate_keys(self):
         """A key twice: the later one silently wins in JS (and in json.loads)."""
         s = _read(os.path.join(WEB, "js", "i18n.js"))

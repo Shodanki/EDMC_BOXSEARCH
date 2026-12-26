@@ -41,7 +41,7 @@ from .sysroute import ALL_FILTERS, DEFAULT_MODEL, F_OUTSTANDING
 
 _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 
-VERSION = "5.5.1"
+VERSION = "5.6.0"
 PLUGIN_NAME = os.path.basename(_PLUGIN_DIR)
 logger = logging.getLogger("%s.%s" % (appname, PLUGIN_NAME))
 for _mod in (_sysdb_mod, _sources_mod, netgate, _overlay_mod, _deepspace_mod):
@@ -56,6 +56,7 @@ CFG = {
     "probe_depth": "%s_probe_depth" % PLUGIN_NAME,
     "panel_ly": "%s_panel_ly" % PLUGIN_NAME,          # WF2 (5.2.0): the NAV panel's range
     "include_empty": "%s_include_empty" % PLUGIN_NAME,
+    "flight_value_first": "%s_flight_value_first" % PLUGIN_NAME,   # N2 (5.6.0): best find per ly first
     "include_tasks": "%s_include_tasks" % PLUGIN_NAME,
     "autocopy": "%s_autocopy" % PLUGIN_NAME,
     "src_edd": "%s_src_edd" % PLUGIN_NAME,
@@ -229,6 +230,7 @@ class State:
         self.sink_book: Optional[Dict[str, Any]] = None       # 18.12.: learnt sink rates per ship and gravity (meta)
         self.sink_samples: List[float] = []                   # 18.12.: this approach's sink rates after the glide
         self.sink_open = False                                # 18.12.: sink rates count from glide end to the final
+        self.autodock = False                                 # 19.12.: the docking computer flies (its music)
         self.approach_g: Optional[float] = None               # 18.12.: the body's gravity in g (scan, else size)
         self._route_checked: Optional[Tuple[str, ...]] = None  # I1: the route checked last
         self.last_dest_id64: Optional[int] = None

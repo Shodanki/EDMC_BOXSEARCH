@@ -16,6 +16,10 @@ The plugin and the FIS learn three models from the commander's journals:
             FIS UNSOLD DATA)
     exist   LN1 (5.2.0): what the slot tests, "not there" names and NAV
             panel sweeps say about where a system exists (existmodel)
+    approach  5.6 (20.12.2026): the glide end and the sink rates per ship
+            type the approach aid learnt (approach.py); these are kept in
+            the database, so the plugin forgets them at the next approach
+            (approach.reset_pending) instead of leaving journals out
 
 Both read the journals again at every start, so forgetting a model means
 remembering WHEN it was reset: measurements before that moment are left
@@ -52,7 +56,7 @@ __all__ = ["FILE_NAME", "PARTS", "SOLD_PARTS", "FileBusy", "load", "load_cached"
 logger = logging.getLogger(__name__)
 
 FILE_NAME = "learn_reset.json"
-PARTS = ("route", "work", "fuel", "value", "exist")
+PARTS = ("route", "work", "fuel", "value", "exist", "approach")
 SOLD_PARTS = ("explo", "bio")            # SM1: what a sold mark covers
 _LOCK = threading.Lock()
 _CACHE: Dict[str, Any] = {"key": None, "data": None}
@@ -70,7 +74,8 @@ def plugin_path(plugin_dir: str) -> str:
 
 
 def _empty() -> Dict[str, Any]:
-    return {"version": 1, "route": None, "work": None, "value": None, "exist": None, "fuel": {}, "sold": {}}
+    return {"version": 1, "route": None, "work": None, "value": None, "exist": None, "approach": None,
+            "fuel": {}, "sold": {}}
 
 
 def load(path: Optional[str]) -> Dict[str, Any]:
@@ -91,7 +96,7 @@ def _parsed(got: Any) -> Dict[str, Any]:
     out = _empty()
     if not isinstance(got, dict):
         return out
-    for part in ("route", "work", "value", "exist"):
+    for part in (p for p in PARTS if p != "fuel"):
         if isinstance(got.get(part), (int, float)):
             out[part] = float(got[part])
     if isinstance(got.get("fuel"), dict):
@@ -224,7 +229,7 @@ def sold_since(data: Dict[str, Any], fid: Optional[str]) -> Dict[str, float]:
 
 
 def since(data: Dict[str, Any], part: str) -> Optional[float]:
-    """When the route, work, value or exist model was reset, None when never."""
+    """When the route, work, value, exist or approach model was reset, None when never."""
     v = (data or {}).get(part)
     return float(v) if isinstance(v, (int, float)) else None
 

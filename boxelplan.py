@@ -40,14 +40,16 @@ if __package__:     # inside the plugin package (EDMC)
     from .procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
                           boxel_key_of, boxel_labels,
                           boxel_size, boxel_prefix, boxels_in_sphere,
-                          ha_regions_near, id64_of_slot, make_name, parse_name)
+                          ha_regions_near, id64_of_slot, make_name, parse_name,
+                          height_bands, in_bands, band_probe)
     from .sysdb import SystemDB
     from . import permitmarks
 else:               # on its own: the FIS, plain imports
     from procgen import (MASSCODES, boxel_center, boxel_index_of_coords,
                          boxel_key_of, boxel_labels,
                          boxel_size, boxel_prefix, boxels_in_sphere,
-                         ha_regions_near, id64_of_slot, make_name, parse_name)
+                         ha_regions_near, id64_of_slot, make_name, parse_name,
+                         height_bands, in_bands, band_probe)
     from sysdb import SystemDB
     import permitmarks  # type: ignore
 
@@ -303,7 +305,7 @@ class ProspectCalibration:
 class _Context:
     """What Planner.build reads from the database once per plan."""
     __slots__ = ("absent", "known_rows", "known_names", "visited", "boxel_n2", "slots",
-                 "pmap", "observed", "ha_near", "client_boxels", "db_boxels", "proof_boxels")
+                 "pmap", "observed", "ha_near", "client_boxels", "db_boxels", "proof_boxels", "a_bands")
 
 
 class _Plan:
@@ -328,6 +330,21 @@ class _Plan:
         self.region_of: Any = None      # LN1: (x, y, z) -> (region id, name) or None
         self.sweeps: List[Dict[str, Any]] = []     # LN2: finished NAV panel sweeps
         self.boxel_swept = 0            # LN2: boxels a sweep showed whole - no slot asked
+        self.boxel_offband = 0          # S1+ (5.6.0): mass-code-a boxels outside the learnt height band
+        self.boxel_offband_probe = 0    # P-5: of them, kept as probes (procgen.band_probe)
+
+
+def _off_band(acc: "_Plan", cx: "_Context", b: "_Boxel", bcenter: Sequence[float]) -> bool:
+    """S1+ / P-5: leave out an unknown mass-code-a boxel outside its sector
+    layer's learnt height band - unless it is one of the few kept as a probe,
+    so the band can still learn from the commander's own finds."""
+    if in_bands(bcenter[1], cx.a_bands):
+        return False
+    acc.boxel_offband += 1            # no mass-code-a system was ever seen at this height
+    if band_probe(b.key):
+        acc.boxel_offband_probe += 1
+        return False
+    return True
 
 
 class _Boxel:
@@ -519,11 +536,12 @@ def probe_factors(outcomes: Dict[int, Sequence[int]]) -> Dict[int, float]:
 
 def _queues(targets: List[Target], boxel_score: Dict[str, float],
             mc_factor: Optional[Dict[int, float]] = None
-            ) -> Tuple[List[Target], List[Target], List[Target]]:
-    """The flight, probe and check queues of a sorted target list; probes
+            ) -> Tuple[List[Target], List[Target], List[Target], List[Target]]:
+    """The flight, probe and check queues of a sorted target list, and the
+    flight targets held back for an own permit mark (WF4b); probes
     ordered by distance per expected find (neighbourhood score and, FX4,
     the mass code's own probe outcomes)."""
-    flight = [t for t in targets if t.kind in FLIGHT_KINDS]
+    flight, held = without_marked([t for t in targets if t.kind in FLIGHT_KINDS], permitmarks.index().match)
     # Probes are grouped per boxel: one galaxy map search shows the whole
     # boxel at once, so working boxel by boxel is far cheaper than hopping
     # between them in pure distance order.
@@ -532,7 +550,30 @@ def _queues(targets: List[Target], boxel_score: Dict[str, float],
         t.score = boxel_score.get(t.boxel_key or "", 0.0)
     order_probes(probe, mc_factor, permitmarks.index().match)     # WF4: own permit marks last (one stat)
     check = [t for t in targets if t.kind == K_CHECK]
-    return flight, probe, check
+    return flight, probe, check, held
+
+
+HERE_LY = 0.5          # a target this close to the origin is the system you are in: no jump
+
+
+def without_marked(flight: List[Target], marked: Optional[Callable[..., Any]]
+                   ) -> Tuple[List[Target], List[Target]]:
+    """
+    WF4b (5.6.0, user 20.12.2026): no jump is planned to a system the
+    commander marked as permit-locked (FIS GALAXY, system or whole sector) -
+    it is known to be blocked. Returns (kept, held back), both in order.
+
+    The system you are in stays (dist_origin below HERE_LY): its scans need
+    no jump. marked(name, id64) is permitmarks.index().match - one stat.
+    """
+    if marked is None:
+        return list(flight), []
+    kept: List[Target] = []
+    held: List[Target] = []
+    for t in flight:
+        here = t.dist_origin is not None and t.dist_origin < HERE_LY
+        (held if not here and marked(t.name, t.id64) else kept).append(t)
+    return kept, held
 
 
 def boxel_finds(probe: Sequence[Target]) -> Dict[str, float]:
@@ -647,12 +688,13 @@ class Planner:
             targets = targets[:limit]
         outcomes = self.db.probe_outcomes() if hasattr(self.db, "probe_outcomes") else {}
         mc_factor = probe_factors(outcomes)
-        flight, probe, check = _queues(targets, boxel_score, mc_factor)
+        flight, probe, check, held = _queues(targets, boxel_score, mc_factor)
 
         return {
             "center": center, "radius": radius,
             "targets": targets,
             "flight": flight, "probe": probe, "check": check,
+            "permit_held": [t.name for t in held],          # WF4b: own permit mark, no jump planned
             "counts": acc.counts,
             "known": len(cx.known_rows),
             "visited": len(cx.visited),
@@ -662,6 +704,8 @@ class Planner:
             "boxel_open": acc.boxel_open,
             "boxel_untested": acc.boxel_untested,
             "boxel_swept": acc.boxel_swept,
+            "boxel_offband": acc.boxel_offband,
+            "boxel_offband_probe": acc.boxel_offband_probe,
             "probed_sample": acc.probed,
             "boxel_score": boxel_score,
             "prospect_learning": acc.calib.summary(),
@@ -696,6 +740,8 @@ class Planner:
         # FX4: boxels a check found in no database before they were learnt
         names = getattr(self.db, "absence_names", None)
         cx.proof_boxels = {p.boxel_key for p in map(parse_name, names() if names else ()) if p}
+        heights = getattr(self.db, "mc_heights", None)
+        cx.a_bands = height_bands(heights(0)) if heights else None
         return cx
 
     @staticmethod
@@ -760,6 +806,8 @@ class Planner:
 
         if acc.sweeps and swept(bcenter, mc, acc.sweeps):
             acc.boxel_swept += 1          # LN2: the panel listed every system here
+            return
+        if mc == 0 and not b.known and _off_band(acc, cx, b, bcenter):
             return
         if not b.known and not list_end:          # None, or empty (end 0)
             acc.boxel_unknown += 1
@@ -1054,6 +1102,9 @@ class Planner:
         for k in sorted(c, key=lambda x: PRIORITY[x]):
             if c[k]:
                 L.append("  %-8s %6d   %s" % (k, c[k], LABEL[k]))
+        if plan.get("boxel_offband"):
+            L.append("  outside the a band  : %d mass-code-a boxels (no a-system known at that height),"
+                     " %d of them kept as probes" % (plan["boxel_offband"], plan.get("boxel_offband_probe", 0)))
         if plan.get("boxel_swept"):
             L.append("  swept by NAV panel  : %d boxels (no slot asked there)" % plan["boxel_swept"])
         L.append("  flight targets      : %d" % len(plan["flight"]))
@@ -1116,16 +1167,30 @@ class Planner:
 # The commander plots the route themselves (one action, nothing automated); this
 # only picks a target worth plotting to.
 
-def _seg_dist(p, a, b) -> Tuple[float, float]:
-    """Distance of point p from segment a-b, and the position along it (0..1)."""
-    ab = [b[i] - a[i] for i in range(3)]
-    ap = [p[i] - a[i] for i in range(3)]
-    L2 = sum(v * v for v in ab)
-    if L2 <= 0:
-        return math.dist(p, a), 0.0
-    t = max(0.0, min(1.0, sum(ap[i] * ab[i] for i in range(3)) / L2))
-    q = [a[i] + t * ab[i] for i in range(3)]
-    return math.dist(p, q), t
+def _corridor_hits(ab: Sequence[float], rel: Sequence[Tuple[float, float, float, float]],
+                   half: float) -> Tuple[int, float]:
+    """(boxels, value) within `half` ly of the line from the origin to ab.
+    rel: (x, y, z, weight) of the boxel centres, seen from the origin. The two
+    ends of the line (2 % each) do not count.
+    PB3 (5.6.0): plain arithmetic - this loop runs some 10 000 times after a
+    jump, on a worker, and took the time from EDMC's main thread."""
+    dx, dy, dz = ab
+    # cheap box test first: only boxels inside the line's bounding box (plus
+    # the corridor width) can be close enough to it
+    x0, x1 = min(0.0, dx) - half, max(0.0, dx) + half
+    y0, y1 = min(0.0, dy) - half, max(0.0, dy) + half
+    z0, z1 = min(0.0, dz) - half, max(0.0, dz) + half
+    length2, half2 = dx * dx + dy * dy + dz * dz, half * half
+    hit, value = 0, 0.0
+    for x, y, z, weight in rel:
+        if x0 <= x <= x1 and y0 <= y <= y1 and z0 <= z <= z1:
+            t = (x * dx + y * dy + z * dz) / length2
+            if 0.02 < t < 0.98:
+                x, y, z = x - t * dx, y - t * dy, z - t * dz
+                if x * x + y * y + z * z <= half2:
+                    hit += 1
+                    value += weight
+    return hit, value
 
 
 def bundled_probe_prefix(probe: Sequence["Target"], n: int = 5) -> Tuple[str, List[str]]:
@@ -1182,6 +1247,7 @@ def corridor_targets(origin: Sequence[float], candidates: Sequence[Dict[str, obj
     jr = max(10.0, float(jump_range or 0.0))
     half = min(20.0, max(10.0, jr * 0.5))
     o = tuple(origin)
+    rel = [(e[0] - o[0], e[1] - o[1], e[2] - o[2], 1.0 + float(e[3] or 0.0)) for e in empties]
     out = []
     for c in candidates:
         p = (float(c["x"]), float(c["y"]), float(c["z"]))
@@ -1189,20 +1255,7 @@ def corridor_targets(origin: Sequence[float], candidates: Sequence[Dict[str, obj
         if d < min_dist or d > max_dist:
             continue
         jumps = max(1, math.ceil(d / jr))
-        hit = 0
-        value = 0.0
-        # cheap box test first: only boxels inside the segment's bounding box
-        # (plus the corridor width) can be close enough to the line
-        lo = [min(o[k], p[k]) - half for k in range(3)]
-        hi = [max(o[k], p[k]) + half for k in range(3)]
-        for e in empties:
-            if not (lo[0] <= e[0] <= hi[0] and lo[1] <= e[1] <= hi[1]
-                    and lo[2] <= e[2] <= hi[2]):
-                continue
-            dist, t = _seg_dist(e[:3], o, p)
-            if dist <= half and 0.02 < t < 0.98:
-                hit += 1
-                value += 1.0 + float(e[3] or 0.0)
+        hit, value = _corridor_hits((p[0] - o[0], p[1] - o[1], p[2] - o[2]), rel, half)
         if not hit:
             continue
         out.append({"name": c["name"], "dist": d, "jumps": jumps,

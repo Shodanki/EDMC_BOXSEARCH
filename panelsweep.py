@@ -57,9 +57,12 @@ META_RANGE = "panel_range_seen"
 META_RANGE_N = "panel_range_n"          # LN1: exact panel selections seen
 META_RANGE_TS = "panel_range_ts"        # LN1: when the range was last raised (a reset leaves it out)
 META_LAST = "panel_sweep_last"
+META_ADVICE = "panel_sweep_advice"      # N4 (5.6.0): sweep here? the next good point - for the FIS
+NEXT_LIMIT = 40                         # N4: the nearest flight targets looked at for the next point
 
 __all__ = ["SWEEP", "panel_ly", "on_arrival", "note_target", "close", "check_fis_file",
-           "fully_inside", "candidates_to_rule_out", "progress_text"]
+           "fully_inside", "candidates_to_rule_out", "progress_text", "swept_near", "covered_by", "sweep_due",
+           "next_point", "META_ADVICE"]
 
 
 class Sweep:
@@ -183,6 +186,67 @@ def candidates_to_rule_out(probe: List[Any], here: Sequence[float], radius: floa
     return [t for t in probe if t.name not in marked and t.id64 not in ids and fully_inside(t, here, radius)]
 
 
+def swept_near(pos: Optional[Sequence[float]], sweeps: List[Dict[str, Any]], radius: float) -> bool:
+    """N4 (5.6.0): a valid sweep lies within one panel range of pos - a sweep
+    there would show mostly the same systems again."""
+    if not pos:
+        return False
+    for s in sweeps or []:
+        try:
+            if math.dist(tuple(pos), (float(s["x"]), float(s["y"]), float(s["z"]))) < radius:
+                return True
+        except (KeyError, TypeError, ValueError):
+            continue
+    return False
+
+
+def covered_by(here: Optional[Sequence[float]], sweeps: List[Dict[str, Any]],
+               radius: float) -> Optional[Dict[str, Any]]:
+    """5.6.0 (user 24.12.2026): the nearest valid sweep that makes one here
+    needless, so the FIS can say why no button is there - {system, ly} or
+    None."""
+    near = None
+    for s in sweeps or []:
+        if swept_near(here, [s], radius):
+            d = math.dist(tuple(here or ()), (float(s["x"]), float(s["y"]), float(s["z"])))
+            if near is None or d < near["ly"]:
+                near = {"system": s.get("system"), "ly": d}
+    return near and {"system": near["system"], "ly": round(near["ly"], 1)}
+
+
+def sweep_due(here: Optional[Sequence[float]], probe: List[Any], sweeps: List[Dict[str, Any]],
+              radius: float) -> int:
+    """N4 (user 20.12.2026, standard step in a sphere): how many own
+    candidates a sweep here could rule out - 0 when none, or when a valid
+    sweep lies within one panel range."""
+    if not here or swept_near(here, sweeps, radius):
+        return 0
+    return len(candidates_to_rule_out(probe, here, radius, {}))
+
+
+def next_point(here: Optional[Sequence[float]], flight: List[Any], probe: List[Any],
+               sweeps: List[Dict[str, Any]], radius: float, limit: int = NEXT_LIMIT) -> Optional[Dict[str, Any]]:
+    """N4: the nearest flight target where a sweep pays - not within one
+    panel range of a valid sweep, with own candidates whose whole boxel lies
+    inside the range there. {name, ly, candidates} or None."""
+    if not here:
+        return None
+    pts = []
+    for t in flight or []:
+        pos = (getattr(t, "x", None), getattr(t, "y", None), getattr(t, "z", None))
+        if None in pos:
+            continue
+        pts.append((math.dist(tuple(here), pos), t.name, pos))
+    pts.sort(key=lambda p: p[0])
+    for d, name, pos in pts[:limit]:
+        if swept_near(pos, sweeps, radius):
+            continue
+        n = len(candidates_to_rule_out(probe, pos, radius, {}))
+        if n:
+            return {"name": name, "ly": round(d, 1), "candidates": n}
+    return None
+
+
 def progress_text() -> str:
     """'PANEL SWEEP: n selected · k candidates inside the panel range'."""
     here, r = SWEEP.here, panel_ly()
@@ -257,6 +321,10 @@ def check_fis_file(path: Optional[str] = None) -> bool:
         return False
     SWEEP.fis_ts = max(ts, os.path.getmtime(path))
     if time.time() - ts > FIS_FRESH_S or got.get("id64") != SWEEP.here_id64 or not SWEEP.here_id64:
-        return False                              # meant for another system
+        # review 20.12.2026: no sweep was ever closed from the FIS - say why the mark is left
+        logger.info("panel | FIS 'panel checked' not used: %s",
+                    "older than %d s" % FIS_FRESH_S if time.time() - ts > FIS_FRESH_S
+                    else "meant for another system (%s, here %s)" % (got.get("id64"), SWEEP.here_id64))
+        return False
     close("FIS")
     return True

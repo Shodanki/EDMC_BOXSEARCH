@@ -462,6 +462,19 @@ class FleetTest(unittest.TestCase):
 
 
 class SlimSecurityTest(unittest.TestCase):
+    def test_slim_position_keeps_factions(self):
+        """R1 (5.6.0): the archive keeps each faction's name, influence, state and your reputation;
+        J4: Promotion and LaunchFighter are kept as well."""
+        e = {"event": "FSDJump", "StarSystem": "S", "SystemFaction": {"Name": "A", "FactionState": "Boom"},
+             "Factions": [{"Name": "A", "Influence": 0.5, "MyReputation": 62.5, "FactionState": "Boom",
+                           "Happiness": "$x;", "ActiveStates": [{"State": "Boom"}]}, "junk"]}
+        s = fl._slim_position(e)
+        self.assertEqual(s["Factions"], [{"Name": "A", "Influence": 0.5, "FactionState": "Boom", "MyReputation": 62.5}])
+        self.assertEqual(s["SystemFaction"], {"Name": "A"})
+        self.assertNotIn("Factions", fl._slim_position({"event": "FSDJump"}))
+        self.assertIn("Promotion", fl.EVENTS)
+        self.assertIn("LaunchFighter", fl.EVENTS)
+
     def test_slim_position_keeps_security(self):
         sym = "$GALAXY_MAP_SECURITY_low_criminal;"
         a = fl._slim_position({"event": "FSDJump", "SystemSecurity": "".join([sym[:5], sym[5:]])})
@@ -518,8 +531,12 @@ class LedgerCarrierTest(unittest.TestCase):
     def test_type_label(self):
         from fis.fleet import type_label
         self.assertEqual(type_label({"krait_light": "Krait Phantom"}, "Krait_Light"), "Krait Phantom")
-        self.assertEqual(type_label({}, "type9_military"), "Type9 Military")
+        self.assertEqual(type_label({}, "type9_military"), "Type-10 Defender")
+        self.assertEqual(type_label({}, "unknown_new_ship"), "Unknown New Ship")
         self.assertEqual(type_label({}, None), "?")
+        # B5 (5.6.0): a type the journal never named comes from the ship table, not as "Smallcombat01 Nx"
+        self.assertEqual(type_label({}, "SmallCombat01_NX"), "Kestrel Mk II")
+        self.assertEqual(type_label({"smallcombat01_nx": "Kestrel"}, "smallcombat01_nx"), "Kestrel")
 
 
 if __name__ == "__main__":

@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from unittest import mock
 
 from fis import qr, setup
 from fis.server import App, Handler, make_server
@@ -81,7 +82,6 @@ class TestQrEndpoint(_Base):
     def test_svg_is_the_address(self):
         # M13 (audit 21.11.): this timed out in 1 of 4 full runs - every QR
         # code asked the firewall (netsh) for the settings page; it must not
-        from unittest import mock
         with mock.patch.object(setup, "firewall_rule_ok", side_effect=AssertionError("netsh for a QR")):
             self._svg_is_the_address()
 
@@ -155,9 +155,14 @@ class TestNewToken(_Base):
         cls.cfg.port = cls.srv.server_address[1]
         cls.base = "http://127.0.0.1:%d" % cls.cfg.port
         threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        # 21.12.2026: the settings answer asks the firewall (netsh) - 3.5 s a call on a busy PC, two
+        # calls ran past the 5 s timeout here. The renewal is what is tested, not netsh.
+        cls.fw = mock.patch.object(setup, "firewall_rule_ok", return_value="SHBOX FIS")
+        cls.fw.start()
 
     @classmethod
     def tearDownClass(cls):
+        cls.fw.stop()
         cls.srv.shutdown()
         cls.srv.server_close()
 
@@ -234,6 +239,51 @@ class TestLanBrake(_Base):
         self.assertEqual(code, 429)
         self.assertGreaterEqual(int(ra), 1)
 
+    def _get(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path + "?token=brake-token", timeout=5) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            e.close()
+            return e.code
+
+    def test_windows_reloading_together_are_not_braked(self):
+        """User 26.12.2026: a theme change from the tablet left the page empty -
+        the second page load within 10 s ran into the brake, module by module.
+        Six windows of one device load every module and ask for data at once."""
+        Handler.LOCAL = ()
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        files = ["/", "/css/fis.css"] + [
+            "/" + os.path.relpath(os.path.join(d, f), web).replace(os.sep, "/")
+            for d, _dirs, names in os.walk(os.path.join(web, "js")) for f in names if f.endswith(".js")]
+        self.assertGreater(len(files), 50)
+        self.assertGreater(Handler.STATIC_MAX, 2 * 6 * (len(files) + 5))     # with Three.js, and once more
+        for _window in range(3):
+            self.assertEqual({self._get(f) for f in files}, {200})
+        self.assertEqual({self._code()[0] for _ in range(40)}, {200})        # their data on top
+
+    def test_page_files_have_a_limit_too(self):
+        saved, Handler.LOCAL = Handler.STATIC_MAX, ()
+        try:
+            Handler.STATIC_MAX = 4
+            self.assertEqual([self._get("/js/ui.js") for _ in range(5)], [200] * 4 + [429])
+            self.assertEqual(self._code()[0], 200)                           # the data has its own
+        finally:
+            Handler.STATIC_MAX = saved
+
+    def test_malformed_address_is_braked_and_answered(self):
+        """Audit 26.12.2026: an address urlparse refuses raised before the brake -
+        a traceback per request, never counted, also from a blocked device."""
+        import socket
+
+        def raw(verb):
+            with socket.create_connection(self.srv.server_address[:2], timeout=5) as s:
+                s.sendall((verb + " http://[/x HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n"
+                           "Connection: close\r\n\r\n").encode())
+                return int((s.makefile("rb").readline().split() or [0, 0])[1])
+        Handler.LOCAL, Handler.RATE_MAX = (), 4
+        self.assertEqual([raw(v) for v in ("GET", "HEAD", "POST", "GET", "GET", "POST")], [400] * 4 + [429] * 2)
+
     def test_wrong_tokens_block(self):
         Handler.LOCAL, Handler.FAIL_MAX = (), 3
         self.assertEqual([self._code("?token=x")[0] for _ in range(3)], [401, 401, 401])
@@ -253,7 +303,8 @@ class SettingsScrollTest(unittest.TestCase):
     def test_settings_grid_scrolls_inside_the_view(self):
         web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
         with open(os.path.join(web, "js", "views", "settings.js"), encoding="utf-8") as fh:
-            self.assertIn('el("div", { class: "st-grid scroll" },', fh.read())
+            # the page class (st-p-cockpit ...) since the audit of 20.12.2026
+            self.assertIn('el("div", { class: "st-grid scroll st-p-" + page },', fh.read())
         with open(os.path.join(web, "css", "fis.css"), encoding="utf-8") as fh:
             self.assertIn(".settings-view .st-grid { max-height: 100%; }", fh.read())
 

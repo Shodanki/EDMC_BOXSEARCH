@@ -6,8 +6,9 @@
 // PLANET – datasheet of one body.
 
 import { getJSON } from "../api.js";
-import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText, archiveLoading, journalsLine } from "../ui.js";
+import { el, frame, fmt, num, chip, hbar, tile, countUp, classDe, meter, ageText, archiveLoading, journalsLine, helpText } from "../ui.js";
 import { t, N_, lang } from "../i18n.js";
+import { hasWebGL } from "./displaysystem.js";
 
 let root = null;
 let current = null;     // datasheet JSON
@@ -18,12 +19,60 @@ let stale = false;      // something changed while PLANET INFO was hidden
 
 export function mount(r) { root = r; root.classList.add("planet-view"); }
 
+// 20.12.2026 SITUATION SCAN: a small globe in the middle that turns by itself
+// (no input), with every known point; the figures left and right of it. One
+// globe for the page - it moves with each redraw, a new body only gets new data.
+let scanBox = null, scanGlobe = null, scanLoading = null, scanFailed = false, scanKey = null;
+
+function scanGlobeBox() {
+  if (!scanBox) scanBox = el("div", { class: "pl-scan-globe", "aria-hidden": "true" });
+  return scanBox;
+}
+
+async function scanFill(sel, b) {
+  const key = sel.id64 + "/" + b.name;
+  if (scanFailed || new URLSearchParams(location.search).has("2d") || !hasWebGL()) { scanFailed = true; return; }
+  if (!scanGlobe) {
+    scanLoading = scanLoading || import("./planet3d.js").then(mod => { scanGlobe = mod.createGlobe(scanGlobeBox(), { spin: true }); })
+      .catch(() => { scanFailed = true; });
+    await scanLoading;
+    if (!scanGlobe) { if (scanBox) scanBox.classList.add("off"); return; }
+  }
+  if (key === scanKey) { scanGlobe.redraw(); return; }
+  scanKey = key;
+  let d = null;
+  try { d = await getJSON("/api/surface?" + new URLSearchParams({ sys: String(sel.id64), body: b.name }).toString()); } catch (e) { d = null; }
+  if (scanKey === key) scanGlobe.setData(d);
+}
+
+// left: what the body is; right: how it moves - the tiles the datasheet had.
+// User 20.12.2026 (space): the lines under the tiles (orbits, DSS / visits,
+// data) stand in the side columns, not below the globe, and the globe is
+// smaller - the scan takes about a third of the screen, the report follows.
+function scanFrame(ctx, b, tiles, notesLeft, notesRight) {
+  const half = Math.ceil(tiles.length / 2);
+  const side = (list, notes, cls) => el("div", { class: "pl-scan-side " + cls },
+    el("div", { class: "tiles" }, ...list), ...notes);
+  const box = scanGlobeBox();
+  scanFill(ctx.store.selected, b);
+  return el("div", { class: "pl-scan" + (scanFailed ? " flat" : "") },
+    side(tiles.slice(0, half), notesLeft, "left"),
+    el("div", { class: "pl-scan-mid" }, box,
+      scanFailed ? el("div", { class: "pl-scan-cap c-dim small", text: t("no 3D here - the figures only") })
+        : helpText(t("known points: your landings, finds and marks - positions only from the ground"))),
+    side(tiles.slice(half), notesRight, "right"));
+}
+
 // user 25.11.: PLANET INFO reads like a report - what the body is (datasheet,
 // air and ground, the star), what the science says and what lives there,
 // what it holds, what you found and collected there, its rings and the
 // fields in them
 const REPORT_ORDER = ["datasheet", "atmo", "star", "report", "bio", "materials", "ground", "collected", "signals",
   "rings", "field"];
+
+const RING = / Ring$/, MATKIND = { Raw: N_("raw"), Manufactured: N_("manufactured"), Encoded: N_("encoded") };
+/** A ring or a belt cluster: a place of its own in the journal, but nothing with a surface. */
+const noGround = (b) => RING.test(b.name || "") || / Belt Cluster \d+$/.test(b.name || "");
 
 const keyOf = (sel) => sel ? sel.id64 + "/" + sel.body_id : null;
 
@@ -113,6 +162,8 @@ const REPORT = {
   jumponium_standard: N_("All materials for standard FSD injection present."),
   jumponium_basic: N_("All materials for basic FSD injection present."),
   rings: N_("{n} ring(s), {c}, reserves {r}."),
+  rings_plain: N_("{n} ring(s), {c}."),
+  belts: N_("{n} belt(s), {c}."),
   hotspots: N_("Hotspots: {h}."),
   gravity_very_high: N_("Very high gravity ({g} g) – landing and SRV use are dangerous."),
   gravity_high: N_("High gravity ({g} g) – approach carefully."),
@@ -205,7 +256,7 @@ function render(ctx) {
 
   const head = el("div", { class: "pl-head" },
     el("div", {}, el("h1", { class: "pl-name", text: b.short || b.name }),
-      el("div", { class: "c-dim", text: (b.system || "") + " · " + (b.kind === "Star" ? t("Star") + " " + (b.cls || "") : classDe(b.cls)) }),
+      el("div", { class: "c-dim", text: (b.system || "") + " · " + (b.kind === "Star" ? t("Star") + " " + (b.cls || "") : noGround(b) ? (RING.test(b.name || "") ? t("Ring") : t("Belt cluster")) : classDe(b.cls)) }),
       lostLine),
     el("div", { class: "pl-flags" }, ...flags));
 
@@ -227,14 +278,16 @@ function render(ctx) {
   if (b.orbit.sma_ls) tiles.append(tile(t("Semi-major axis"), num(b.orbit.sma_ls, 2), "LS"));
   if (b.orbit.peri_deg !== null && b.orbit.peri_deg !== undefined) tiles.append(tile(t("Periapsis"), num(b.orbit.peri_deg, 1), "°"));
 
-  const extra = [];
+  // 5.6: a ring or a belt cluster has no ground and no air - only what is known of it
+  if (noGround(b)) for (const n of [...tiles.children]) if (n.lastChild.textContent.startsWith("–")) n.remove();
+  const extra = [], seen = [];         // what the body is and what was done | your visits and the data
   if (b.parent) extra.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Orbits") + " " }),
     String(b.parent).startsWith("barycentre") ? t("a barycentre") + String(b.parent).slice(10) : b.parent));
   if (b.dss) extra.push(el("div", { class: "pl-line " + (b.dss.efficient ? "c-green" : "") },
     el("span", { class: "c-dim", text: "DSS " }), t("{p} probes, target {target}", { p: b.dss.probes, target: b.dss.target })
       + (b.dss.efficient ? " · " + t("efficient") : "") + (b.dss.ts ? " · " + b.dss.ts.slice(0, 10) : "")));
   else if (archiveLoading(b)) extra.push(journalsLine("DSS · "));   // F9 (5.4): DSS, sale values, rings follow
-  if (b.visits) extra.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Your visits") + " " }),
+  if (b.visits) seen.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Your visits") + " " }),
     t("{l} landings · {m} marks · last {d}", { l: b.visits.landings, m: b.visits.marks, d: b.visits.last || "–" })));
   // user 25.11.: one report in reading order; the frames flow into balanced
   // columns, as many as the screen and the frames shown allow - a section
@@ -245,9 +298,12 @@ function render(ctx) {
   const pv = b.provenance || {};
   const src = pv.scan_ts ? t("your scan (journal), {a}", { a: ageText(t, pv.scan_ts) })
     : pv.updated ? t("from the plugin database, {a}", { a: ageText(t, pv.updated) }) : "";
-  if (src) extra.push(el("div", { class: "pl-line small c-dim" }, el("span", { text: t("Data") + " " }), src
+  if (src) seen.push(el("div", { class: "pl-line small c-dim" }, el("span", { text: t("Data") + " " }), src
     + (pv.system_sources && pv.system_sources.length ? " · " + t("system known: {s}", { s: pv.system_sources.join(", ") }) : "")));
-  put("datasheet", frame(t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }), [head, tiles, ...extra], { kind: "hot" }));
+  // a planet or moon: the scan with the globe; a star keeps the tiles in its sheet
+  const scan = b.kind !== "Star" && !noGround(b);
+  put("datasheet", frame(scan ? t("SITUATION SCAN") : t("DATASHEET"), b.kind === "Star" ? t("Star") : t("Body {n}", { n: b.body_id }),
+    scan ? [head, scanFrame(ctx, b, [...tiles.children], extra, seen)] : [head, tiles, ...extra, ...seen], { src: "planet.info", kind: "hot" }));
 
   if (b.star) {
     put("star", frame(t("STAR"), "", el("div", { class: "kv" },
@@ -270,7 +326,7 @@ function render(ctx) {
   }
   // E2: the science report right under the datasheet
   put("report", reportFrame(b));
-  if (b.kind !== "Star") put("atmo", frame(t("ATMOSPHERE · SURFACE"), "", atmo));
+  if (scan) put("atmo", frame(t("ATMOSPHERE · SURFACE"), "", atmo));
 
   // biology
   const bio = [];
@@ -379,10 +435,12 @@ function render(ctx) {
   if (b.materials_found && b.materials_found.length) {
     const mf = b.materials_found.map(m => el("div", { class: "pl-line" },
       el("span", { class: "c-green", text: m.label + " ×" + m.count }),
-      el("span", { class: "c-dim", text: " · " + (m.category || "") + " · " + (m.last || "") })));
+      el("span", { class: "c-dim", text: " · " + t(MATKIND[m.category] || m.category || "") + " · " + (m.last || "") })));
     put("collected", frame(t("COLLECTED HERE"), b.materials_found.length + "", mf));
   }
 
+  // the scan runs across the top; the report flows in columns below it
+  if (scan) { root.append(sec.datasheet); delete sec.datasheet; }
   const frames = REPORT_ORDER.map(k => sec[k]).filter(Boolean);
   root.append(el("div", { class: "pl-report", style: { "--cols": String(Math.min(3, frames.length)) } }, ...frames));
   countUp(root);

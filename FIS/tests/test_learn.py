@@ -132,6 +132,24 @@ class TestLearningStatus(unittest.TestCase):
         self.assertIn("bio", st)
         self.assertGreaterEqual(st["thin"]["rocks"], 1)
 
+    def test_approach_status(self):
+        """20.12.2026: LEARNING STATUS shows the approach aid's glide end and sink rates per ship;
+        a reset newer than the one the plugin applied shows nothing learnt."""
+        cx = sqlite3.connect(self.db.path)
+        cx.execute("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)")
+        cx.executemany("INSERT OR REPLACE INTO meta VALUES (?,?)", [
+            ("approach_glide_ends", "[3100, 4300]"), ("approach_sinks", json.dumps({"anaconda": {"low": [83.9]}}))])
+        cx.commit()
+        a = learn.approach_status(self.db)
+        self.assertEqual((a["glide_n"], a["glide_end_m"]), (2, 3700.0))
+        self.assertEqual([(x["ship"], x["n"], x["thin"]) for x in a["sinks"]], [("anaconda", 1, True)])
+        self.assertEqual(a["sinks"][0]["ship_name"], "Anaconda")
+        self.assertTrue(learn.approach_status(self.db, 1000.0)["pending"])
+        cx.execute("INSERT OR REPLACE INTO meta VALUES ('approach_reset_applied', '1000.0')")
+        cx.commit()
+        cx.close()
+        self.assertFalse(learn.approach_status(self.db, 1000.0)["pending"])
+
 
 class BioRatesTest(unittest.TestCase):
     """BQ1: bio rates by atmosphere, planet class and main star, with n and

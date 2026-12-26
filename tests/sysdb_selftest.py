@@ -116,6 +116,17 @@ def _selftest() -> int:
                                  "StarSystem": "Test Gamma", "SystemAddress": 44,
                                  "StarPos": [4.0, 5.0, 6.0]})
         check(db.get_carrier()["system"] == "Test Gamma", "own carrier jump while aboard counts")
+        # 20.12.2026: after a journal rewrite a replay of older journals set
+        # yesterday's carrier position over today's - older events never win
+        cl = {"event": "CarrierLocation", "CarrierType": "FleetCarrier", "CarrierID": 2002}
+        db.ingest_journal_event(dict(cl, StarSystem="Test Delta", SystemAddress=9066,
+                                     timestamp="2026-12-20T09:55:15Z"))
+        db.ingest_journal_event(dict(cl, StarSystem="Test Old", SystemAddress=9077,
+                                     timestamp="2026-12-19T19:30:00Z"))
+        check(db.get_carrier()["system"] == "Test Delta", "an older carrier event (replay) does not win")
+        db.ingest_journal_event(dict(cl, StarSystem="Test Eps", SystemAddress=9088,
+                                     timestamp="2026-12-20T10:10:00Z"))
+        check(db.get_carrier()["system"] == "Test Eps", "a newer one does")
         db.ingest_journal_event({"event": "FSDJump", "StarSystem": "Test Town",
                                  "SystemAddress": 55, "StarPos": [7.0, 8.0, 9.0],
                                  "Population": 4200, "Factions": [{"Name": "F"}]})

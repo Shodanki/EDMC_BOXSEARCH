@@ -7,8 +7,10 @@
 // scaling (log/linear), display sizes, colours, label layout with declutter.
 //
 // Coordinates: the server sends light seconds in the orbital frame
-// (x, y in the reference plane, z out of it). Scene space is Three.js style,
-// Y up: scene = [x, z, -y].
+// (x, y in the reference plane, z out of it). The journal's angles run
+// clockwise, so +z points BELOW the plane of the game's system map (measured
+// on a screenshot, 23.12.2026; distances cannot tell). Scene space is Three.js
+// style, Y up: scene = [x, -z, -y].
 
 import { fixLabel, C, alpha } from "../ui.js";
 
@@ -17,12 +19,20 @@ export const COLOURS = {
   "star-g": "#FFF4E8", "star-k": "#FFD2A1", "star-m": "#FFB27A",
   // brown dwarfs (SB2, 19.11.): deep red to magenta, darker than any M star
   "star-l": "#C4482E", "star-t": "#A3406E", "star-y": "#74405E",
+  // more than a first letter (5.6.0): T Tauri and Herbig stars, carbon stars and their kin
+  "star-tts": "#FFC070", "star-aebe": "#FFC070", "star-c": "#FF6A3A",
   "star-x": "#FFFFFF", "star-remnant": "#E6F0FF",
   elw: "#4FA3FF", water: "#3E7BFF", ammonia: "#C9B25A", gas: "#D9A46A", icy: "#BFE3F2",
   metal: "#C9C3B5", rocky: "#A88C74", rockyice: "#9FB3B8", other: "#8FA3A0",
+  // 19.12.2026: metal rich darker than high metal content; gas giants by Sudarsky class or by their life
+  metalrich: "#8F8A84", "gas-1": "#D9A46A", "gas-2": "#E6DDC4", "gas-3": "#8FB0DA", "gas-4": "#6A6F8C",
+  "gas-5": "#B9B48E", "gas-water": "#7DB7A6", "gas-ammonia": "#D29A5C", "gas-helium": "#CFCFC8",
+  watergiant: "#9CC7E0",
 };
 // the interface colours come from the theme tokens (ui.js C); the table above is physics
 export const UI = C;
+export const RING_COLOURS = { icy: "#CFE6F2", rocky: "#B79C80", metallic: "#B9B4AC", metalrich: "#D8B98A", other: "#DCC8AA" };
+export const ringClass = (c) => String(c || "").replace("eRingClass_", "").replace(/[$; -]/g, "").toLowerCase().replace("metalic", "metallic");
 // SB2: how strongly a star glows (1 = full); brown dwarfs barely shine
 const GLOW = { "star-l": 0.35, "star-t": 0.18, "star-y": 0.1 };
 
@@ -30,7 +40,7 @@ const len = (v) => Math.hypot(v[0], v[1], v[2]);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
 const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
-const toScene = (p) => [p[0], p[2], -p[1]];
+const toScene = (p) => [p[0], -p[2], -p[1]];
 
 // log scale: units per decade of light seconds, by hierarchy level
 const F0 = (r) => 12 * Math.log10(1 + r);               // around the arrival star
@@ -110,6 +120,19 @@ function farPush(bodies, byId, topLevel) {
  * Build the scene model from /api/system/... JSON.
  * mode: "log" | "lin". Returns { bodies, byId, route, rings, extent, fix }.
  */
+/** Stars, planets and moons - what the game's own body count counts; belt clusters and rings are no bodies. */
+export const bodyCount = (bodies) => (bodies || []).filter((b) => b.kind === "Star" || b.kind === "Planet").length;
+
+/** What the SYSTEM head says about the databases: "" (known), "none" (in no database), "proven" (none had it when
+ *  it was checked, one has it now), "stub" (only its name known), "inhabited" or "unchecked". */
+export function dbNote(sys) {
+  const src = (sys.known_sources || []).length > 0, lvl = sys.info_level;
+  if (lvl === "checked") return src ? "proven" : "none";
+  if (lvl === "stub" || lvl === "unchecked") return lvl;
+  if (src) return "";
+  return lvl === "inhabited" ? "inhabited" : "none";
+}
+
 export function buildScene(sys, mode = "log") {
   const byId = new Map(sys.bodies.map((b) => [b.body_id, b]));
   const maxR = Math.max(1, ...sys.bodies.map((b) => len(b.pos)));
@@ -194,7 +217,7 @@ export function buildScene(sys, mode = "log") {
       // HZ2: a star with jet cones (neutron star, white dwarf) - no direction
       jet: b.jet === "neutron" || b.jet === "white_dwarf" ? b.jet : null,
       rings: ring.map((r) => ({ inner: size * ringRatio(r.inner_km / b.radius_km),
-                                outer: size * ringRatio(r.outer_km / b.radius_km) })),
+                                outer: size * ringRatio(r.outer_km / b.radius_km), colour: RING_COLOURS[ringClass(r.cls)] || RING_COLOURS.other })),
       flags: b.flags || {},
     });
   }
@@ -219,9 +242,13 @@ export function buildScene(sys, mode = "log") {
     rings.push({ ls: r, radius: mode === "lin" ? r * LIN : F0(r) });
   }
   const extent = Math.max(10, ...bodies.map((b) => len(b.p)));
+  // 5.6: what the overview looks at - the middle of all bodies and how far they reach from
+  // it. A system that lies on one side of its star filled only that corner of the map.
+  const mid = [0, 1, 2].map((k) => { const v = bodies.map((b) => b.p[k]); return v.length ? (Math.min(...v) + Math.max(...v)) / 2 : 0; });
+  const whole = { c: mid, r: Math.max(6, ...bodies.map((b) => len([0, 1, 2].map((k) => b.p[k] - mid[k])) + (b.kind === "Star" ? 2 : 0) * b.size)) };
   let fix = null;
   if (sys.fix && sById.get(sys.fix.body_id)) fix = { ...sys.fix, p: sById.get(sys.fix.body_id).p };
-  return { bodies, byId: sById, route, rings, extent, fix, mode };
+  return { bodies, byId: sById, route, rings, extent, whole, fix, mode };
 }
 
 /** Centre and radius of a planetary group (planet + moons) in scene units. */
@@ -234,6 +261,27 @@ export function groupBounds(scene, group) {
   for (const b of m) r = Math.max(r, len(sub(b.p, c)) + b.size);
   // a lone planet still gets some surroundings (its neighbours, the route line)
   return { c, r: Math.max(r, 4), n: m.length };
+}
+
+/**
+ * How far back the overview's camera stands so that every body is in the picture (5.6, user
+ * 24.12.2026: bodies far out on the near side were cut off). It looks at c from the direction
+ * dir (scene axes, y up); fov: the vertical field of view in degrees; aspect: width / height.
+ * A body nearer to the camera needs more room than one behind c, so each is asked.
+ */
+export function overviewDistance(bodies, c, dir, fov, aspect) {
+  const n = len(dir) || 1, f = dir.map((v) => v / n);          // from c to the camera
+  const s = Math.hypot(f[0], f[2]);
+  const right = s > 1e-6 ? [f[2] / s, 0, -f[0] / s] : [1, 0, 0];
+  const up = [f[1] * right[2] - f[2] * right[1], f[2] * right[0] - f[0] * right[2], f[0] * right[1] - f[1] * right[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const tv = Math.tan(fov * Math.PI / 360) * 0.88, th = tv * Math.max(0.2, aspect || 1);   // 0.88: the edge is for the labels
+  let d = 6;
+  for (const b of bodies) {
+    const q = sub(b.p, c), r = b.size || 0;
+    d = Math.max(d, dot(q, f) + Math.max((Math.abs(dot(q, right)) + r) / th, (Math.abs(dot(q, up)) + r) / tv));
+  }
+  return d;
 }
 
 // ---------------------------------------------------------------------------
@@ -368,7 +416,7 @@ export function drawOverlay(ctx2d, w, h, scene, project, state) {
     const a = project(l.a), c = project(l.b);
     if (!a.ok || !c.ok) continue;
     const m = { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2, ok: true };
-    if (Math.hypot(a.x - c.x, a.y - c.y) < 60 && !l.isNext) continue;   // too short to label
+    if (Math.hypot(a.x - c.x, a.y - c.y) < 12 + 7.3 * (l.label || "").length && !l.isNext) continue;   // 5.6: shorter than its own label
     items.push({ s: m, text: l.label, tags: [], pri: l.isNext ? 85 : (l.done ? 15 : 30), leg: true,
                  colour: l.isNext ? UI.amber : (l.done ? UI.dim : "#8FCFC8") });
   }

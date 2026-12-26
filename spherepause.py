@@ -40,6 +40,7 @@ from typing import Any, Dict, Optional, Sequence, Tuple
 
 from .state import CFG, ST, cfg_set, get_masscodes, logger
 from . import cockpitinfo
+from . import flightshare
 from . import overlay
 from . import panel
 from . import survey
@@ -200,6 +201,7 @@ def pause() -> bool:
         ST.db.save_survey(False, ST.start_system, ST.center, ST.radius, get_masscodes())
     _save(p)
     ST.flight = []
+    flightshare.publish(ST.flight)
     ST.probe = []
     logger.info("pause | sphere %s r=%.0f ly paused (anchor %s%s)", p["label"], p["radius"], p["anchor"],
                 " at %s" % csys if p["carrier_system_at_pause"] else "")

@@ -172,7 +172,7 @@ n.feed("ProspectedAsteroid", {"Materials": [{"Name": "Tritium", "Proportion": 31
                                             {"Name": "Bauxite", "Proportion": 9.0}]})
 m = taskstrip.mining_facts(Mine(), n, carrier=True)
 check(m == {"hotspot": "Tritium Hotspot", "at_ring": True, "prospected": 1, "best": "Tritium 31 %",
-            "cargo": 40, "capacity": 64, "tritium": True}, "hotspot, best rock, hold, tritium for the carrier (%s)" % m)
+            "cargo": 40, "limpets": 10, "capacity": 64, "tritium": True}, "hotspot, best rock, hold, tritium for the carrier (%s)" % m)
 check(not taskstrip.mining_facts(Mine(), n, carrier=False)["tritium"], "no carrier: no CARRIER step")
 r = taskstrip.systasks.build({"mining_recent": True, "mining": m})
 check(taskstrip.systasks.next_text(r) == "Fill the hold: 24 t free", taskstrip.systasks.next_text(r))
@@ -187,13 +187,32 @@ class Fuel:
 jf = taskstrip.jump_facts({"name": "Next Sys", "star_class": "L", "remaining": 3}, [0.0, 0.0, 0.0],
                           lambda name: [30.0, 0.0, 0.0], None, [])
 route = [("Here", "K", None), ("Next Sys", "L", None), ("Two", "T", None), ("Three", "G", None)]
-pj = taskstrip.prejump_facts(jf, Fuel(), route, {"coords": (90.0, 0.0, 0.0)})
+pj = taskstrip.prejump_facts(jf, Fuel(), taskstrip.route_left(route, "Here", 3), {"coords": (90.0, 0.0, 0.0)})
 check(pj["fuel"] == {"jumps_left": 2, "need": 3}, "fuel: 2 full jumps for the 3 of the route (%s)" % pj["fuel"])
 check(pj["scoop"] == {"full": False, "target": False, "route": True, "n": 3},
       "an L dwarf as target, a G star on the route")
 check(round(pj["carrier"]["after_ly"]) == 60 and round(pj["carrier"]["reach_ly"]) == 90,
       "the carrier 60 ly from the target, 90 ly of reach left after the jump (%s)" % pj["carrier"])
 check(taskstrip.prejump_facts({}, Fuel(), route, None) == {}, "no target: no checks")
+# 22.12.2026: in "Next Sys" two stops are left - the star passed does not count, "next" is not the one flown
+left = taskstrip.route_left(route, "Next Sys")
+check([h[0] for h in left] == ["Two", "Three"], "the stops ahead (%s)" % left)
+jr = taskstrip.jump_facts(None, [0.0, 0.0, 0.0], lambda name: None, None, left)
+check((jr["name"], jr["remaining"]) == ("Two", 2), "no target selected: the next stop of the route (%s)" % jr)
+
+
+class Stop:
+    def __init__(self, bid, work):
+        self.work, self.body = work, type("B", (), {"short": str(bid), "name": str(bid), "arrival_ls": 9.0, "body_id": bid})
+
+
+class Route:
+    system, stops = "Here", [Stop(1, "first"), Stop(2, "DSS")]
+
+
+check([s["done"] for s in taskstrip.stop_facts(Route, {2}, "Here")] == [False, True], "a stop ticked is done")
+check([s["done"] for s in taskstrip.stop_facts(Route, set(), "Here", True)] == [True, True],
+      "the full tour of a finished system: nothing to do")
 r = taskstrip.systasks.build({"jump": jf, "prejump": pj, "fss": {"complete": True}})
 check(taskstrip.systasks.strip_text(r).endswith("Jump ✓2/3"), taskstrip.systasks.strip_text(r))
 
@@ -205,6 +224,11 @@ n.feed("StartJump", {"JumpType": "Hyperspace"}, now=1600.0)
 n.feed("FSDJump", {"StarSystem": "B", "SystemAddress": 2}, now=1650.0)
 n.feed("StartJump", {"JumpType": "Hyperspace"}, now=1650.0 + 60 * 300)
 check(n.minutes == [10.0], "arrival to the next hyperspace start: 10 min; a 5 h stay is no measure (%s)" % n.minutes)
+for _ev in ("ProspectedAsteroid", "Docked"):
+    n.feed("FSDJump", {"StarSystem": "C", "SystemAddress": 3}, now=30000.0)
+    n.feed(_ev, {}, now=30100.0)
+    n.feed("StartJump", {"JumpType": "Hyperspace"}, now=33000.0)
+check(n.minutes == [10.0], "a system with mining or a landing on a pad is no measure of the survey (%s)" % n.minutes)
 _sphere, _active, _center = ST.db.sphere, ST.active, ST.center
 ST.db.sphere = lambda c, r: [{"visited": 1}, {"visited": 1}, {"visited": 0}]
 ST.active, ST.center = True, (0.0, 0.0, 0.0)
@@ -306,6 +330,32 @@ cfg[state.CFG["flow_panel"]] = False
 cfg[state.CFG["flow_overlay"]] = False
 taskstrip.settings_changed()
 check(client.shown("tasks") == [], "switched off: the block is blanked")
+
+print("N4 (5.6.0): the sweep advice - stored for the FIS, worked out again only on a change")
+import json  # noqa: E402
+from SHBOXSEARCH import panelsweep  # noqa: E402
+calls = []
+_due, _next = panelsweep.sweep_due, panelsweep.next_point
+panelsweep.sweep_due = lambda *a: calls.append("due") or 3
+panelsweep.next_point = lambda *a: {"name": "Hop", "ly": 12.0, "candidates": 2}
+_act, _sys = ST.active, ST.cur_system
+ST.active, ST.cur_system = False, "Here"
+panelsweep.SWEEP.reset((1.0, 2.0, 3.0), 77)
+taskstrip._ADVICE.update(key=None, out={})
+check(taskstrip.sweep_advice(panelsweep) == {}, "no sphere: no advice")
+ST.active = True
+a = taskstrip.sweep_advice(panelsweep)
+stored = json.loads(ST.db.get_meta(panelsweep.META_ADVICE) or "{}")
+check(a["due"] == 3 and stored.get("system") == "Here" and stored.get("id64") == 77
+      and stored.get("next", {}).get("name") == "Hop" and stored.get("covered", 0) is None, "advice stored for the FIS (%s)" % stored)
+taskstrip.sweep_advice(panelsweep)
+check(calls == ["due"], "unchanged: not worked out again (%s)" % calls)
+ST.cur_system = "There"
+taskstrip.sweep_advice(panelsweep)
+check(calls == ["due", "due"], "another system: worked out again")
+panelsweep.sweep_due, panelsweep.next_point = _due, _next
+ST.active, ST.cur_system = _act, _sys
+taskstrip._ADVICE.update(key=None, out={})
 
 print("\n%s" % ("ALL OK" if not fails else "%d FAILED" % fails))
 sys.exit(1 if fails else 0)

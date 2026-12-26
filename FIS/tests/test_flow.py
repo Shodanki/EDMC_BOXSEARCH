@@ -28,8 +28,8 @@ from tests.test_api import fed_tracker, make_cfg
 
 # the tabs stay as they are (Grundsatz 05.12.): their payloads keep these keys
 BRIEFING_KEYS = ['approach', 'bio_target', 'boxel', 'carriers_here', 'carriers_where', 'dead_end', 'expectation',
-                 'fuel', 'fuel_route', 'generated', 'materials_found', 'navroute', 'panel_sweep', 'permit_mark',
-                 'security', 'signals', 'sphere', 'sphere_paused', 'status', 'target', 'wayfinder', 'wayfinder_offer']   # 5.3: + the return hint; 5.4: + the switch offer
+                 'factions', 'fuel', 'fuel_route', 'generated', 'materials_found', 'navroute', 'panel_sweep', 'permit_mark',
+                 'security', 'signals', 'sphere', 'sphere_paused', 'status', 'target', 'wayfinder', 'wayfinder_offer']   # 5.3: + the return hint; 5.4: + the switch offer; 5.6 R1: + factions
 # map_note (5.3, 06.12.): why the SYSTEM map is empty - a key added on purpose
 SYSTEM_KEYS = ['also_by', 'bio', 'bio_multi', 'bodies', 'body_count', 'fav_here', 'fix', 'fss_complete', 'generated',
                'id64', 'info_level', 'kepler', 'known', 'known_sources', 'known_updated', 'map_note', 'name', 'nav_beacon',
@@ -57,6 +57,8 @@ class TestFacts(unittest.TestCase):
         self.assertEqual(p[1]["terraform"], "Terraformable")
         self.assertEqual(flowfacts.stops(rec), [{"short": "1", "ls": 500, "work": "DSS, bio x2", "done": False}],
                          "the arrival star the route starts at is a waypoint, not a task")
+        rec["route"]["full_tour"] = True
+        self.assertTrue(flowfacts.stops(rec)[0]["done"], "22.12.2026: the tour of a finished system is no task")
         self.assertEqual(flowfacts.fss(rec), {"honk": True, "body_count": 3, "scanned": 3, "complete": False})
 
     def test_jump_target_first_then_route(self):
@@ -66,6 +68,25 @@ class TestFacts(unittest.TestCase):
         j = flowfacts.jump({"navroute": live["navroute"]}, [0, 0, 0])
         self.assertEqual((j["name"], j["ly"], j["source"]), ("C", 5.0, "route"))
         self.assertEqual(flowfacts.jump({}, None), {})
+
+    def test_the_spheres_next_target_before_the_route(self):
+        """22.12.2026: as in the plugin - the head of the flight list once nothing is selected."""
+        live = {"navroute": [{"name": "A"}, {"name": "C", "pos": [3, 4, 0]}]}
+        j = flowfacts.jump(live, [0, 0, 0], None, None, {"name": "S", "pos": [0, 0, 9], "star_class": "K"})
+        self.assertEqual((j["name"], j["ly"], j["source"]), ("S", 9.0, "sphere"))
+        j = flowfacts.jump(dict(live, target={"name": "B"}), [0, 0, 0], None, None, {"name": "S"})
+        self.assertEqual(j["name"], "B", "your own selection first")
+
+    def test_the_route_from_where_you_are(self):
+        """22.12.2026: the route keeps its start - in D the next stop is E, not B."""
+        from fis.model import plugin
+        st = plugin().systasks
+        live = {"system": {"name": "D"}, "navroute": [{"name": n, "pos": [i, 0, 0]} for i, n in enumerate("ABCDE")]}
+        j = flowfacts.jump(live, [3, 0, 0], None, st)
+        self.assertEqual((j["name"], j["remaining"]), ("E", 1))
+        self.assertEqual(flowfacts.ahead(dict(live, system={"name": "E"}), st), [], "arrived: nothing ahead")
+        self.assertEqual([h["name"] for h in flowfacts.ahead(
+            dict(live, system={"name": "Off"}, target={"remaining_jumps": 2}), st)], ["D", "E"])
 
     def test_settings_default_off(self):
         s = flowfacts.plugin_settings(None)
@@ -87,7 +108,8 @@ class TestFacts(unittest.TestCase):
         f = flowfacts.build_facts(None, {"status": {"flags": 1}, "wayfinder": {"active": True}},
                                   sweep={"active": True, "selected": 4, "last": {"here": True}})
         self.assertTrue(f["docked"])
-        self.assertEqual(f["panel"], {"wayfinder": True, "candidates": 1, "selected": 4, "checked": True})
+        self.assertEqual(f["panel"], {"wayfinder": True, "candidates": 1, "selected": 4, "checked": True,
+                                      "sphere": False, "due": 0})
         self.assertNotIn("fss", f, "no SYSTEM record: no FSS facts, no guess")
 
 
@@ -142,6 +164,9 @@ class TestAlerts(unittest.TestCase):
                          "danger first, then by time (the flag is read now, after the heat)")
         al = flowfacts.alerts_from(st, evs, 0, now + 60, parse_ts).facts(4)
         self.assertEqual(sorted(al), ["fsd"], "flag gone, heat 60 s old: only the FSD stays")
+        evs.append({"event": "Loadout", "HullHealth": 0.32, "timestamp": "2027-01-15T08:02:10Z"})
+        al = flowfacts.alerts_from(st, evs, 0, now, parse_ts).facts(4)
+        self.assertEqual(al["hull"]["health"], 0.32, "22.12.2026: a login with a damaged hull")
 
 
 class TestPrejump(unittest.TestCase):
@@ -152,7 +177,7 @@ class TestPrejump(unittest.TestCase):
         scoop = plugin().deepspace.is_scoopable
         jmp = {"name": "Next", "ly": 30.0, "star_class": "L", "pos": [30.0, 0, 0], "remaining": 3}
         fuel = {"jumps_left": 2, "capacity": 32, "pct": 60.0, "range_ly": 120.0}
-        hops = [{"star_class": "K"}, {"star_class": "L"}, {"star_class": "T"}, {"star_class": "G"}]
+        hops = [{"star_class": "L"}, {"star_class": "T"}, {"star_class": "G"}]
         pj = flowfacts.prejump(jmp, fuel, hops, (90.0, 0, 0), scoop,
                                tritium={"need": 900, "have": 400, "short": True})
         self.assertEqual(pj["fuel"], {"jumps_left": 2, "need": 3})
@@ -207,7 +232,7 @@ class TestPlan(unittest.TestCase):
         f = flowfacts.build_facts({"name": "X"}, {}, survey=sv, minutes=[6, 8, 7, 9, 8])
         self.assertEqual(f["sphere"], {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 8]})
         p = plugin().systasks.build(f)["plan"]
-        self.assertEqual((p["open"], p["hours"]), (14, 1.87))
+        self.assertEqual((p["open"], p["hours"]), (14, 1.77))
         self.assertEqual(flowfacts.sphere({"active": False, "systems": {"known": 3}}), {"active": False})
         self.assertEqual(flowfacts.sphere(None), {"active": False})
 
@@ -536,6 +561,21 @@ class TestTargetPage(unittest.TestCase):
         self.assertEqual([k for k, _ in self.dt.FINES],
                          ["global_bounty", "global_fine", "unconfirmed_faction_bounty", "unconfirmed_faction_fine",
                           "unconfirmed_power_bounty", "unconfirmed_power_fine"])
+
+    def test_an_event_read_in_between_is_not_lost(self):
+        """Audit 24.12.2026: the cache key was taken after the events. A docking another thread read
+        in between was then kept out of TARGET until the next event that is no mining line."""
+        app = FakeTargetApp(TARGET_EVS[:-1])
+        keys = []
+        app.cached = lambda key, sig, build: keys.append((key, sig[0])) or build()
+
+        def events():
+            app.archive.rev += 1          # the reader thread stores an event right after the list was handed out
+            return TARGET_EVS[:-1]
+        app.archive.events = events
+        self.dt.page_target(app, {"system": {"name": "Alpha", "id64": 11}})
+        self.assertEqual({k: r for k, r in keys if k in ("display_missions", "display_stations")},
+                         {"display_missions": 0, "display_stations": 0}, "the revision of before the events were read")
 
     def test_station_by_name_in_its_system(self):
         from fis.live import parse_ts
@@ -970,20 +1010,28 @@ class TestMiningPage(unittest.TestCase):
 
     HOLD = {"limpets": 40, "goods": [{"key": "platinum", "name": "Platinum", "count": 12},
                                      {"key": "gold", "name": "Gold", "count": 8}],
-            "used": 60, "free": 4, "capacity": 64, "rate_h": 120, "key": "platinum",
+            "used": 60, "free": 4, "capacity": 64, "rate_h": 120, "key": "platinum", "ticks": [5, 70, "x"],
+            "balance": {"n": 36, "state": "over", "tol": 2},
             "rocks": [{"materials": [{"key": "gold", "name": "Gold", "pct": 11.0},
                                      {"key": "platinum", "name": "Platinum", "pct": 32.5}],
-                       "content": "high", "t": 1.0}]}
+                       "content": "high", "t": 1.0, "remaining": 80.0, "motherlode": None}]}
 
     def test_mining_page_fields(self):
         page = flowdisplay.page_mining(self.HOLD)
         self.assertEqual((page["id"], page["level"]), ("mining", 0))
         m = page["mining"]
-        self.assertEqual(sorted(m), ["capacity", "free", "last", "limpets", "ore", "per_hour"])
+        self.assertEqual(sorted(m), ["balance", "capacity", "free", "last", "limpets", "ore", "per_hour", "ticks"])
+        self.assertEqual(m["ticks"], [5, 70])          # 21.12.2026: the REFINED bar, seconds ago
+        self.assertEqual(m["balance"]["state"], "over")  # 21.12.2026: steer to full with none left
         self.assertEqual((m["limpets"], m["ore"], m["free"], m["capacity"], m["per_hour"]), (40, 20, 4, 64, 120))
-        self.assertEqual(m["last"], {"name": "Platinum", "content": "high", "best": "Platinum", "pct": 32.5})
+        self.assertEqual(m["last"], {"name": "Platinum", "content": "high", "best": "Platinum", "pct": 32.5,
+                                     "mats": [{"name": "Platinum", "pct": 32.5, "key": True},
+                                              {"name": "Gold", "pct": 11.0, "key": False}],
+                                     "remaining": 80.0, "motherlode": None})
         flat = flowdisplay.page_mining({"limpets": 1, "goods": 7, "free": 2, "per_hour": 9, "last": None})
         self.assertEqual((flat["mining"]["ore"], flat["mining"]["per_hour"], flat["mining"]["last"]), (7, 9, None))
+        self.assertEqual(flat["mining"]["ticks"], [])
+        self.assertIsNone(flat["mining"]["balance"])
 
     def test_mining_page_without_hold(self):
         page = flowdisplay.page_mining(None)
@@ -1039,7 +1087,7 @@ class TestDisplayApi(unittest.TestCase):
             self.cfg.displays = False
         self.assertEqual(d["system"], fx.SYS)
         steps = {s["key"]: s["state"] for s in d["tasks"]["steps"]}
-        self.assertEqual(list(steps), ["fss", "dss", "panel", "bodies", "jump"])
+        self.assertEqual(list(steps), ["fss", "dss", "bodies", "panel", "jump"])
         self.assertEqual(steps["fss"], "done")
         from fis.model import plugin
         templates = set(plugin().systasks.MSG.values())
@@ -2172,13 +2220,14 @@ class TestCockpitDisplay(unittest.TestCase):
 DISPLAY_RUN = r"""
 import fs from "node:fs";
 let src = fs.readFileSync(%s, "utf8").replace(/^import .*$/gm, "");
-src = "const el = () => null; const t = (s) => s; const N_ = (s) => s; const LAMP = {}; const LEGAL_BAD = new Set();"
+src = "const el = () => null; const t = (s, a) => (a && 'x' in a ? s.replace('{x}', a.x) : s); const N_ = (s) => s; const LAMP = {}; const LEGAL_BAD = new Set();"
   + " const PAD_DEPTH = {}; const PAD_DECK = {}; const locale = () => 'en-GB'; const drawMap = () => null;"
   + " const fmt = (v, d) => Number(v).toFixed(d);" + String.fromCharCode(10) + src;
 const m = await import("data:text/javascript;base64," + Buffer.from(src).toString("base64"));
 const lamps = [{ key: "overheat", level: "warning", on: true }, { key: "heat", level: "caution", on: false },
   { key: "gear", level: "advisory", on: true }, { key: "hull", level: "caution", on: false }];
 const out = {
+  money: ["~6.8M", "~650k", "1,204", "2,345,678", "M8"].map((x) => m.tm({ t: "{x}", a: { x } })),
   ids: m.PAGE_IDS, url: m.pagesFromUrl("?pages=lamps&role=fixed&size=S"), turl: m.pagesFromUrl("?pages=target"),
   torder: m.targetOrder({ order: ["ship", "station", "jump", "junk"], ship: {}, station: null, jump: {} }),
   tnone: m.targetOrder({}),
@@ -2215,6 +2264,8 @@ class TestDisplayView(unittest.TestCase):
                            capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(r.returncode, 0, r.stderr)
         got = json.loads(r.stdout)
+        self.assertEqual(got["money"], ["~{v} Mcr", "~650k", "1204", "2345678", "M8"],
+                         "the plugin's English numbers become the display's own")
         self.assertIn("lamps", got["ids"])
         self.assertIn("target", got["ids"])
         self.assertEqual(got["turl"], ["target"])
@@ -2289,7 +2340,7 @@ class TestDisplayFullscreen(unittest.TestCase):
         body = js[js.index("function osb(id)"):]
         body = body[:body.index("\n}\n")]
         self.assertIn("const keys = hasOverview(prof, ring()) ? [overviewKey()] : [];", body)
-        self.assertLess(body.index("overviewKey()"), body.index("osbPages(ring()).map"))
+        self.assertLess(body.index("overviewKey()"), body.index("pages.map"))
         key = js[js.index("function overviewKey()"):]
         self.assertIn('t("◂ OVERVIEW")', key[:key.index("\n}\n")])
         self.assertIn("const view = { overview: false,", js)
@@ -2349,6 +2400,23 @@ class TestDisplayFullscreen(unittest.TestCase):
         self.assertIn("body.kiosk #solo-ctl", css)
         fs = self._read("js", "fullscreen.js")
         self.assertIn("if (!supported()) b.hidden = true;", fs, "no key where the browser cannot (iPhone)")
+
+    def test_keys_never_cut_nor_pushed_out(self):
+        """22.12.2026: with 14 pages the keys read "AUFGA", "NAECHS SPRUN"; a long DEBRIEF pushed
+        the whole key row under the screen edge."""
+        css = self._read("css", "fis.css")
+        self.assertRegex(re.search(r"^\.disp-osb\s*\{([^}]*)\}", css, re.M).group(1), r"min-width: min-content;")
+        self.assertRegex(re.search(r"^\.disp-page\s*\{([^}]*)\}", css, re.M).group(1), r"min-height: 0;")
+        self.assertRegex(re.search(r"^\.disp-body\s*\{([^}]*)\}", css, re.M).group(1), r"overflow: auto;")
+        js, de = self._read("js", "views", "display.js"), self._read("js", "i18n.js")
+        code = js[js.index("const PAGE_CODE = {"):]
+        code = dict(re.findall(r'(\w+): N_\("([^"]+)"\)', code[:code.index("};")]))
+        title = js[js.index("const PAGE_TITLE = {"):]
+        self.assertEqual(set(code), set(re.findall(r'(\w+): N_\(', title[:title.index("};")])), "every page has a code")
+        for c in code.values():
+            german = re.search(r'^  "%s": "([^"]+)"' % c, de, re.M).group(1)
+            self.assertLessEqual(max(len(c), len(german)), 6, (c, german))
+        self.assertEqual(len(set(code.values())), len(code))
 
     def test_keys_within_visible_height(self):
         # FS2 (user 12.12., 10" Android tablet, Chrome): 100vh is the height without
@@ -2647,7 +2715,12 @@ const stubs = "const el = () => null; const t = (s) => s; const N_ = (s) => s; c
   + " const buildScene = () => null; const LAMP = {}; const LEGAL_BAD = new Set(); const PAD_DEPTH = {};"
   + " const PAD_DECK = {}; const locale = () => 'en-GB'; const drawMap = () => null; const drawOverlay = () => null;"
   + " const fmt = (v, d) => Number(v).toFixed(d);" + String.fromCharCode(10);
-const sys = await import("data:text/javascript;base64," + Buffer.from(stubs + strip(sysPath)).toString("base64"));
+// scene.js itself for the camera's fit
+const scenePath = sysPath.replace(/displaysystem\.js$/, "scene.js");
+const { overviewDistance } = await import("data:text/javascript;base64," + Buffer.from(
+  "const fixLabel = (x) => x, C = {}, alpha = () => '';" + strip(scenePath)).toString("base64"));
+globalThis.__fit = overviewDistance;
+const sys = await import("data:text/javascript;base64," + Buffer.from(stubs + "const overviewDistance = globalThis.__fit;" + strip(sysPath)).toString("base64"));
 const view = await import("data:text/javascript;base64," + Buffer.from(stubs
   + "const systemAvailable = () => true;" + String.fromCharCode(10) + strip(dispViewPath)).toString("base64"));
 const all = ["tasks", "jump", "fuel", "system", "surface", "mining", "target", "lamps"];
@@ -2672,6 +2745,17 @@ const out = {
     sys.frameView({ extent: 50, fix: null, route: [{ b: [30, 0, 0], isNext: true }] }),
     sys.frameView({ extent: 50, fix: { p: [10, 0, 0] }, route: [] }),
     sys.frameView(null)],
+  // audit 24.12.2026: the whole system fitted by its bodies, in every shape of the stage
+  whole: [0.6, 1, 1.6].map((aspect) => {
+    const p = [[0, 0, 0], [200, 5, 300], [-250, 0, -40], [90, -8, 420]];
+    const s = { extent: 430, fix: null, route: [], bodies: p.map((x) => ({ p: x, size: 4 })), whole: { c: [-10, 0, 180], r: 260 } };
+    const f = sys.frameView(s, aspect), tv = Math.tan(22.5 * Math.PI / 180), n = Math.hypot(0.545, 0.839);
+    const e = [0, 0.545 / n, 0.839 / n];                      // to the camera; right = x, up = (0, e2, -e1)
+    return Math.max(...p.map((x) => {
+      const q = x.map((v, i) => v - f.c[i]), z = f.d * n - (q[1] * e[1] + q[2] * e[2]);
+      return z <= 0 ? 99 : Math.max(Math.abs(q[0]) / (z * tv * aspect), Math.abs(q[1] * e[2] - q[2] * e[1]) / (z * tv));
+    }));
+  }),
   // portrait (601x962): the fix and the stop side by side must fit the narrower horizontal field
   portrait: [0.625, 1.6].map((aspect) => {
     const f = sys.frameView({ extent: 500, fix: { p: [-20, 0, 0] }, route: [{ b: [20, 0, 0], isNext: true }] }, aspect);
@@ -2786,6 +2870,12 @@ class TestSystemPage(unittest.TestCase):
         self.assertIsNone(f[3])
 
     @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_whole_system_fits_the_stage(self):
+        for x in self.run_js()["whole"]:
+            self.assertLessEqual(x, 0.9, "every body inside the picture")
+            self.assertGreater(x, 0.6, "and not lost in the middle")
+
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_system_camera_fits_portrait(self):
         """the framing counts the stage's aspect - in portrait the horizontal half-extent (20) fits."""
         portrait, landscape = self.run_js()["portrait"]
@@ -2822,13 +2912,12 @@ class TestSystemPage(unittest.TestCase):
         self.assertIn("WEBGL_lose_context", self._read("js", "views", "displaysystem.js"))
 
     def test_ring_buttons_without_system(self):
-        """a ring with SYSTEM shows no SYSTEM button (nor dot, key, tile) where SYSTEM cannot show."""
+        """a ring with SYSTEM shows no SYSTEM button (nor key, tile) where SYSTEM cannot show."""
         js = self._read("js", "views", "display.js")
         ring = js[js.index("function ring()"):]
         self.assertIn("devicePages(prof.pages, sysOk)", ring[:ring.index("\n}\n")])
-        for fn in ("function osb(id)", "function legend(id, chips)"):
-            body = js[js.index(fn):]
-            self.assertIn("osbPages(ring())", body[:body.index("\n}\n")], fn)
+        body = js[js.index("function osb(id)"):]
+        self.assertIn("osbPages(ring())", body[:body.index("\n}\n")])
         for fn in ("function step(dir)", "function overviewBody(pages)", "function onKey(e)"):
             body = js[js.index(fn):]
             body = body[:body.index("\n}\n")]

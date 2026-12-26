@@ -29,11 +29,13 @@ Standard library only.
 from __future__ import annotations
 
 import calendar
+import copy
 import glob
 import json
 import logging
 import math
 import os
+import pathlib
 import shutil
 import sqlite3
 import time
@@ -44,17 +46,19 @@ if __package__:     # inside the plugin package (EDMC)
                           boxel_labels, computed_sector_index, decode_id64,
                           id64_of_slot, id64_slot, make_name, parse_boxel_key,
                           parse_name, star_pos)
-    from .shells import INHABITED, inhabited_event
+    from .shells import INHABITED, PROVEN, STUB, inhabited_event
     from .biosig import open_bio
     from . import refuel
+    from .shipstate import ALT_FROM_AVERAGE
 else:               # on its own: the FIS, plain imports
     from procgen import (SectorRegistry, boxel_index_of_coords,
                          boxel_labels, computed_sector_index, decode_id64,
                          id64_of_slot, id64_slot, make_name, parse_boxel_key,
                          parse_name, star_pos)
-    from shells import INHABITED, inhabited_event
+    from shells import INHABITED, PROVEN, STUB, inhabited_event
     from biosig import open_bio
     import refuel  # type: ignore
+    from shipstate import ALT_FROM_AVERAGE  # type: ignore
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +95,7 @@ CREATE TABLE IF NOT EXISTS systems (
     body_count  INTEGER,          -- from FSSDiscoveryScan / FSSAllBodiesFound
     nonbody_count INTEGER,
     fss_complete  INTEGER NOT NULL DEFAULT 0,
+    prediscovered INTEGER,        -- 5.6: the game knew it before the discovery tags (no first discovery)
     first_seen  TEXT,
     updated     TEXT
 );
@@ -236,6 +241,7 @@ CREATE TABLE IF NOT EXISTS surface_track (
     ts        REAL NOT NULL,
     lat REAL NOT NULL, lon REAL NOT NULL, alt REAL, heading REAL,
     mode      TEXT,              -- 'ship', 'srv', 'foot'
+    alt_mean  INTEGER,           -- 5.6: 1 = alt above the mean radius (Status.json flag 29), 0 = above ground
     PRIMARY KEY (sys_id64, body_name, ts)
 );
 -- R1 (5.1.0): every MiningRefined looks for a Rhino fix within 15 s by
@@ -249,6 +255,7 @@ CREATE TABLE IF NOT EXISTS surface_marks (
     kind      TEXT NOT NULL,     -- touchdown, liftoff, srv_out, srv_in, disembark,
                                  -- srv_parked, embark, bio_log, bio_sample, bio_analyse,
                                  -- material, codex, settlement, screenshot,
+                                 -- orbit_photo (from space, no waypoint),
                                  -- refined (one tonne from a Rhino rig),
                                  -- pad (18.12.2026: docked at a ground station, "Pad 3")
     label     TEXT,
@@ -404,6 +411,22 @@ CREATE TABLE IF NOT EXISTS fuel_calibrations (
     ts       REAL                      -- Unix time, NULL when unknown
 );
 
+-- 5.6 (PLANET 3D): the settlements a mission sends you to (MissionAccepted's
+-- DestinationSettlement), whose mission it is and until when, and how it
+-- ended - the FIS marks them on the globe once ApproachSettlement has told
+-- where they are
+CREATE TABLE IF NOT EXISTS missions (
+    mission_id  INTEGER PRIMARY KEY,
+    name        TEXT,
+    settlement  TEXT NOT NULL,
+    system      TEXT,
+    accepted_ts TEXT,
+    state       TEXT NOT NULL DEFAULT 'open',   -- open, done, failed, abandoned
+    end_ts      TEXT,
+    fid         TEXT,                           -- the commander who took it
+    expiry      TEXT                            -- MissionAccepted's Expiry (ISO time)
+);
+
 CREATE TABLE IF NOT EXISTS cmdr_bodies (
     fid            TEXT NOT NULL,
     sys_id64       INTEGER NOT NULL,
@@ -440,6 +463,7 @@ _SOLD_SQL = {
 # C1: the full journal replay that fills the per-commander tables; until it
 # has run, readers fall back to the shared columns (any commander).
 CMDR_READY = "upgrade_48_cmdr"
+CARRIER_EVENT_TS = "carrier_event_ts"   # journal time of the event behind the carrier position (20.12.2026)
 # LD1 (5.0.1): open_ts keeps the newest journal time of a body's open work
 _OPEN_TS = "open_ts=CASE WHEN open_ts IS NULL OR open_ts < ? THEN ? ELSE open_ts END"
 # a death this close to the clock is played live (or just after): it also
@@ -476,6 +500,15 @@ def _in_body_count(r: Any) -> bool:
 ABSENT_DAYS = 90          # F2 (5.1.0): a 'not in the galaxy map' is asked again after this long
 
 
+def hotspot_material(raw: str) -> str:
+    """One spelling per ring material (20.12.2026): the game sometimes writes
+    a hotspot all lower case ("tritium" beside "Tritium") - the first letter
+    goes up then, so ATLAS, the briefing and the mining views find one
+    material, not two. Mixed case ("LowTemperatureDiamond") stays."""
+    t = (raw or "").strip()
+    return t[:1].upper() + t[1:] if t and t == t.lower() else t
+
+
 def _now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -483,8 +516,10 @@ def _now() -> str:
 # One-time data repairs; each sets its meta key when done. A database that
 # still misses one of them (or has another schema version) gets a backup
 # before it is touched.
+ORBIT_PHOTO = "orbit_photo"      # surface_marks: a screenshot taken from space (5.6.0), no waypoint
 REPAIRS = ("fix_phantoms", "fix_marks45", "fix_n1zero", "fix_lost_ticks",
-           "fix_boxel_end410")
+           "fix_boxel_end410", "fix_prediscovered", "fix_hotspot_case",
+           "fix_orbit_photos")
 BACKUP_KEEP = 3          # newest backups kept next to the database
 
 
@@ -670,6 +705,9 @@ def _discovery_flags(entry: dict) -> Dict[str, Optional[int]]:
                 was_footfalled=_flag(entry, "WasFootfalled"))
 
 
+KNOWN_CHUNK = 500           # values per bundled read (SQLite's old limit is 999)
+
+
 class SystemDB:
     """All writes are idempotent and commit-safe."""
 
@@ -723,6 +761,7 @@ class SystemDB:
         # where the commander is, for MaterialCollected (which names no body)
         self._here_sys: Optional[int] = None
         self._here_body: Optional[str] = None
+        self._cruise: Optional[bool] = None      # in supercruise; None: not known yet
         # last Status.json position on a body (live only), for marks whose
         # journal event carries no position (ScanOrganic, MaterialCollected)
         self._pos: Optional[Dict[str, Any]] = None
@@ -736,6 +775,17 @@ class SystemDB:
         self._migrate_columns()
         self._migrate_repairs()
 
+    def _migrate_system_columns(self) -> None:
+        """The systems table's later columns: sources (4.6), prediscovered (5.6)."""
+        have = {r[1] for r in self.cx.execute("PRAGMA table_info(systems)")}
+        if "sources" not in have:
+            self.cx.execute("ALTER TABLE systems ADD COLUMN sources TEXT")
+            self.cx.execute("UPDATE systems SET sources=source WHERE sources IS NULL")
+            self.cx.commit()
+        if "prediscovered" not in have:             # 5.6 (19.12.2026, Muang)
+            self.cx.execute("ALTER TABLE systems ADD COLUMN prediscovered INTEGER")
+            self.cx.commit()
+
     def _migrate_columns(self) -> None:
         """Columns added after the first release, in place."""
         ahave = {r[1] for r in self.cx.execute("PRAGMA table_info(absent)")}
@@ -743,11 +793,7 @@ class SystemDB:
             if col not in ahave:
                 self.cx.execute("ALTER TABLE absent ADD COLUMN %s TEXT" % col)
         self.cx.commit()
-        have = {r[1] for r in self.cx.execute("PRAGMA table_info(systems)")}
-        if "sources" not in have:
-            self.cx.execute("ALTER TABLE systems ADD COLUMN sources TEXT")
-            self.cx.execute("UPDATE systems SET sources=source WHERE sources IS NULL")
-            self.cx.commit()
+        self._migrate_system_columns()
         bhave = {r[1] for r in self.cx.execute("PRAGMA table_info(bodies)")}
         for col, typ in (("arrival_ls", "REAL"), ("parent_id", "INTEGER"),
                          ("sma", "REAL"), ("ecc", "REAL"), ("inc", "REAL"),
@@ -797,6 +843,13 @@ class SystemDB:
                          ("open_ts", "TEXT")):
             if col not in bchave:
                 self.cx.execute("ALTER TABLE cmdr_bodies ADD COLUMN %s %s" % (col, typ))
+        thave = {r[1] for r in self.cx.execute("PRAGMA table_info(surface_track)")}
+        if "alt_mean" not in thave:                                       # 5.6, B8
+            self.cx.execute("ALTER TABLE surface_track ADD COLUMN alt_mean INTEGER")
+        mhave = {r[1] for r in self.cx.execute("PRAGMA table_info(missions)")}
+        for col in ("fid", "expiry"):                                     # 5.6 review: a 5.6 test build's table
+            if mhave and col not in mhave:
+                self.cx.execute("ALTER TABLE missions ADD COLUMN %s TEXT" % col)
         nhave = {r[1] for r in self.cx.execute("PRAGMA table_info(edsm_names)")}
         for col, typ in (("asked_at", "REAL"), ("result", "TEXT")):       # EN1 (5.2.0)
             if col not in nhave:
@@ -823,6 +876,15 @@ class SystemDB:
         self._repair_once("fix_boxel_end410", self.repair_boxel_ends,
                           "database repair (boxel ends below a known system): %s",
                           "database repair (boxel ends) failed")
+        self._repair_once("fix_prediscovered", self.repair_prediscovered,
+                          "database repair (systems known before the discovery tags): %s",
+                          "database repair (known systems) failed")
+        self._repair_once("fix_hotspot_case", self.repair_hotspot_case,
+                          "database repair (ring materials in one spelling): %s",
+                          "database repair (ring materials) failed")
+        self._repair_once("fix_orbit_photos", self.repair_orbit_photos,
+                          "database repair (screenshots from space are no waypoints): %d",
+                          "database repair (screenshots from space) failed")
         try:                                    # LM1: on every start, not once
             self.lost_taken_back = self.repair_false_losses()
         except Exception:
@@ -837,6 +899,72 @@ class SystemDB:
             logger.info(done, res)
         except Exception:
             logger.exception(failed)
+
+    def repair_hotspot_case(self) -> Dict[str, int]:
+        """One-time repair (5.6, 20.12.2026): ring hotspots stored in lower case
+        ("tritium") get the one spelling (hotspot_material); where the ring
+        already has the material in that spelling, the newer scan stays."""
+        renamed = merged = 0
+        rows = self.cx.execute("SELECT rowid, sys_id64, body_id, material, label, found FROM hotspots").fetchall()
+        for r in rows:
+            canon = hotspot_material(r["material"])
+            if canon == r["material"]:
+                continue
+            label = hotspot_material(r["label"]) if r["label"] == r["material"] else r["label"]
+            twin = self.cx.execute("SELECT rowid, found FROM hotspots WHERE sys_id64=? AND body_id=? AND material=?",
+                                   (r["sys_id64"], r["body_id"], canon)).fetchone()
+            if twin is None:
+                self.cx.execute("UPDATE hotspots SET material=?, label=? WHERE rowid=?", (canon, label, r["rowid"]))
+                renamed += 1
+                continue
+            if (r["found"] or "") > (twin["found"] or ""):      # the lower-case row is the newer scan
+                self.cx.execute("DELETE FROM hotspots WHERE rowid=?", (twin["rowid"],))
+                self.cx.execute("UPDATE hotspots SET material=?, label=? WHERE rowid=?", (canon, label, r["rowid"]))
+            else:
+                self.cx.execute("DELETE FROM hotspots WHERE rowid=?", (r["rowid"],))
+            merged += 1
+        self.set_meta("fix_hotspot_case", _now())
+        self.cx.commit()
+        return {"renamed": renamed, "merged": merged}
+
+    def repair_prediscovered(self) -> Dict[str, int]:
+        """One-time repair (5.6, 19.12.2026 Muang): the systems stored with a
+        body that others mapped but nobody "discovered" are known to the game
+        from before the discovery tags - no first discovery on any of their
+        bodies (mark_prediscovered)."""
+        ids = {r[0] for r in self.cx.execute(
+            "SELECT DISTINCT sys_id64 FROM bodies WHERE was_discovered=0 AND was_mapped=1 "
+            "UNION SELECT DISTINCT sys_id64 FROM cmdr_bodies WHERE was_discovered=0 AND was_mapped=1")}
+        bodies = sum(self.mark_prediscovered(a) for a in ids)
+        self.set_meta("fix_prediscovered", _now())
+        self.cx.commit()
+        return {"systems": len(ids), "bodies": bodies}
+
+    def mark_prediscovered(self, a: int) -> int:
+        """5.6: system `a` was known before the discovery tags - every body of
+        it counts as discovered (none is a first discovery, in the shared and
+        the commanders' rows); the count of rows changed."""
+        self.cx.execute("UPDATE systems SET prediscovered=1 WHERE id64=?", (a,))
+        n = self.cx.execute("UPDATE bodies SET was_discovered=1 WHERE sys_id64=? AND was_discovered=0",
+                            (a,)).rowcount
+        n += self.cx.execute("UPDATE cmdr_bodies SET was_discovered=1 WHERE sys_id64=? AND was_discovered=0",
+                             (a,)).rowcount
+        return n
+
+    def _prediscovered(self, a: int, entry: dict) -> bool:
+        """5.6 (19.12.2026, Muang): is system `a` one the game knew before the
+        discovery tags? A body that others mapped (WasMapped) but nobody
+        "discovered" (WasDiscovered false) says so for the whole system - its
+        star and belts are never mapped - and marks it (mark_prediscovered)."""
+        if entry.get("WasDiscovered") is False and entry.get("WasMapped") is True:
+            row = self.cx.execute("SELECT prediscovered FROM systems WHERE id64=?", (a,)).fetchone()
+            if not (row and row[0]):
+                n = self.mark_prediscovered(a)
+                logger.info("system %s: known before the discovery tags - no first discovery (%d bodies)",
+                            entry.get("StarSystem") or a, n)
+            return True
+        row = self.cx.execute("SELECT prediscovered FROM systems WHERE id64=?", (a,)).fetchone()
+        return bool(row and row[0])
 
     def repair_boxel_ends(self) -> Dict[str, int]:
         """
@@ -935,6 +1063,36 @@ class SystemDB:
                 "systems_retouched": touched, "n1zero_systems": len(n1zero_names)}
 
     # ------------------------------------------------------------------ util
+    def snapshot(self) -> "SystemDB":
+        """PB1 (5.6.0): the database as it is now, for a long read outside
+        ST.lock (the plan build): the same object on a read-only connection of
+        its own, held at this moment. Call it with the lock held, read without
+        it, then end_snapshot(). Raises sqlite3.Error when there is no file to
+        read (the caller then reads under the lock, as before)."""
+        self.cx.commit()                        # what was stored so far belongs to it
+        snap = copy.copy(self)
+        uri = pathlib.Path(self.path).resolve().as_uri() + "?mode=ro"
+        snap.cx = sqlite3.connect(uri, uri=True, check_same_thread=False, timeout=5.0)
+        try:
+            snap.cx.row_factory = sqlite3.Row
+            snap.cx.execute("BEGIN")
+            snap.cx.execute("SELECT COUNT(*) FROM meta").fetchone()     # the read starts here
+        except sqlite3.Error:
+            snap.cx.close()
+            raise
+        return snap
+
+    def end_snapshot(self) -> None:
+        """Close a snapshot's own connection (nothing was written)."""
+        self.cx.close()
+
+    def plan_marks(self) -> Tuple[Any, ...]:
+        """PB1: what a click on a probe changes - names ruled out, list ends,
+        panel sweeps. A plan built from other marks is out of date."""
+        one = self.cx.execute
+        return tuple(one("SELECT (SELECT COUNT(*) FROM absent), (SELECT COUNT(n2_end) FROM boxels), "
+                         "(SELECT TOTAL(n2_end) FROM boxels), (SELECT COUNT(*) FROM panel_sweeps)").fetchone())
+
     def close(self) -> None:
         """Commit and close the connection; errors on the way out are ignored."""
         try:
@@ -1015,6 +1173,12 @@ class SystemDB:
         now = time.time() if now is None else now
         return {r["name"] for r in self.cx.execute(
             "SELECT name FROM edsm_names WHERE expires_at > ?", (now,))}
+
+    def edsm_names_yield(self) -> Tuple[int, int]:
+        """N5 (5.6.0): (names EDSM knew, names with a recorded answer) - all time."""
+        k, n = self.cx.execute("SELECT SUM(result IN ('pos', 'name')), COUNT(*) FROM edsm_names "
+                               "WHERE result IS NOT NULL").fetchone()
+        return int(k or 0), int(n or 0)
 
     def edsm_names_mark(self, names: Sequence[str], ttl_s: float,
                         now: Optional[float] = None, results: Optional[Dict[str, str]] = None) -> None:
@@ -1180,6 +1344,19 @@ class SystemDB:
     def system(self, name: str) -> Optional[sqlite3.Row]:
         """The systems row with this exact name, or None."""
         return self.cx.execute("SELECT * FROM systems WHERE name=?", (name,)).fetchone()
+
+    def known_of(self, names: Sequence[str], ids: Sequence[int]) -> Tuple[Set[str], Set[int]]:
+        """PB2 (5.6.0): which of these names and which of these id64s are
+        stored - a few bundled reads instead of two per name."""
+        out: List[Set[Any]] = []
+        for col, vals in (("name", names), ("id64", ids)):
+            got: Set[Any] = set()
+            for i in range(0, len(vals), KNOWN_CHUNK):
+                part = list(vals[i:i + KNOWN_CHUNK])
+                got.update(r[0] for r in self.cx.execute(
+                    "SELECT %s FROM systems WHERE %s IN (%s)" % (col, col, ",".join("?" * len(part))), part))
+            out.append(got)
+        return out[0], out[1]
 
     def sphere(self, center: Sequence[float], radius: float,
                min_quality: int = 0) -> List[sqlite3.Row]:
@@ -1445,6 +1622,16 @@ class SystemDB:
         """The end of a boxel's list (n2_end, from 'list ends at'), or None."""
         r = self.cx.execute("SELECT n2_end FROM boxels WHERE key=?", (key,)).fetchone()
         return r["n2_end"] if r else None
+
+    def mc_heights(self, mc: int) -> List[float]:
+        """S1+ (5.6.0): the y of every known system of mass code `mc` (by its
+        name) - the planner learns from them where that mass code occurs."""
+        out = []
+        for nm, y in self.cx.execute("SELECT name, y FROM systems WHERE y IS NOT NULL"):
+            p = parse_name(nm)
+            if p is not None and p.mc == mc:
+                out.append(float(y))
+        return out
 
     def boxel_n2_map(self) -> Dict[str, Set[int]]:
         """boxel_key -> set of known n2 values. Called once per plan run."""
@@ -2240,8 +2427,38 @@ class SystemDB:
                 if set((r[2] or "").split(",")) & client:
                     new += self.cx.execute("INSERT OR IGNORE INTO absence_proofs (id64, name, service, ts) "
                                            "VALUES (?, ?, ?, ?)", (r[1], r[0], sh[0], sh[4])).rowcount
+        self._mark_proven()
         self.cx.commit()
         return new
+
+    def set_stub(self, name: Optional[str], stub: bool) -> bool:
+        """5.6.0 (user 20.12.2026): Spansh's body status as the pseudo source
+        STUB - on when Spansh knows the system without any body, off when it
+        knows one. No commit (the caller stores a whole shell). True when
+        the row changed."""
+        row = self.system(name) if name else None
+        if row is None:
+            return False
+        have = set((row["sources"] or "").split(",")) - {""}
+        new = (have | {STUB}) if stub else (have - {STUB})
+        if new == have:
+            return False
+        self.cx.execute("UPDATE systems SET sources=? WHERE name=?", (",".join(sorted(new)), row["name"]))
+        return True
+
+    def _mark_proven(self) -> int:
+        """5.6.0: the pseudo source PROVEN on every system with an absence
+        proof (also the ones proven before 5.6.0) - shells.info_level keeps it
+        "in no database" when the databases learn it from our own uploads."""
+        n = 0
+        for id64, srcs in self.cx.execute("SELECT s.id64, s.sources FROM systems s JOIN absence_proofs p "
+                                          "ON p.id64 = s.id64").fetchall():
+            have = set((srcs or "").split(",")) - {""}
+            if PROVEN not in have:
+                have.add(PROVEN)
+                n += self.cx.execute("UPDATE systems SET sources=? WHERE id64=?",
+                                     (",".join(sorted(have)), id64)).rowcount
+        return n
 
     def absence_names(self) -> Set[str]:
         """FX4: the names of the systems with an absence proof (none when
@@ -2387,8 +2604,36 @@ class SystemDB:
         return [r["name"] or r["fid"] for r in rows if r["fid"] != but]
 
     # -------------------------------------------------------------- ingestion
+    CRUISE_ON = ("SupercruiseEntry", "FSDJump", "ApproachBody")
+    CRUISE_OFF = ("SupercruiseExit", "Touchdown", "Liftoff", "Docked", "Undocked", "Disembark", "Embark",
+                  "LaunchSRV", "DockSRV", "LaunchVessel", "DockVessel", "CarrierJump")
+
+    def _track_cruise(self, ev: str, entry: dict) -> None:
+        """Whether the ship is in supercruise - where a screenshot shows the
+        planet from space (_from_space)."""
+        if ev in self.CRUISE_ON:
+            self._cruise = True
+        elif ev in self.CRUISE_OFF:
+            self._cruise = False
+        elif ev in ("Location", "StartUp"):      # a position there means: on the ground
+            self._cruise = False if entry.get("Docked") or entry.get("Latitude") is not None else None
+        elif ev in ("LoadGame", "Died"):
+            self._cruise = None
+
+    def _from_space(self, e: dict) -> bool:
+        """5.6.0 (user 25.12.2026): a screenshot from orbital cruise or the
+        surface scanner. Its position is the point below the ship, not what
+        the picture shows - no waypoint. Where the journal has not told yet
+        (EDMC started in flight): one without an altitude, unless Status.json
+        says that we stand on the ground."""
+        if self._cruise is not None:
+            return self._cruise
+        p = self._fresh_pos(e.get("Body"), _epoch(e.get("timestamp")))
+        return e.get("Altitude") is None and not (p and (p["mode"] != "ship" or p.get("landed")))
+
     def _track_location(self, ev: str, entry: dict) -> None:
         """Keep track of the body we are at, for MaterialCollected."""
+        self._track_cruise(ev, entry)
         if ev in ("FSDJump", "CarrierJump", "Location", "StartUp"):
             self._here_sys = entry.get("SystemAddress") or self._here_sys
             self._here_body = entry.get("Body") if entry.get("BodyType") in (
@@ -2420,9 +2665,14 @@ class SystemDB:
         self._pos = {"body": body, "lat": float(lat), "lon": float(lon),
                      "alt": st.get("Altitude"), "heading": st.get("Heading"),
                      "radius": st.get("PlanetRadius"), "mode": mode,
+                     "alt_mean": bool(flags & self.FLAG_ALT_MEAN),
                      "landed": bool(flags & 2), "docked": bool(flags & 1), "t": now if now is not None else time.time(),
                      "gt": _epoch(st.get("timestamp"))}     # game time of the fix
         return self._pos
+
+    # 5.6 (B8): Status.json Flags bit 29 - Altitude is measured from the average
+    # radius, not from the ground below
+    FLAG_ALT_MEAN = ALT_FROM_AVERAGE      # Status.json flag 29 (shipstate, audit E13)
 
     # Status.json Flags2: on foot in a station, its hangar or social space
     STATION_FOOT = (1 << 3) | (1 << 13) | (1 << 14)
@@ -2480,9 +2730,10 @@ class SystemDB:
         mode); the same time twice is ignored."""
         self.cx.execute(
             "INSERT OR IGNORE INTO surface_track(sys_id64,body_name,ts,lat,lon,alt,"
-            "heading,mode) VALUES (?,?,?,?,?,?,?,?)",
+            "heading,mode,alt_mean) VALUES (?,?,?,?,?,?,?,?,?)",
             (sys_id64, pos["body"], ts, pos["lat"], pos["lon"], pos.get("alt"),
-             pos.get("heading"), pos.get("mode")))
+             pos.get("heading"), pos.get("mode"),
+             None if pos.get("alt_mean") is None else int(bool(pos["alt_mean"]))))
         self.cx.commit()
 
     def _mark(self, entry: dict, kind: str, body: Optional[str], label: str = "",
@@ -2558,8 +2809,17 @@ class SystemDB:
             self._mark(e, "settlement", e.get("BodyName"), e.get("Name_Localised") or
                        e.get("Name") or "", lat=e.get("Latitude"), lon=e.get("Longitude"))
         elif ev == "Screenshot" and e.get("Latitude") is not None:
-            self._mark(e, "screenshot", e.get("Body"), e.get("Filename") or "",
-                       lat=e.get("Latitude"), lon=e.get("Longitude"))
+            self._mark_screenshot(e)
+
+    def _mark_screenshot(self, e: dict) -> None:
+        """A screenshot with a position: a waypoint, or a picture from space
+        (kind ORBIT_PHOTO: kept, shown nowhere). A replay puts right what was
+        stored as the other kind."""
+        kind, other = ((ORBIT_PHOTO, "screenshot") if self._from_space(e) else ("screenshot", ORBIT_PHOTO))
+        self.cx.execute("DELETE FROM surface_marks WHERE ts=? AND kind=? AND label=?",
+                        (e.get("timestamp"), other, e.get("Filename") or ""))
+        self._mark(e, kind, e.get("Body"), e.get("Filename") or "",
+                   lat=e.get("Latitude"), lon=e.get("Longitude"))
 
     # 18.12.2026: stations on the ground - where their pads lie is learnt from own dockings
     SURFACE_PORTS = ("CraterOutpost", "CraterPort", "OnFootSettlement", "SurfaceStation",
@@ -2718,7 +2978,8 @@ class SystemDB:
         # left it in the old system until the next login.
         if ev == "CarrierJump" and self._own_carrier_event(ev, entry):
             self.set_carrier(entry.get("StarSystem"), entry.get("SystemAddress"),
-                             tuple(pos[:3]) if pos and len(pos) >= 3 else None)
+                             tuple(pos[:3]) if pos and len(pos) >= 3 else None,
+                             ts=entry.get("timestamp"))
         return n
 
     def _ing_fsd_target(self, ev: str, entry: dict) -> int:
@@ -2778,11 +3039,14 @@ class SystemDB:
             return 0
         self.upsert(entry.get("StarSystem"), id64=a, quality=Q_CONFIRMED,
                     source="scan")
+        orbit, found = _scan_orbit(ev, entry), _discovery_flags(entry)
+        if found["was_discovered"] == 0 and self._prediscovered(a, entry):
+            orbit["was_discovered"] = found["was_discovered"] = 1     # 5.6: a known system
         self._body_upsert(a, entry.get("BodyID"), **_scan_physics(entry))
-        self._body_upsert(a, entry.get("BodyID"), **_scan_orbit(ev, entry))
+        self._body_upsert(a, entry.get("BodyID"), **orbit)
         self._link_parents(a, entry.get("Parents"))
         if entry.get("ScanType") != "NavBeaconDetail" and ev == "Scan":
-            self._cmdr_body(a, entry.get("BodyID"), scanned=1, **_discovery_flags(entry))
+            self._cmdr_body(a, entry.get("BodyID"), scanned=1, **found)
             self.cx.commit()
         return 1
 
@@ -2866,7 +3130,7 @@ class SystemDB:
                         visited=(ev == "CarrierJump"))
         else:
             self.upsert(nm, id64=a, quality=Q_CONFIRMED, source="carrier")
-        self.set_carrier(nm, a, pos)
+        self.set_carrier(nm, a, pos, ts=entry.get("timestamp"))
         return 1
 
     def _ing_carrier_stats(self, ev: str, entry: dict) -> int:
@@ -2896,7 +3160,7 @@ class SystemDB:
         if not nm:
             return 0
         self.set_carrier(nm, entry.get("SystemAddress"),
-                         callsign=entry.get("StationName"))
+                         callsign=entry.get("StationName"), ts=entry.get("timestamp"))
         return 1
 
     def _ing_sell_exploration(self, ev: str, entry: dict) -> int:
@@ -2935,6 +3199,40 @@ class SystemDB:
 
     def _ing_fss_signal(self, ev: str, entry: dict) -> int:
         return 1 if self._store_fss_signal(entry) else 0
+
+    MISSION_END = {"MissionCompleted": "done", "MissionFailed": "failed", "MissionAbandoned": "abandoned"}
+
+    def _ing_mission(self, ev: str, entry: dict) -> int:
+        """
+        5.6 (PLANET 3D): a mission that sends you to a settlement on a body
+        (DestinationSettlement, Odyssey ground missions) and how it ended.
+        Missions without a settlement are not kept; the commander and the
+        expiry are kept with it (the game writes no end for a mission that
+        expires while it is closed). Replaying a journal
+        changes nothing twice: an accepted mission is stored once, an end
+        only closes a mission still open.
+        """
+        mid = entry.get("MissionID")
+        if not isinstance(mid, int) or isinstance(mid, bool):
+            return 0
+        if ev == "MissionAccepted":
+            place = entry.get("DestinationSettlement_Localised") or entry.get("DestinationSettlement")
+            if not place:
+                return 0
+            cur = self.cx.execute(
+                "INSERT INTO missions(mission_id,name,settlement,system,accepted_ts,state,fid,expiry) "
+                "VALUES (?,?,?,?,?,'open',?,?) ON CONFLICT(mission_id) DO NOTHING",
+                (mid, entry.get("LocalisedName") or entry.get("Name"), str(place),
+                 entry.get("DestinationSystem"), entry.get("timestamp"), self.fid,
+                 entry.get("Expiry") if isinstance(entry.get("Expiry"), str) else None))
+        else:
+            cur = self.cx.execute("UPDATE missions SET state=?, end_ts=? WHERE mission_id=? AND state='open'",
+                                  (self.MISSION_END.get(ev, "done"), entry.get("timestamp"), mid))
+        if cur.rowcount <= 0:
+            return 0
+        self.cx.commit()
+        self.marks_rev += 1
+        return 1
 
     def _ing_material(self, ev: str, entry: dict) -> int:
         return 1 if self._store_material(entry) else 0
@@ -3010,6 +3308,47 @@ class SystemDB:
         self.set_meta("fix_marks45", _now())
         self.cx.commit()
         return {"srv_parked": parked, "vehicle_set": vehicle}
+
+    def _on_ground(self, at: Tuple[Any, ...]) -> bool:
+        """Were we on the ground of a body at a time (system, body, stamp)? Out
+        of the ship - on foot or in the SRV, wherever the ship went without us
+        (detail 'auto') or how we came (a port writes no Touchdown) - or in
+        the ship while it stood there."""
+        last = ("SELECT kind FROM surface_marks WHERE sys_id64=? AND body_name=? AND ts<=? AND %s "
+                "ORDER BY ts DESC LIMIT 1")
+        out = self.cx.execute(last % "(kind IN ('disembark','srv_out','srv_parked','embark','srv_in') OR "
+                              "(kind='liftoff' AND COALESCE(detail,'')<>'auto')) "
+                              "AND NOT (kind='embark' AND label='SRV')", at).fetchone()
+        if out is not None and out["kind"] in ("disembark", "srv_out", "srv_parked"):
+            return True
+        ship = self.cx.execute(last % "kind IN ('touchdown','liftoff')", at).fetchone()
+        return ship is not None and ship["kind"] == "touchdown"
+
+    def repair_orbit_photos(self) -> int:
+        """5.6.0, once: screenshots stored as waypoints that were taken from
+        space (_from_space) become ORBIT_PHOTO; nothing is deleted. A mark does
+        not say so itself, the track does: its altitude was measured from the
+        average radius, or there is no track at that time at all - the surface
+        scanner's view reports no position. Kept as they are: pictures taken
+        on the ground (_on_ground: standing still leaves no track), and those
+        from before the first track (4.4)."""
+        first = self.cx.execute("SELECT MIN(ts) FROM surface_track").fetchone()[0]
+        n = 0
+        for r in self.cx.execute("SELECT rowid, ts, sys_id64, body_name FROM surface_marks "
+                                 "WHERE kind='screenshot'").fetchall():
+            t = _epoch(r["ts"])
+            if t is None or first is None or t < first:
+                continue
+            at = (r["sys_id64"], r["body_name"])
+            tr = self.cx.execute("SELECT alt_mean FROM surface_track WHERE sys_id64=? AND body_name=? "
+                                 "AND ts BETWEEN ? AND ? ORDER BY abs(ts-?) LIMIT 1",
+                                 at + (t - 60, t + 60, t)).fetchone()
+            if (tr["alt_mean"] if tr is not None else not self._on_ground(at + (r["ts"],))):
+                self.cx.execute("UPDATE surface_marks SET kind=? WHERE rowid=?", (ORBIT_PHOTO, r["rowid"]))
+                n += 1
+        self.set_meta("fix_orbit_photos", _now())
+        self.cx.commit()
+        return n
 
     def repair_phantoms(self) -> int:
         """
@@ -3102,10 +3441,23 @@ class SystemDB:
     def set_carrier(self, name: str, id64: Optional[int] = None,
                     coords: Optional[Sequence[float]] = None,
                     callsign: Optional[str] = None,
-                    label: Optional[str] = None) -> None:
-        """Remember where the fleet carrier is parked."""
+                    label: Optional[str] = None,
+                    ts: Optional[str] = None) -> None:
+        """
+        Remember where the fleet carrier is parked. ts is the journal time of
+        the event: an event older than the one stored is ignored.
+
+        20.12.2026: after a journal rewrite (the game lost the newest part of
+        the journal) a replay of older journals ended on yesterday's carrier
+        position and stored it over today's - the newest file no longer had
+        the event that would have put it right again.
+        """
         if not name:
             return
+        if ts:
+            if (self.get_meta(CARRIER_EVENT_TS) or "") > ts:
+                return
+            self.set_meta(CARRIER_EVENT_TS, ts)
         if coords is None:
             row = self.system(name)
             if row and row["x"] is not None:
@@ -3272,7 +3624,7 @@ class SystemDB:
         if row:
             ring_class = row["ring_classes"]
         for sig in entry.get("Signals") or []:
-            t = sig.get("Type") or ""
+            t = hotspot_material(sig.get("Type") or "")
             if not t or "Biological" in t or "Geological" in t:
                 continue
             self.cx.execute(
@@ -3441,6 +3793,11 @@ class SystemDB:
         if kind:
             sql += " WHERE g.kind = ?"
             args.append(kind)
+        else:
+            # 20.12.2026: since the game update of 07.09.2026 nearly every planet reports a
+            # planetary mining location - in "all" they buried biology, geology and the sites;
+            # picked on their own they still show
+            sql += " WHERE g.kind <> 'mining_location'"
         rows = self._with_dist(self.cx.execute(sql, args).fetchall(), near)
         for r in rows:
             r["system"] = r["sys_name"] or str(r["sys_id64"])
@@ -3911,4 +4268,8 @@ _INGEST = {
     "CodexEntry": SystemDB._ing_codex,
     "FSSSignalDiscovered": SystemDB._ing_fss_signal,
     "MaterialCollected": SystemDB._ing_material,
+    "MissionAccepted": SystemDB._ing_mission,
+    "MissionCompleted": SystemDB._ing_mission,
+    "MissionFailed": SystemDB._ing_mission,
+    "MissionAbandoned": SystemDB._ing_mission,
 }

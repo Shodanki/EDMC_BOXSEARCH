@@ -10,20 +10,23 @@
 // click fits everything. The map starts on the focus - the current system, or
 // the last one of the log - and a click moves the focus elsewhere; a double
 // click (or "details") opens that system in SYSTEM in its own popup window.
-// 2D | 3D: the same data in Three.js (galaxy3d.js), loaded on demand; if the
-// CDN is not reachable the view stays 2D. The replay slider draws the path
+// 2D | 3D: the same data in Three.js (galaxy3d.js), loaded on demand; if
+// WebGL is not there the view stays 2D. The replay slider draws the path
 // jump by jump, in both modes.
 
+import { labels, hopMark } from "./mapkit.js";
 import { failText, getJSON, postJSON } from "../api.js";
-import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText } from "../ui.js";
+import { archiveLoading, archiveRetry, el, frame, fmt, withPopout, copyText, C, alpha, journalsLine, helpText, guideLink } from "../ui.js";
 import { t, N_ } from "../i18n.js";
-import { oneWayText, hopReason, panelSweepParts } from "./briefing.js";
+import { oneWayText, hopReason, panelSweepParts, sweepIdleLine, sweepNextLine } from "./briefing.js";
+import { HOP_LEVEL, forgetHops, stopPlace } from "./nexttiles.js";
 import { loadReturnPoints, returnFrame } from "./returnpoints.js";
 
 const LAYERS = [["path", N_("flight path")], ["carrier", N_("carrier")], ["systems", N_("systems")],
   ["boxels", N_("boxels")], ["spheres", N_("spheres")], ["finds", N_("finds")], ["navroute", N_("route")],
   ["corridor", N_("corridor")], ["nexthop", N_("next hop")],    // 5.1.0: NEXT HOP can be switched off (user 24.11.)
-  ["regions", N_("regions")]];                                  // SC3 (5.1.0): the codex regions' outlines
+  ["regions", N_("regions")],                                   // SC3 (5.1.0): the codex regions' outlines
+  ["cartography", N_("star chart nearby")]];                    // 5.6.0: 3D only, off until switched on
 const SPANS = [[0, N_("all time")], [90, N_("90 days")], [30, N_("30 days")], [7, N_("7 days")], [1, N_("24 hours")]];
 const MC = "abcdefgh";
 // interface colours: C / alpha() from ui.js (theme tokens)
@@ -37,13 +40,27 @@ function corridorText(tg) {
   return tg.odds ? s + " · " + t("find ~{p} % ({n})", { p: Math.round(tg.odds.p), n: tg.odds.n }) : s;
 }
 
+// on the map itself only what tells the targets apart; the whole sentence stands in the tooltip
+function corridorShort(tg, i) {
+  return i ? t("corridor {i}", { i: i + 1 }) + (tg.odds ? " · ~" + Math.round(tg.odds.p) + " %" : "")
+    : tg.name + " · " + t("{b} boxels", { b: tg.boxels }) + (tg.odds ? " · ~" + Math.round(tg.odds.p) + " %" : "");
+}
+// NEXT HOP on the maps: the panel's best hops, i = their number there
+function hopRows() { return (hop && hop.rows || []).slice(0, HOP_TOP).map((h, i) => Object.assign({ i }, h)).filter((h) => h.x !== undefined); }
+// the first hop carries its name already: the focus on it writes no second one
+function marked(name) { const h = on.nexthop !== false && hopRows()[0]; return !!h && h.i === 0 && h.name === name; }
+function track(lab, pts) { for (let i = 1; i < pts.length; i++) lab.line(...toScreen(pts[i - 1].x, pts[i - 1].z), ...toScreen(pts[i].x, pts[i].z)); }
+function hopText(h) { return h.name + " · " + (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly" + (h.odds ? " · ~" + Math.round(h.odds.p) + " %" : ""); }
+
 let root = null, cv = null, g = null, side = null, data = null, hover = null;
 let view = { scale: null, cx: 0, cz: 0 };
 let drag = null, picks = [];
 const on = JSON.parse(localStorage.getItem("fis.gal.layers") || "null") ||
   { path: true, carrier: true, systems: true, boxels: true, spheres: true, finds: true, navroute: true };
-// a layer added later (H3 #2 corridor) starts switched on, also with saved settings
-for (const [k] of LAYERS) if (on[k] === undefined) on[k] = true;
+// a layer added later (H3 #2 corridor) starts switched on, also with saved settings -
+// except the star chart (5.6.0, user 20.12.): it loads its own data, so only by choice
+for (const [k] of LAYERS) if (on[k] === undefined) on[k] = k !== "cartography";
+let chartData = null, chartRoom = false;     // 5.6.0 STAR CHART NEARBY: /api/cartography, room view on
 let days = Number(localStorage.getItem("fis.gal.days") || "0");
 let mc = localStorage.getItem("fis.gal.mc") || "";
 let mode = new URLSearchParams(location.search).has("2d") ? "2d" : (localStorage.getItem("fis.gal.mode") || "2d");
@@ -65,7 +82,9 @@ export function mount(r) {
   ov = el("canvas", { class: "gal-ov", style: { display: "none" } });
   stage = el("div", { class: "gal-stage" }, cv, ov);
   side = el("div", { class: "gal-side scroll" });
-  root.append(el("div", { class: "gal-grid" }, withPopout(frame(t("GALAXY"), "", [tools(), stage], { cls: "gal-main", appear: false }), "galaxy"), side));
+  // 20.12.2026: the layers sit right under the map they change, as switches with their colour
+  ui.layers = el("div", { class: "gal-layerbar", role: "group", "aria-label": t("LAYERS") });
+  root.append(el("div", { class: "gal-grid" }, withPopout(frame(t("GALAXY"), "", [tools(), stage, ui.layers], { cls: "gal-main", appear: false }), "galaxy"), side));
   g = cv.getContext("2d");
   cv.addEventListener("wheel", (e) => {
     e.preventDefault();
@@ -103,6 +122,8 @@ export function mount(r) {
 // the detail view: SYSTEM alone in one popup window, pinned to that system
 function openDetail(id) {
   if (!id) return;
+  // 20.12.2026: in this window, with "back to GALAXY" to this very spot
+  if (gctx && gctx.openSystem) { gctx.openSystem(id, "galaxy"); return; }
   const w = window.open(location.pathname + "?solo=tactical&system=" + id, "fis-detail", "popup,width=1280,height=860");
   if (w) w.focus();
 }
@@ -116,30 +137,11 @@ function fromPick(p) {
   if (p.kind === "carrier") return { kind: "stop", name: p.c.name, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z, t: p.c.t };
   if (p.kind === "carriernow") return carrierFocus();
   if (p.kind === "favcarrier") return { kind: "system", name: p.c.system, id: p.c.id, x: p.c.x, y: p.c.y, z: p.c.z };
+  if (p.kind === "hop") return { kind: "system", name: p.h.name, id: p.h.id || null, x: p.h.x, y: p.h.y, z: p.h.z };
+  if (p.kind === "corridor") return { kind: "system", name: p.tg.name, id: null, x: p.tg.x, y: p.tg.y, z: p.tg.z };
+  if (p.kind === "chart") return { kind: "system", name: p.s.n, id: p.s.id, x: p.s.x, y: p.s.y, z: p.s.z };
+  if (p.kind === "chartgap") return { kind: "system", name: p.q.n, id: null, x: p.q.x, y: p.q.y, z: p.q.z };
   return null;
-}
-// 5.1.0: a label beside a point on the side (right, left, above, below) that
-// keeps the most angle to the lines leaving it, amber with a dark rim
-const SIDES = [[0, "start", 1, 4], [Math.PI, "end", -1, 4], [-Math.PI / 2, "center", 0, -12], [Math.PI / 2, "center", 0, 18]];
-function labelAway(g, text, x, y, lines, gap) {
-  const angs = lines.map(([dx, dy]) => Math.atan2(dy, dx));
-  const room = (a) => angs.length ? Math.min(...angs.map(b => { const d = Math.abs(a - b) % (2 * Math.PI); return Math.min(d, 2 * Math.PI - d); })) : Math.PI;
-  const [, align, sx, dy] = SIDES.reduce((best, s) => room(s[0]) > room(best[0]) + 0.01 ? s : best, SIDES[0]);
-  g.font = "11px monospace"; g.textAlign = align;
-  g.lineWidth = 3; g.lineJoin = "round"; g.strokeStyle = alpha("panel", .85); g.strokeText(text, x + sx * gap, y + dy);
-  g.fillStyle = C.amber; g.fillText(text, x + sx * gap, y + dy);
-  g.textAlign = "start";
-}
-// where the dashed carrier path leaves the point: to the stops before and
-// after each stop at that spot (screen points, as vectors from it)
-function pathNeighbours(pts, x, y) {
-  const out = [];
-  const at = (p) => Math.hypot(p[0] - x, p[1] - y) <= 2;
-  pts.forEach((p, i) => {
-    if (!at(p)) return;
-    for (const q of [pts[i - 1], pts[i + 1]]) if (q && !at(q)) out.push([q[0] - x, q[1] - y]);
-  });
-  return out;
 }
 function carrierFocus() {
   const c = data && data.carrier_now;
@@ -175,17 +177,30 @@ function tools() {
   ui.cams = el("span", { class: "gal-cams" },
     el("button", { text: t("above"), title: t("look down on the galactic plane"), onclick: () => g3 && g3.view("top") }),
     el("button", { text: t("side"), title: t("look along the galactic plane"), onclick: () => g3 && g3.view("side") }));
+  ui.room = el("button", { text: "◉ " + t("room"), title: t("camera in your ship - drag to look around"), "aria-pressed": "false", onclick: goRoom });
   ui.play = el("button", { text: "▶", title: t("replay the flight path"), onclick: togglePlay });
   ui.slider = el("input", { type: "range", min: "0", max: "1000", value: "1000", class: "gal-replay",
     title: t("replay the flight path"), oninput: (e) => { stopPlay(); setReplay(Number(e.target.value) / 1000); } });
   ui.head = el("span", { class: "gal-head small c-dim" });
   ui.eng = el("span", { class: "gal-eng small c-dim" });
-  const bar = el("div", { class: "gal-tools" }, el("span", { class: "gal-seg" }, ui.b2, ui.b3), ui.cams, ui.play, ui.slider, ui.head, ui.eng);
+  const bar = el("div", { class: "gal-tools" }, el("span", { class: "gal-seg" }, ui.b2, ui.b3, ui.room), ui.cams, ui.play, ui.slider, ui.head, ui.eng);
   return bar;
+}
+
+// one click into the ship: 3D and the star chart come along when they are not on yet
+async function goRoom() {
+  if (g3 && g3.inRoom()) { g3.room(false); return; }
+  if (!on.cartography) { on.cartography = true; localStorage.setItem("fis.gal.layers", JSON.stringify(on)); if (g3) g3.setLayers(on); }
+  if (!view3d()) { localStorage.setItem("fis.gal.mode", "3d"); await setMode("3d"); }
+  if (!g3) return;
+  await loadChart();                       // always: with the layer off the last chart may be of another system
+  if (!g3.room(true)) ui.head.textContent = t("no position yet");      // no star chart, no ship to sit in
+  renderSide();
 }
 
 async function setMode(m) {
   mode = m;
+  if (m !== "3d" && g3 && g3.inRoom()) g3.room(false);          // 2D has no room to sit in
   if (m === "3d" && !g3) {
     ui.eng.textContent = t("loading 3D …"); ui.eng.className = "gal-eng small c-dim";
     try {
@@ -193,7 +208,10 @@ async function setMode(m) {
         new Promise((_, rej) => setTimeout(() => rej(new Error("timeout")), 30000))]);   // a tablet on Wi-Fi
       const mod = await g3load;
       if (!g3) {
-        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText, pick: pickFocus, open: (p) => openDetail(p.id) });
+        g3 = mod.createGalaxy3D(stage, ov, { t, label, carrierTexts, corridorText: corridorShort, hops: hopRows, hopText, range: () => hop && hop.range_ly, pick: pickFocus, open: (p) => openDetail(p.id),
+          chart: () => chartData, roomChanged: (r) => { chartRoom = r; ui.room.setAttribute("aria-pressed", r ? "true" : "false"); renderSide(); } });
+        chartText = null;                                     // a new map holds no chart yet
+        if (on.cartography) loadChart().then(renderSide);      // fresh: in 2D it was not asked
         if (regionSegs) g3.setRegions(regionSegs, regions.labels, regions.names);
         else if (on.regions) loadRegions();
       }
@@ -204,7 +222,7 @@ async function setMode(m) {
       g3load = null; mode = "2d";
       ui.eng.textContent = t("2D · offline (Three.js not reachable)"); ui.eng.className = "gal-eng small c-amber";
     }
-  }
+  } else if (m === "3d" && on.cartography) loadChart().then(renderSide);     // back in 3D: since then you may have jumped
   applyMode();
 }
 
@@ -272,6 +290,7 @@ export async function update(ctx, reason) {
   try { setMarks(await getJSON("/api/permitmarks")); } catch (e) { setMarks(null); }   // WF4
   await loadReturnPoints();                                                     // 5.3 RETURN POINTS
   if (data && g3) g3.setData(data, on);
+  if (on.cartography && view3d()) await loadChart();                            // 5.6.0 STAR CHART: a 3D layer
   // start on the focus (you, or the last system of the log); while it is
   // you, it follows your jumps
   if (data && (!focus || (focusMe && data.you && data.you.id !== before))) {
@@ -326,6 +345,7 @@ function draw() {
   if (!data || W < 40 || H < 40 || view3d()) return;
   if (view.scale === null) fit();
   const vis = (x, z, m = 20) => { const [sx, sy] = toScreen(x, z); return sx > -m && sx < W + m && sy > -m && sy < H + m; };
+  const lab = labels(g, W, H);                       // all names of the frame, placed without lying on each other
   // grid
   const step = niceStep(90 / view.scale);
   const [x0, z1] = toWorld(0, 0), [x1, z0] = toWorld(W, H);
@@ -353,10 +373,10 @@ function draw() {
       const gF = c.closed / n, aF = c.open / n;
       // TH8 (5.1.0): the theme's green and amber, not standard's fixed values
       if (gF) { g.fillStyle = alpha("green", (.08 + .32 * gF).toFixed(3)); g.fillRect(sx - s / 2, sy - s / 2, s, s); }
-      if (aF) { g.fillStyle = alpha("amber", (.06 + .22 * aF).toFixed(3)); g.fillRect(sx - s / 2, sy - s / 2, s, s); }
-      g.strokeStyle = c.open ? alpha("amber", .45) : c.closed === n ? alpha("green", .5) : alpha("dim", .22);
+      if (aF) { g.fillStyle = alpha("amber", (.03 + .11 * aF).toFixed(3)); g.fillRect(sx - s / 2, sy - s / 2, s, s); }
+      g.strokeStyle = c.open ? alpha("amber", .22) : c.closed === n ? alpha("green", .5) : alpha("dim", .22);
       g.lineWidth = 1; g.strokeRect(sx - s / 2 + .5, sy - s / 2 + .5, s - 1, s - 1);
-      if (s > 34) { g.fillStyle = c.closed === n ? C.green : c.open ? C.amber : C.dim; g.font = "10px monospace"; g.fillText(c.closed + "/" + n, sx - s / 2 + 4, sy + s / 2 - 4); }
+      if (s > 34 && c.closed) { g.fillStyle = c.closed === n ? C.green : c.open ? C.amber : C.dim; g.font = "10px monospace"; g.fillText(c.closed + "/" + n, sx - s / 2 + 4, sy + s / 2 - 4); }
       if (s > 10) picks.push({ sx, sy, kind: "boxel", c });
     }
   }
@@ -367,8 +387,7 @@ function draw() {
       const [sx, sy] = toScreen(sp.x, sp.z);
       g.setLineDash(act ? [] : [5, 5]); g.strokeStyle = act ? C.cyan : alpha("cyan", .4); g.lineWidth = act ? 1.6 : 1;
       g.beginPath(); g.arc(sx, sy, sp.r * view.scale, 0, Math.PI * 2); g.stroke(); g.setLineDash([]);
-      g.fillStyle = act ? C.cyan : C.dim; g.font = "11px monospace";
-      g.fillText(sp.label, sx + sp.r * view.scale * .72 + 4, sy - sp.r * view.scale * .72);
+      lab.add(sx + sp.r * view.scale * .71, sy - sp.r * view.scale * .71, sp.label, { colour: act ? C.cyan : C.dim, rank: act ? 4 : 0, gap: 6 });
     }
   }
   // systems
@@ -380,7 +399,7 @@ function draw() {
       const [sx, sy] = toScreen(s.x, s.z);
       g.fillStyle = s.u ? C.violet : s.v ? (s.f ? C.green : alpha("green", .6)) : alpha("dim", .45);
       const r = s.v ? 2.2 : 1.3;
-      g.fillRect(sx - r, sy - r, r * 2, r * 2);
+      g.beginPath(); g.arc(sx, sy, r, 0, Math.PI * 2); g.fill();
       if (permitMark(s.n, s.id)) {                // WF4: own permit mark - an amber box with a slash
         const q = r + 3;
         g.strokeStyle = alpha("amber", .85); g.lineWidth = 1;
@@ -395,7 +414,7 @@ function draw() {
     if (data.carrier.length > 1) {
       g.strokeStyle = alpha("amber", .75); g.lineWidth = 1.2; g.setLineDash([2, 4]); g.beginPath();
       data.carrier.forEach((c, i) => { const [sx, sy] = toScreen(c.x, c.z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
-      g.stroke(); g.setLineDash([]);
+      g.stroke(); g.setLineDash([]); track(lab, data.carrier);
     }
     for (const c of data.carrier) { const [sx, sy] = toScreen(c.x, c.z); g.fillStyle = C.amber; g.fillRect(sx - 2.5, sy - 2.5, 5, 5); picks.push({ sx, sy, kind: "carrier", c, id: c.id }); }
   }
@@ -410,7 +429,7 @@ function draw() {
       const k = ((b.t || t0) - t0) / span;
       g.strokeStyle = mixRGBA("violet", "cyan", k, .35 + .6 * k);   // old flights violet, new ones the accent
       const [ax, ay] = toScreen(a.x, a.z), [bx, by] = toScreen(b.x, b.z);
-      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+      g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke(); lab.line(ax, ay, bx, by);
     }
     data.path.forEach((p, i) => { if (i > last) return; const [sx, sy] = toScreen(p.x, p.z); picks.push({ sx, sy, kind: "jump", p, id: p.id64 }); });
     if (replay < 1) {                       // replay head
@@ -436,22 +455,30 @@ function draw() {
       g.strokeStyle = alpha("violet", i ? .07 : .14); g.lineWidth = w; g.lineCap = "round";
       g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); g.lineCap = "butt";
       g.strokeStyle = alpha("violet", i ? .45 : .9); g.lineWidth = 1.2; g.setLineDash([3, 5]);
-      g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]);
-      g.fillStyle = alpha("violet", i ? .6 : 1); g.font = "11px monospace";
-      g.fillText(corridorText(tg), tx + 8, ty + 4);
+      g.beginPath(); g.moveTo(fx, fy); g.lineTo(tx, ty); g.stroke(); g.setLineDash([]); lab.line(fx, fy, tx, ty);
+      lab.add(tx, ty, corridorShort(tg, i), { colour: i ? alpha("violet", .75) : C.violet, rank: i ? 1 : 5 });
       picks.push({ sx: tx, sy: ty, kind: "corridor", tg });
     });
+  }
+  // NEXT HOP on the map: the panel's best hops with the same numbers
+  if (on.nexthop !== false && view.scale > 1.2) for (const h of hopRows().reverse()) {
+    const [hx, hy] = toScreen(h.x, h.z);
+    if (!h.i && data.you) { const [ax, ay] = toScreen(data.you.x, data.you.z); g.strokeStyle = alpha("green", .7); g.lineWidth = 1.5; g.setLineDash([5, 4]); g.beginPath(); g.moveTo(ax, ay); g.lineTo(hx, hy); g.stroke(); g.setLineDash([]); lab.line(ax, ay, hx, hy); }
+    hopMark(g, hx, hy, h.i, 9);
+    lab.block(hx - 10, hy - 18, hx + 22, hy + 10);
+    if (!h.i) lab.add(hx, hy, hopText(h), { colour: C.green, rank: 9, gap: 15, size: 13, bold: true, must: true });
+    picks.push({ sx: hx, sy: hy, kind: "hop", h, id: h.id || null });
   }
   // plotted route
   if (on.navroute && data.navroute.length > 1) {
     g.strokeStyle = C.amber; g.lineWidth = 1.5; g.setLineDash([6, 4]); g.beginPath();
     data.navroute.forEach((h, i) => { const [sx, sy] = toScreen(h.x, h.z); i ? g.lineTo(sx, sy) : g.moveTo(sx, sy); });
-    g.stroke(); g.setLineDash([]);
+    g.stroke(); g.setLineDash([]); track(lab, data.navroute);
   }
   // Sol: in view a point, otherwise an arrow at the edge
   const [solx, soly] = toScreen(0, 0);
   g.font = "11px monospace";
-  if (solx > 0 && solx < W && soly > 0 && soly < H) { g.fillStyle = "#FFF4E8"; g.beginPath(); g.arc(solx, soly, 3, 0, Math.PI * 2); g.fill(); g.fillText("Sol", solx + 6, soly - 4); }
+  if (solx > 0 && solx < W && soly > 0 && soly < H) { g.fillStyle = "#FFF4E8"; g.beginPath(); g.arc(solx, soly, 3, 0, Math.PI * 2); g.fill(); lab.add(solx, soly, "Sol", { colour: "#FFF4E8", rank: 2, gap: 6 }); }
   else {
     const ang = Math.atan2(soly - H / 2, solx - W / 2), ex = W / 2 + Math.cos(ang) * (W / 2 - 24), ey = H / 2 + Math.sin(ang) * (H / 2 - 24);
     g.fillStyle = C.dim; g.save(); g.translate(ex, ey); g.rotate(ang); g.beginPath(); g.moveTo(8, 0); g.lineTo(-6, -5); g.lineTo(-6, 5); g.closePath(); g.fill(); g.restore();
@@ -462,22 +489,17 @@ function draw() {
   if (on.carrier && data.carrier_now) {
     const cn = data.carrier_now, [main, jump] = carrierTexts(cn);
     const [sx, sy] = toScreen(cn.x, cn.z);
-    // 5.1.0: the labels go where no dashed line leaves the point (they lay on
-    // the carrier path or the jump line), with a dark rim
-    const away = pathNeighbours(data.carrier.map(c => toScreen(c.x, c.z)), sx, sy);
-    let jumpV = null;
     if (jump && cn.jump.x !== undefined) {
       const [jx, jy] = toScreen(cn.jump.x, cn.jump.z);
       g.strokeStyle = C.amber; g.lineWidth = 1.5; g.setLineDash([6, 4]);
-      g.beginPath(); g.moveTo(sx, sy); g.lineTo(jx, jy); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.moveTo(sx, sy); g.lineTo(jx, jy); g.stroke(); g.setLineDash([]); lab.line(sx, sy, jx, jy);
       g.beginPath(); g.arc(jx, jy, 6, 0, Math.PI * 2); g.stroke();
-      jumpV = [jx - sx, jy - sy];
-      labelAway(g, jump, jx, jy, [[sx - jx, sy - jy]], 10);
+      lab.add(jx, jy, jump, { colour: C.amber, rank: 6 });
     }
     g.fillStyle = alpha("panel", .9); g.strokeStyle = C.amber; g.lineWidth = 1.5;
     g.fillRect(sx - 9, sy - 3, 18, 7); g.strokeRect(sx - 9, sy - 3, 18, 7);
     g.fillStyle = C.amber; g.fillRect(sx + 2, sy - 8, 4, 5);
-    labelAway(g, main, sx, sy, away.concat(jumpV ? [jumpV] : []), 13);
+    lab.add(sx, sy, main, { colour: C.amber, rank: 6, gap: 13 });
     picks.push({ sx, sy, kind: "carriernow", c: cn, id: cn.id });
   }
   // K4: favourite carriers at their last known position - a star
@@ -494,13 +516,15 @@ function draw() {
     const [sx, sy] = toScreen(data.you.x, data.you.z);
     g.strokeStyle = C.white; g.lineWidth = 1.5;
     g.beginPath(); g.arc(sx, sy, 7, 0, Math.PI * 2); g.moveTo(sx - 11, sy); g.lineTo(sx + 11, sy); g.moveTo(sx, sy - 11); g.lineTo(sx, sy + 11); g.stroke();
+    lab.block(sx - 9, sy - 9, sx + 9, sy + 9);
   }
   // the focus, when it is not you: amber ring and name
   if (focus && !focusMe) {
     const [sx, sy] = toScreen(focus.x, focus.z);
     g.strokeStyle = C.amber; g.lineWidth = 1.5; g.beginPath(); g.arc(sx, sy, 9, 0, Math.PI * 2); g.stroke();
-    if (focus.kind !== "carrier") { g.fillStyle = C.amber; g.font = "11px monospace"; g.fillText(focus.name || "", sx + 12, sy + 4); }
+    if (focus.kind !== "carrier" && !marked(focus.name)) lab.add(sx, sy, focus.name, { colour: C.amber, rank: 7, gap: 13 });
   }
+  lab.draw();
   // hover label
   if (hover) {
     const txt = label(hover);
@@ -526,6 +550,11 @@ function label(p) {
   if (p.kind === "favcarrier") return "★ " + [p.c.name, p.c.callsign].filter(Boolean).join(" ") + " · " + (p.c.system || "?")
     + (p.c.ts ? " · " + t("last seen {d}", { d: String(p.c.ts).slice(0, 10) }) : "");
   if (p.kind === "find") return p.f.name + " · " + p.f.kinds.map(k => t(FIND_NAME[k] || k)).join(", ");
+  if (p.kind === "hop") return (p.h.i + 1) + " · " + hopText(p.h) + (p.h.star_class ? " · " + p.h.star_class : "") + (hopReason(p.h) ? " · " + hopReason(p.h) : "");
+  if (p.kind === "corridor") return corridorText(p.tg);
+  if (p.kind === "chart") return p.s.n + (p.s.star ? " · " + p.s.star : "") + " · " + t(CHART_LEVEL[p.s.level]) + " · " + fmt(p.s.ly, 1) + " ly";
+  if (p.kind === "chartgap") return p.q.n + " · " + (p.q.kind === "gap" ? t("number missing in a known boxel") : t("next number after the highest"))
+    + " · " + fmt(p.q.ly, 1) + " ly";
   if (p.kind === "boxel") {
     const keys = p.c.list.filter(b => b.key).map(b => b.key);
     return (keys[0] || t("boxel")) + (keys.length > 1 ? " +" + (keys.length - 1) : "") + " · "
@@ -581,6 +610,7 @@ async function setMark(body, btn, msg) {
   btn.disabled = true;
   try {
     setMarks(await postJSON("/api/permitmarks", body));
+    forgetHops();                                              // BRIEFING's tiles rank by the marks too
     try { hop = await getJSON("/api/nexthop"); } catch (e) { hop = null; }
     draw(); renderSide();
   } catch (e) {
@@ -626,6 +656,16 @@ function permitParts(msg) {
 function focusGoal(f) {
   return { kind: f.kind === "carrier" ? "carrier" : "system", name: f.name, id64: f.id || null, pos: [f.x, f.y, f.z] };
 }
+// N4 (5.6.0, user 20.12.2026): the NAV panel sweep as a standard step of the sphere
+function sphereSweep() {
+  const ps = way && way.panel_sweep;
+  if (!ps || (way && way.active)) return [];              // with WAYFINDER on, its own frame shows the sweep
+  const idle = sweepIdleLine(ps), nx = sweepNextLine(ps);
+  const parts = ps.active && ps.sphere ? panelSweepParts(ps) : idle ? [idle] : [];
+  const out = parts.length ? [el("div", { class: "gal-sub c-cyan", text: t("PANEL SWEEP") }), ...parts] : [];
+  if (nx) out.push(nx);
+  return out;
+}
 function wayFrame() {
   const msg = el("span", { class: "c-dim small" });
   const parts = [];
@@ -668,25 +708,30 @@ function wayFrame() {
 // shown as permit-locked) - the systems within one jump, best chance of a
 // find first; the name copied for the map's search (nothing goes to the game)
 let hop = null;
-const HOP_LEVEL = { unchecked: N_("not checked"), checked: N_("in no database"), known: N_("in a database"), inhabited: N_("inhabited") };
 
+// 20.12.2026: NEXT HOP shows the best five hops and three boxels; "all" opens the rest
+const HOP_TOP = 5, BOX_TOP = 3;
+let hopAll = false;
 function hopFrame() {
-  const rows = (hop.rows || []).map((h) => {
+  const allRows = hop.rows || [], allBox = hop.boxels || [];
+  const rows = (hopAll ? allRows : allRows.slice(0, HOP_TOP)).map((h, i) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the name for the galaxy map's search"),
       onclick: () => copyText(h.name, btn) });
     const why = hopReason(h);                               // LN3 (5.2.0): the value and its reason
-    return el("div", { class: "hop-row" + (h.dead_end ? " c-dim" : "") }, btn,
-      el("span", { class: h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green", text: " " + h.name }),
-      el("span", { class: "c-dim", text: " · " + (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly · " + t(HOP_LEVEL[h.level] || h.level)
+    return el("div", { class: "hop-card" + (h.dead_end ? " c-dim" : "") }, btn,
+      el("span", { class: "hop-name " + (h.dead_end ? "c-amber" : h.level === "known" ? "" : "c-green") }, i < HOP_TOP ? el("b", { class: "hop-no", text: String(i + 1) }) : null, h.name),
+      el("span", { class: "hop-ly num", text: (h.approx ? "~" : "") + fmt(h.ly, 1) + " ly" }),
+      el("div", { class: "hop-meta c-dim small", text: t(HOP_LEVEL[h.level] || h.level)
         + (h.odds ? " · " + t("find ~{p} % ({n})", { p: Math.round(h.odds.p), n: h.odds.n }) : "")
         + (hop.fuel && h.scoop ? " · " + t("scoopable") : "") }),
       ...(why ? [el("div", { class: "hop-why c-dim small", text: why })] : []));
   });
-  const box = (hop.boxels || []).map((b) => {
+  const box = (hopAll ? allBox : allBox.slice(0, BOX_TOP)).map((b) => {
     const btn = el("button", { class: "hop-copy", text: "⧉", title: t("copy the search prefix - the map lists every system of this boxel"),
       onclick: () => copyText(b.prefix, btn) });
-    return el("div", { class: "hop-row" }, btn, el("span", { class: b.known ? "" : "c-green", text: " " + b.prefix + "…" }),
-      el("span", { class: "c-dim", text: " · " + t("centre ~{d} ly (±{h})", { d: fmt(b.ly, 0), h: fmt(b.half, 0) })
+    return el("div", { class: "hop-card" }, btn, el("span", { class: "hop-name " + (b.known ? "" : "c-green"), text: b.prefix + "…" }),
+      el("span", { class: "hop-ly num" }),
+      el("div", { class: "hop-meta c-dim small", text: t("centre ~{d} ly (±{h})", { d: fmt(b.ly, 0), h: fmt(b.half, 0) })
         + " · " + (b.known ? t("{n} known", { n: b.known }) : t("none known")) }));
   });
   // SG2 (5.2.0): at 2 jumps of fuel or fewer the fuel stop comes first
@@ -696,8 +741,7 @@ function hopFrame() {
       onclick: () => copyText(hop.fuel_stop.name, fsb) });
     fuel.push(el("div", { class: "hop-row c-red" }, fsb, el("span", { class: "c-red", text: " " + t("FUEL STOP") + " " + hop.fuel_stop.name }),
       el("span", { class: "c-dim", text: " · " + fmt(hop.fuel_stop.dist, 1) + " ly · "
-        + (hop.fuel_stop.station ? hop.fuel_stop.station + " · " + t("{p} pad", { p: hop.fuel_stop.pad || "?" })   // NS6
-          : (hop.fuel_stop.star_class || "?"))
+        + stopPlace(hop.fuel_stop)
         + " · " + t("full-range jumps left: {n}", { n: hop.fuel.jumps_left }) })));
   } else if (hop.fuel) {
     const f = hop.fuel;
@@ -718,8 +762,12 @@ function hopFrame() {
   return frame(t("NEXT HOP"), tag, [
     ...fuel,
     ...(rows.length ? rows : [el("div", { class: "empty", text: why ? t(why) : t("no unvisited system known within one jump") })]),
-    ...(box.length ? [el("div", { class: "c-dim small", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
-    helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name.")),
+    ...(box.length ? [el("div", { class: "c-dim small hop-sub", text: t("Boxels within reach, survey not complete - search prefix:") }), ...box] : []),
+    allRows.length > HOP_TOP || allBox.length > BOX_TOP
+      ? el("button", { type: "button", class: "hop-more", "aria-expanded": hopAll ? "true" : "false",
+        text: hopAll ? t("show the best only") : t("show all ({n})", { n: allRows.length + allBox.length }),
+        onclick: () => { hopAll = !hopAll; renderSide(); } }) : null,
+    helpText(t("Unvisited systems within your jump range, the best chance of a find first: the body odds at the hop and the unswept boxels that come wholly into the NAV panel's range there. A hop with no known onward system comes last, at low fuel a scoopable star first. ⧉ copies the name - paste it into the galaxy map's search, select, jump. Worked out again after every jump and sweep; ~ = position estimated from the name."), guideLink("nexthop")),
   ]);
 }
 
@@ -767,31 +815,35 @@ function renderSide() {
   side.replaceChildren();
   if (!data) { side.append(frame(t("GALAXY"), "", el("div", { class: "empty", text: t("no data yet") }))); return; }
   const st = data.stats || {};
-  if (hop && on.nexthop) side.append(hopFrame());             // 5.5 GALAXY A: the next step first
-  if (focus) side.append(focusFrame());
-  if (way) side.append(wayFrame());                           // WF3 (5.2.0)
-  side.append(returnFrame(gctx, {                            // 5.3 RETURN POINTS, beside WAYFINDER
+  renderLayers();
+  const add = (f) => { if (f) side.append(f); };      // a frame that is not there leaves no "null"
+  // 20.12.2026: in the order of the work - the next step (5.5 GALAXY A: first), where you are, the
+  // survey, the search tools, the log; every frame folds by its title (kept per frame)
+  if (hop && on.nexthop) add(foldable("hop", hopFrame()));
+  if (focus) add(foldable("focus", focusFrame()));
+  add(foldable("sphere", sphereFrame()));
+  add(foldable("bio", bioTargetFrame()));                                  // BZ1 (5.2.0)
+  add(foldable("return", returnFrame(gctx, {         // 5.3 RETURN POINTS
     here: data.you ? { name: data.you.name, id: data.you.id } : null,
     focus: focus && !focusMe && focus.name ? { name: focus.name, id: focus.id } : null,
     onShow: (p) => setFocus(Object.assign({ kind: "system", id: null }, p), false, { zoom: true }),
-    redraw: () => { loadReturnPoints().then(renderSide); } }));
-  side.append(bioTargetFrame());                             // BZ1 (5.2.0)
+    redraw: () => { loadReturnPoints().then(renderSide); } })));
+  if (on.cartography) add(foldable("chart", chartFrame()));   // 5.6.0, while its layer is on
+  if (way) add(foldable("way", wayFrame()));                  // WF3 (5.2.0)
   const period = st.first ? new Date(st.first * 1000).toLocaleDateString() + " – " + new Date(st.last * 1000).toLocaleDateString() : "";
   const daySel = el("select", { class: "lay-pick", onchange: (e) => { days = Number(e.target.value); localStorage.setItem("fis.gal.days", String(days)); view.scale = null; update(null, "data"); } },
     ...SPANS.map(([v, l]) => el("option", { value: String(v), text: t(l) })));
   daySel.value = String(days);
-  side.append(frame(t("FLIGHT LOG"), period, [
+  add(foldable("log", frame(t("FLIGHT LOG"), period, [
     archiveLoading(data) ? journalsLine()
       : el("div", { class: "gal-big" }, el("span", { class: "c-cyan", text: fmt(st.ly, 0) + " ly" }), el("span", { class: "c-dim", text: "  " + t("{n} jumps · {s} systems", { n: st.jumps, s: st.systems }) })),
     el("div", { class: "gal-row" }, el("span", { class: "c-dim", text: t("Period") }), daySel),
     data.you ? el("div", { class: "small c-dim", text: t("You: {n} · {d} ly from Sol", { n: data.you.name, d: fmt(Math.hypot(data.you.x, data.you.y, data.you.z), 0) }) }) : null,
-  ], { appear: false }));
-  // layers
-  side.append(frame(t("LAYERS"), "", el("div", { class: "gal-layers" }, ...LAYERS.map(([k, l]) => el("label", { class: "gal-lay" },
-    el("input", { type: "checkbox", checked: on[k] ? true : null, onchange: (e) => setLayer(k, e.target.checked) }),
-    " " + t(l), k === "corridor" && !data.corridor
-      ? el("span", { class: "c-dim small", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null))), { appear: false }));
-  // survey sphere
+  ], { appear: false })));
+}
+
+// survey sphere: its boxels by state, the mass code, the sweep (null without an active sphere)
+function sphereFrame() {
   if (data.active) {
     const n = { closed: 0, open: 0, unchecked: 0 };
     for (const b of data.boxels) n[b.status]++;
@@ -799,7 +851,7 @@ function renderSide() {
       el("option", { value: "", text: t("auto") }), ...(data.active.masscodes.length ? data.active.masscodes : [0, 1, 2, 3, 4, 5, 6, 7]).map(m =>
         el("option", { value: String(m), text: MC[m] + " · " + fmt(10 * (1 << m), 0) + " ly" })));
     mcSel.value = mc;
-    side.append(frame(t("SURVEY SPHERE"), data.active.label, [
+    return frame(t("SURVEY SPHERE"), data.active.label, [
       el("div", { class: "gal-row" }, el("span", { class: "c-dim", text: t("Mass code") }), mcSel,
         el("span", { class: "c-dim", text: data.mc !== undefined ? MC[data.mc] : "" })),
       el("div", { class: "gal-boxbar" },
@@ -812,19 +864,66 @@ function renderSide() {
         el("button", { text: t("sphere"), onclick: () => refit("sphere") }),
         el("button", { text: t("me"), onclick: () => refit("you") }),
         el("button", { text: t("all"), onclick: () => refit() })),
-    ], { appear: false }));
+      ...sphereSweep(),
+      // 5.6.0 (G5): what the states mean and how a boxel gets closed
+      helpText(t("Closed: every system of the boxel is known or ruled out. Open: candidates still to check. Never checked: nothing looked up yet. Check a boxel in the galaxy map: paste its prefix from the plugin's probe window, click every system the list shows, or close it with \"list ends at\" or \"not there\". An economical route plotted through the sphere finds the most systems for the least work."), guideLink("probe")),
+    ], { appear: false });
   }
-  // SC2 (5.1.0, StellarCartography idea): a legend entry switches its layer
-  side.append(el("div", { class: "legend" },
-    legendChip("systems", "c-violet", "■ " + t("only known to us")), legendChip("systems", "c-green", "■ " + t("visited")),
-    legendChip("carrier", "c-amber", "┄ " + t("carrier")),
-    pm.marks.length ? legendChip("systems", "c-amber", "▨ " + t("map shows permit (own mark)")) : null,
-    ...Object.entries(FIND_COL).map(([k, c]) => legendChip("finds", "", "◆ " + t(FIND_NAME[k]), { color: c })),
-    legendChip("path", "c-cyan", "━ " + t("flight path")),
+  return null;
+}
+
+// 20.12.2026: the layer switches under the map - each with the colour it draws in (SC2: the legend
+// switches its layer); the legend and the mouse help fold behind "?"
+const SWATCH = { path: "linear-gradient(90deg, var(--violet), var(--cyan))", carrier: "var(--amber)", systems: "var(--green)",
+  boxels: "var(--amber)", spheres: "var(--cyan)", finds: "var(--violet)", navroute: "var(--amber)", corridor: "var(--violet)",
+  nexthop: "var(--green)", regions: "var(--dim)", cartography: "var(--violet)" };
+function renderLayers() {
+  if (!ui.layers) return;
+  const chips = LAYERS.map(([k, l]) => el("button", { type: "button", class: "gal-chip" + (on[k] ? " on" : ""),
+    "aria-pressed": on[k] ? "true" : "false", title: t(on[k] ? "click: hide this layer" : "click: show this layer"),
+    onclick: () => setLayer(k, !on[k]) },
+  el("i", { class: "sw", style: { background: SWATCH[k] || "var(--dim)" } }), t(l),
+  k === "corridor" && data && !data.corridor ? el("span", { class: "c-dim", title: t(CORRIDOR_TIP), text: " · " + t("none now") }) : null));
+  const legend = el("details", { class: "gal-legend-d help-d", open: legendOpen ? true : null,
+    ontoggle: (e) => { legendOpen = e.target.open; } },
+  el("summary", { title: t("legend and mouse"), "aria-label": t("legend and mouse"), text: "?" }),
+  el("div", { class: "legend" },
+    el("span", { class: "c-violet", text: "■ " + t("only known to us") }), el("span", { class: "c-green", text: "■ " + t("visited") }),
+    el("span", { class: "c-amber", text: "┄ " + t("carrier") }),
+    pm.marks.length ? el("span", { class: "c-amber", text: "▨ " + t("map shows permit (own mark)") }) : null,
+    ...Object.entries(FIND_COL).map(([k, c]) => el("span", { style: { color: c }, text: "◆ " + t(FIND_NAME[k]) })),
+    el("span", { class: "c-cyan", text: "━ " + t("flight path") }),
     el("span", { class: "c-dim", text: view3d()
       ? t("path: violet = old, cyan = recent · drag turns · right drag or two fingers pan · wheel zooms")
       : t("path: violet = old, cyan = recent · wheel zoom · drag · double click fits") }),
-    el("span", { class: "c-dim", text: t("click: focus there · double click: details in their own window") })));
+    el("span", { class: "c-dim", text: t("click: focus there · double click: details in SYSTEM, ← back here") })));
+  ui.layers.replaceChildren(...chips, legend);
+}
+let legendOpen = false;
+
+// 20.12.2026: a side frame folds by its title - the button keeps it reachable by keyboard
+const FOLD_KEY = "fis.gal.fold";
+const folded = (() => {
+  try { return new Set(JSON.parse(localStorage.getItem(FOLD_KEY) || "null") || ["way", "log"]); } catch (e) { return new Set(["way", "log"]); }
+})();
+function toggleFold(id) {
+  if (folded.has(id)) folded.delete(id); else folded.add(id);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (e) { /* private window */ }
+  renderSide();
+}
+function foldable(id, f) {
+  const title = f && f.querySelector(".frame-title");
+  if (!title) return f;
+  const shut = folded.has(id);
+  f.classList.add("foldable");
+  f.classList.toggle("folded", shut);
+  // a screen reader names the frame, not the glyph (audit 20.12.2026, W-8)
+  const what = t(shut ? "open this frame" : "fold this frame"), name = (title.querySelector("h2") || title).textContent.trim();
+  title.prepend(el("button", { type: "button", class: "fold", "aria-expanded": shut ? "false" : "true",
+    title: what, "aria-label": name ? what + " – " + name : what, text: shut ? "▸" : "▾",
+    onclick: (e) => { e.stopPropagation(); toggleFold(id); } }));
+  title.addEventListener("click", (e) => { if (!e.target.closest("button, select, input, a, summary")) toggleFold(id); });
+  return f;
 }
 
 // SC3 (5.1.0, StellarCartography idea): the 42 codex regions as outlines on
@@ -882,16 +981,51 @@ function setLayer(k, v) {
   on[k] = v;
   try { localStorage.setItem("fis.gal.layers", JSON.stringify(on)); } catch (e) { /* private window */ }
   if (k === "regions" && v) loadRegions();      // 5.5: the 3D map needs them too
+  if (k === "cartography" && v && view3d()) loadChart().then(renderSide);   // 5.6.0: its data only when wanted, in 3D
   if (g3) g3.setLayers(on);
   renderSide();
   draw();
 }
 
-/** SC2: a legend entry as a button for its layer; dim while the layer is off. */
-function legendChip(k, cls, text, style) {
-  return el("button", { type: "button", class: "lg-chip " + cls + (on[k] ? "" : " off"), style: style || {},
-    "aria-pressed": on[k] ? "true" : "false", title: t(on[k] ? "click: hide this layer" : "click: show this layer"),
-    text, onclick: () => setLayer(k, !on[k]) });
+
+// ------------------------------------------------------------ 5.6.0 STAR CHART NEARBY
+// The layer around your ship (fis/cartography.py, drawn by starchart3d.js):
+// stars by class, visited / name only, gaps in known boxels, boxels never
+// checked, the flight order. Tasks stay in BRIEFING - this frame only counts.
+const CHART_LEVEL = { visited: N_("visited"), known: N_("known"), stub: N_("name only") };
+// audit 20.12.2026 (W-5): asked only in 3D (in 2D the frame says "only in 3D"), and the chart
+// is built again only when the answer changed - each build makes textures and a line per system
+let chartText = null;
+async function loadChart() {
+  try { chartData = await getJSON("/api/cartography"); } catch (e) { chartData = null; }
+  const text = JSON.stringify([chartData, hop && hop.range_ly]);         // the range too: it dims what a jump cannot reach
+  if (g3 && text !== chartText) { chartText = text; g3.setChart(chartData); }
+}
+function chartFrame() {
+  if (!view3d()) {
+    return frame(t("STAR CHART"), "", [el("div", { class: "small c-dim", text: t("only in 3D") }),
+      el("div", { class: "row-btns" }, el("button", { text: t("switch to 3D"), onclick: () => { localStorage.setItem("fis.gal.mode", "3d"); setMode("3d"); } }))],
+      { appear: false });
+  }
+  const c = chartData;
+  if (!c || !c.you) return frame(t("STAR CHART"), "", el("div", { class: "empty", text: t("no position yet") }), { appear: false });
+  const n = c.counts, cell = (v, l, cls) => el("div", { class: "chart-n" }, el("b", { class: cls, text: String(v) }), el("span", { class: "c-dim", text: t(l) }));
+  // only a list you made is drawn as a line; without one the numbered hops say where to go
+  const order = c.order && c.order.source === "plugin" && c.order.points.length
+    ? t("dashed line: your flight list, {n} targets", { n: c.order.points.length }) : t("no flight order");
+  return frame(t("STAR CHART"), t("radius {r} ly", { r: fmt(c.radius, 0) }), [
+    el("div", { class: "chart-grid" }, cell(n.known + n.visited + n.stub, "known", "c-cyan"), cell(n.visited, "visited", "c-green"),
+      cell(n.stub, "name only", "c-dim"), cell(n.gaps, N_("gaps"), "c-amber"), cell(n.unchecked, "never checked", "c-violet")),
+    el("div", { class: "gal-legend small" },
+      el("span", { class: "c-green", text: "○ " + t("visited") }), el("span", { class: "c-dim", text: "○ " + t("name only") }),
+      el("span", { class: "c-amber", text: "◇ " + t("gap") }), el("span", { class: "c-violet", text: "· " + t("never checked") })),
+    el("div", { class: "small c-dim", text: order }),
+    el("div", { class: "row-btns" },
+      el("button", { text: t("room"), "aria-pressed": chartRoom ? "true" : "false", title: t("camera in your ship - drag to look around"),
+        onclick: () => { if (g3) g3.room(true); } }),
+      el("button", { text: t("outside"), "aria-pressed": chartRoom ? "false" : "true", title: t("back to the view from outside"),
+        onclick: () => { if (g3) g3.room(false); } })),
+  ], { appear: false });
 }
 
 function focusFrame() {
@@ -912,7 +1046,7 @@ function focusFrame() {
     el("div", { class: "gal-big c-amber", text: f.name || "?" }),
     el("div", { class: "small c-dim", text: facts.filter(Boolean).join(" · ") }),
     el("div", { class: "row-btns" },
-      el("button", { text: t("details") + " ⧉", title: t("open this system in SYSTEM, in its own window"),
+      el("button", { text: t("details") + " ›", title: t("open this system in SYSTEM - the back button returns to this spot"),
         disabled: f.id ? null : true, onclick: () => openDetail(f.id) }),
       // G1: the name for the game's galaxy map - paste it there to plot the jump
       el("button", { text: t("copy name"), title: t("copy the system name - paste it in the galaxy map to plot the jump"),

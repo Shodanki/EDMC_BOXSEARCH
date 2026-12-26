@@ -5,9 +5,10 @@
 # Copyright (c) 2025-2026 Shodanki
 """Read-only access to the plugin database.
 
-The plugin (EDMC) writes in WAL mode while we read. Every query opens a short
-read-only connection (`mode=ro`), so the FIS can never lock or damage the
-data, and a missing database simply yields empty answers.
+The plugin (EDMC) writes in WAL mode while we read. Every query runs on a short
+read-only connection (`mode=ro`) - its own, or the one its request shares
+(`shared`) - so the FIS can never lock or damage the data, and a missing
+database simply yields empty answers.
 """
 
 from __future__ import annotations
@@ -17,7 +18,8 @@ import os
 import sqlite3
 import threading
 import time
-from typing import Any, Dict, List, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, List, Optional
 
 EXTERNAL_DBS = ("EDDiscovery", "Spansh", "EDSM")
 # C1 (plugin 4.8): exploration per commander. The plugin sets this meta key
@@ -38,10 +40,12 @@ def _json(raw: Any, default: Any = None) -> Any:
 
 class Database:
     """The plugin's database, read only: every query opens its own read-only
-    connection, so the FIS never writes or locks it."""
+    connection or uses the one of its request, so the FIS never writes or
+    locks it."""
     def __init__(self, path: str) -> None:
         self.path = path
         self._lock = threading.Lock()
+        self._shared = threading.local()          # shared(): this thread's open connection
         self._bio_cache: Optional[tuple] = None   # (mtime, rows)
         # C1: the main commander from the FIS settings ("" = automatic: the
         # plugin's choice, else the suggestion) - survey and statistics
@@ -67,11 +71,36 @@ class Database:
         """All rows of one query; [] when the database is missing."""
         if not self.exists:
             return []
+        if getattr(self._shared, "depth", 0):
+            if self._shared.cx is None:
+                self._shared.cx = self.connect()
+            return self._shared.cx.execute(sql, args).fetchall()
         cx = self.connect()
         try:
             return cx.execute(sql, args).fetchall()
         finally:
             cx.close()
+
+    @contextmanager
+    def shared(self) -> Iterator[None]:
+        """One connection for all queries of this thread inside the block,
+        opened by the first one and closed at the end (25.12.2026).
+
+        Opening costs about 5 ms - SQLite reads the whole schema each time -
+        and a query 0.04 ms; one answer for the cockpit displays asked 30
+        times. Every query stays its own read (no transaction is held), so
+        what the plugin writes in between is seen as before."""
+        loc = self._shared
+        if getattr(loc, "depth", 0):              # nested: the outer block's connection
+            yield
+            return
+        loc.depth, loc.cx = 1, None
+        try:
+            yield
+        finally:
+            cx, loc.depth, loc.cx = loc.cx, 0, None
+            if cx is not None:
+                cx.close()
 
     def one(self, sql: str, args: tuple = ()) -> Optional[sqlite3.Row]:
         """The first row of one query, or None."""
@@ -153,7 +182,15 @@ class Database:
             return []
         sql = ("SELECT g.*, s.name sys_name, s.x, s.y, s.z FROM signals g "
                + self._BEST_SYS + "g.sys_id64")
-        return self.query(sql + (" WHERE g.kind=?" if kind else ""), (kind,) if kind else ())
+        if kind:
+            return self.query(sql + " WHERE g.kind=?", (kind,))
+        # 20.12.2026: since the game update of 07.09.2026 nearly every planet reports a
+        # planetary mining location - in "all signals" they buried biology, geology and
+        # the sites (889 of 1524 rows). They stay a kind of their own in the picker.
+        return self.query(sql + " WHERE g.kind NOT IN (%s)" % ",".join("?" * len(self.SIGNALS_APART)),
+                          self.SIGNALS_APART)
+
+    SIGNALS_APART = ("mining_location",)       # only when picked on their own
 
     def atlas_materials(self, material: Optional[str] = None) -> List[sqlite3.Row]:
         """Materials picked up, per place, with system and position - for
@@ -178,7 +215,8 @@ class Database:
             return []
         sql = ("SELECT h.*, s.name sys_name, s.x, s.y, s.z FROM hotspots h "
                + self._BEST_SYS + "h.sys_id64")
-        return self.query(sql + (" WHERE h.material=?" if material else ""),
+        # 20.12.2026: one material whatever the game's case ("tritium" beside "Tritium")
+        return self.query(sql + (" WHERE lower(h.material)=lower(?)" if material else ""),
                           (material,) if material else ())
 
     def atlas_finds(self, kind: Optional[str] = None) -> List[sqlite3.Row]:
@@ -253,8 +291,9 @@ class Database:
     def atlas_kinds(self, view: str) -> List[sqlite3.Row]:
         """What the second picker offers per atlas view, with counts."""
         if view == "rings" and self.has_table("hotspots"):
-            return self.query("SELECT material key, MAX(label) label, COUNT(*) n "
-                              "FROM hotspots GROUP BY material ORDER BY n DESC")
+            # one entry per material, whatever the case; the key in its capitalised spelling
+            return self.query("SELECT MIN(material) key, MAX(label) label, COUNT(*) n "
+                              "FROM hotspots GROUP BY lower(material) ORDER BY n DESC")
         if view == "materials" and self.has_table("material_finds"):
             return self.query("SELECT material key, MAX(label) label, MAX(category) category, "
                               "COUNT(DISTINCT sys_id64 || '/' || IFNULL(body_name,'')) n "
@@ -298,18 +337,19 @@ class Database:
                           (id64,))
 
     def surface_marks(self, id64: int, body: str) -> List[sqlite3.Row]:
-        """The surface marks of a body (samples, SRV, finds), oldest first."""
+        """The surface marks of a body (samples, SRV, finds), oldest first -
+        without the screenshots from space: their position is the ship's."""
         if not self.has_table("surface_marks"):
             return []
         return self.query("SELECT * FROM surface_marks WHERE sys_id64=? AND body_name=? "
-                          "ORDER BY ts", (int(id64), body))
+                          "AND kind <> 'orbit_photo' ORDER BY ts", (int(id64), body))
 
     def surface_last_body(self) -> Optional[sqlite3.Row]:
         """The body with the most recent mark - shown when not on a body now."""
         if not self.has_table("surface_marks"):
             return None
         return self.one("SELECT sys_id64, body_name FROM surface_marks "
-                        "WHERE lat IS NOT NULL ORDER BY ts DESC LIMIT 1")
+                        "WHERE lat IS NOT NULL AND kind <> 'orbit_photo' ORDER BY ts DESC LIMIT 1")
 
     def body_by_name(self, id64: int, name: str) -> Optional[sqlite3.Row]:
         """One body row by its name, or None."""

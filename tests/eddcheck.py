@@ -111,7 +111,8 @@ check(sorted((n, p is None) for n, _i, p in again) == want,
 shells_before = db.cx.execute("SELECT COUNT(*) FROM fetched_shells").fetchone()[0]
 edd.have[5094770549649] = {"name": ABSENT, "x": 1200.0, "y": -70.0, "z": -1400.0}
 res = eddcheck.run_backfill()
-check(res == (1, 0) and level(ABSENT) == "known", "EDD learnt it since: now known (%s)" % (res,))
+check(res == (1, 0) and "EDDiscovery" in db.system(ABSENT)["sources"] and level(ABSENT) == "checked",
+      "EDD learnt it since (%s) - 5.6.0: still 'in no database', a check proved that" % (res,))
 check(db.cx.execute("SELECT COUNT(*) FROM fetched_shells").fetchone()[0] == shells_before,
       "no check is kept twice")
 del edd.have[5094770549649]
@@ -158,11 +159,14 @@ check(pred is not None and row is not None and row["level"] == "checked",
 print("absence proofs: kept for good, counted as calibration hits")
 proofs = db.absence_names()
 check(proofs == {"Oochoxt HO-P b39-1", ABSENT}, "both checked as in no database have a proof (%s)" % sorted(proofs))
-check(level(ABSENT) == "known", "ABSENT is known now (EDD learnt it) - its proof stays: nobody had it then")
+check(level(ABSENT) == "checked" and "proven" in db.system(ABSENT)["sources"].split(","),
+      "5.6.0: EDD learnt ABSENT (our own upload) - it stays 'in no database': nobody had it then")
 db.cx.execute("UPDATE fetched_shells SET expires_at=0")
 db.cx.commit()
-check(db.absence_names() == proofs and level("Oochoxt HO-P b39-1") == "unchecked",
-      "the check expired, the proof stays")
+check(db.absence_names() == proofs and level("Oochoxt HO-P b39-1") == "checked",
+      "the check expired, the proof and its level stay")
+db.mark_inhabited(ABSENT, None)
+check(level(ABSENT) == "known", "inhabited: known to every database, proof or not")
 db.upsert("Oochoxt XX-A b1-0", 1300.0, -60.0, -1500.0, id64=4100, quality=Q_JOURNAL, source="navroute")
 db.upsert("Oochoxt XX-A b1-1", 1310.0, -60.0, -1500.0, id64=4101, quality=Q_JOURNAL, source="EDSM")
 db.upsert("Oochoxt XX-A b1-2", 1320.0, -60.0, -1500.0, id64=4102, quality=Q_JOURNAL, source="navroute")

@@ -66,20 +66,6 @@ PANEL = [
 ]
 
 
-# 5.5: landing pad size per Loadout ship key - only the look of the SHIP cutaway
-# (one hull form per size class); an unknown or new ship is drawn medium
-_SMALL = {"sidewinder", "eagle", "hauler", "adder", "viper", "viper_mkiv", "cobramkiii", "cobramkiv", "cobramkv",
-          "dolphin", "empire_courier", "empire_eagle", "diamondback", "diamondbackxl", "vulture", "smallcombat01_nx"}
-_LARGE = {"type7", "type9", "type9_military", "orca", "belugaliner", "anaconda", "cutter", "federation_corvette",
-          "empire_trader", "explorer_nx", "panthermkii"}
-
-
-def ship_size(key: Any) -> str:
-    """S, M or L for a Loadout ship key; M when the key is unknown."""
-    k = str(key or "").lower()
-    return "S" if k in _SMALL else "L" if k in _LARGE else "M"
-
-
 def _bit(v: int, n: int) -> bool:
     return bool((v or 0) >> n & 1)
 
@@ -106,6 +92,18 @@ def _ammo_full(archive: fl.Archive) -> Dict[tuple, int]:
     return full
 
 
+def ship_task(archive: Optional[fl.Archive], lo: Dict[str, Any]) -> Dict[str, Any]:
+    """5.6: what the ship is made for - the ratings of its fitting as in AIR
+    WING, and what the role check misses for the task it is best at. No
+    archive (F9: the journals are still read) = without the vehicles launched."""
+    from . import rolecheck
+    ships = archive.fleet()["ships"] if archive is not None else []
+    me = next((s for s in ships if s.get("id") == lo.get("ShipID")), {})
+    rating = fl.rate_loadout(lo, me.get("vehicles"))
+    res = rolecheck.check_ship(lo, None)["roles"].get(rating["primary"] or "", [])
+    return dict(rating, missing=[{"id": c["id"], "level": c["level"]} for c in res if c["status"] == "missing"])
+
+
 def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str, db: Any = None,
                      now: Optional[float] = None, lost_hidden: Any = None,
                      unsold_limits: Optional[Dict[str, int]] = None,
@@ -130,12 +128,13 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     hull = _hull(ship, lo)
     out["ship"] = {"type": names.get((lo.get("Ship") or "").lower(),
                                      (lo.get("Ship") or "").replace("_", " ").title()),
-                   "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"), "size": ship_size(lo.get("Ship")),
+                   "name": lo.get("ShipName"), "ident": lo.get("ShipIdent"), "size": fl.ship_size(lo.get("Ship")),
                    "hull": hull, "rebuy": lo.get("Rebuy"),
                    "value": (lo.get("HullValue") or 0) + (lo.get("ModulesValue") or 0),
                    "max_jump": lo.get("MaxJumpRange"), "mass": lo.get("UnladenMass"),
                    "cargo_cap": lo.get("CargoCapacity"), "loadout_ts": parse_ts(lo.get("timestamp"))}
     out["ship"].update(hull_state(ship, lo, out["ship"]["loadout_ts"]))
+    out["ship"]["task"] = ship_task(None if loading else archive, lo)
     out["ship"]["modules_old"] = modules_old(ship, out["ship"]["loadout_ts"])
 
     # ---------------------------------------------------------- modules
@@ -172,7 +171,7 @@ def build_shipstatus(live: Dict[str, Any], archive: fl.Archive, journal_dir: str
     here = (live.get("system") or {}).get("pos")
     out["jumponium"] = None if loading else materials.build_jumponium(archive, db, here)
     out["hazards"] = None if loading else hazards.build_hazards(archive, now=now, encounters=_encounters(live, now))
-    out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir)
+    out["logistics"] = _ship_logistics(live, st, lo, ship, journal_dir, archive.events())
     out["target"] = build_target(live, db)
     out["unsold"] = None if loading else _unsold(archive, unsold_limits, value_since, sold_marks)
     if out["unsold"] is not None and db is not None and hasattr(db, "lost_summary"):
@@ -332,7 +331,7 @@ def _ship_modules(lo: Dict[str, Any], info: Dict[str, Any], archive: fl.Archive,
     are on, whatever that older Loadout says."""
     # by slot and module: ModulesInfo.json can still be the previous ship's after a swap
     power = {(m.get("Slot"), str(m.get("Item") or "").lower()): m for m in info.get("Modules") or []}
-    ammo_full = _ammo_full(archive)
+    ammo_full = archive.ammo_full() if hasattr(archive, "ammo_full") else _ammo_full(archive)
     groups: Dict[str, List[Dict[str, Any]]] = {"hardpoints": [], "utility": [], "core": [], "optional": []}
     capacity = None
     for m in lo.get("Modules") or []:
@@ -466,15 +465,17 @@ def _ship_panel(live: Dict[str, Any], st: Dict[str, Any], flags: int, flags2: in
 
 
 def _ship_logistics(live: Dict[str, Any], st: Dict[str, Any], lo: Dict[str, Any], ship: Dict[str, Any],
-                    journal_dir: str) -> Dict[str, Any]:
+                    journal_dir: str, evs: List[Dict[str, Any]]) -> Dict[str, Any]:
     """Cargo, limpets, fuel, the ship locker, the balance."""
+    from .mining import ship_hold
     cargo = _read_json(os.path.join(journal_dir, "Cargo.json")) or {}
+    held, count = ship_hold(cargo, evs)                 # 22.12.2026: out in the SRV the hold read empty
     inv = [{"name": c.get("Name_Localised") or (c.get("Name") or "").capitalize(),
             "key": c.get("Name"), "count": c.get("Count") or 0, "stolen": bool(c.get("Stolen")),
             "mission": bool(c.get("MissionID"))}
-           for c in cargo.get("Inventory") or [] if cargo.get("Vessel", "Ship") == "Ship"]
+           for c in held]
     inv.sort(key=lambda c: -c["count"])
-    used = sum(c["count"] for c in inv)
+    used = max(count or 0, sum(c["count"] for c in inv))
     limpets = sum(c["count"] for c in inv if (c["key"] or "").lower() == "drones")
     locker = _read_json(os.path.join(journal_dir, "ShipLocker.json")) or {}
     fuel = live.get("fuel") or {}
@@ -518,9 +519,10 @@ def _unsold(archive: Any, limits: Optional[Dict[str, int]] = None,
     the value model's reset (B6) or the sold marks (SM1) changed (the SHIP
     sheet asks about once a second)."""
     from . import unsold
+    from .fleet import calm_rev
     try:
         archive.refresh()
-        key = (id(archive), getattr(archive, "rev", None), tuple(sorted((limits or {}).items())), value_since,
+        key = (id(archive), calm_rev(archive), tuple(sorted((limits or {}).items())), value_since,
                tuple(sorted((sold_marks or {}).items())))
         if key[1] is not None and _UNSOLD_CACHE["key"] == key:
             return _UNSOLD_CACHE["val"]

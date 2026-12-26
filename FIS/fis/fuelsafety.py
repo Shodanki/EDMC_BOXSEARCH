@@ -143,7 +143,7 @@ def fuel_safety(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, Any]
     jl = fs.jumps_left
     out["scoop"] = getattr(fs, "scoop", None)
     reach = wayfind.reach(live, fsm.safe_range(fs))      # WAYFINDER: only the NAV panel's range can be selected
-    out.update(level=fsm.level_of(jl), jumps_left=jl, reach_ly=round(reach, 1), pct=round(fs.pct, 1))
+    out.update(level=fsm.level_of(jl, fs.topped), jumps_left=jl, reach_ly=round(reach, 1), pct=round(fs.pct, 1))
     if out["scoop"] is False:
         out["why"] = "no fuel scoop fitted"        # NS1: no scoop star is looked for
         rf = getattr(plugin(), "refuel", None)

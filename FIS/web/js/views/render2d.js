@@ -109,8 +109,9 @@ export function create2D(container) {
   };
   api.overview = (instant) => {
     if (!scene) return;
-    const z = Math.min(W, H) / 2 / (scene.extent * 1.1 || 1);
-    if (instant) { tween = null; view = { x: 0, z: 0, zoom: z }; draw(); } else goTo({ x: 0, z: 0, zoom: z });
+    const w = scene.whole || { c: [0, 0, 0], r: scene.extent }, z = Math.min(W, H) / 2 / (w.r * 1.1 || 1);
+    const to = { x: w.c[0], z: w.c[2], zoom: z };
+    if (instant) { tween = null; view = to; draw(); } else goTo(to);
   };
   api.focus = (c, r) => goTo({ x: c[0], z: c[2], zoom: Math.min(W, H) / 2 / (r * 2.2) });
   api.redraw = draw;

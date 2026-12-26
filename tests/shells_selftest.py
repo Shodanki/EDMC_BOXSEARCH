@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
-from SHBOXSEARCH.shells import (INHABITED, _directions, _dist, coverage, edsm_queries, in_shell,  # noqa: E402
+from SHBOXSEARCH.shells import (INHABITED, PROVEN, STUB, _directions, _dist, coverage, edsm_queries, in_shell,  # noqa: E402
                                 info_level, inhabited_event, is_fresh, needs_next, sample_points,
                                 shells_for, ttl_seconds)
 
@@ -88,6 +88,10 @@ def _selftest() -> int:
     check(info_level(["journal", INHABITED], p_out, reg)[0] == "inhabited",
           "I1: inhabited -> known without a request")
     check(info_level([], p_in, {})[0] == "unchecked", "I1: no shells at all -> not checked")
+    check(info_level(["Spansh", "EDDiscovery", STUB], p_in, reg)[0] == "stub",
+          "5.6.0: Spansh knows no body -> name only, though the databases have the name")
+    check(info_level(["Spansh", STUB, INHABITED], p_in, reg)[0] == "known", "an inhabited system is never name only")
+    check(info_level([PROVEN, STUB, "Spansh"], p_in, reg)[0] == "checked", "an absence proof wins over a stub")
     check(inhabited_event({"event": "FSDJump", "Population": 12000})
           and inhabited_event({"event": "Location", "Population": 0,
                                "Factions": [{"Name": "x"}]})

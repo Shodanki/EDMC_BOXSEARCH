@@ -30,7 +30,7 @@ import traceback
 from bisect import bisect_left, bisect_right
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import ParseResult, parse_qs, urlencode, urlparse
 
 from . import config as config_mod
 from . import __version__, jsonsafe, setup
@@ -437,8 +437,8 @@ class App:
             return {"active": False, "goal": None, "ts": 0.0, "note": None, "blocked": wayfindmode.blocked(live)}
 
     def forecast_inputs(self) -> Dict[str, Any]:
-        """B-24: your minutes per worked system (own-4) and value per hour of
-        your sessions of at least 30 min (RT1/FX0), cached while the
+        """B-24: your survey minutes per surveyed system (own-4; without docked and
+        mining time, 5.6) and value per hour of your sessions of at least 30 min (RT1/FX0), cached while the
         journals and the database stand still.
 
         F6b (5.4): with the whole systime card and the whole session list
@@ -446,16 +446,18 @@ class App:
         its cards from them (statistics_play) instead of building both
         again. Only the row lists depend on ``keep``; the counts and medians
         are over every row either way."""
+        since = self._learn_marks().get("route")
+        sig = self._calm_minute() + (self.db.mtime(), since)
         evs = self.archive.events()
-        sig = (len(evs), evs[-1].get("timestamp") if evs else None, self.db.mtime())
 
         def build() -> Dict[str, Any]:
             from . import stats, systime
             from .shipview import _bodyvalue
-            st = systime.build(evs, self.db, self.archive.commander()[0], keep=1 << 30)
+            st = systime.build(evs, self.db, self.archive.commander()[0], keep=1 << 30, since=since)
             ses = stats.play_sessions(evs, _bodyvalue(), self.archive.organic_values(), keep=1 << 30)
             long_ = [r for r in ses["sessions"] if r["minutes"] * 60 >= stats.SESSION_MIN_S]
-            return {"minutes": {r["id64"]: r["minutes"] for r in st["systems"]},
+            return {"minutes": {r["id64"]: r["survey_min"] for r in st["systems"]
+                                if r["survey_min"] > 0 and (r["honk"] or r["maps"] or r["bio"])},
                     "value_h": [r["value_h"] for r in long_ if r["value_h"] is not None],
                     "systime": st, "sessions": ses}
         return self.cached("forecast_inputs", sig, build)
@@ -471,22 +473,31 @@ class App:
                 dict(st, systems=st["systems"][:systime.KEEP]))
 
     def sphere_forecast(self, survey: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """B-24: hours, value and finds still ahead in the active sphere -
-        minutes from the sphere's own worked systems once there are three,
-        else from all of yours."""
+        """B-24: hours, value and finds still ahead in the active sphere."""
         if not survey or not survey.get("center") or not survey.get("systems"):
             return None
         from . import forecast, learn
         inp = self.forecast_inputs()
+        mins, own = self.survey_minutes(survey)
+        out = forecast.sphere(survey["systems"], mins, inp["value_h"], learn.find_odds(self.db),
+                              learn.area_finds(self.db, survey["center"], survey.get("radius") or 0.0))
+        if out:
+            out["minutes_from"] = "sphere" if own else "all"
+        return out
+
+    def survey_minutes(self, survey: Dict[str, Any]) -> Tuple[List[float], bool]:
+        """Your minutes per surveyed system and whether they are the sphere's
+        own (from PLAN_MIN_N on; before that all of yours) - one list for
+        STATISTICS and the cockpit display's FLIGHT PLAN (5.6: they named
+        two different times for the same sphere)."""
+        mins = self.forecast_inputs()["minutes"]
         c = survey["center"]
         ids = {int(r["id64"]) for r in self.db.systems_in_sphere(c[0], c[1], c[2], survey.get("radius") or 0.0)
                if r["visited"] and r["id64"] is not None}
-        own = [v for k, v in inp["minutes"].items() if k in ids]
-        mins = own if len(own) >= forecast.MIN_N else list(inp["minutes"].values())
-        out = forecast.sphere(survey["systems"], mins, inp["value_h"], learn.find_odds(self.db))
-        if out:
-            out["minutes_from"] = "sphere" if mins is own else "all"
-        return out
+        own = [v for k, v in mins.items() if k in ids]
+        if len(own) >= getattr(self.model.plugin().systasks, "PLAN_MIN_N", 5):
+            return own, True
+        return list(mins.values()), False
 
     def forecasts(self) -> Dict[str, Any]:
         """B-24 for STATISTICS > LEARNING STATUS: the sphere's rest and the
@@ -725,7 +736,7 @@ class App:
         from . import fleet, orbitnow
         if self.archive_loading():
             return {"pending": True}
-        seen = self.cached("orbit_seen", (self.archive.rev, (self.archive.edd_state or {}).get("state")),
+        seen = self.cached("orbit_seen", (fleet.calm_rev(self.archive), (self.archive.edd_state or {}).get("state")),
                            lambda: orbitnow.sightings(self.archive.events(fleet.ALL_COMMANDERS)))
         sig = sum(len(v) for v in seen.values()) // 25
         with self._cache_lock:
@@ -934,6 +945,7 @@ class App:
         change. pos (Z3a): "scan" or "now" as chosen in the browser; without
         a choice "now" only once the orbit check holds (orbitnow.mode)."""
         from . import orbitnow
+        from .fleet import calm_rev
         loading = self.archive_loading()          # F9: first - without a warm-up this reads the journals
         orbit = self.orbit_check()
         mode, auto = orbitnow.mode(pos, orbit)
@@ -944,7 +956,7 @@ class App:
         sig = (self.db.mtime(), int(time.time() // 30), cur.get("id64"),
                fx.get("body_id"), fx.get("body"),
                int((fx.get("ts") or 0) // 60), id(self.calib.model),
-               tuple(self.cfg.filters), self.cfg.skip_arrival, self.archive.rev,
+               tuple(self.cfg.filters), self.cfg.skip_arrival, calm_rev(self.archive),
                self.fid(), mode)
         self.calib.maybe_refresh()
         cm, om = self.calib.model, self.calib.order_model
@@ -966,13 +978,20 @@ class App:
             pass
         return out
 
+    def _calm_minute(self) -> Tuple[Any, ...]:
+        """5.6: the key of a replay that reads the times of every event but no
+        DRIP line (fleet.DRIP): once a minute while you mine, not per line."""
+        from .fleet import calm_rev
+        self.archive.refresh()
+        return (calm_rev(self.archive), self.archive.commander()[0], (self.archive.edd_state or {}).get("state"),
+                int(time.time() // 60))
+
     def _time_here(self, id64: int) -> Optional[Dict[str, Any]]:
         """own-4: the time spent in this system so far and the route's kept
         estimate (systime)."""
         from . import systime
-        evs = self.archive.events()
-        v = self.cached("systime:visits", (len(evs), evs[-1].get("timestamp") if evs else None),
-                        lambda: systime.visits(evs))
+        sig = self._calm_minute()
+        v = self.cached("systime:visits", sig, lambda: systime.visits(self.archive.events()))
         return systime.here(v.get(id64), systime.estimates(self.db, self.fid()).get(id64))
 
     def archive_planets(self) -> List[Dict[str, Any]]:
@@ -1003,7 +1022,7 @@ class App:
         if not out.get("poi"):
             return out
         try:
-            from .carriers import docking_access, mark_docking_pois, mark_favourite_pois
+            from .carriers import access_events, docking_access, mark_docking_pois, mark_favourite_pois
             saved = self.favourites.get(self.archive.commander()[0])
         except Exception:
             return out
@@ -1011,7 +1030,7 @@ class App:
         poi = out["poi"]
         hidden = 0
         try:
-            acc = docking_access(self.archive.events(), saved.get("markets"), favs)
+            acc = docking_access(access_events(self.archive), saved.get("markets"), favs)
             poi, hidden = mark_docking_pois(poi, acc)
         except Exception:
             pass
@@ -1042,6 +1061,7 @@ class App:
         jump target's system - or, without a target, in the current one -
         from the journal and the stored Spansh lookup, no request. Cached per
         journal change, favourites file and minute."""
+        from .fleet import calm_rev
         tgt = self.model.current_target(live or {})
         cur = ({"id64": tgt.get("id64"), "name": tgt.get("name")} if tgt
                else (live or {}).get("system") or {})
@@ -1051,7 +1071,7 @@ class App:
             fmt = os.path.getmtime(self.favourites.path)
         except OSError:
             fmt = None
-        sig = (self.archive.rev, fmt, cur.get("id64"), cur.get("name"), int(time.time() // 60))
+        sig = (calm_rev(self.archive), fmt, cur.get("id64"), cur.get("name"), int(time.time() // 60))
 
         def build() -> List[Dict[str, Any]]:
             from . import carriers, galaxy
@@ -1275,11 +1295,14 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------- E14: home-network brake
     # Devices in the home network (never the game PC itself) get at most
-    # RATE_MAX requests per RATE_WINDOW_S - a page load with all its modules
-    # stays far below - and after FAIL_MAX wrong tokens within FAIL_WINDOW_S
-    # nothing at all for BLOCK_S (guessing the token is pointless anyway,
-    # this keeps a stuck or hostile device from hammering the FIS).
-    RATE_WINDOW_S, RATE_MAX = 10.0, 120
+    # RATE_MAX data requests per RATE_WINDOW_S, and after FAIL_MAX wrong tokens
+    # within FAIL_WINDOW_S nothing at all for BLOCK_S (guessing the token is
+    # pointless anyway, this keeps a stuck or hostile device from hammering the
+    # FIS). The page's own files count apart, up to STATIC_MAX: one page load is
+    # about 60 of them, mostly "unchanged", and every open window reloads on a
+    # theme change - counted with the data, the second load within 10 s lost
+    # modules and the page stayed empty (user 26.12.2026).
+    RATE_WINDOW_S, RATE_MAX, STATIC_MAX = 10.0, 120, 1000
     FAIL_WINDOW_S, FAIL_MAX, BLOCK_S = 600.0, 20, 600.0
     _brake_lock = threading.Lock()
     _hits: Dict[str, Any] = {}
@@ -1300,8 +1323,9 @@ class Handler(BaseHTTPRequestHandler):
         for ip in [k for k, until in cls._blocked.items() if now >= until]:
             del cls._blocked[ip]
 
-    def _braked(self) -> Optional[float]:
-        """None = go on; else seconds to wait (answer 429)."""
+    def _braked(self, static: bool = False) -> Optional[float]:
+        """None = go on; else seconds to wait (answer 429). static: a file of
+        the page, not data."""
         if self._local():
             return None
         ip = self.client_address[0] if self.client_address else "?"
@@ -1314,10 +1338,10 @@ class Handler(BaseHTTPRequestHandler):
                 if now < until:
                     return until - now
                 cls._blocked.pop(ip, None)
-            q = cls._hits.setdefault(ip, [])
+            q = cls._hits.setdefault((ip, static), [])
             while q and now - q[0] > cls.RATE_WINDOW_S:
                 q.pop(0)
-            if len(q) >= cls.RATE_MAX:
+            if len(q) >= (cls.STATIC_MAX if static else cls.RATE_MAX):
                 return cls.RATE_WINDOW_S - (now - q[0])
             q.append(now)
         return None
@@ -1477,7 +1501,10 @@ class Handler(BaseHTTPRequestHandler):
         if wait is not None:
             self.close_connection = True
             return self._too_many(wait)
-        url = urlparse(self.path)
+        url = self._url()
+        if url is None:
+            self.close_connection = True
+            return self._error(400, "malformed address")
         limit = _POST_LIMITS.get(url.path, 4096)
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
             # M10: a chunked body has no Content-Length - it would stay unread
@@ -1726,6 +1753,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._error(400, "action: add or remove")
         except ValueError as e:
             return self._error(400, "mark: %s" % e)
+        except pm.FileBusy:
+            return self._busy()                    # review 20.12.2026: busy is 503, nothing written
         except OSError:
             return self._error(500, "could not write the marks")
         return self._get_permit_marks({})
@@ -1838,7 +1867,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _post_learning_reset(self, raw: bytes) -> None:
         """
-        SK3, POST /api/learning/reset {"part": "route" | "work" | "fuel" | "value"}:
+        SK3, POST /api/learning/reset {"part": "route" | "work" | "fuel" | "value" | "exist" | "approach"}:
         forget what a model learnt - measurements before now are left out
         from then on, here and in the plugin at its next start. Same locks
         as a favourite (the FIS page only; with LAN the token).
@@ -1861,9 +1890,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(409, "no ship known yet")
         try:
             lr.mark(app.learn_reset_path, part, now, ship=ship)
+        except lr.FileBusy:
+            return self._busy()                    # review 20.12.2026: busy is 503, nothing written
         except (OSError, ValueError):
             return self._error(500, "could not write the reset")
-        if part != "fuel":
+        if part not in ("fuel", "approach"):
             threading.Thread(target=app.calib.run_once, name="fis-calib", daemon=True).start()
         return self._json({"part": part, "since": now})
 
@@ -1899,6 +1930,8 @@ class Handler(BaseHTTPRequestHandler):
         ts = now if ts is None else float(ts)
         try:
             lr.mark_sold(app.learn_reset_path, fid, ts, tuple(parts))
+        except lr.FileBusy:
+            return self._busy()                    # review 20.12.2026: busy is 503, nothing written
         except (OSError, ValueError):
             return self._error(500, "could not write the mark")
         return self._json({"parts": parts, "ts": ts})
@@ -2194,6 +2227,13 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return None
 
+    def _url(self) -> Optional[ParseResult]:
+        """The requested address in parts; None when it is none ("http://[/")."""
+        try:
+            return urlparse(self.path)
+        except ValueError:
+            return None
+
     # ------------------------------------------------------------- verbs
     def do_HEAD(self) -> None:
         """As GET (the body is sent the same way)."""
@@ -2202,10 +2242,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         """Static files, the JSON API and the live event stream, under the
         request brake."""
-        wait = self._braked()
+        url = self._url()
+        wait = self._braked(static=url is not None and not url.path.startswith("/api/"))
         if wait is not None:
             return self._too_many(wait)
-        url = urlparse(self.path)
+        if url is None:
+            return self._error(400, "malformed address")
         qs = parse_qs(url.query)
         if not self.app.cfg.lan and not self._local_host():
             # DNS rebinding: refused, but not counted for the brake - every
@@ -2217,8 +2259,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._error(401, "token required")
         path = url.path
         try:
+            if path == "/api/events":
+                return self._api(path, qs)              # stays open for hours: no connection held
             if path.startswith("/api/"):
-                return self._api(path, qs)
+                with self.app.db.shared():              # one database connection per answer
+                    return self._api(path, qs)
             return self._static(path, qs)
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
             return None
@@ -2399,6 +2444,7 @@ class Handler(BaseHTTPRequestHandler):
         out["dead_end"] = None if loading else self._dead_end(live)                 # SG1 (5.2.0)
         out["bio_target"] = None if loading else self._bio_briefing(out)            # BZ2 (5.2.0)
         out["security"] = None if loading else self._target_security(out)          # 5.4: criminal target
+        out["factions"] = None if loading else self._target_factions(out)          # R1 (5.6.0)
         out["wayfinder"] = self._wayfinder_best(out.get("wayfinder"), live)   # LN3
         out["permit_mark"] = self._permit_briefing(out, live)                 # WF4b
         out["wayfinder_offer"] = self._wayfinder_offer(out, live)             # 5.4: the switch by hand
@@ -2422,6 +2468,21 @@ class Handler(BaseHTTPRequestHandler):
             return syssecurity.criminal(idx, tg.get("id64"), tg.get("name"))
         except Exception:
             log.debug("target security lookup failed", exc_info=True)
+            return None
+
+    def _target_factions(self, out: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """R1 (5.6.0): the target's factions as last seen, your standing with each and what
+        each already gave you (factions.briefing) - from the archive only."""
+        tg = out.get("target")
+        if not tg:
+            return None
+        from . import factions
+        try:
+            arch = self.app.archive
+            idx = arch.memo("factions", lambda: factions.index(arch.events()), clone=lambda x: x)
+            return factions.briefing(idx, tg.get("id64"), tg.get("name"))
+        except Exception:
+            log.debug("target factions lookup failed", exc_info=True)
             return None
 
     def _refuel_loading(self, out: Dict[str, Any], live: Dict[str, Any]) -> None:
@@ -2615,7 +2676,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             max_ly = None
         near = (app.live_state().get("system") or {}).get("pos")
-        return self._json(m.build_atlas(app.db, view, kind, near, limit, q, max_ly))
+        return self._json(m.build_atlas(app.db, view, kind, near, limit, q, max_ly, archive=app.archive))
 
     def _get_shipstatus(self, qs: Dict[str, Any]) -> None:
         """SHIP: status, modules, fuel, data at risk, ships lost or hidden -
@@ -3093,6 +3154,7 @@ class Handler(BaseHTTPRequestHandler):
                 un = app._unsold_now()
                 L["models"]["value"] = un["exploration"].get("calibration") if un else None
                 L["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))
+                L["models"]["approach"] = learn.approach_status(app.db, app._learn_marks().get("approach"))
                 L["forecast"] = dict(L.get("forecast") or {}, jumps=app.forecast_jumps())
                 L["reality"] = app.reality(out)
             except Exception:
@@ -3206,6 +3268,7 @@ class Handler(BaseHTTPRequestHandler):
         L["finds"] = kept("finds")
         L["edsm_names"] = kept("edsm_names")
         L["exist"] = learn.exist_status(app.db, app._learn_marks().get("exist"))  # LN1 (counted once a minute)
+        L["models"]["approach"] = learn.approach_status(app.db, app._learn_marks().get("approach"))  # 20.12.2026
         L["forecast"] = {"sphere": kept("sphere"), "jumps": app.forecast_jumps()}  # B-24
         L["scoop"] = kept("scoop")
         out["bio_rates"] = kept("bio_rates")
@@ -3274,6 +3337,21 @@ class Handler(BaseHTTPRequestHandler):
                          lambda: galaxy.build_galaxy(app.db, app.archive, live, mc, days, now=now))
         out = galaxy.at_time(out, app.db, app.archive, now)
         return self._json(dict(out, fav_carriers=app.favourite_carriers_at()))
+
+    def _get_cartography(self, qs: Dict[str, Any]) -> None:
+        """5.6.0 STAR CHART NEARBY: the GALAXY layer around your ship (cached
+        while the database and your position stay)."""
+        app = self.app
+        from . import cartography, galaxy
+        sysl = app.live_state().get("system") or {}
+        you = None
+        if sysl.get("pos"):
+            p = sysl["pos"]
+            you = {"name": sysl.get("name"), "x": p[0], "y": p[1], "z": p[2]}
+        elif not app.archive_loading():        # FIS started before the game: the last system of the log
+            you = galaxy._you(sysl, [], app.archive)
+        key = (app.db.mtime(), tuple((you or {}).get(k) for k in ("x", "y", "z")))
+        return self._json(app.cached("cartography", key, lambda: cartography.build(app.db, you)))
 
     def _get_survey_export(self, qs: Dict[str, Any]) -> None:
         """The survey sphere as a CSV or JSON file."""
@@ -3515,6 +3593,7 @@ _GET_ROUTES = {
     "/api/targetbuild": Handler._get_targetbuild,
     "/api/rolecheck": Handler._get_rolecheck,
     "/api/galaxy": Handler._get_galaxy,
+    "/api/cartography": Handler._get_cartography,
     "/api/nexthop": Handler._get_nexthop,
     "/api/wayfinder": Handler._get_wayfinder,
     "/api/permitmarks": Handler._get_permit_marks,

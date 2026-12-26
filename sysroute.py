@@ -85,6 +85,7 @@ LS_PER_METRE = 1.0 / 299792458.0
 # 5 % of that distance, the model has failed for the body and the game's
 # figure wins.
 CHECK_BAR = 0.01
+ARRIVAL_STEPS = 4           # DistanceFromArrivalLS is a 32-bit number: so many of its steps are no error
 TRUST_BAR = 0.05
 
 # Bodies worth a detailed surface scan
@@ -100,7 +101,8 @@ class CostModel:
 
     Two parts, because they behave completely differently:
 
-    * TRAVEL - supercruise, dominated by acceleration, so entry + k*sqrt(d).
+    * TRAVEL - supercruise, dominated by acceleration, so entry + k * d**power
+      (0.5 for the defaults, LEG_POWER once fitted on the own legs).
     * WORK - what you do once you arrive. A drive-by scan is seconds; a
       detailed surface scan is a couple of minutes; taking three biological
       samples is the better part of ten.
@@ -113,9 +115,10 @@ class CostModel:
     def __init__(self, entry: float = 40.0, k: float = 11.0,
                  dropout: float = 25.0, floor: float = 15.0,
                  samples: int = 0, dss: float = 150.0, bio: float = 205.0,
-                 approach: float = 45.0, work_samples: int = 0):
+                 approach: float = 45.0, work_samples: int = 0, power: float = 0.5):
         self.entry = entry            # spin-up before the ship really moves
-        self.k = k                    # seconds per sqrt(light second)
+        self.k = k                    # seconds per (light second ** power)
+        self.power = power
         self.dropout = dropout        # cost of dropping out at the target
         self.floor = floor            # nothing is ever faster than this
         self.samples = samples        # measurements behind the travel model
@@ -125,11 +128,11 @@ class CostModel:
         self.work_samples = work_samples
 
     def travel(self, distance_ls: float) -> float:
-        """Supercruise seconds for a leg: entry time plus k * sqrt(distance),
+        """Supercruise seconds for a leg: entry time plus k * distance**power,
         at least floor."""
         if distance_ls <= 0.05:
             return self.floor
-        return max(self.floor, self.entry + self.k * math.sqrt(distance_ls))
+        return max(self.floor, self.entry + self.k * distance_ls ** self.power)
 
     def hop(self, distance_ls: float) -> float:
         """Seconds for a leg including the drop out of supercruise."""
@@ -147,7 +150,7 @@ class CostModel:
 
     def as_dict(self) -> Dict[str, float]:
         """The calibrated values, rounded - for the log and the route window."""
-        return {"entry": round(self.entry, 1), "k": round(self.k, 2),
+        return {"entry": round(self.entry, 1), "k": round(self.k, 2), "power": self.power,
                 "dropout": self.dropout, "floor": self.floor,
                 "travel_samples": self.samples,
                 "dss": round(self.dss), "bio": round(self.bio),
@@ -638,6 +641,15 @@ def _chain_ids(bodies: Dict[int, Body], bid: Optional[int]) -> List[int]:
     return out
 
 
+def _off_by(p: Sequence[float], arrival: float) -> float:
+    """How far (LS) a place lies from the game's distance to the arrival star,
+    less what the journal's 32-bit number cannot tell: at 72 000 LS one step
+    is 0.008 LS, as much as the whole orbit of a pair of moons."""
+    step = 2.0 ** (math.frexp(arrival)[1] - 24)
+    err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - arrival)
+    return max(0.0, err - ARRIVAL_STEPS * step)
+
+
 def kepler_check(rows: Iterable) -> Dict[int, Tuple[float, float]]:
     """
     SK1 (5.0), the Kepler watch: how far the model places each scanned body
@@ -682,7 +694,7 @@ def _kepler_check(rows: List[Dict]) -> Dict[int, Tuple[float, float]]:
         _resolve_orbits(sub, turns)
         _shift_to_arrival(sub)
         p = sub[r["body_id"]].pos or (0.0, 0.0, 0.0)
-        err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - arrival)
+        err = _off_by(p, float(arrival))
         out[r["body_id"]] = (err / (float(sma) * LS_PER_METRE), err / arrival)
     return out
 
@@ -715,7 +727,7 @@ def orbit_recheck(rows: Iterable, seen: Iterable[Tuple[int, float, float]],
     out: List[Tuple[int, float, float]] = []
     for bid, ts, arrival in seen:
         r = by_id.get(bid)
-        if r is None or not r.get("sma") or not r.get("period") or not r.get("scan_ts"):
+        if r is None or r.get("kind") == "Ring" or not r.get("sma") or not r.get("period") or not r.get("scan_ts"):
             continue
         if not arrival or arrival <= 1.0 or abs(float(ts) - float(r["scan_ts"])) < min_gap:
             continue
@@ -724,7 +736,7 @@ def orbit_recheck(rows: Iterable, seen: Iterable[Tuple[int, float, float]],
         _resolve_orbits(sub, turns)
         _shift_to_arrival(sub)
         p = sub[bid].pos or (0.0, 0.0, 0.0)
-        err = abs(math.sqrt(p[0] ** 2 + p[1] ** 2 + p[2] ** 2) - float(arrival))
+        err = _off_by(p, float(arrival))
         out.append((bid, abs(float(ts) - float(r["scan_ts"])), err / (float(r["sma"]) * LS_PER_METRE)))
     return out
 
@@ -735,7 +747,8 @@ def check_summary(bodies: Dict[int, Body]) -> Dict[str, int]:
     within CHECK_BAR of their own orbit at their scan, `trusted` were moved
     onto the game's distance (model off by more than TRUST_BAR).
     """
-    checked = [b for b in bodies.values() if b.check is not None]
+    # a ring's scan carries placeholder elements (all angles 0): it says nothing about the model
+    checked = [b for b in bodies.values() if b.check is not None and b.kind != "Ring"]
     return {"checked": len(checked),
             "ok": sum(1 for b in checked if b.check[0] <= CHECK_BAR),
             "trusted": sum(1 for b in bodies.values() if b.trusted)}
@@ -990,6 +1003,10 @@ def map_projection(pts: Sequence[Sequence[float]], cx: float, cy: float, span: f
     line; dropping whichever axis varies least keeps the spread in every
     case. Distances span four orders of magnitude (a moon 2 LS out, a gas
     giant 4000 LS out), so the radius is on a log scale; angles are exact.
+
+    Turned like the game's system map (5.6.0, checked against its pictures):
+    x runs right, y away from the viewer, which is up on the screen, and z
+    points down. Screen y grows downwards, so y is the axis to turn round.
     """
     def _spread(idx: int) -> float:
         vals = [p[idx] for p in pts]
@@ -999,6 +1016,7 @@ def map_projection(pts: Sequence[Sequence[float]], cx: float, cy: float, span: f
     spreads = [(_spread(i), i) for i in range(3)]
     flattest = min(spreads)[1]
     ax, ay = [i for i in range(3) if i != flattest][:2]
+    down = 1.0 if ay == 2 else -1.0
     rmax = max(math.sqrt(p[ax] ** 2 + p[ay] ** 2) for p in pts) or 1.0
 
     def project(p) -> Tuple[float, float]:
@@ -1008,7 +1026,7 @@ def map_projection(pts: Sequence[Sequence[float]], cx: float, cy: float, span: f
             return (cx, cy)
         # log radial scale so moons and outer giants both stay visible
         rr = math.log10(1.0 + rr0) / math.log10(1.0 + rmax)
-        return (cx + (u / rr0) * rr * span, cy + (v / rr0) * rr * span)
+        return (cx + (u / rr0) * rr * span, cy + down * (v / rr0) * rr * span)
 
     return project, rmax
 
@@ -1322,50 +1340,60 @@ def calibrate_work_from_journal(dss: List[float], bio: List[float],
         dss=_median(_trimmed(dss)) or base.dss,
         bio=_median(_trimmed(bio)) or base.bio,
         approach=_median(_trimmed(approach)) or base.approach,
-        work_samples=n)
+        work_samples=n, power=base.power)
 
 
 MIN_TRAVEL_LEGS = 20     # clean body-to-body legs of 100 LS or more before fitting
+LEG_POWER = 0.4          # how the time grows with the distance, once measured
+MAX_ENTRY_S = 300        # s: the highest entry time a fit may find
+
+
+def _slope(pts: List[Tuple[float, float]], entry: float) -> float:
+    """The k that leaves the least absolute error for this entry time: the
+    median of (t - entry) / x, weighted by x."""
+    v = sorted(((t - entry) / x, x) for x, t in pts)
+    half, run = sum(x for _, x in v) / 2.0, 0.0
+    for k, x in v:
+        run += x
+        if run >= half:
+            return k
+    return v[-1][0]
 
 
 def calibrate_from_journal(segments: Iterable[Tuple[float, float]],
                            base: CostModel = DEFAULT_MODEL) -> CostModel:
     """
-    segments: (distance_ls, seconds) from CLEAN SupercruiseEntry -> Exit pairs,
-    i.e. with no scanning, mapping or landing in between.
+    segments: (distance_ls, seconds) from SupercruiseEntry -> Exit pairs.
 
-    Fitted on the lower envelope: any measurement inflated by the commander
-    doing something else is noise in one direction only, so the fastest
-    observations are the honest ones. Needs at least 8 segments; below that the
-    defaults are kept, because a bad fit is worse than a generic one.
+    Fitted to the least absolute error, so a leg stretched by a scan or a
+    break hardly moves it. Below MIN_TRAVEL_LEGS legs the defaults stay: a
+    bad fit is worse than a generic one.
+
+    22.12.2026: the fit before took the fastest third and entry times up to
+    120 s; the commander's own legs need about 170 s, so every fit ended on
+    the edge of the grid and was thrown away - the model never learnt. Left
+    out one by one (36 legs, 100 - 400 000 LS), the mean error falls from
+    262 s to 88 s; with a square root instead of LEG_POWER it is 118 s.
     """
     # Legs under 100 LS are dominated by the approach, glide and landing at
     # the target, not by supercruise speed (measured: 18 LS took 276 s at
     # best) - the model has its own floor/dropout terms for those.
-    pts = [(d, t) for d, t in segments if d >= 100.0 and 5.0 < t < 3600.0]
+    pts = [(d ** LEG_POWER, t) for d, t in segments if d >= 100.0 and 5.0 < t < 3600.0]
     if len(pts) < MIN_TRAVEL_LEGS:
         return base
-
-    # keep the fastest third - those are the ones without side activity
-    pts.sort(key=lambda p: p[1] / max(math.sqrt(p[0]), 1e-6))
-    keep = pts[:max(8, len(pts) // 3)]
-
-    ks = [x / 2.0 for x in range(2, 60)]               # 1.0 .. 29.5
-    entries = list(range(0, 125, 5))                   # 0 .. 120 s
     best = None
-    for k in ks:
-        for entry in entries:
-            rss = sum((entry + k * math.sqrt(d) - t) ** 2 for d, t in keep)
-            if best is None or rss < best[0]:
-                best = (rss, k, entry)
-    _, k, entry = best
-    # A best fit on the edge of the grid means the true value lies outside
-    # it - the data do not pin the model down. Keep what we had rather than
-    # adopt a number the data cannot support (4.2.0 adopted such fits).
-    if k in (ks[0], ks[-1]) or entry in (entries[0], entries[-1]):
+    for entry in range(0, MAX_ENTRY_S + 5, 5):
+        k = _slope(pts, entry)
+        err = sum(abs(entry + k * x - t) for x, t in pts)
+        if k > 0 and (best is None or err < best[0]):
+            best = (err, k, entry)
+    # No time that grows with the distance, or an entry time on the upper
+    # edge: the data do not pin the model down - keep what we had.
+    if best is None or best[2] >= MAX_ENTRY_S:
         return base
-    return CostModel(entry=float(entry), k=float(k), dropout=base.dropout,
-                     floor=base.floor, samples=len(keep),
+    # the measured times end with the drop out: hop() adds it on top again
+    return CostModel(entry=max(0.0, best[2] - base.dropout), k=best[1], power=LEG_POWER, dropout=base.dropout,
+                     floor=base.floor, samples=len(pts),
                      dss=base.dss, bio=base.bio, approach=base.approach,
                      work_samples=base.work_samples)
 

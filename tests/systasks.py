@@ -64,25 +64,41 @@ r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 7}))
 check(systasks.next_text(r) == "Finish the FSS: 5 bodies open", systasks.next_text(r))
 check(r["steps"][0]["count"] == [7, 12], "count 7/12")
 
-print("scenario 2: FSS done - the nearest counting planet to map")
+print("scenario 2: FSS done - map the planet the route flies to first")
 r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}))
 check(states(r)["fss"] == "done", "all bodies scanned: FSS done")
 check(states(r)["dss"] == "active", "DSS next")
-check(systasks.next_text(r) == "DSS: map A 3 · terraformable · 1,240 LS", systasks.next_text(r))
+check(systasks.next_text(r) == "DSS: map A 4 · bio 2 · 1,250 LS", systasks.next_text(r))
+check(systasks.next_text(systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}, bodies={})))
+      == "DSS: map A 3 · terraformable · 1,240 LS", "without a route the nearest one")
 check(r["steps"][1]["count"] == [0, 3], "3 planets count under 'full' (the icy one not)")
 
 print("scenario 3: WAYFINDER on, candidates in reach")
 pl = [dict(p, mapped=True) for p in PLANETS]
-f = sphere(fss={"complete": True}, dss={"planets": pl},
+f = sphere(fss={"complete": True}, dss={"planets": pl}, bodies={"stops": [dict(s, done=True) for s in STOPS]},
            panel={"wayfinder": True, "candidates": 6, "selected": 0})
 r = systasks.build(f)
-check(states(r)["panel"] == "active" and r["steps"][2]["kind"] == "you", "PANEL is the commander's step")
+check(systasks.STEP_KEYS.index("panel") == systasks.STEP_KEYS.index("jump") - 1,
+      "5.6.0 (user 20.12.2026): PANEL is the last step before the jump")
+check(states(r)["panel"] == "active" and r["steps"][3]["kind"] == "you", "PANEL is the commander's step")
 check(systasks.next_text(r).startswith("Panel sweep:"), "next: the panel sweep")
 check("Panel 6 cand." in systasks.strip_text(r), "strip shows the candidates (%s)" % systasks.strip_text(r))
 f["panel"]["checked"] = True
 check(states(systasks.build(f))["panel"] == "done", "PANEL CHECKED in GALAXY ticks it")
 f["panel"] = {"wayfinder": True, "candidates": 0}
 check(states(systasks.build(f))["panel"] == "na", "no candidates in reach: no PANEL step")
+
+print("scenario 3b (N4, 5.6.0): the sweep as a standard step of the sphere, without WAYFINDER")
+f["panel"] = {"wayfinder": False, "candidates": 0, "sphere": True, "due": 4, "selected": 0}
+r = systasks.build(f)
+check(states(r)["panel"] == "active" and "Panel 4 cand." in systasks.strip_text(r),
+      "a sweep pays here: PANEL open with the candidates it can rule out (%s)" % systasks.strip_text(r))
+f["panel"].update(due=0, checked=True, selected=9)
+check(states(systasks.build(f))["panel"] == "done", "PANEL CHECKED in the FIS ticks it (no longer due)")
+f["panel"] = {"wayfinder": False, "sphere": True, "due": 0}
+check(states(systasks.build(f))["panel"] == "na", "a sweep near by already: no PANEL step")
+f["panel"] = {"wayfinder": False, "sphere": False, "due": 4}
+check(states(systasks.build(f))["panel"] == "na", "outside a sphere: no PANEL step")
 
 print("scenario 4: bodies")
 r = systasks.build(sphere(fss={"complete": True}, dss={"planets": pl}))
@@ -138,6 +154,23 @@ check(systasks.next_text(r) == "Fill the hold: 24 t free", systasks.next_text(r)
 r = systasks.build({"mining_recent": True, "mining": {"cargo": 64, "capacity": 64, "at_ring": True,
                                                       "prospected": 1, "tritium": True}})
 check(systasks.next_text(r) == "Bring the tritium to the carrier", systasks.next_text(r))
+
+print("22.12.2026: a hold full of ore, not of limpets")
+r = systasks.build({"mining_recent": True, "mining": {"cargo": 322, "limpets": 58, "capacity": 322, "at_ring": True,
+                                                      "prospected": 9}})
+check(systasks.next_text(r) == "No room left: launch the 58 limpets as collectors, the ore takes their place",
+      "322/322 with 58 limpets is not done (%s)" % systasks.next_text(r))
+check(r["steps"][-1]["count"] == [264, 322], "the count is the ore (%s)" % r["steps"][-1]["count"])
+r = systasks.build({"mining_recent": True, "mining": {"cargo": 322, "limpets": 0, "capacity": 322, "at_ring": True,
+                                                      "prospected": 9}})
+check(systasks.next_text(r) == "Hold full – back to the carrier or a market", "full with none left: home")
+
+print("22.12.2026: where you are on the plotted route")
+hops = ["G", "K", "F", "L", "T", "Y", "T2"]
+check(systasks.route_ahead(hops, "L", 3) == 4, "after the current system")
+check(systasks.route_ahead(hops, "Elsewhere", 3) == 4, "off the route: the game's own count of jumps left")
+check(systasks.route_ahead(hops, None) == 1, "nothing known: the second")
+check(systasks.route_ahead(hops, "T2") == 7, "at the end: nothing ahead")
 
 print("short forms")
 r = systasks.build(sphere(fss={"honk": True, "body_count": 12, "scanned": 12}))
@@ -209,6 +242,11 @@ check(nn_of(a)["chips"] == [], "Repair of the hull: gone")
 a.feed("HullDamage", {"Health": 0.3}, T0 + 100)
 a.feed("RepairAll", {}, T0 + 110)
 check(a.facts() == {}, "RepairAll: gone")
+# 22.12.2026: the Loadout has the hull of the ship you sit in
+a.feed("Loadout", {"HullHealth": 0.32}, T0 + 120)
+check(systasks.render(nn_of(a)["nn"][0]["items"][0]) == "Hull 32 %", "after a login: the damage is still there")
+a.feed("Loadout", {"HullHealth": 1.0}, T0 + 130)
+check(a.facts() == {}, "another ship at 100 %: gone")
 # FSD: JetConeDamage (never occurred - synthetic, after Frontier's manual)
 a = A()
 a.feed("JetConeDamage", {"event": "JetConeDamage", "Module": "$int_hyperdrive_size5_class5_name;"}, T0)
@@ -274,10 +312,10 @@ r = systasks.build(sphere(prejump=dict(pj, fuel={"jumps_left": 0, "need": 1}),
 check(r["next"]["key"] == "fss" and "note" not in r["next"], "jump not the next action: no note in Next")
 
 print("E3: the flight plan of the sphere")
-sp = {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 8]}
+sp = {"active": True, "done": 23, "total": 37, "minutes": [6, 8, 7, 9, 10]}
 p = systasks.flightplan({"sphere": sp})
 check(p == {"done": 23, "total": 37, "open": 14, "pct": 62.2, "hours": 1.87, "n": 5, "min_per_system": 8},
-      "14 open x median 8 min (%s)" % p)
+      "14 open x mean 8 min (%s)" % p)
 check(systasks.eta_text(p["hours"]) == "~1h52" and systasks.eta_text(0.5) == "~30 min"
       and systasks.eta_text(None) == "–", "time left as ~1h52 / ~30 min / –")
 check(systasks.flightplan({"sphere": dict(sp, minutes=[6, 8, 7, 9])})["hours"] is None,

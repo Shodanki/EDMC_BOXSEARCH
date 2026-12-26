@@ -40,10 +40,12 @@ class _Sys:
     def __init__(self, name: Any, id64: Any, t: Optional[float], ly: float) -> None:
         self.name, self.id64, self.t_in, self.t_out, self.ly = name, id64, t, None, ly
         self.planets: Dict[Any, Dict[str, Any]] = {}
+        self.signals: Dict[Any, int] = {}      # bio signals by BodyID - the FSS names them before the Scan
         self.mapped: set = set()
         self.fss_done = False
         self.bio = 0
         self.first = 0
+        self.known = False          # 19.12.2026: known before the discovery tags (_known)
         self.value = 0.0
         self.bio_value = 0
         self.rows: Dict[Any, Dict[str, Any]] = {}
@@ -129,21 +131,43 @@ class Replay:
         if c is None or e.get("SystemAddress") not in (None, c.id64) or e.get("BodyID") in c.rows:
             return
         r = _row(e)
+        if not c.known and e.get("WasDiscovered") is False and e.get("WasMapped") is True:
+            self._known(c)
+        if c.known:
+            r["was_discovered"] = 1
         c.rows[e.get("BodyID")] = r
         if not r["was_discovered"] and r["kind"] in ("Star", "Planet"):
             c.first += 1
         if self.bv is not None and r["kind"] in ("Star", "Planet"):
             c.value += self.bv.scan_value(r)
         if r["kind"] == "Planet":
-            c.planets[e.get("BodyID")] = {"cls": r["planet_class"], "terraform": r["terraform"], "bio": 0,
+            c.planets[e.get("BodyID")] = {"cls": r["planet_class"], "terraform": r["terraform"],
+                                          "bio": c.signals.get(e.get("BodyID"), 0),
                                           "valuable": r["planet_class"] in self.valuable,
                                           "first": not r["was_discovered"]}
 
+    def _known(self, c: Any) -> None:
+        """19.12.2026 (Muang): a body others mapped but nobody "discovered" -
+        the game knew the system before the discovery tags, no first
+        discovery on any of its bodies: the ones scanned before lose it too
+        (count, planets, value without the bonus)."""
+        c.known = True
+        for r in c.rows.values():
+            if r["was_discovered"] == 0 and r["kind"] in ("Star", "Planet"):
+                c.first -= 1
+                if self.bv is not None:
+                    c.value -= self.bv.scan_value(r) - self.bv.scan_value(dict(r, was_discovered=1))
+            r["was_discovered"] = 1
+        for p in c.planets.values():
+            p["first"] = False
+
     def _signals(self, e: Dict[str, Any], t: Optional[float]) -> None:
-        c = self.cur
-        p = c.planets.get(e.get("BodyID")) if c is not None else None
-        if p is not None:
-            p["bio"] = max(p["bio"], _bio_count(e))
+        c, bid = self.cur, e.get("BodyID")
+        if c is None or e.get("SystemAddress") not in (None, c.id64):
+            return
+        c.signals[bid] = max(c.signals.get(bid, 0), _bio_count(e))
+        if bid in c.planets:
+            c.planets[bid]["bio"] = c.signals[bid]
 
     def _map(self, e: Dict[str, Any], t: Optional[float]) -> None:
         c = self.cur
@@ -160,6 +184,12 @@ class Replay:
         if self.cur is not None:
             self.cur.fss_done = True
 
+    def _honk(self, e: Dict[str, Any], t: Optional[float]) -> None:
+        """A honk that answers with progress 1: every body was found on an
+        earlier visit - the game writes no FSSAllBodiesFound again."""
+        if self.cur is not None and float(e.get("Progress") or 0) >= 1.0:
+            self.cur.fss_done = True
+
     def _organic(self, e: Dict[str, Any], t: Optional[float]) -> None:
         if self.cur is None or e.get("ScanType") != "Analyse":
             return
@@ -171,7 +201,8 @@ class Replay:
 
 _HANDLERS = {"FSDJump": Replay._arrive, "CarrierJump": Replay._arrive, "StartJump": Replay._leave,
              "Scan": Replay._scan, "FSSBodySignals": Replay._signals, "SAASignalsFound": Replay._signals,
-             "SAAScanComplete": Replay._map, "FSSAllBodiesFound": Replay._fss_done, "ScanOrganic": Replay._organic}
+             "SAAScanComplete": Replay._map, "FSSAllBodiesFound": Replay._fss_done, "FSSDiscoveryScan": Replay._honk,
+             "ScanOrganic": Replay._organic}
 
 
 def _counted(s: _Sys, st: Any, prof: Dict[str, Any]) -> List[Any]:

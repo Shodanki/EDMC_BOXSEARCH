@@ -47,10 +47,14 @@ class RegionsTest(unittest.TestCase):
 class LegendTest(unittest.TestCase):
     def test_legend_entries_switch_their_layer(self):
         js = _read("js", "views", "galaxy.js")
-        self.assertIn('legendChip("systems", "c-green", "■ " + t("visited"))', js)
-        self.assertIn('legendChip("carrier", "c-amber"', js)
+        # 20.12.2026: the switches moved under the map, each with the colour it draws in;
+        # the legend folds behind "?" beside them
+        self.assertIn('const chips = LAYERS.map(([k, l]) => el("button", { type: "button", class: "gal-chip" + (on[k] ? " on" : ""),', js)
+        self.assertIn('"aria-pressed": on[k] ? "true" : "false"', js)
         self.assertIn("onclick: () => setLayer(k, !on[k])", js)
-        self.assertIn(".legend .lg-chip.off { opacity: .35;", _read("css", "fis.css"))
+        self.assertIn('el("span", { class: "c-green", text: "■ " + t("visited") })', js)
+        self.assertIn("ui.layers.replaceChildren(...chips, legend);", js)
+        self.assertIn(".gal-chip.on { opacity: 1;", _read("css", "fis.css"))
 
 
 class SourceAgeTest(unittest.TestCase):

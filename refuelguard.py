@@ -138,10 +138,10 @@ def refresh(reach: Optional[float] = None) -> Optional[dict]:
     now = _now()
     need = refuel.pad_for(getattr(fs, "ship_type", None))
     reach = fuelsafe.safe_range(fs) if reach is None else float(reach)
-    GATE.phase(_ship_key(fs), fs.jumps_left)
+    GATE.phase(_ship_key(fs), fs.jumps_left, fs.topped)
     info: Optional[dict] = None
     near = refuel.nearest(local_points(pos, reach), pos, reach, need, now)
-    lvl = fuelsafe.level_of(fs.jumps_left)
+    lvl = fuelsafe.level_of(fs.jumps_left, fs.topped)
     if lvl and not near:
         online, info = _maybe_ask(pos, refuel.online_radius(reach), "low")
         near = refuel.nearest(online, pos, reach, need, now)

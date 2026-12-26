@@ -4,7 +4,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Copyright (c) 2025-2026 Shodanki
 // SYSTEM – the current system in 3D (view id "tactical").
-// Three.js if the CDN is reachable, otherwise the 2D canvas fallback.
+// Three.js (shipped) where WebGL works, otherwise the 2D canvas fallback.
 
 import { el, frame, fmt, chip, ago, classDe, fixLabel, ageText, archiveLoading, journalsLine } from "../ui.js";
 import { t, N_ } from "../i18n.js";
@@ -41,7 +41,7 @@ const SYS_REPORT = {
 };
 const SYS_LEVEL = { good: "c-green", warn: "c-amber", danger: "c-red", info: "" };
 const REVISIT_DAYS = 7;      // 5.5: older own scans - a new one checks the orbit model over that time
-import { buildScene, drawOverlay, groupBounds, pick } from "./scene.js";
+import { bodyCount, buildScene, dbNote, drawOverlay, groupBounds, pick } from "./scene.js";
 import { create2D } from "./render2d.js";
 import { handOver } from "./jumpplan.js";
 import { rememberButton } from "./returnpoints.js";
@@ -253,7 +253,7 @@ function systemReport(sys) {
     if (f.id === "sys_neutron" || f.id === "sys_white_dwarf") jetLines(sys, f.id.slice(4), rows, jetSeen);
   }
   rows.push(el("div", { class: "c-dim small", text: t("Rule-based from the journal and the plugin database – no AI.") }));
-  return frame(t("SYSTEM REPORT"), "", rows, { cls: "sr-frame", appear: false });
+  return frame(t("SYSTEM REPORT"), "", rows, { src: "system.map", cls: "sr-frame", appear: false });
 }
 
 // M10: points of interest - stations, settlements, carriers, beacons
@@ -273,7 +273,7 @@ function accessTag(p) {
 
 function poiFrame(sys) {
   // F9 (5.4): the places come from your journals - "reading" until they are read
-  if (sys.poi === null && archiveLoading(sys)) return frame(t("POINTS OF INTEREST"), "", journalsLine(), { cls: "sr-frame", appear: false });
+  if (sys.poi === null && archiveLoading(sys)) return frame(t("POINTS OF INTEREST"), "", journalsLine(), { src: "system.poi", cls: "sr-frame", appear: false });
   const list = sys.poi || [];
   if (!list.length) return null;
   const CARRIERS_SHOWN = 8;                // the latest sightings; the bubble has dozens
@@ -297,17 +297,33 @@ function poiFrame(sys) {
   if (sys.poi_hidden) rows.push(el("div", { class: "c-dim small", text: t("{n} carriers that refuse docking hidden", { n: sys.poi_hidden }) }));
   if (nCar > CARRIERS_SHOWN) rows.push(el("div", { class: "c-dim small", text: t("+{n} more fleet carriers seen here", { n: nCar - CARRIERS_SHOWN }) }));
   rows.push(el("div", { class: "c-dim small", text: t("From your own journals - carriers move on.") }));
-  return frame(t("POINTS OF INTEREST"), String(list.length), rows, { cls: "sr-frame", appear: false });
+  return frame(t("POINTS OF INTEREST"), String(list.length), rows, { src: "system.poi", cls: "sr-frame", appear: false });
 }
 
 // another system pinned (?system=, from ATLAS, GALAXY, MINING): one click
 // back to the live system you are in - the rest of the address stays
 function backToCurrent() {
+  const p = ctxRef.pin && ctxRef.pin();
+  if (p) return pinnedBack(p);
   const q = new URLSearchParams(location.search);
   if (!/^\d+$/.test(q.get("system") || "")) return null;
   return el("button", { class: "sys-back", text: "⟲ " + t("back to the current system"),
     title: t("show the system you are in, live"),
     onclick: () => { q.delete("system"); const s = q.toString(); location.href = location.pathname + (s ? "?" + s : "") + "#tactical"; } });
+}
+
+// 20.12.2026: a system opened in this window from GALAXY - back to the map as it
+// was left (open the next one from there), or to the live system, or its own window
+function pinnedBack(p) {
+  const row = el("div", { class: "sys-back-row" });
+  if (p.from) row.append(el("button", { class: "sys-back sys-back-main", text: "← " + t("back to {v}", { v: p.label || p.from }),
+    title: t("back to the map where you opened this system"), onclick: () => ctxRef.unpin(true) }));
+  row.append(el("button", { class: "sys-back", text: "⟲ " + t("back to the current system"),
+    title: t("show the system you are in, live"), onclick: () => ctxRef.unpin(false) }));
+  row.append(el("button", { class: "sys-back", text: "↗ " + t("own window"),
+    title: t("open this system in a window of its own"),
+    onclick: () => { const w = window.open(location.pathname + "?solo=tactical&system=" + p.id, "fis-detail", "popup,width=1280,height=860"); if (w) w.focus(); } }));
+  return row;
 }
 
 // 5.3: the FSS discovery scan only counts bodies - their place comes with a scan
@@ -332,13 +348,17 @@ function renderSide() {
   syncNote(sys);
   side.replaceChildren();
   if (!sys) {
-    side.append(frame("SYSTEM", "", el("div", { class: "empty", text: t("No system known yet – reading the journal …") })));
+    // a pinned system still loading (or failed): the way back stands already, and it says loading
+    // (audit 20.12.2026, W-11: it said "reading the journal" and had no way back but a tab)
+    const back = backToCurrent();
+    side.append(frame("SYSTEM", "", [back, el("div", { class: "empty",
+      text: t(back ? "loading …" : "No system known yet – reading the journal …") })].filter(Boolean)));
     return;
   }
   const head = [
     el("div", { class: "tac-sys" }, sys.name || "?"),
     el("div", { class: "c-dim" }, (sys.star_class ? t("Star") + " " + sys.star_class + " · " : "") +
-      t("{n} bodies", { n: sys.body_count ? sys.bodies.length + "/" + sys.body_count : sys.bodies.length }) +
+      t("{n} bodies", { n: sys.body_count ? bodyCount(sys.bodies) + "/" + sys.body_count : bodyCount(sys.bodies) }) +
       (sys.fss_complete ? " · " + t("FSS complete") : "")),
   ];
   // SK1: the Kepler watch - positions the game's own arrival distances confirm
@@ -388,25 +408,27 @@ function renderSide() {
     title: t("Scans, maps and samples are kept per commander; what was found here is shared."),
     text: t("also explored by {n}", { n: sys.also_by.join(", ") }) }));
   // I1: "in no database" only where a source was really asked
-  const lvl = sys.info_level;
-  const noDb = !sys.known_sources.length && (!lvl || lvl === "checked");
+  const note = dbNote(sys);
   // SC1 (5.1.0): each source with its age - the databases' report, your own scans
   const known = sys.known_sources.length ? t("known: {s}", { s: sys.known_sources.join(", ") })
     + (sys.known_updated ? " · " + t("updated {a}", { a: ageText(t, sys.known_updated) }) : "") : "";
   const own = sys.scanned_ts ? t("your scans: journal, {a}", { a: ageText(t, sys.scanned_ts) }) : "";
   if (known || own) head.push(el("div", { class: "c-dim small", text: [known, own].filter(Boolean).join(" · ") }));
-  if (!sys.known_sources.length && lvl === "inhabited") head.push(el("div", { class: "c-dim", text: t("inhabited – known to the databases") }));
-  else if (lvl === "unchecked") head.push(el("div", { class: "c-dim", text: t("not checked – outside our data frame") }));
-  else head.push(el("div", {}, chip(t("in no database"), "first")));
+  if (note === "inhabited") head.push(el("div", { class: "c-dim", text: t("inhabited – known to the databases") }));
+  else if (note === "unchecked") head.push(el("div", { class: "c-dim", text: t("not checked – outside our data frame") }));
+  else if (note === "stub") head.push(el("div", { class: "c-dim", text: t("name only") }));
+  else if (note === "proven") head.push(el("div", { class: "c-dim", text: t("was in no database when it was checked") }));
+  else if (note === "none") head.push(el("div", {}, chip(t("in no database"), "first")));
   // 5.3 RETURN POINTS: a system not in the plugin's database has its name only in the journal
   const live = ctxRef.store.live && ctxRef.store.live.system;
   const rpName = sys.name || (live && live.id64 && live.id64 === sys.id64 ? live.name : null);
   if (rpName) head.push(el("div", { class: "row-btns rp-add" }, rememberButton(rpName, sys.id64)));
   const back = backToCurrent();
   if (back) side.append(back);
-  side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { kind: noDb ? "disc" : "", appear: false }));
+  side.append(frame("SYSTEM", sys.visited ? t("visited") : "", head, { src: "system.map", kind: note === "none" ? "disc" : "", appear: false }));
 
-  side.append(systemReport(sys));
+  const report = systemReport(sys);                        // null: no report - append(null) would write "null"
+  if (report) side.append(report);
   const poi = poiFrame(sys);
   if (poi) side.append(poi);
 
@@ -425,17 +447,17 @@ function renderSide() {
         el("span", { class: "lg-min", text: "~" + fmt(Math.max(1, l.leg_min), 0) + "′" }),
         el("div", { class: "lg-work", text: l.work || "" })));
     }
-    const tag = (r.full_tour ? t("all done · full tour") + " · " : "") + fmt(r.total_ls, 0) + " LS · ~" + fmt(r.total_min, 0) + " min"
-      + " · " + (r.calibrated ? t("times: journal") : t("times: default"));
-    const plan = [];
+    const tag = "~" + fmt(r.total_min, 0) + " min";      // the head is narrow: the rest is the first line
+    const plan = [el("div", { class: "c-dim small", text: (r.full_tour ? t("all done · full tour") + " · " : "")
+      + fmt(r.total_ls, 0) + " LS · " + (r.calibrated ? t("times: journal") : t("times: default")) })];
     if (r.start) plan.push(el("div", { class: "c-cyan small", text: "◇ " + t("starts at your carrier ({b}) – you arrived on board", { b: r.start.short || r.start.name || "?" }) }));
     plan.push(el("div", { class: "scroll legs-box" }, list));
-    side.append(frame(t("FLIGHT PLAN"), tag, plan, { appear: false }));
+    side.append(frame(t("FLIGHT PLAN"), tag, plan, { src: "system.map", appear: false }));
   } else if (sys.bodies && sys.bodies.length) {
     // never just gone: say why there is nothing to fly to
     side.append(frame(t("FLIGHT PLAN"), (r && r.filters ? r.filters.join(", ") : ""),
       el("div", { class: "c-dim small", text: t("No stop under the route filter – nothing left to do here, or only stars known so far (FSS).") }),
-      { appear: false }));
+      { src: "system.map", appear: false }));
   }
 
   // biology of the system: what is done, being sampled, still to find
@@ -472,7 +494,7 @@ function renderSide() {
           el("span", { class: "c-dim", text: "  Bio ×" + b.signals + " · " + fmt(b.arrival_ls, 0) + " LS" })),
         ...rows));
     }
-    side.append(frame("BIO", t("{d} analysed · {o} open", { d: nDone, o: nOpen }), box, { appear: false }));
+    side.append(frame("BIO", t("{d} analysed · {o} open", { d: nDone, o: nOpen }), box, { src: "system.map", appear: false }));
   }
 
   // selection
@@ -496,11 +518,14 @@ function renderSide() {
         el("span", { class: "c-dim", text: " · " + ringClass(r.cls) + (r.inner_km && r.outer_km ? " · " + fmt(r.inner_km, 0) + "–" + fmt(r.outer_km, 0) + " km" : "") }),
         r.hotspots && r.hotspots.length ? el("span", { class: "c-amber", text: " · ◎ " + r.hotspots.map((h) => h.material + (h.count > 1 ? " ×" + h.count : "")).join(", ") }) : null)),
       el("button", { onclick: () => ctxRef.show("planet"), text: t("Datasheet") + " ⟶" }),
+      // 20.12.2026: every planet and moon as a globe in PLANET, with all known points - and back
+      b.kind !== "Star" && ctxRef.openBody ? el("button", { onclick: () => ctxRef.openBody(sys.id64, b.name || b.short),
+        title: t("this body as a globe in PLANET, with every known point - the back button returns here"), text: t("3D globe") + " ⟶" }) : null,
       // 5.0 JUMP PLAN: this body (or its ring) as the carrier's target - planned in CARRIER
       sys.id64 || sys.name ? el("button", { title: t("plan your carrier's jumps to this body - CARRIER > JUMP PLAN"),
         onclick: () => { handOver({ id64: sys.id64 || null, name: sys.name || null, body: b.name || b.short, body_id: b.body_id });
           ctxRef.show("carrier"); }, text: t("carrier target") + " ⟶" }) : null,
-    ], { kind: "hot", appear: false }));
+    ], { src: "system.map", kind: "hot", appear: false }));
   }
 
   side.append(el("div", { class: "legend" },

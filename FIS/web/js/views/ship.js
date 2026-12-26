@@ -17,6 +17,8 @@ import { archiveLoading, archiveRetry, blinkFor, el, frame, fmt, journalsLine, j
 import { t, N_ } from "../i18n.js";
 import { inventoryView } from "./inventory.js";
 import { padRows } from "./padmap.js";
+import { TASK, drawHull, halfHull, sizeLadder, taskOf, whyText } from "./hulls.js";
+import { RULE_TEXT } from "./rolecheck.js";
 
 export const LAMP = {
   hull_crit: N_("HULL CRITICAL"), life_support: N_("LIFE SUPPORT"), overheat: N_("OVERHEAT"), fuel_crit: N_("FUEL CRITICAL"),
@@ -41,7 +43,7 @@ export function lampWord(p) {
 const DANGER_WHY = { life_support: N_("probably life support off"), overheat: N_("overheating"),
   interdicted: N_("interdiction") };
 const LEVEL = { warning: N_("WARNING"), caution: N_("CAUTION"), advisory: N_("ADVISORY") };
-const GROUP = { hardpoints: N_("HARDPOINTS"), utility: N_("UTILITY"), core: N_("CORE"), optional: N_("OPTIONAL") };
+const GROUP = { hardpoints: N_("HARDPOINT MOUNTS"), utility: N_("UTILITY"), core: N_("CORE"), optional: N_("OPTIONAL") };
 const MAT = { carbon: N_("Carbon"), vanadium: N_("Vanadium"), germanium: N_("Germanium"), arsenic: N_("Arsenic"),
   cadmium: N_("Cadmium"), niobium: N_("Niobium"), yttrium: N_("Yttrium"), polonium: N_("Polonium") };
 const GRADE = { basic: N_("Basic"), standard: N_("Standard"), premium: N_("Premium") };
@@ -135,7 +137,7 @@ const ACTION = { HyperSuperCombination: N_("Jump / supercruise"), Supercruise: N
 function controlsFrame() {
   const c = controls;
   if (!c || !c.enabled) return null;
-  if (c.error) return frame(t("CONTROLS"), "", el("div", { class: "c-dim small", text: t("Key bindings not readable: {e}", { e: c.error }) }), { appear: false });
+  if (c.error) return frame(t("CONTROLS"), "", el("div", { class: "c-dim small", text: t("Key bindings not readable: {e}", { e: c.error }) }), { src: "ship.controls", appear: false });
   const fg = c.fire_group !== null && c.fire_group !== undefined ? t("fire group {g}", { g: String.fromCharCode(65 + c.fire_group) }) : "";
   const rows = [];
   for (const part of ["ship", "srv", "foot"]) {
@@ -154,7 +156,7 @@ function controlsFrame() {
       el("span", { class: "v", text: k.actions.join(" · ") + " (" + k.context + ")" })))));
   if (c.builtin && c.builtin.length) rows.push(el("div", { class: "c-dim small", text: t("Preset {p} comes with the game - its bindings are in the game folder, which the FIS does not read.", { p: c.builtin.join(", ") }) }));
   rows.push(el("div", { class: "c-dim small", text: t("From {f} - read only. What is in a fire group is in no game file the FIS reads.", { f: (c.files || []).join(", ") || "-" }) }));
-  return frame(t("CONTROLS"), fg, rows, { appear: false });
+  return frame(t("CONTROLS"), fg, rows, { src: "ship.controls", appear: false });
 }
 
 const pct = (v) => (v === null || v === undefined ? null : Math.round(v * 100));
@@ -169,7 +171,7 @@ function stamp(ts) {
 function shipSynthesis() {
   const S = data.synthesis;
   // F9 (5.4): your recipes come from your journals - "reading" until they are read
-  if (!S && archiveLoading(data)) return el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { appear: false, cls: "vh-synth" }));
+  if (!S && archiveLoading(data)) return el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS"), t("your own recipes"), journalsLine(), { src: "ship.synthesis", appear: false, cls: "vh-synth" }));
   const rows = [];
   for (const r of (S && S.recipes) || []) {
     const byKey = Object.fromEntries(r.materials.map((m) => [m.key, m]));
@@ -188,7 +190,7 @@ function shipSynthesis() {
     ? t("Learnt from your own synthesis in the ship - a recipe appears once you have made it. Per row: material need/on board. Stock as of {d}.",
       { d: S && S.base_ts ? new Date(S.base_ts).toLocaleString() : "–" })
     : t("No synthesis in the ship yet - make limpets, a heat sink or an FSD injection once; its recipe and how often you can make it again follow here.") }));
-  return el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS"), t("your own recipes"), rows, { appear: false, cls: "vh-synth" }));   // 5.5: JUMPONIUM first
+  return el("div", { class: "sh-grid" }, jumponium(), frame(t("SYNTHESIS"), t("your own recipes"), rows, { src: "ship.synthesis", appear: false, cls: "vh-synth" }));   // 5.5: JUMPONIUM first
 }
 
 function render() {
@@ -228,7 +230,7 @@ function render() {
   // left, user 18.11.); right: the landing pad, the target and the hold (5.5: both filled)
   root.append(el("div", { class: "sh-grid" },
     el("div", { class: "sh-col sh-left" }, cutaway(), controlsFrame()),
-    el("div", { class: "sh-col sh-right" }, padFrame(), target(), logistics())));
+    el("div", { class: "sh-col sh-right" }, padFrame(), taskFrame(), target(), logistics())));
 }
 
 /** 5.5: a sub-tab that needs a look gets a coloured edge and a dot ("amber" / "red" / ""). */
@@ -376,7 +378,7 @@ function qrhView() {
     const ticks = qrhTicks(L.key);
     out.push(frame(t(QRH_TITLE[L.key] || L.title), L.active ? t("ACTIVE") : t("standby"),
       [...L.steps.map((s) => qrhStep(L, s, ticks)), L.key === "stranded" && E.rats ? ratsCard(true) : null],
-      { appear: false, kind: L.active ? "warn" : "", cls: "qrh-list" + (L.active ? " qrh-active" : " qrh-idle") }));
+      { src: "ship.qrh", appear: false, kind: L.active ? "warn" : "", cls: "qrh-list" + (L.active ? " qrh-active" : " qrh-idle") }));
   }
   // 19.12.2026: FSD, AFMU and module answers come from the last Loadout - say how old they are
   if (data.ship && data.ship.loadout_ts) {
@@ -453,12 +455,12 @@ function lastLoss(U) {
 
 function unsold() {
   const U = data.unsold;
-  if (!U && archiveLoading(data)) return frame(t("UNSOLD DATA"), "", journalsLine(), { cls: "sh-unsold", appear: false });   // F9 (5.4)
+  if (!U && archiveLoading(data)) return frame(t("UNSOLD DATA"), "", journalsLine(), { src: "ship.risk", cls: "sh-unsold", appear: false });   // F9 (5.4)
   if (!U) return null;
   const B = U.bio, X = U.exploration;
   // after a crash nothing is unsold any more - the lost systems still show
   if (!B.count && !X.systems) return frame(t("UNSOLD DATA"), "", [el("div", { class: "c-dim", text: t("Nothing unsold - all data is cashed in.") }),
-    markedLine(U), lastLoss(U), ...lostRows(U)], { appear: false, kind: U.lost_systems && U.lost_systems.length ? "warn" : "" });
+    markedLine(U), lastLoss(U), ...lostRows(U)], { src: "ship.risk", appear: false, kind: U.lost_systems && U.lost_systems.length ? "warn" : "" });
   const rows = [];
   if (B.count) {
     rows.push(el("div", { class: "pl-line" }, el("span", { class: "c-dim", text: t("Exobiology") + " " }),
@@ -484,7 +486,7 @@ function unsold() {
   rows.push(...sellWhere(U, X));
   rows.push(...soldRows(U));
   const head = (U.total || B.value) ? "~ " + Mcr(U.total || B.value) : "";
-  return frame(t("UNSOLD DATA"), head, rows, { cls: "sh-unsold", appear: false,
+  return frame(t("UNSOLD DATA"), head, rows, { src: "ship.risk", cls: "sh-unsold", appear: false,
     kind: U.risk === "high" ? "alert" : U.advice || U.risk === "moderate" ? "warn" : "" });
 }
 
@@ -619,7 +621,7 @@ function lostData() {
   rows.push(...lostFoot(U));
   rows.push(el("div", { class: "c-dim small", text: t("Newest day first, then nearest. Hiding only takes entries off this list - route and SYSTEM still plan them until they are redone; a later crash in the same system lists it again.") }));
   return frame(t("LOST DATA"), t("{n} systems · {h} hidden", { n: L.length, h: U.lost_hidden || 0 }), rows,
-    { cls: "sh-lost", appear: false, kind: L.length ? "warn" : "" });
+    { src: "ship.risk", cls: "sh-lost", appear: false, kind: L.length ? "warn" : "" });
 }
 
 // ------------------------------------------------------------ target (E5)
@@ -633,7 +635,7 @@ export const LEGAL_TIP = { Hunter: N_("Hunter: wanted across systems (global bou
 function padFrame(P = data && data.pad) {
   if (!P) return null;
   // user 09.12.: an experimental feature until it is tried in the game - said in the title
-  return frame(t("LANDING PAD (experimental)"), P.station || "", padRows(P), { cls: "sh-pad", appear: false });
+  return frame(t("LANDING PAD (experimental)"), P.station || "", padRows(P), { src: "ship.pad", cls: "sh-pad", appear: false });
 }
 
 function target() {
@@ -668,7 +670,7 @@ function target() {
     if ((sh.stage ?? 3) < 3) rows.push(el("div", { class: "c-dim small", text: t("Scan stage {n} of 3 - keep the target locked for more.", { n: sh.stage ?? 0 }) }));
   }
   if (!rows.length) rows.push(el("div", { class: "c-dim", text: t("Nothing selected - pick a target in the game.") }));
-  return frame(t("TARGET"), sh ? t("ship locked") : "", rows, { cls: "sh-tgt", appear: false });
+  return frame(t("TARGET"), sh ? t("ship locked") : "", rows, { src: "ship.target", cls: "sh-tgt", appear: false });
 }
 
 // ------------------------------------------------------------ annunciator
@@ -698,7 +700,7 @@ function annunciator() {
     // TH3: the hull as a meter too - hidden in the standard look, drawn by the other themes
     meter(pct(s.hull) ?? 0, 100, "sh-hull-m " + hcls(s.hull)),
     hullAge(s),
-    el("div", { class: "c-dim small", text: data.live ? t("live") : t("game not running – last known state") }));
+    el("div", { class: "c-dim small sh-live", text: liveText() }));
   // beside the lamps, as on a real panel next to the annunciator: the readings that go with them
   const L = data.logistics || {}, f = L.fuel || {}, integ = data.integrity || {};
   const reading = (label, v, max, text, cls) => el("div", { class: "ann-r" },
@@ -713,8 +715,16 @@ function annunciator() {
       t("min {v} %", { v: pct(integ.min) ?? "–" }) + (s.modules_old ? " ?" : ""),
       hcls(integ.min) === "ok" ? "" : "warn") : null);
   return withPopout(frame(t("STATUS"), "", el("div", { class: "ann" + (annAll ? "" : " ann-line") }, master,
-    bands, el("div", { class: "ann-side" }, id, readings)), { cls: "sh-ann", appear: false }), "ship");
+    ...(annAll ? [bands, el("div", { class: "ann-side" }, id, readings)] : [el("div", { class: "ann-mid" }, bands, readings), id])), { src: "ship.status", cls: "sh-ann", appear: false }), "ship");
 }
+
+// 19.12.2026: "live" said nothing about how fresh Status.json is (it stayed after the game closed) -
+// now with the time the game last changed it; the game rewrites it only when something changes
+function liveText() {
+  if (!data.live) return t("game not running – last known state");
+  return data.status_ts ? t("Status.json live · last change {t}", { t: clockTime(data.status_ts) }) : t("live");
+}
+const clockTime = (ts) => new Date(ts * 1000).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 // 19.12.2026: ammunition comes from the last Loadout or rearm - a "?" once kills or attacks followed it
 const oldMark = () => (data.ship && data.ship.ammo_old ? " ?" : "");
@@ -725,43 +735,21 @@ function hullAge(s) {
   if (s.hull === null || s.hull === undefined) return null;
   if (s.hull_old) return el("div", { class: "c-amber small sh-hull-age", text: t("last known {t} – may differ since the fight", { t: stamp(s.hull_ts) }) });
   if (s.hull_src === "loadout") return el("div", { class: "c-dim small sh-hull-age", text: t("as of {t} (Loadout)", { t: stamp(s.hull_ts) }) });
+  // 19.12.2026: from a HullDamage or a repair too - never live, so always with its time
+  if (s.hull_src === "damage") return el("div", { class: "c-dim small sh-hull-age", text: t("as of {t} (hull damage)", { t: stamp(s.hull_ts) }) });
+  if (s.hull_src === "repair") return el("div", { class: "c-dim small sh-hull-age", text: t("as of {t} (repair)", { t: stamp(s.hull_ts) }) });
   return null;
 }
 
 // ------------------------------------------------------------ cutaway
-// 5.5: one hull form per size class, drawn as an old-style vector wireframe -
-// our own drawing (no game model): outline, panel lines across, edges from the
-// nose, the spine, a canopy, engine glow at the stern. The module boxes sit on top, as before.
-// Points are the right half [dx, y]; the left half is the mirror.
-const HULLS = {
-  S: [[0, 26], [30, 70], [90, 130], [132, 210], [204, 372], [200, 404], [150, 408], [122, 446], [44, 440]],   // delta with wings
-  M: [[0, 18], [52, 64], [122, 108], [152, 232], [166, 300], [206, 394], [200, 428], [148, 426], [120, 452], [52, 452]],
-  L: [[0, 12], [40, 40], [78, 62], [150, 98], [168, 186], [168, 248], [198, 268], [202, 424], [170, 444], [150, 462], [64, 466]],
-};
-
-function hullWire(add, cx, size) {
-  const half = HULLS[size] || HULLS.M;
-  const R = half.map(([dx, y]) => [cx + dx, y]), Lf = half.map(([dx, y]) => [cx - dx, y]);
-  const pts = [...R, ...Lf.slice().reverse()].filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
-  const line = (a, b, cls) => add("line", { x1: a[0], y1: a[1], x2: b[0], y2: b[1], class: cls });
-  for (let i = 1; i < half.length - 1; i++) {
-    line(R[i], Lf[i], "hull-facet");                       // panel line across the hull
-    line(R[0], R[i], "hull-facet");                        // edge from the nose
-    line(Lf[0], Lf[i], "hull-facet");
-  }
-  const stern = half[half.length - 1][1], top = half[0][1], sw = { S: 22, M: 30, L: 40 }[size] || 30;
-  for (const sd of [-1, 1]) add("polyline", { points: `${cx} ${top + 30} ${cx + sd * sw} ${top + 90} ${cx + sd * sw} ${stern - 10}`, class: "hull-spine" });
-  add("polygon", { points: pts.map(p => p.join(",")).join(" "), class: "hull-line" });
-  add("polygon", { points: `${cx},${top + 22} ${cx + 14},${top + 48} ${cx + 10},${top + 64} ${cx - 10},${top + 64} ${cx - 14},${top + 48}`, class: "hull-canopy" });
-  const ew = { S: 26, M: 34, L: 40 }[size] || 34;
-  for (const dx of size === "L" ? [-2 * ew, -ew / 2, ew] : [-ew - 6, 6]) add("rect", { x: cx + dx, y: stern - 6, width: ew, height: 7, rx: 2, class: "hull-engine" });
-}
-
 // Schematic top view: nose up. Hardpoints along the nose by size, utility on
 // the spine, core modules on the centre line front to back, optional
 // internals on both flanks by size. Colour = integrity, dashed = switched off.
 function cutaway() {
-  const W = 420, H = 470, cx = W / 2;
+  // 5.6: our own hull per pad size and task (hulls.js), drawn on its landing pad; a small
+  // ship leaves room on the sheet, a large one fills it. The names stand beside it.
+  const W = 420, H = 470, cx = W / 2, size = data.ship.size || "M", task = taskOf(data.ship.task);
+  const len = { S: 372, M: 410, L: 430 }[size], top = (452 - len) / 2 + 6;
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("viewBox", "0 0 " + W + " " + H);
@@ -772,8 +760,13 @@ function cutaway() {
     if (text !== undefined) n.textContent = text;
     svg.append(n); return n;
   };
-  hullWire(add, cx, data.ship.size);
-  add("path", { d: `M${cx} 40 L${cx} 440`, class: "hull-axis" });
+  const pw = { S: 158, M: 182, L: 206 }[size];
+  add("rect", { x: cx - pw, y: top - 14, width: 2 * pw, height: len + 24, rx: 10, class: "cut-pad" });
+  add("text", { x: cx - pw + 10, y: top + 10, class: "cut-pad-t" }, size);
+  const wide = Math.min(1.1, (pw - 8) / Math.max(...halfHull(size, task, len).map((p) => p[1])));   // the wings stay on the pad
+  drawHull(svg, cx, top, len, size, task, { detail: 1, wide, cls: "cut" });
+  const flank = halfHull(size, task, len, wide).find((p) => p[1] >= 104);      // where the hull is wide enough for the flank modules
+  add("path", { d: `M${cx} ${top + 20} L${cx} ${top + len - 20}`, class: "hull-axis" });
   const box = (x, y, w, h, m, label) => {
     const g = document.createElementNS(NS, "g");
     g.setAttribute("class", "mod " + hcls(m.health) + (m.on === false ? " off" : ""));
@@ -799,23 +792,23 @@ function cutaway() {
     const tot = hpRow.reduce((s, x) => s + 20 + 6 * (x.size || 1) + gap, -gap);
     let x0 = cx - tot / 2; for (let j = 0; j < i; j++) x0 += 20 + 6 * (hpRow[j].size || 1) + gap;
     const dy = Math.abs(i - (n - 1) / 2) * 9;
-    box(x0, 96 + dy, w, 16, m, ["", "S", "M", "L", "H"][m.size || 0] || "");
+    box(x0, 116 + dy, w, 16, m, ["", "S", "M", "L", "H"][m.size || 0] || "");
   });
   // utility on the spine
-  M.utility.forEach((m, i) => box(cx - 13 - (i % 2 ? -26 : 0) - 13, 140 + Math.floor(i / 2) * 15, 24, 11, m, ""));
+  M.utility.forEach((m, i) => box(cx - 13 - (i % 2 ? -26 : 0) - 13, 162 + Math.floor(i / 2) * 15, 24, 11, m, ""));
   // core along the centre line
   const order = ["Radar", "LifeSupport", "PowerDistributor", "PowerPlant", "FrameShiftDrive", "FuelTank", "MainEngines"];
   const short = { Radar: "SEN", LifeSupport: "LS", PowerDistributor: "PD", PowerPlant: "PP", FrameShiftDrive: "FSD", FuelTank: "FUEL", MainEngines: "THR" };
-  let y = 140 + Math.ceil(M.utility.length / 2) * 15 + 8;
+  let y = 162 + Math.ceil(M.utility.length / 2) * 15 + 8;
   for (const slot of order) {
     const m = M.core.find(x => x.slot === slot); if (!m) continue;
     box(cx - 30, y, 60, 24, m, short[slot]); y += 30;
   }
   const armour = M.core.find(x => x.slot === "Armour");
-  if (armour) add("text", { x: cx, y: 465, "text-anchor": "middle", class: "cut-note" }, armour.name);
+  if (armour) add("text", { x: cx, y: 468, "text-anchor": "middle", class: "cut-note" }, armour.name);
   // optional internals on both flanks, biggest first
   const opt = [...M.optional].sort((a, b) => (b.size || 0) - (a.size || 0));
-  const sideY = [170, 170];
+  const side0 = Math.max(196, Math.min(256, top + (flank ? flank[0] : 0) + 6)), sideY = [side0, side0];
   opt.forEach((m, i) => {
     const side = i % 2, w = 22 + 7 * (m.size || 1), h = 12 + 2 * (m.size || 1);
     const x = side ? cx + 44 + (8 - (m.size || 1)) * 3 : cx - 44 - w - (8 - (m.size || 1)) * 3;
@@ -826,7 +819,49 @@ function cutaway() {
     el("span", { class: "lg ok", text: "■ " + t("intact") }), el("span", { class: "lg warn", text: "■ < 80 %" }),
     el("span", { class: "lg bad", text: "■ < 50 %" }), el("span", { class: "lg off", text: "▭ " + t("off") }),
     el("span", { class: "c-dim", text: t("schematic – the game names slots, not positions") }));
-  return frame(t("CUTAWAY"), stamp(data.ship.loadout_ts), [svg, legend], { cls: "sh-cutf", appear: false });
+  const sheet = el("div", { class: "cut-sheet" }, el("div", { class: "cut-side" }, fitList("hardpoints"), fitList("utility")), svg,
+    el("div", { class: "cut-side" }, fitList("optional")));
+  return frame(t("CUTAWAY"), stamp(data.ship.loadout_ts), [sheet, legend], { src: "ship.cutaway", cls: "sh-cutf", appear: false });
+}
+
+/** The names of a module group beside the drawing, equal modules in one line: "2× Abrasion Blaster". */
+function fitList(group) {
+  const rows = new Map();
+  for (const m of [...data.modules[group]].sort((a, b) => (b.size || 0) - (a.size || 0))) {
+    const k = m.name + "|" + (m.ammo_pct ?? "") + "|" + hcls(m.health) + "|" + (m.on === false), r = rows.get(k);
+    if (r) r.n += 1; else rows.set(k, { m, n: 1 });
+  }
+  const badge = (m) => (group === "hardpoints" ? ["", "S", "M", "L", "H"][m.size || 0] : group === "utility" ? "" : String(m.size || ""));
+  return el("div", { class: "fit" }, el("div", { class: "fit-h", text: t(GROUP[group]) }),
+    ...(rows.size ? [...rows.values()].map(({ m, n }) => el("div", { class: "fit-r " + hcls(m.health) + (m.on === false ? " off" : "") },
+      el("span", { class: "fit-b", text: badge(m) }), el("span", { class: "fit-n", text: (n > 1 ? n + "× " : "") + (group === "hardpoints" ? m.name.replace(/ [SMLH]$/, "") : m.name) }),
+      m.ammo_pct !== null && m.ammo_pct !== undefined ? el("span", { class: "fit-a" + (m.ammo_pct < 25 ? " c-amber" : ""), text: m.ammo_pct + " %" + oldMark() }) : null))
+      : [el("div", { class: "c-dim small", text: t("empty") })]));
+}
+
+// ------------------------------------------------------------ task (5.6)
+// What the ship is made for: the pad size to scale, the ratings of the fitting as in
+// CARRIER > AIR WING, what the role check misses for it, and a better ship aboard.
+function taskFrame() {
+  const r = data.ship.task;
+  if (!r) return null;
+  const main = taskOf(r), size = data.ship.size || "M";
+  const order = Object.keys(TASK).sort((a, b) => r.roles[b] - r.roles[a]);
+  const bars = order.map((k) => el("div", { class: "task-r" + (k === main ? " main" : "") + (r.roles[k] ? "" : " none") },
+    el("span", { class: "task-n", text: t(TASK[k]) }),
+    el("span", { class: "task-b" }, ...[1, 2, 3, 4, 5].map((i) => el("i", { class: i <= r.roles[k] ? "on" : "" }))),
+    el("span", { class: "task-w c-dim", text: whyText(r.why[k]), title: whyText(r.why[k]) })));
+  const miss = (r.missing || []).filter((m) => m.level !== "useful"), nice = (r.missing || []).filter((m) => m.level === "useful");
+  const names = (l) => l.map((m) => t(RULE_TEXT[m.id] || m.id)).join(", ");
+  return frame(t("SHIP TASK"), "", [el("div", { class: "task" },
+    el("div", { class: "task-pic" }, sizeLadder(size, main),
+      el("div", { class: "c-dim small", text: t("landing pad size {s}", { s: { S: t("small"), M: t("medium"), L: t("large") }[size] }) })),
+    el("div", { class: "task-main" },
+      el("div", { class: "task-h", text: main ? t(TASK[main]) : t("no clear task") }), ...bars)),
+    el("div", { class: "task-gap" }, !main ? el("span", { class: "c-dim", text: t("no task stands out (3 dots or more)") }) : miss.length ? el("span", { class: "c-amber", text: t("missing for it: {l}", { l: names(miss) }) })
+      : el("span", { class: "c-green", text: t("nothing needed is missing for it") }),
+    main && nice.length ? el("span", { class: "c-dim", text: " · " + t("would help: {l}", { l: names(nice) }) }) : null)],
+  { src: "ship.cutaway", cls: "sh-task", appear: false });
 }
 
 // ------------------------------------------------------------ engineer
@@ -861,7 +896,7 @@ function engineer() {
       el("span", { class: "m-a", text: m.ammo_pct !== undefined && m.ammo_pct !== null ? "▮" + m.ammo_pct + "%" + oldMark() : (m.eng || "") })))));
   const i = data.integrity;
   return frame(t("ENGINEER"), t("min {v} % · {d} damaged · {o} off", { v: pct(i.min) ?? "–", d: i.damaged, o: i.off }),
-    [power, el("div", { class: "mgroups" }, ...groups)], { cls: "sh-eng", appear: false });
+    [power, el("div", { class: "mgroups" }, ...groups)], { src: "ship.engineer", cls: "sh-eng", appear: false });
 }
 
 // ------------------------------------------------------------ report
@@ -878,7 +913,7 @@ function report() {
     el("span", { class: "c-dim", text: t("Rebuy") }), el("span", { text: fmt(s.rebuy, 0) + " Cr" }),
     el("span", { class: "c-dim", text: t("Value") }), el("span", { text: fmt(s.value, 0) + " Cr" }),
     el("span", { class: "c-dim", text: t("Jump") }), el("span", { text: fmt(s.max_jump, 1) + " ly" })));
-  return frame(t("DAMAGE & FUNCTION REPORT"), String(data.report.length), body, { cls: "sh-rep", appear: false });
+  return frame(t("DAMAGE & FUNCTION REPORT"), String(data.report.length), body, { src: "ship.report", cls: "sh-rep", appear: false });
 }
 
 // ------------------------------------------------------------ jumponium (B3)
@@ -886,7 +921,7 @@ function report() {
 // nearest bodies where you measured it
 function jumponium() {
   const J = data.jumponium;
-  if (!J && archiveLoading(data)) return frame(t("JUMPONIUM"), "", journalsLine(), { cls: "sh-jump", appear: false });   // F9 (5.4)
+  if (!J && archiveLoading(data)) return frame(t("JUMPONIUM"), "", journalsLine(), { src: "ship.synthesis", cls: "sh-jump", appear: false });   // F9 (5.4)
   if (!J) return null;
   const mat = (k) => t(MAT[k] || k);
   const have = Object.fromEntries(J.materials.map(m => [m.key, m]));
@@ -906,13 +941,13 @@ function jumponium() {
     ...rows, stock,
     src.length ? el("div", { class: "c-dim small", text: t("Where you measured it (landable, nearest first):") }) : null, ...src,
     last ? el("div", { class: "c-dim small", text: t("Last synthesised: {g} · {d}", { g: t(GRADE[last.grade]), d: stamp(Date.parse(last.ts) / 1000) }) }) : null,
-  ], { cls: "sh-jump", appear: false });
+  ], { src: "ship.synthesis", cls: "sh-jump", appear: false });
 }
 
 // ------------------------------------------------------------ hazard log (B7)
 function hazards() {
   const H = data.hazards;
-  if (!H && archiveLoading(data)) return frame(t("HAZARD LOG"), "", journalsLine(), { appear: false });   // F9 (5.4)
+  if (!H && archiveLoading(data)) return frame(t("HAZARD LOG"), "", journalsLine(), { src: "ship.hazard", appear: false });   // F9 (5.4)
   if (!H) return null;
   const c = H.counts || {};
   const tag = (c.danger ? c.danger + " ▲ " : "") + (c.warn ? c.warn + " △" : "");
@@ -924,32 +959,36 @@ function hazards() {
       + (it.n > 1 ? "  ×" + it.n : "") + (it.kind === "UnderAttack" && it.v.target && it.v.target !== "You" ? " (" + it.v.target + ")" : "") }),
     el("span", { class: "c-dim small", text: short(it) })));
   return frame(t("HAZARD LOG"), tag || t("this session"), items.length ? items
-    : el("div", { class: "c-dim", text: t("Nothing happened this session.") }), { cls: "sh-haz", appear: false });
+    : el("div", { class: "c-dim", text: t("Nothing happened this session.") }), { src: "ship.hazard", cls: "sh-haz", appear: false });
 }
 
 // ------------------------------------------------------------ logistics
+/** The hold as one bar, a piece per good in the order of the list under it. */
+function holdBar(L) {
+  return el("span", { class: "lbar meter hold" }, ...L.cargo.map((c, i) => el("i", { class: "h" + Math.min(i, 5), title: c.name + " " + fmt(c.count, 0) + " t",
+    style: "width:" + (100 * c.count / Math.max(1, L.capacity || 1)).toFixed(2) + "%" })));
+}
 function logistics() {
   const L = data.logistics;
   const bar = (v, max, cls) => meter(v || 0, max, cls);       // TH3: the share for the themes too
   const f = L.fuel;
   const rows = [
-    el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Cargo") }), bar(L.used, L.capacity),
+    el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Cargo") }), holdBar(L),
       el("span", { text: fmt(L.used, 0) + " / " + fmt(L.capacity, 0) + " t" })),
     el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Fuel") }), bar(f.main, f.capacity, (f.main / (f.capacity || 1)) < 0.25 ? "warn" : ""),
       el("span", { text: fmt(f.main, 1) + " / " + fmt(f.capacity, 0) + " t" })),
     f.jumps ? el("div", { class: "lg-row", title: t("At the {d} ly you jump lately; the range is the fuel model's scatter.", { d: fmt(f.jumps.ly, 1) }) },
-      el("span", { class: "c-dim", text: t("Jumps") }), el("span", { class: "c-dim small", text: t("learned from {n}", { n: f.jumps.n }) }),
+      el("span", { class: "c-dim", text: t("Jumps") }), el("span", { class: "c-dim small", text: t("at {d} ly", { d: fmt(f.jumps.ly, 1) }) + (f.jumps.n ? " · " + t("learned from {n}", { n: f.jumps.n }) : "") }),
       el("span", { class: f.jumps.thin ? "c-amber" : "", text: "~" + f.jumps.mid + " (" + f.jumps.lo + "–" + f.jumps.hi + ")" })) : null,
     el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Reservoir") }), bar(f.reservoir, f.reserve_cap),
       el("span", { text: fmt(f.reservoir, 2) + " / " + fmt(f.reserve_cap, 2) + " t" })),
-    el("div", { class: "lg-row" }, el("span", { class: "c-dim", text: t("Limpets") }), el("span"), el("span", { text: fmt(L.limpets, 0) })),
   ];
-  const inv = L.cargo.length ? el("div", { class: "cargo scroll" }, ...L.cargo.map(c => el("div", { class: "cg" + (c.stolen ? " hot" : "") },
-    el("span", { text: c.name + (c.stolen ? " ⚠" : "") + (c.mission ? " ◆" : "") }), el("span", { class: "num", text: fmt(c.count, 0) + " t" }))))
+  const inv = L.cargo.length ? el("div", { class: "cargo scroll" }, ...L.cargo.map((c, i) => el("div", { class: "cg" + (c.stolen ? " hot" : "") },
+    el("i", { class: "hold-k h" + Math.min(i, 5) }), el("span", { class: "cg-n", text: c.name + (c.stolen ? " ⚠" : "") + (c.mission ? " ◆" : "") }), el("span", { class: "num", text: fmt(c.count, 0) + " t" }))))
     : el("div", { class: "c-dim", text: t("Hold empty.") });
   const lk = L.locker;
   const locker = el("div", { class: "c-dim small", text: t("Ship locker: {i} items · {c} components · {u} consumables · {d} data",
     { i: lk.Items, c: lk.Components, u: lk.Consumables, d: lk.Data }) });
   const bal = L.balance !== null && L.balance !== undefined ? el("div", { class: "small", text: t("Credits") + ": " + fmt(L.balance, 0) + " Cr" }) : null;
-  return frame(t("LOGISTICS"), L.free !== null ? t("{n} t free", { n: fmt(L.free, 0) }) : "", [...rows.filter(Boolean), inv, locker, bal], { cls: "sh-log", appear: false });
+  return frame(t("LOGISTICS"), L.free !== null ? t("{n} t free", { n: fmt(L.free, 0) }) : "", [...rows.filter(Boolean), inv, locker, bal], { src: "ship.logistics", cls: "sh-log", appear: false });
 }

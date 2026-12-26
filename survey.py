@@ -23,6 +23,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import os
 
+from . import flightshare
 from . import groundmine
 from . import journalscan
 from . import learnreset
@@ -31,7 +32,7 @@ from . import findlog
 from . import fuelguard
 from . import miningstat
 from . import boxelplan
-from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Target, bundled_probe_prefix, set_origin
+from .boxelplan import K_BIO, K_DSS, K_NEW, K_SCAN, Planner, Target, bundled_probe_prefix, set_origin
 from .deepspace import best_staging, staging_lines
 from .procgen import boxel_prefix
 from .sysdb import PLAN
@@ -138,12 +139,12 @@ def _bootstrap_work_model() -> None:
         if ST.cost_model is before:
             logger.info("supercruise model unchanged: %d body-to-body legs "
                         "measured, not enough clean ones to fit yet "
-                        "(%.0f s + %.1f * sqrt(LS) kept)", len(segs),
-                        before.entry, before.k)
+                        "(%.0f s + %.1f * LS^%.1f kept)", len(segs),
+                        before.entry, before.k, before.power)
         else:
             logger.info("supercruise model from %d body-to-body legs: "
-                        "%.0f s + %.1f * sqrt(LS) (%d used)", len(segs),
-                        ST.cost_model.entry, ST.cost_model.k,
+                        "%.0f s + %.1f * LS^%.1f (%d used)", len(segs),
+                        ST.cost_model.entry, ST.cost_model.k, ST.cost_model.power,
                         ST.cost_model.samples)
     if before == ST.cost_model.as_dict():
         logger.info("work model unchanged - too few measurements yet")
@@ -270,15 +271,19 @@ def _bootstrap_fields() -> None:
     """5.1.0 SP2 + ST13 (worker): one pass over all journals (and
     EDDiscovery's archive when switched on) for the overlay - the mining
     events for the SPOT item (fields rated, their chance) and the vouchers
-    for the RISK line; live events follow from the hook."""
-    from . import cockpitinfo, miningfields, vouchers
+    for the RISK line; 5.6.0 the mining calibration for LIMPETS (minecal,
+    per ship and tool); live events follow from the hook."""
+    from . import cockpitinfo, minecal, miningfields, vouchers
     d = maintenance._journal_dir()
     files = journalscan.journal_files(d) if d else []
-    names = tuple(dict.fromkeys(miningfields.NEEDED + vouchers.EVENTS))
+    names = tuple(dict.fromkeys(miningfields.NEEDED + vouchers.EVENTS + minecal.NEEDED))
     evs = _archive_lines(names, files, "mining fields and vouchers")
     evs += list(journalscan.read_events_matching(files, tuple('"event":"%s"' % n for n in names)))
     cockpitinfo.FIELDS.load(evs)
     cockpitinfo.VOUCHERS.load(evs)
+    rocks = minecal.rocks(evs)
+    ST.mine.calibrate(minecal, rocks)
+    logger.info("mining calibration: %d rocks prospected in the journals", len(rocks))
     logger.info("mining fields | %d events, %d fields rated; vouchers held %s Cr", len(evs),
                 len(cockpitinfo.FIELDS.rated()), cockpitinfo.VOUCHERS.totals()["total"])
 
@@ -291,7 +296,7 @@ def _bootstrap_rock_yield() -> None:
     if not files:
         return
     y = miningstat.RockYield()
-    names = ("ProspectedAsteroid", "MiningRefined", "LaunchSRV", "LaunchVessel", "DockSRV", "DockVessel",
+    names = ("ProspectedAsteroid", "MiningRefined", "LaunchDrone", "LaunchSRV", "LaunchVessel", "DockSRV", "DockVessel",
              "SRVDestroyed") + miningstat.YIELD_END
     for e in _archive_lines(names, files, "tonnes per rock"):
         y.feed(e)
@@ -355,9 +360,8 @@ def _plan_staging() -> None:
     if not (ST.db and ST.planner and ST.center):
         panel._set_status("no active sphere")
         return
-    with ST.lock:
-        rows = best_staging(ST.db, ST.planner, ST.center, ST.radius,
-                            get_masscodes())
+    with planning.reading() as db:          # PB1: one plan per candidate, not under the lock
+        rows = best_staging(db, Planner(db), ST.center, ST.radius, get_masscodes())
     ST.staging = rows
     for line in staging_lines(rows):
         logger.info("carrier | %s", line)
@@ -561,6 +565,7 @@ def _stop_survey() -> None:
         ST.db.save_survey(False, ST.start_system, ST.center, ST.radius, get_masscodes())
     ST.flight = []
     ST.probe = []
+    flightshare.publish(ST.flight)
     panel._refresh()
 
 
@@ -704,12 +709,20 @@ def _log_confirmed(gone: Sequence[Any]) -> None:
         boxelplan.log_test(ST.db, q, not ext, "db" if ext else "pick")
 
 
-def _probe_unknown(q: Any) -> bool:
-    """True while a probe candidate is known neither by its name nor by its
-    slot: every name of a boxel shares its numbers, so a system known under
-    another name (Col 121 Sector ... for Oochoxt ..., user 05.12.) fills it.
-    Called with ST.lock held."""
-    return ST.db.system(q.name) is None and (q.id64 is None or ST.db.system_by_id64(q.id64) is None)
+def _drop_known_probes() -> bool:
+    """Take every probe candidate out of the queue that is known now, by its
+    name or by its slot: every name of a boxel shares its numbers, so a system
+    known under another name (Col 121 Sector ... for Oochoxt ..., user 05.12.)
+    fills it. True when one left. Called with ST.lock held.
+    PB2 (5.6.0): one bundled read - two per candidate took about 50 ms of
+    EDMC's main thread at every scan and every target."""
+    names, ids = ST.db.known_of([q.name for q in ST.probe], [q.id64 for q in ST.probe if q.id64 is not None])
+    gone = [q for q in ST.probe if q.name in names or q.id64 in ids]
+    if not gone:
+        return False
+    _log_confirmed(gone)
+    ST.probe = [q for q in ST.probe if not (q.name in names or q.id64 in ids)]
+    return True
 
 
 def _prune_known_probes() -> None:
@@ -718,10 +731,8 @@ def _prune_known_probes() -> None:
     if not ST.db or not ST.probe:
         return
     with ST.lock:
-        keep = [q for q in ST.probe if _probe_unknown(q)]
-        _log_confirmed([q for q in ST.probe if q not in keep])
-    if len(keep) != len(ST.probe):
-        ST.probe = keep
+        changed = _drop_known_probes()
+    if changed:
         uithread._ui(panel._refresh)
 
 
@@ -761,6 +772,7 @@ def _probe_skip() -> None:
 def _flight_skip() -> None:
     if ST.flight:
         ST.flight.append(ST.flight.pop(0))
+    flightshare.publish(ST.flight)
     panel._refresh()
     _copy_flight()
 
@@ -798,6 +810,32 @@ def _copy_probe() -> None:
         _copy(t.name)
 
 
+VALUE_MIN_LY = 5.0       # N2: nearer than this counts as this far (no division by ~0)
+
+
+def order_flight(flight: List[Target], value_first: Optional[bool] = None) -> None:
+    """The flight queue's order: nearest first (5 ly steps) - or, with the
+    option "value first" (N2, user 20.12.2026), the best chance of a find per
+    light year first; targets without a chance (outstanding scans) follow by
+    distance."""
+    if value_first is None:
+        value_first = cfg_bool(CFG["flight_value_first"], False)
+    if not value_first:
+        flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
+        return
+    flight.sort(key=lambda t: (t.p is None, -(t.p or 0.0) / max(t.dist_origin, VALUE_MIN_LY), t.dist_origin))
+
+
+def order_from(pos: Sequence[float], flight: List[Target], probe: List[Target]) -> None:
+    """Both queues in their order as seen from pos."""
+    for q in (flight, probe):
+        set_origin(q, pos)
+    order_flight(flight)
+    # WF4: own permit marks last - the marks read once (one stat), not per probe:
+    # this runs on the main thread after every jump (audit addendum 05.12.)
+    boxelplan.order_probes(probe, marked=permitmarks.index().match)
+
+
 def _resort_queues() -> None:
     """Re-rank both queues from the commander's current position: flight
     targets by distance, probes by distance per expected find (LN2: the
@@ -805,46 +843,52 @@ def _resort_queues() -> None:
     sorted by distance alone here)."""
     if not ST.cur_pos:
         return
-    for q in (ST.flight, ST.probe):
-        set_origin(q, ST.cur_pos)
-    ST.flight.sort(key=lambda t: (int(t.dist_origin // 5), t.dist_origin))
-    # WF4: own permit marks last - the marks read once (one stat), not per probe:
-    # this runs on the main thread after every jump (audit addendum 05.12.)
-    boxelplan.order_probes(ST.probe, marked=permitmarks.index().match)
+    # WF4b (5.6.0): a permit mark set in the FIS since the plan holds its target back from now on
+    kept, held = boxelplan.without_marked(ST.flight, permitmarks.index().match)
+    if held:
+        with ST.lock:
+            ST.flight[:] = kept
+        logger.info("flight list: %d target(s) left out - own permit mark in the FIS: %s",
+                    len(held), ", ".join(t.name for t in held[:5]))
+    order_from(ST.cur_pos, ST.flight, ST.probe)
+    flightshare.publish(ST.flight)       # 5.6.0: the FIS star chart draws this order
+
+
+def drop_done() -> bool:
+    """Take what is done out of both queues: completed flight targets at the
+    head, and every probe that is known now - not only the head: a plotted
+    route or a pick in the galaxy map's list can confirm any of them (4.10 fix
+    - a stale entry kept "1 gaps left" after "list end"). True when one left.
+    Called with ST.lock held."""
+    changed = False
+    while ST.flight:
+        t = ST.flight[0]
+        row = ST.db.system(t.name)
+        done = False
+        if t.kind == K_NEW:
+            done = ST.db.is_visited(row, PLAN)
+        elif row is not None and row["id64"]:
+            p = ST.db.system_progress(row["id64"], PLAN)
+            if t.kind == K_SCAN:
+                done = p["fss_complete"] or (
+                    p["body_count"] and p["scanned"] >= p["body_count"])
+            elif t.kind == K_DSS:
+                done = not p["dss_open"]
+            elif t.kind == K_BIO:
+                done = not p["bio_open"]
+        if not done:
+            break
+        ST.flight.pop(0)
+        changed = True
+    return _drop_known_probes() or changed
 
 
 def _prune_queues() -> None:
     """Drop completed targets from the head of both queues."""
     if not ST.db:
         return
-    changed = False
     with ST.lock:
-        while ST.flight:
-            t = ST.flight[0]
-            row = ST.db.system(t.name)
-            done = False
-            if t.kind == K_NEW:
-                done = ST.db.is_visited(row, PLAN)
-            elif row is not None and row["id64"]:
-                p = ST.db.system_progress(row["id64"], PLAN)
-                if t.kind == K_SCAN:
-                    done = p["fss_complete"] or (
-                        p["body_count"] and p["scanned"] >= p["body_count"])
-                elif t.kind == K_DSS:
-                    done = not p["dss_open"]
-                elif t.kind == K_BIO:
-                    done = not p["bio_open"]
-            if not done:
-                break
-            ST.flight.pop(0)
-            changed = True
-        # every known name, not only the head: a plotted route or a pick
-        # in the galaxy map's list can confirm any of them (4.10 fix - a
-        # stale entry kept "1 gaps left" after "list end")
-        keep = [q for q in ST.probe if _probe_unknown(q)]
-        _log_confirmed([q for q in ST.probe if q not in keep])
-        if len(keep) != len(ST.probe):
-            ST.probe = keep
-            changed = True
+        changed = drop_done()
     if changed:
+        flightshare.publish(ST.flight)
         panel._refresh()

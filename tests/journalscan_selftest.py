@@ -16,9 +16,10 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import plugin_pkg  # noqa: E402
 plugin_pkg.package()
+from SHBOXSEARCH import journalscan  # noqa: E402
 from SHBOXSEARCH.deepspace import FuelState  # noqa: E402
 from SHBOXSEARCH.journalscan import (WorkMeter, approached_bodies, journal_files, last_body,  # noqa: E402
-                                     newest_location, replay_fuel, replay_work)
+                                     newest_location, newest_place, replay_fuel, replay_work)
 
 
 def _selftest() -> int:
@@ -62,6 +63,9 @@ def _selftest() -> int:
         files = journal_files(d)
         check(len(files) == 2 and files[0].endswith("010000.01.log"), "journal files oldest first")
         check(newest_location(d) == ("Js B", 12, (4, 5, 6)), "newest location: the later Location")
+        np_ = newest_place(d)
+        check(np_["place"] == newest_location(d) and np_["ts"] is not None,
+              "newest place: the same place, with its time (20.12.2026) %r" % (np_,))
         lb = last_body(d)
         check(lb == {"body_id": 4, "name": "Js B 4", "sys": 12}, "last body: the Touchdown")
         m = replay_work(files)
@@ -70,6 +74,19 @@ def _selftest() -> int:
         check(m.sc_legs == [(11, "Js A 1", "Js A 2", 1_800_000_300.0, 60.0)],
               "one body-to-body supercruise leg")
 
+        # 22.12.2026: one compiled filter per call, the same verdicts as asking every needle
+        needles = ('"event": "FSDJump"', '"ScanType": "Log"', "a.b", "Js A 3")
+        ref = [e for e in journalscan.read_events(files) if any(n in json.dumps(e) for n in needles)]
+        real, seen = journalscan.re.compile, []
+        journalscan.re.compile = lambda *a, **k: (seen.append(a[0]), real(*a, **k))[1]
+        try:
+            got = list(journalscan.read_events_matching(files, needles))
+        finally:
+            journalscan.re.compile = real
+        check(got == ref and len(got) == 3, "matching events: same verdicts as needle by needle (%d)" % len(got))
+        check(len(seen) == 1, "matching events: one compiled filter for all files (%d)" % len(seen))
+        check(list(journalscan.read_events_matching(files, ())) == [], "no needle -> no event")
+
         fu = replay_fuel(files, FuelState())
         check(fu.ship == ("Tester", 3) and fu.capacity == 32.0 and fu.max_jump == 55.0
               and fu.jumps == [(40.0, 4.0)] and fu.level == 28.0, "fuel replay")
@@ -77,6 +94,8 @@ def _selftest() -> int:
                                            ("Js A 2", 1_800_000_360.0),
                                            ("Js A 3", 1_800_000_600.0)]
               and approached_bodies(d, 99) == [], "bodies approached in one system, in order")
+        check(newest_place(os.path.join(d, "none")) == {"place": None, "ts": None, "cmdr": None},
+              "no folder -> no place, no time, no commander")
         check(newest_location(os.path.join(d, "none")) is None and journal_files(None) == [],
               "no folder -> nothing")
     live = WorkMeter()

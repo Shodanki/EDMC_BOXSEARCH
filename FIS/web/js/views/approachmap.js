@@ -38,6 +38,8 @@ export const SAY = { on: N_("ON PATH"), high: N_("HIGH – DESCEND"), low: N_("L
   steep: N_("TOO HIGH – EXTEND"), final: N_("FINAL – DOWN OVER THE PADS"), unknown: N_("ALTITUDE NOT KNOWN") };
 // after the glide: any direct line to the pads between 15 and 55 degrees is fine
 export const SAY_AFTER = { on: N_("DIRECT – FINE"), steep: N_("TOO HIGH – CIRCLE"), low: N_("LOW – HOLD ALTITUDE") };
+// 19.12.2026: while the docking computer flies (the server's `autodock`) no orders, only that it flies
+export const AUTODOCK = N_("DOCKING COMPUTER FLIES – no guidance");
 export const PHASE = { orbit: N_("orbital cruise"), coarse: N_("orbital cruise"), glide: N_("glide"),
   approach: N_("direct to the pads") };
 export const GATE = { glide: N_("glide gate"), faf: N_("glide end") };
@@ -57,7 +59,7 @@ export function pathAlt(d, deg, r) {
 
 /** After the glide: the speed in words and its tone - null in the glide or without a speed. */
 export function speedWords(a) {
-  if (!a || !SPEED[a.speed] || !has(a.gs_ms) || !has(a.speed_want_ms)) return null;
+  if (!a || a.autodock || !SPEED[a.speed] || !has(a.gs_ms) || !has(a.speed_want_ms)) return null;
   let text = t("speed {gs} m/s", { gs: fmt(a.gs_ms, 0) }) + " · " + t(SPEED[a.speed], { v: fmt(a.speed_want_ms, 0) });
   if (a.sink_scaled && a.gravity_g) text += " · " + t("{g} g – sink rate estimated", { g: fmt(a.gravity_g, 1) });
   return { text, tone: a.speed === "slow" ? "c-amber" : a.speed === "ok" ? "c-green" : "c-dim" };
@@ -65,18 +67,20 @@ export function speedWords(a) {
 
 /** The state in words: after the glide its own words for the direct band. */
 export function sayOf(a) {
+  if (a.autodock) return t(AUTODOCK);
   return t(a.phase === "approach" && SAY_AFTER[a.state] ? SAY_AFTER[a.state] : SAY[a.state] || SAY.on);
 }
 
 /** "ON" / "WARN" / "FINAL" / "DIM": the state's tone class. */
 export function toneOf(a) {
+  if (a.autodock) return "c-cyan";
   return a.state === "high" || a.state === "low" || a.state === "steep" ? "c-amber"
     : a.state === "final" ? "c-cyan" : a.state === "coarse" ? "c-dim" : "c-green";
 }
 
 /** Where the glide ends at this sink rate, in words - null outside the glide or without a speed. */
 export function glideEndWords(a) {
-  if (!a.glide_end) return null;
+  if (!a.glide_end || a.autodock) return null;
   const e = a.glide_end_m;
   const where = e >= 0 ? t("glide ends {d} out", { d: km(e) }) : t("glide ends {d} past", { d: km(-e) });
   return where + " · " + t(END[a.glide_end] || a.glide_end);

@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Optional
 from . import activity
 from . import combat
 from . import pads
+from . import targetmods
 
 
 def star_pos(v: Any) -> Optional[List[float]]:
@@ -131,6 +132,8 @@ SCAN_EVENTS = {"Scan", "FSSDiscoveryScan", "FSSAllBodiesFound", "SAAScanComplete
 FIX_EVENTS = {"ApproachBody", "SupercruiseExit", "Touchdown", "Liftoff",
               "SAAScanComplete", "ScanOrganic", "Disembark", "Embark",
               "ApproachSettlement", "LeaveBody"}
+# 26.12.2026: the events that name the planet or moon you are close to (last_near)
+NEAR_EVENTS = {"ApproachBody", "Touchdown", "Liftoff", "Location"}
 
 
 def on_surface(status: Dict[str, Any]) -> bool:
@@ -197,6 +200,7 @@ def empty_state() -> Dict[str, Any]:
         "fuel": {},             # main, reservoir
         "status": {},           # Status.json, decoded
         "last_fix": None,       # body, body_id, system_id64, event, ts, lat/lon/alt
+        "last_near": None,      # the planet or moon you were close to last: id64, body (PLANET)
         "jumping": None,        # StartJump hyperspace until FSDJump
         "pad": None,            # PoC B3: DockingGranted until down (fis/pads.py)
         "approach_fixes": [],   # 18.12.2026: the last Status.json fixes on a body (approach speed, sink rate)
@@ -504,6 +508,8 @@ class LiveTracker:
             if fx:
                 s["last_fix"] = fx
                 out = out or "status"
+        if ev in NEAR_EVENTS:
+            self._near_event(s, e, ev)
         if ev in MUSIC_END and s.get("music"):
             s["music"] = None      # A1: a docking, a launch or a new session ends the music before it
             out = out or "status"
@@ -514,6 +520,14 @@ class LiveTracker:
         if ev in SCAN_EVENTS:
             out = "scan"
         return out
+
+    @staticmethod
+    def _near_event(s: Dict[str, Any], e: Dict[str, Any], ev: Any) -> None:
+        """The planet or moon an event puts you close to (last_near). A Location counts only on the
+        ground (with a latitude); an FIS started after the orbit knows it from here."""
+        sid = e.get("SystemAddress") or s["system"].get("id64")
+        if e.get("Body") and sid and (ev != "Location" or e.get("Latitude") is not None):
+            s["last_near"] = {"id64": sid, "body": e["Body"]}
 
     @staticmethod
     def _combat_zone(s: Dict[str, Any], e: Dict[str, Any], ev: Any, ts: Optional[float]) -> bool:
@@ -767,8 +781,13 @@ class LiveTracker:
             if len(e["Route"]) > 1:
                 s["unrouted"] = 0         # a route plotted: the galaxy map works
                 s["route_ts"] = ts        # WF3: WAYFINDER "out of the region" reached
-        elif not self._replaying:
-            self._read_navroute(force=True)
+        else:
+            # 20.12.2026: the game's event never carries the route (it is in NavRoute.json);
+            # the event itself says a route was plotted - the galaxy map works here
+            s["unrouted"] = 0
+            s["route_ts"] = ts
+            if not self._replaying:
+                self._read_navroute(force=True)
         out = "target"
         return out
 
@@ -931,6 +950,10 @@ class LiveTracker:
             out["subsystem"] = e.get("Subsystem_Localised") or e.get("Subsystem")
             out["subsystem_health"] = (float(e["SubsystemHealth"]) / 100.0
                                        if e.get("SubsystemHealth") is not None else None)
+        # 5.6.0: every subsystem cycled through is kept for this ship (targetmods)
+        mods = targetmods.note(out.get("modules"), e)
+        if mods:
+            out["modules"] = mods
         return out
 
     def _fix_from(self, e: Dict[str, Any], ts: Optional[float]) -> Optional[Dict[str, Any]]:
@@ -1026,6 +1049,8 @@ class LiveTracker:
             if self.threat is not None and self.threat.status(new["flags"]):
                 s["threat"] = self.threat.snapshot()
             if new["body_name"] and new["lat"] is not None:
+                if s["system"].get("id64"):
+                    s["last_near"] = {"id64": s["system"]["id64"], "body": new["body_name"]}
                 fx = s.get("last_fix") or {}
                 same = fx.get("body") == new["body_name"]
                 s["last_fix"] = {"body": new["body_name"],

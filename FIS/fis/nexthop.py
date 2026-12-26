@@ -43,17 +43,15 @@ from . import wayfind
 LIMIT = 10
 BOXEL_MCS = (1, 2, 3, 4)          # mass codes b-e: 20, 40, 80, 160 ly boxels
 BOXELS_PER_MC = 2
-LEVEL_RANK = {"unchecked": 0, "checked": 1, "known": 2, "inhabited": 3}
+LEVEL_RANK = {"unchecked": 0, "checked": 1, "stub": 2, "known": 3, "inhabited": 4}     # 5.6.0: + stub
 
 _SQL = ("SELECT name, id64, x, y, z, quality, sources, star_class, visited FROM systems "
         "WHERE x BETWEEN ? AND ? AND y BETWEEN ? AND ? AND z BETWEEN ? AND ? AND x IS NOT NULL")
 
 
 def _range(live: Dict[str, Any]) -> float:
-    try:
-        return max(0.0, float((live.get("ship") or {}).get("max_jump") or 0))
-    except (TypeError, ValueError):
-        return 0.0
+    from .model import reach_now
+    return reach_now(live)
 
 
 def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
@@ -71,7 +69,7 @@ def _near(db: Any, pos: List[float], rng: float) -> List[Dict[str, Any]]:
 def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, Any]]] = None,
                   fav: Optional[Dict[str, Any]] = None, limit: int = LIMIT, since: Optional[float] = None,
                   marked: Any = None) -> Dict[str, Any]:
-    """{from, range_ly, rows: [{name, ly, level, approx, odds, star_class,
+    """{from, range_ly, rows: [{name, id, ly, level, approx, odds, star_class,
     value, gain, dead_end, scoop, permit_mark, beyond_panel}], total, value,
     best, why}. since: the "exist" reset mark of LEARNING STATUS (LN1), for
     the hop values (LN3); marked: own permit marks (WF4); evs and fav (the
@@ -94,16 +92,18 @@ def build_nexthop(db: Any, live: Dict[str, Any], evs: Optional[List[Dict[str, An
         if ly < 0.05 or ly > rng or r.get("visited") or (cur.get("name") or "").lower() == str(r["name"]).lower():
             continue
         level = info_level(r, regions)[0]
-        rows.append({"name": r["name"], "ly": round(ly, 2), "level": level,
+        rows.append({"name": r["name"], "id": r["id64"], "ly": round(ly, 2), "level": level,
                      "approx": (r.get("quality") or 0) <= Q_ESTIMATE, "star_class": r.get("star_class") or None,
-                     "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"]),
+                     "odds": target_odds(db, r["name"], r.get("star_class"), level, r["y"],
+                                         pos=(r["x"], r["y"], r["z"])),
                      "_pos": (r["x"], r["y"], r["z"]), "_rank": LEVEL_RANK.get(level, 9)})
     rows.sort(key=lambda h: (-((h["odds"] or {}).get("p") or 0), h["_rank"], h["ly"]))
     _fuel_stop(db, live or {}, out, evs, fav)
     done = _done(db)
     out["value"] = _value(db, rows, pos, rng, wide, done, out, cur, since, marked)
     for h in rows:
-        h.pop("_pos", None)
+        x, y, z = h.pop("_pos")                # where the maps draw it (GALAXY, 22.12.2026)
+        h.update(x=x, y=y, z=z)
         h.pop("_rank", None)
     out.update(rows=rows[:limit], total=len(rows), boxels=_boxels(db, pos, rng, near, done))
     out["best"] = _best(rows)
@@ -125,11 +125,16 @@ def _value(db: Any, rows: List[Dict[str, Any]], pos: List[float], rng: float, wi
         return hopvalue.rank(rows, pg=getattr(p, "procgen", None), model=model,
                              region_of=rm.find_region if rm else None, here=pos, rng=rng,
                              panel=hopvalue.panel_range(model, wayfind.PANEL_LY), wide=wide, done=done,
-                             sw=hopvalue.sweeps(db), fuel_level=(out.get("fuel") or {}).get("level"),
+                             sw=hopvalue.sweeps(db), fuel_level=_scoop_level(out.get("fuel") or {}),
                              scoopable=getattr(ds, "is_scoopable", None), cur_name=str(cur.get("name") or ""),
                              marked=marked)
     except Exception:                    # never lose the list over the values
         return None
+
+
+def _scoop_level(fuel: Dict[str, Any]) -> Optional[str]:
+    """The fuel level that puts scoop stars first - none for a ship without a fuel scoop."""
+    return None if fuel.get("scoop") is False else fuel.get("level")
 
 
 _BEST: Dict[str, Any] = {"key": None, "t": 0.0, "out": None}

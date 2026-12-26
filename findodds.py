@@ -23,6 +23,12 @@ paid). The features are what is known BEFORE the visit:
     level  shells.info_level before arrival: known / checked / unchecked /
            inhabited ("" for visits before the V0 log existed)
 
+    nearby (5.6) the settled visits within NEAR_LY of the system, counted last:
+           finds stand together. In the survey spheres 18 of 38 systems paid,
+           elsewhere 2 of 111 (22.12.2026). Backtest, each visit predicted
+           from the earlier ones: Brier 0.127 -> 0.110, AUC 0.68 -> 0.78 (any
+           radius from 50 to 500 ly helps)
+
 The cells nest in that order. Counting only, no model: each cell leans on its broader cell with weight
 WEIGHT (pseudo-visits), the root on a weak prior. The V0 loop: on the first
 arrival in a system the prediction is kept in the table find_log
@@ -44,7 +50,10 @@ WEIGHT = 10.0            # pseudo-visits a cell needs before its own count outwe
 ROOT_WEIGHT = 10.0       # the prior's weight at the root, like any parent cell
 # FX1 measurement (own scans, 18.11.2026): pg 20 of 241 systems, named 1 of 30
 PRIOR = {"pg": 0.08, "named": 0.03}
+LEVEL_ALL = ("level", "*")       # S2+: visits with a known data level, and ("level", <level>)
 HEIGHT_LY = 100.0                 # |y| that splits "near the plane" from "above / below"
+NEAR_LY = 150.0                   # visits this close say what the area pays
+NEAR_WEIGHT = 5.0                 # and outweigh the cells from this many on
 BANDS = (0.05, 0.15, 0.30)        # edges of the predicted chance in calibration()
 # the mass code of a procgen name, as procgen._NAME_RE reads it (tests/findodds.py compares)
 _MC_RE = re.compile(r"^.+?\s+[A-Za-z][A-Za-z]-[A-Za-z]\s+([A-Ha-h])(?:\d+-)?\d+$")
@@ -89,8 +98,8 @@ def _keys(kind: str, star: str, level: str, height: str) -> List[Tuple[str, ...]
     keys = [root, h, h + (kind,)]
     if star:
         keys.append(h + (kind, star))
-        if level:
-            keys.append(h + (kind, star, level))
+    # S2+ (5.6.0): the data level is no deeper cell any more - it is counted on
+    # its own (FindOdds.level_factor); at the narrowest cell it seldom had data
     return keys
 
 
@@ -110,24 +119,58 @@ class FindOdds:
     def __init__(self, visits: Iterable[Tuple[str, str, str, bool, str]] = ()) -> None:
         self.cells: Dict[Tuple[str, ...], List[int]] = {}
         self.n = 0
+        self.places: List[Tuple[float, float, float, bool]] = []      # settled visits with a position
         for kind, star, level, hit, height in visits:
             self.add(kind, star, level, hit, height)
 
-    def add(self, kind: str, star: str, level: str, hit: bool, height: str = "?") -> None:
+    def add(self, kind: str, star: str, level: str, hit: bool, height: str = "?",
+            pos: Optional[Sequence[float]] = None) -> None:
         """Count one visit with its outcome."""
-        for k in _keys(kind, star, level, height):
+        keys = _keys(kind, star, level, height)
+        if level:                       # S2+: the data level on its own, across all kinds
+            keys += [LEVEL_ALL, (LEVEL_ALL[0], level)]
+        for k in keys:
             c = self.cells.setdefault(k, [0, 0])
             c[0] += 1 if hit else 0
             c[1] += 1
+        if pos is not None:
+            self.places.append((pos[0], pos[1], pos[2], bool(hit)))
         self.n += 1
 
+    def nearby(self, pos: Optional[Sequence[float]]) -> Tuple[int, int]:
+        """(finds, settled visits) within NEAR_LY of a position."""
+        if pos is None:
+            return 0, 0
+        near = [hit for x, y, z, hit in self.places
+                if (x - pos[0]) ** 2 + (y - pos[1]) ** 2 + (z - pos[2]) ** 2 <= NEAR_LY ** 2]
+        return sum(near), len(near)
+
+    def level_factor(self, level: str) -> float:
+        """S2+ (5.6.0): how much more (or less) often a visit at this data level
+        found something than visits with any known level, as an odds ratio
+        (a chance stays below 1) - shrunk towards 1 while there are few. 1
+        without data. (20.12.2026: "in no database"
+        5 of 5 finds, "known" 10 of 77 - the level sat at the narrowest cell
+        before and never reached a prediction.)"""
+        h, n = self.cells.get((LEVEL_ALL[0], level), (0, 0)) if level else (0, 0)
+        if not n:
+            return 1.0
+        ha, na = self.cells.get(LEVEL_ALL, (0, 0))
+        base = (ha + ROOT_WEIGHT * PRIOR["pg"]) / (na + ROOT_WEIGHT)
+        r = (h + WEIGHT * base) / (n + WEIGHT)
+        if not 0.0 < base < 1.0 or r >= 1.0:
+            return 1.0
+        return (r / (1.0 - r)) / (base / (1.0 - base))
+
     def predict(self, name: Optional[str], star_class: Optional[str] = None,
-                level: str = "", y: Optional[float] = None) -> Dict[str, Any]:
+                level: str = "", y: Optional[float] = None,
+                pos: Optional[Sequence[float]] = None) -> Dict[str, Any]:
         """
         The chance that a first visit finds an undiscovered body:
         {p, low, high, n (visits of the narrowest cell with data), learnt
         (all visits), kind, star, level, height, why (the cell that decided)}.
-        y is the system's galactic height (StarPos[1]).
+        y is the system's galactic height (StarPos[1]), pos its whole position:
+        with it the visits nearby count too ("near": [finds, visits]).
         """
         kind, star, height = kind_of(name), star_group(star_class), height_band(y)
         keys = _keys(kind, star, level or "", height)
@@ -140,16 +183,23 @@ class FindOdds:
             if n:
                 n_used, why = n, "/".join(k)
             weight = WEIGHT
-        eff = n_used + WEIGHT
+        f = self.level_factor(level or "")
+        if f != 1.0:
+            p = p * f / (1.0 - p + p * f)
+            why += " x level %.2f" % f
+        near_h, near_n = self.nearby(pos)
+        if near_n:
+            p = (near_h + NEAR_WEIGHT * p) / (near_n + NEAR_WEIGHT)
+        eff = (near_n + NEAR_WEIGHT) if near_n > n_used else n_used + WEIGHT
         lo, hi = _wilson(p * eff, eff)
-        return {"p": p, "low": lo, "high": hi, "n": n_used, "learnt": self.n,
-                "kind": kind, "star": star, "level": level or "", "height": height, "why": why}
+        return {"p": p, "low": lo, "high": hi, "n": n_used, "learnt": self.n, "kind": kind, "star": star,
+                "level": level or "", "height": height, "why": why, "near": [near_h, near_n]}
 
 
 # --------------------------------------------------------------- from the DB
 
 _VISITS_SQL = (
-    "SELECT s.name, s.star_class, cb.fid, cb.sys_id64, s.y, "
+    "SELECT s.name, s.star_class, cb.fid, cb.sys_id64, s.x, s.y, s.z, "
     "MAX(CASE WHEN cb.was_discovered = 0 THEN 1 ELSE 0 END) AS hit, "
     "MAX(COALESCE(cs.fss_complete, 0)) AS done, fl.level AS level "
     "FROM cmdr_bodies cb JOIN systems s ON s.id64 = cb.sys_id64 "
@@ -166,11 +216,12 @@ def visits(query: Query) -> List[Dict[str, Any]]:
         rows = list(query(_VISITS_SQL, ()))
     except Exception:
         return out
-    for name, star, fid, sid, y, hit, done, level in rows:
+    for name, star, fid, sid, x, y, z, hit, done, level in rows:
         if not (hit or done):
             continue
         out.append({"name": name, "star": star_class_of(star), "fid": fid, "sys_id64": sid,
-                    "hit": bool(hit), "level": level or "", "height": height_band(y)})
+                    "hit": bool(hit), "level": level or "", "height": height_band(y),
+                    "pos": None if None in (x, y, z) else (x, y, z)})
     return out
 
 
@@ -186,22 +237,24 @@ def model(query: Query, skip: Optional[Tuple[Any, Any]] = None) -> FindOdds:
     for v in visits(query):
         if skip is not None and (v["fid"], v["sys_id64"]) == tuple(skip):
             continue
-        m.add(kind_of(v["name"]), star_group(v["star"]), v["level"], v["hit"], v["height"])
+        m.add(kind_of(v["name"]), star_group(v["star"]), v["level"], v["hit"], v["height"], v["pos"])
     return m
 
 
 _REASON = {"high": "off-plane", "low": "near plane", "known": "in a DB", "checked": "in no DB",
-           "unchecked": "not checked", "inhabited": "inhabited", "named": "named", "rest": "other star"}
+           "unchecked": "not checked", "inhabited": "inhabited", "named": "named", "rest": "other star",
+           "stub": "name only"}
 
 
 def reason(pred: Dict[str, Any]) -> str:
     """FX5: the cell that decided a prediction in a few words (English, for
     the in-game overlay; the FIS builds its own text from the fields):
     "off-plane, mc b, M star" - or "no own data yet" for the prior."""
-    why = str(pred.get("why") or "prior").split("/")
+    why = str(pred.get("why") or "prior").split(" x ")[0].split("/")
+    near_h, near_n = pred.get("near") or (0, 0)
+    parts = ["%d of %d visits nearby paid" % (near_h, near_n)] if near_n else []
     if why == ["prior"]:
-        return "no own data yet"
-    parts = []
+        return parts[0] if parts else "no own data yet"
     for i, w in enumerate(why[1:], 1):
         if w == "?":
             continue

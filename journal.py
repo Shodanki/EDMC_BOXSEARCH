@@ -57,6 +57,7 @@ from . import padhint
 from . import approach
 from . import leavecheck
 from . import habzone
+from . import learnreset
 from . import survey
 from . import uithread
 
@@ -120,6 +121,7 @@ def _dispatch(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) 
         spherepause.journal(ev, entry)       # 5.3: return to a paused sphere, the control hint
         padhint.journal(ev, entry)           # B3: where the granted landing pad lies
         _approach_docking(ev, entry)         # 18.12.2026: grant -> pad block, end -> approach
+        _approach_autodock(ev, entry)        # 19.12.2026: the docking computer's descent teaches nothing
         leavecheck.journal(ev, entry)        # PoC A2: open DSS / bio when the FSD starts a jump
         habzone.journal(ev, entry)           # PoC A4: the arrival star's habitable zones
     except Exception:
@@ -298,6 +300,23 @@ def _restart_route_clock() -> None:
     ST.route_started = None
 
 
+def _remember_place(entry: Dict[str, Any], cmdr: str) -> None:
+    """
+    Keep the place just arrived at, with its journal time and commander, in
+    the database (20.12.2026): when the game rewrites the journal, this is
+    the only record of it left for the next start (planning._resolve_current_system).
+    """
+    if not (ST.db and ST.cur_system and ST.cur_id64 and ST.cur_pos and entry.get("timestamp")):
+        return
+    rec = {"system": ST.cur_system, "id64": ST.cur_id64, "pos": list(ST.cur_pos),
+           "ts": entry["timestamp"], "cmdr": cmdr or ST.cmdr}
+    try:
+        with ST.lock:
+            ST.db.set_meta(journalscan.LAST_PLACE, json.dumps(rec))
+    except Exception:
+        logger.debug("last place not stored", exc_info=True)
+
+
 def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]) -> None:
     """FSDJump, Location, CarrierJump: a new current system."""
     ST.awaiting_position = False
@@ -317,6 +336,7 @@ def _on_arrival(ev: str, entry: Dict[str, Any], cmdr: str, state: Dict[str, Any]
     pos = star_pos(entry.get("StarPos"))
     if pos:
         ST.cur_pos = pos
+    _remember_place(entry, cmdr)
     if ST.active:
         survey._prune_queues()
         survey._resort_queues()
@@ -563,15 +583,17 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
     Flags2), with the distance to the approach target; keep both ends as the
     approach's leg (the localizer's course, whether the glide is over) and
     learn the glide end from those near the target (approach.learn_glide_end).
-    The glide's end opens the window for the sink rates (_sink_note)."""
+    The glide's end opens the window for the sink rates (_sink_note) -
+    not while the docking computer flies (_approach_autodock)."""
     glide = bool(int(entry.get("Flags2") or 0) & approach.GLIDE_BIT)
     if glide == ST._glide:
         return
     ST._glide = glide
     ST.approach_leg = approach.leg_edge(ST.approach_leg, glide, pos, time.time())
-    ST.sink_open = not glide                       # the sink rates count from the glide's end on ...
+    ST.sink_open = not glide and not ST.autodock   # the sink rates count from the glide's end on ...
     if glide:
         ST.sink_samples = []                       # ... of a new approach
+        _approach_reset()
     target = ST._approach_target
     res = approach.solve(pos, target, pos.get("radius"), end_alt=_glide_end_alt()) if pos and target else None
     logger.info(approach.glide_note(glide, (pos or {}).get("alt"), res))
@@ -579,8 +601,29 @@ def _glide_watch(entry: Dict[str, Any], pos: Optional[Dict[str, Any]]) -> None:
         _learn_glide_end((pos or {}).get("alt"), res["dist_m"])
 
 
+def _approach_reset() -> None:
+    """20.12.2026: the commander reset the approach learning in the FIS
+    (learn_reset.json "approach"): forget the glide ends and the sink rates
+    once, at the next approach (approach.reset_pending)."""
+    since = learnreset.since(survey._learn_marks(), "approach")
+    if not ST.db:
+        return
+    with ST.lock:
+        applied = ST.db.get_meta(approach.RESET_KEY)
+    if not approach.reset_pending(since, applied):
+        return
+    with ST.lock:
+        ST.db.set_meta(approach.GLIDE_END_KEY, "[]")
+        ST.db.set_meta(approach.SINK_KEY, "{}")
+        ST.db.set_meta(approach.RESET_KEY, repr(since))
+    ST.glide_ends, ST.sink_book = [], {}
+    logger.info("approach | learning reset in the FIS - glide ends and sink rates forgotten")
+
+
 def _glide_end_alt() -> float:
     """The learnt glide end height (database meta, read once)."""
+    if ST.glide_ends is None:
+        _approach_reset()
     if ST.glide_ends is None:
         try:
             with ST.lock:
@@ -593,6 +636,8 @@ def _glide_end_alt() -> float:
 
 def _sink_book() -> Dict[str, Any]:
     """The learnt sink rates after the glide per ship type and gravity band (database meta, read once)."""
+    if ST.sink_book is None:
+        _approach_reset()
     if ST.sink_book is None:
         try:
             with ST.lock:
@@ -617,8 +662,8 @@ def _sink_note(res: Optional[Dict[str, Any]]) -> None:
     """One more sink rate of this approach when the fix teaches (approach.sink_samples):
     only from the glide's end until over the station (the final, the last km) -
     18.12.2026: the way down there and a hop to another pad without a glide
-    made the learnt rate too low."""
-    if not ST.sink_open:
+    made the learnt rate too low. 19.12.: not while the docking computer flies."""
+    if not ST.sink_open or ST.autodock:
         return
     if res and res.get("state") == "final":
         ST.sink_open = False
@@ -838,6 +883,24 @@ def _approach_docking(ev: str, entry: Dict[str, Any]) -> None:
                                 or entry.get("StationName"))
     elif ev in padhint.END_EVENTS:
         ST.approach_arm.ended()
+        ST.autodock = False
+
+
+AUTODOCK_MUSIC = "DockingComputer"   # the game's music while the docking computer flies the ship
+
+
+def _approach_autodock(ev: str, entry: Dict[str, Any]) -> None:
+    """19.12.2026 (Broo's Legacy, Anaconda): the docking computer flies from
+    its music on - its descent is not the pilot's, so this approach's sink
+    rates are dropped and the window stays shut (_sink_note, _glide_watch);
+    another track or the end of the docking (_approach_docking) ends it."""
+    if ev != "Music":
+        return
+    ST.autodock = entry.get("MusicTrack") == AUTODOCK_MUSIC
+    if ST.autodock and (ST.sink_open or ST.sink_samples):
+        logger.info("approach | docking computer flies - this approach teaches no sink rate")
+    if ST.autodock:
+        ST.sink_open, ST.sink_samples = False, []
 
 
 MINE_EVERY_S = 5.0

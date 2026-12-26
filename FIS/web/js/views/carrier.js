@@ -17,6 +17,7 @@ import { t, N_ } from "../i18n.js";
 import { planView } from "./jumpplan.js";
 import { equipmentView } from "./equipment.js";
 import { roleCheckBusy, roleCheckRow } from "./rolecheck.js";
+import { hullIcon, lineUp, taskOf, whyText } from "./hulls.js";
 
 const ROLES = [["combat", N_("Combat")], ["mining", N_("Mining")], ["transport", N_("Transport")],
   ["exploration", N_("Exploration")], ["passengers", N_("Passengers")], ["sar", N_("SAR")]];
@@ -689,10 +690,14 @@ function airWing() {
     const best = here.filter(s => s.rating).sort((a, b) => b.rating.roles[k] - a.rating.roles[k]
       || (b.rating.primary === k) - (a.rating.primary === k))[0];
     const n = here.filter(s => s.rating && s.rating.roles[k] >= 4).length;
+    // 5.6: the ships made for this task as a line-up to scale; ships elsewhere are dark
+    const made = ships.filter(s => taskOf(s.rating) === k).sort((a, b) => "LMS".indexOf(a.size) - "LMS".indexOf(b.size))
+      .map(s => ({ size: s.size, current: s.current, away: !(s.current || s.stored_at === "here"), title: (s.name || s.type_name) + " · " + s.type_name }));
     return el("button", { class: "cag-role" + (roleFilter === k ? " sel" : ""), onclick: () => { roleFilter = roleFilter === k ? "" : k; store("fis.cag.role", roleFilter); render(); } },
       el("div", { class: "cr-k", text: t(label) }),
       el("div", { class: "cr-v " + (n ? "c-green" : "c-dim"), text: t("{n} ready", { n }) }),
-      el("div", { class: "cr-b c-dim", text: best && best.rating.roles[k] ? (best.name || best.type_name) + " " + dots(best.rating.roles[k]) : "–" }));
+      el("div", { class: "cr-b c-dim", text: best && best.rating.roles[k] ? (best.name || best.type_name) + " " + dots(best.rating.roles[k]) : "–" }),
+      made.length ? lineUp(made, k) : el("div", { class: "hull-row c-dim small", text: t("no ship made for it") }));
   }));
   const whereOf = (s) => s.current ? t("in use") : s.stored_at === "here" ? t("on board") : (s.system || s.location || "–") + (s.in_transit ? " ⟫" : "");
   let list = [...ships];
@@ -752,9 +757,10 @@ function airWing() {
       el("td", { class: "c-amber", text: s.current ? "▶" : "" }),
       el("td", {}, el("button", { class: "rc-btn" + (open ? " on" : ""), text: open ? "▾" : "▸", title: t("role check"),
         "aria-label": t("role check"), "aria-expanded": open ? "true" : "false", onclick: () => toggleCheck(s) })),
-      el("td", {}, el("div", { text: s.name || s.type_name }), el("div", { class: "c-dim small", text: s.name ? s.type_name : "" })),
+      el("td", {}, el("div", { class: "cag-ship" }, hullIcon(s.size, taskOf(s.rating)), el("div", {}, el("div", { text: s.name || s.type_name }),
+        el("div", { class: "c-dim small", text: (s.name ? s.type_name + " · " : "") + s.size })))),
       el("td", { class: "small", text: where }),
-      ...ROLES.map(([k]) => el("td", { class: "rd" + (r && r.primary === k ? " prim" : ""), title: r ? r.why[k] : "",
+      ...ROLES.map(([k]) => el("td", { class: "rd" + (r && taskOf(r) === k ? " prim" : ""), title: r ? whyText(r.why[k]) : "",
         text: r ? dots(r.roles[k]) : "" })),
       el("td", { class: "num", text: s.hull !== undefined && s.hull !== null ? Math.round(s.hull * 100) + "%" : "–" }),
       el("td", { class: "num", text: s.jump ? fmt(s.jump, 1) : "–" }, fsdBadge(s.fsd)),
@@ -770,9 +776,10 @@ function airWing() {
   });
   const fsdNote = el("div", { class: "c-dim small", text: t("FSD: the grade of the drive's engineering; ↑ an unlocked engineer already took your drive higher (hover). Only a hint from your own engineering.") });
   const note = el("div", { class: "c-dim small", text: t("Ratings 0–5 from the last known fitting (hover for the reasons). Ships without a fitting were not flown since your journals begin – fly or outfit them once.") });
+  const pics = el("div", { class: "c-dim small", text: t("Drawings: the ships whose best task it is (3 dots or more), large to small to one scale - amber the one you fly, dark the ones elsewhere. Own schematic forms by landing pad size and task.") });
   const hang = data.hangar;
   return frame(t("AIR WING"), hang ? t("{n} ships · hangar list of {d}", { n: ships.length, d: day(hang.ts) }) : String(ships.length),
-    [board, tools, el("div", { class: "scroll cag-list" }, el("table", { class: "ns-tab cag" }, head, ...rows)), note, fsdNote,
+    [board, pics, tools, el("div", { class: "scroll cag-list" }, el("table", { class: "ns-tab cag" }, head, ...rows)), note, fsdNote,
       data.credits !== null && data.credits !== undefined ? el("div", { class: "c-dim small", text: t("Your credits: {c} Cr - the rebuy turns amber where they would not pay it.", { c: fmt(data.credits, 0) }) }) : null],
     { cls: "ns-cag", appear: false });
 }

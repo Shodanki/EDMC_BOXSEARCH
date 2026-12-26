@@ -33,6 +33,10 @@ jobs:
         run: python tests/surfacenav_selftest.py
       - name: mining overlay self test
         run: python tests/miningstat_selftest.py
+      - name: mining calibration self test
+        run: python tests/minecal_selftest.py
+      - name: mining calibration in the overlay
+        run: python tests/minecal_overlay.py
       - name: EDDiscovery archive self test
         run: python tests/eddhistory_selftest.py
       - name: cockpit overlay self test
@@ -53,6 +57,12 @@ jobs:
         run: python tests/permit_hint.py
       - name: database backup self test
         run: python tests/sysdb_selftest.py
+      - name: Known systems - mapped but undiscovered means no first discovery (Muang, 19.12.2026)
+        run: python tests/prediscovered.py
+      - name: ring hotspot materials in one spelling, mining locations out of "all signals" (ATLAS, 20.12.2026)
+        run: python tests/hotspot_case.py
+      - name: the step-by-step guide and its help - every probe button explained, every guide link at a heading (5.6.0)
+        run: python tests/guide_help.py
       - name: network gateway self test (no network)
         run: python tests/netgate_selftest.py
       - name: EDDiscovery name decoding self test
@@ -109,6 +119,10 @@ jobs:
         run: python tests/route_pace.py
       - name: WAL checkpoint in its own thread, not on EDMC's main thread (WK1, 5.1.1)
         run: python tests/wal_worker.py
+      - name: building a plan does not hold the database lock (PB1, 5.6.0)
+        run: python tests/plan_build.py
+      - name: screenshots taken from space are no waypoints (5.6.0)
+        run: python tests/orbit_photos.py
       - name: fuel safety - warning at 5 jumps, fuel stop at 2, nearest scoop star (SG2, 5.2.0)
         run: python tests/fuel_safety.py
       - name: NS7 - the tank after a ship swap is unknown until Status.json, LoadGame gives the level
@@ -193,6 +207,8 @@ jobs:
         run: python tests/habzone_check.py
       - name: PoC B1 - genera new in this region, from the commander's own analyses
         run: python tests/codex_new.py
+      - name: PLANET 3D (5.6) - mission settlements and the altitude's reference are recorded
+        run: python tests/planet_missions.py
       - name: PoC B6 - an arrival replayed through the hook, nothing failing in threads or the log
         run: python tests/replay_check.py
       - name: the FIS starts from an argument list, no shell (M11)

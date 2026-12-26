@@ -105,6 +105,13 @@ class TestEndpoint(_Base):
             e.close()
             return e.code, None
 
+    def test_busy_file_is_503(self):
+        """Review 20.12.2026: a marks file that is busy right now is a 503, nothing written."""
+        pm = self.model.plugin().permitmarks
+        with mock.patch.object(pm, "add", side_effect=pm.FileBusy("permit_marks.json")):
+            code, _ = self._post({"action": "add", "scope": "system", "name": "Busy Sys", "id64": 5})
+        self.assertEqual(code, 503)
+
     def test_mark_undo_and_real_permits(self):
         real = mock.Mock()
         real.permits.return_value = {999}
