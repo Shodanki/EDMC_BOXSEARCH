@@ -1295,11 +1295,14 @@ class Handler(BaseHTTPRequestHandler):
 
     # ------------------------------------------------- E14: home-network brake
     # Devices in the home network (never the game PC itself) get at most
-    # RATE_MAX requests per RATE_WINDOW_S - a page load with all its modules
-    # stays far below - and after FAIL_MAX wrong tokens within FAIL_WINDOW_S
-    # nothing at all for BLOCK_S (guessing the token is pointless anyway,
-    # this keeps a stuck or hostile device from hammering the FIS).
-    RATE_WINDOW_S, RATE_MAX = 10.0, 120
+    # RATE_MAX data requests per RATE_WINDOW_S, and after FAIL_MAX wrong tokens
+    # within FAIL_WINDOW_S nothing at all for BLOCK_S (guessing the token is
+    # pointless anyway, this keeps a stuck or hostile device from hammering the
+    # FIS). The page's own files count apart, up to STATIC_MAX: one page load is
+    # about 60 of them, mostly "unchanged", and every open window reloads on a
+    # theme change - counted with the data, the second load within 10 s lost
+    # modules and the page stayed empty (user 26.12.2026).
+    RATE_WINDOW_S, RATE_MAX, STATIC_MAX = 10.0, 120, 1000
     FAIL_WINDOW_S, FAIL_MAX, BLOCK_S = 600.0, 20, 600.0
     _brake_lock = threading.Lock()
     _hits: Dict[str, Any] = {}
@@ -1320,8 +1323,9 @@ class Handler(BaseHTTPRequestHandler):
         for ip in [k for k, until in cls._blocked.items() if now >= until]:
             del cls._blocked[ip]
 
-    def _braked(self) -> Optional[float]:
-        """None = go on; else seconds to wait (answer 429)."""
+    def _braked(self, static: bool = False) -> Optional[float]:
+        """None = go on; else seconds to wait (answer 429). static: a file of
+        the page, not data."""
         if self._local():
             return None
         ip = self.client_address[0] if self.client_address else "?"
@@ -1334,10 +1338,10 @@ class Handler(BaseHTTPRequestHandler):
                 if now < until:
                     return until - now
                 cls._blocked.pop(ip, None)
-            q = cls._hits.setdefault(ip, [])
+            q = cls._hits.setdefault((ip, static), [])
             while q and now - q[0] > cls.RATE_WINDOW_S:
                 q.pop(0)
-            if len(q) >= cls.RATE_MAX:
+            if len(q) >= (cls.STATIC_MAX if static else cls.RATE_MAX):
                 return cls.RATE_WINDOW_S - (now - q[0])
             q.append(now)
         return None
@@ -2228,10 +2232,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         """Static files, the JSON API and the live event stream, under the
         request brake."""
-        wait = self._braked()
+        url = urlparse(self.path)
+        wait = self._braked(static=not url.path.startswith("/api/"))
         if wait is not None:
             return self._too_many(wait)
-        url = urlparse(self.path)
         qs = parse_qs(url.query)
         if not self.app.cfg.lan and not self._local_host():
             # DNS rebinding: refused, but not counted for the brake - every

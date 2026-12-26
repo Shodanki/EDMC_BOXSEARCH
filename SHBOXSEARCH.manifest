@@ -1,6 +1,6 @@
 # SHBOXSEARCH 5.5.1 - SHA-256 of every file of this version (line endings as LF)
 bfeb35af37b5c462d21c74d0bc49832dc8601d41492fdcccddeebdfaed26bb4a  AI_TRANSPARENCY.md
-f3bb4459e7367dc78b8c8c15e89d89d9c435588c5bc5369731e3e2506028f9be  FIS/README.md
+1806c984c2b7d05b298a622fea1888ac74f30c4da326ddf604dfc019c31c729d  FIS/README.md
 443510f60d980d6ce15f22e1304b0b79cb863aaee4e62e5c59126d69969dea71  FIS/fis.ini.example
 f3d481448359d6742b646a12c67bf6d5d2ff17b43fe2ac73ac144d0ec1881142  FIS/fis/__init__.py
 8f859af9b37149a53e8168caa4cb75cf843d1d1167fea88a7eb718f45e43803e  FIS/fis/__main__.py
@@ -79,7 +79,7 @@ c4d28e7e1469e95f840bbf3adb3b56d5c5b692c7d0dec4b2a5f2e8e4cf94b94f  FIS/fis/return
 cc193a027cb8ff419a3ed44d42e8b7ae46b6313b2ddfed490ae6c4a9bc05ac2d  FIS/fis/rolecheck.py
 be9b08acc6cfa694daa6b350c86dc9eb70beebee1bf23d471b0faba76dd92dab  FIS/fis/science.py
 4eac517d0cab21e5bb42c462c89946330bb1561e7ec08eab9cfc029585fe5c7c  FIS/fis/scooprate.py
-004bd233743a7f6ddbcd3cdbe7ac7d127895c6e626f97259e214254c65fb1f5e  FIS/fis/server.py
+77bfd3fa7105e9ab682f953ac8baec21dec90916cc59d804b311d21cc24cdd0c  FIS/fis/server.py
 6f0aab304d6a309786bfd62c6e8376a87f9a75aa62a8fc2851c3d25dedcc964c  FIS/fis/setup.py
 63a536f208807aad52ff8d7906065b14687faa9b6a84f3c918767eeed69dcdf8  FIS/fis/shipview.py
 78a44de3156f29ead3bbaf7820fab41dfc6212b1cc30a0cf0b2c2892791fad1c  FIS/fis/statement.py

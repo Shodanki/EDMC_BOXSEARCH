@@ -239,6 +239,38 @@ class TestLanBrake(_Base):
         self.assertEqual(code, 429)
         self.assertGreaterEqual(int(ra), 1)
 
+    def _get(self, path):
+        try:
+            with urllib.request.urlopen(self.base + path + "?token=brake-token", timeout=5) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            e.close()
+            return e.code
+
+    def test_windows_reloading_together_are_not_braked(self):
+        """User 26.12.2026: a theme change from the tablet left the page empty -
+        the second page load within 10 s ran into the brake, module by module.
+        Six windows of one device load every module and ask for data at once."""
+        Handler.LOCAL = ()
+        web = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "web")
+        files = ["/", "/css/fis.css"] + [
+            "/" + os.path.relpath(os.path.join(d, f), web).replace(os.sep, "/")
+            for d, _dirs, names in os.walk(os.path.join(web, "js")) for f in names if f.endswith(".js")]
+        self.assertGreater(len(files), 50)
+        self.assertGreater(Handler.STATIC_MAX, 2 * 6 * (len(files) + 5))     # with Three.js, and once more
+        for _window in range(3):
+            self.assertEqual({self._get(f) for f in files}, {200})
+        self.assertEqual({self._code()[0] for _ in range(40)}, {200})        # their data on top
+
+    def test_page_files_have_a_limit_too(self):
+        saved, Handler.LOCAL = Handler.STATIC_MAX, ()
+        try:
+            Handler.STATIC_MAX = 4
+            self.assertEqual([self._get("/js/ui.js") for _ in range(5)], [200] * 4 + [429])
+            self.assertEqual(self._code()[0], 200)                           # the data has its own
+        finally:
+            Handler.STATIC_MAX = saved
+
     def test_wrong_tokens_block(self):
         Handler.LOCAL, Handler.FAIL_MAX = (), 3
         self.assertEqual([self._code("?token=x")[0] for _ in range(3)], [401, 401, 401])

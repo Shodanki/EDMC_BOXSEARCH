@@ -86,7 +86,8 @@ Choose "this PC and devices in the home network" in the first-start questions.
   code** next to them - point the tablet camera at it instead of typing the
   token. Only the game PC gets the QR code; other devices are refused.
   **New access token** there locks out every device with the old one.
-* Devices in the home network are braked: at most 120 requests in 10 s,
+* Devices in the home network are braked: at most 120 data requests in 10 s
+  (the page's own files apart, up to 1000, so several windows can reload at once),
   and after 20 wrong tokens in 10 minutes nothing for 10 minutes. The game
   PC itself is never braked.
 * **Firewall:** the FIS checks - read only - whether an enabled Windows
