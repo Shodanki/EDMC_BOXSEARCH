@@ -271,6 +271,19 @@ class TestLanBrake(_Base):
         finally:
             Handler.STATIC_MAX = saved
 
+    def test_malformed_address_is_braked_and_answered(self):
+        """Audit 26.12.2026: an address urlparse refuses raised before the brake -
+        a traceback per request, never counted, also from a blocked device."""
+        import socket
+
+        def raw(verb):
+            with socket.create_connection(self.srv.server_address[:2], timeout=5) as s:
+                s.sendall((verb + " http://[/x HTTP/1.1\r\nHost: a\r\nContent-Length: 0\r\n"
+                           "Connection: close\r\n\r\n").encode())
+                return int((s.makefile("rb").readline().split() or [0, 0])[1])
+        Handler.LOCAL, Handler.RATE_MAX = (), 4
+        self.assertEqual([raw(v) for v in ("GET", "HEAD", "POST", "GET", "GET", "POST")], [400] * 4 + [429] * 2)
+
     def test_wrong_tokens_block(self):
         Handler.LOCAL, Handler.FAIL_MAX = (), 3
         self.assertEqual([self._code("?token=x")[0] for _ in range(3)], [401, 401, 401])

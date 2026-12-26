@@ -30,7 +30,7 @@ import traceback
 from bisect import bisect_left, bisect_right
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import ParseResult, parse_qs, urlencode, urlparse
 
 from . import config as config_mod
 from . import __version__, jsonsafe, setup
@@ -1501,7 +1501,10 @@ class Handler(BaseHTTPRequestHandler):
         if wait is not None:
             self.close_connection = True
             return self._too_many(wait)
-        url = urlparse(self.path)
+        url = self._url()
+        if url is None:
+            self.close_connection = True
+            return self._error(400, "malformed address")
         limit = _POST_LIMITS.get(url.path, 4096)
         if "chunked" in (self.headers.get("Transfer-Encoding") or "").lower():
             # M10: a chunked body has no Content-Length - it would stay unread
@@ -2224,6 +2227,13 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return None
 
+    def _url(self) -> Optional[ParseResult]:
+        """The requested address in parts; None when it is none ("http://[/")."""
+        try:
+            return urlparse(self.path)
+        except ValueError:
+            return None
+
     # ------------------------------------------------------------- verbs
     def do_HEAD(self) -> None:
         """As GET (the body is sent the same way)."""
@@ -2232,10 +2242,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         """Static files, the JSON API and the live event stream, under the
         request brake."""
-        url = urlparse(self.path)
-        wait = self._braked(static=not url.path.startswith("/api/"))
+        url = self._url()
+        wait = self._braked(static=url is not None and not url.path.startswith("/api/"))
         if wait is not None:
             return self._too_many(wait)
+        if url is None:
+            return self._error(400, "malformed address")
         qs = parse_qs(url.query)
         if not self.app.cfg.lan and not self._local_host():
             # DNS rebinding: refused, but not counted for the brake - every
